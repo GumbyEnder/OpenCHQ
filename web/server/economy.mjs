@@ -13,7 +13,7 @@ import { payEvery, priceOf, cityIncome, maxCash, captureReward, combatRules, mis
 import { upkeepResources, oilIncome } from "./resources.mjs";
 import { peaceActive } from "./peace.mjs";
 import { peaceRules } from "./rules.mjs";
-import { isOilField, siteTypeOf } from "./sitetype.mjs";
+import { isOilField, payingBucket, payingFromCounts, siteTypeOf } from "./sitetype.mjs";
 // Where a purchase may stand. One rule, one module: the page paints the mask this module returns.
 import { canPlace, siteLabel, layerOf } from "./placement.mjs";
 import { poolReadiness, captureUnreadyRounds } from "./readiness.mjs";
@@ -497,8 +497,9 @@ export function occupy(match) {
     if (owner !== "blue" && owner !== "red") continue;
     const row = tally[owner];
     const type = siteTypeOf(site);
-    if (type === 4) row.cities += 1;
-    else if (type === 1 || type === 2) row.capitals += 1;
+    const bucket = payingBucket(type);
+    if (bucket === "city") row.cities += 1;
+    else if (bucket === "capital") row.capitals += 1;
     else if (type === 5) row.wells += 1;
   }
 
@@ -552,8 +553,9 @@ export function payoutFor(match, side) {
 // The per-site term, module-level: the same arithmetic is used by pay()'s fallback walk.
 function addToRow(row, site) {
   const type = siteTypeOf(site);
-  if (type === 4) row.cities += 1;
-  else if (type === 1 || type === 2) row.capitals += 1;
+  const bucket = payingBucket(type);
+  if (bucket === "city") row.cities += 1;
+  else if (bucket === "capital") row.capitals += 1;
   else if (type === 5) row.wells += 1;
 }
 
@@ -581,10 +583,11 @@ function incomeCounts(match) {
       add(counts[side], site);
     }
   }
-  // PB-150: paying = count(type 4) + max(0, count(type 1) + count(type 2) - 1).
+  // PB-150 through sitetype.payingFromCounts: the chip's count and the oil summary's are one
+  // expression, not two copies of it (PB-363).
   for (const side of SIDES) {
     const row = counts[side];
-    row.paying = row.cities + Math.max(0, row.capitals - 1);
+    row.paying = payingFromCounts(row.cities, row.capitals);
   }
   return counts;
 }
@@ -620,9 +623,9 @@ export function payingCities(match, side) {
   const rows = [];
   for (const site of match.sites) {
     if (!site || site.owner !== side) continue;
-    const type = siteTypeOf(site);
-    if (type === 4) rows.push(site);
-    else if (type === 1 || type === 2) rows.push({ ...site, __capital: true });
+    const bucket = payingBucket(siteTypeOf(site));
+    if (bucket === "city") rows.push(site);
+    else if (bucket === "capital") rows.push({ ...site, __capital: true });
   }
   rows.sort((a, b) => Number(a.id) - Number(b.id));
   // The first capital is the free one: it pays only as a city when the side has several capitals.
@@ -684,8 +687,9 @@ export function pay(match) {
       if (owner !== "blue" && owner !== "red") continue;
       const row = owner === "blue" ? blue : red;
       const type = siteTypeOf(site);
-      if (type === 4) row.cities += 1;
-      else if (type === 1 || type === 2) row.capitals += 1;
+      const bucket = payingBucket(type);
+      if (bucket === "city") row.cities += 1;
+      else if (bucket === "capital") row.capitals += 1;
       else if (type === 5) row.wells += 1;
     }
     tally = { blue, red };
@@ -722,8 +726,9 @@ export function pay(match) {
       continue;
     }
     const row = tally[side];
-    // PB-150: paying = type 4 + one per extra capital (FUN_2dfc_1246 @ 2dfc:1246).
-    const counted = row.cities + Math.max(0, row.capitals - 1);
+    // PB-150: paying = type 4 + one per extra capital (FUN_2dfc_1246 @ 2dfc:1246), through the
+    // one shared expression in sitetype.mjs (PB-363).
+    const counted = payingFromCounts(row.cities, row.capitals);
     const wells = row.wells;
     // Oil short? The original takes the unpaid share off the city count before the payday, so a
     // side out of oil stops producing income (Manual p.27; FUN_15f4_0664 4727-4762).

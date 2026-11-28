@@ -22,7 +22,7 @@
 import { rules } from "./rules.mjs";
 import { eraOf } from "./match.mjs";
 import { cellKeyOf, cellsOfKinds } from "./siteindex.mjs";
-import { isOilField, payingCount, siteTypeOf } from "./sitetype.mjs";
+import { isOilField, payingBucket, payingCount, payingFromCounts, siteTypeOf } from "./sitetype.mjs";
 // The air predicate is placement's (T-029), the same one combat and capture call: an aircraft is
 // `kind === "aircraft"` OR `domain === "air"`, never a third spelling here.
 import { isAirPiece } from "./placement.mjs";
@@ -326,9 +326,10 @@ export function buildOilSummary(match) {
     const row = summary[site && site.owner];
     if (!row) continue;
     const type = siteTypeOf(site);
+    const bucket = payingBucket(type);
     if (type === 5) row.fields += 1;
-    else if (type === 4) row.type4 += 1;
-    else if (type === 1 || type === 2) row.caps += 1;
+    else if (bucket === "city") row.type4 += 1;
+    else if (bucket === "capital") row.caps += 1;
   }
   for (const piece of (match && match.pieces) || []) {
     const row = summary[piece && piece.side];
@@ -336,8 +337,9 @@ export function buildOilSummary(match) {
     row.pieces += 1;
     if (isAirPiece(piece)) row.air += 1;
   }
-  // paying = count(type 4) + max(0, count(type 1) + count(type 2) - 1) (PB-150).
-  for (const side of SIDES) summary[side].cities = summary[side].type4 + Math.max(0, summary[side].caps - 1);
+  // paying = count(type 4) + max(0, count(type 1) + count(type 2) - 1) (PB-150), through the same
+  // function the purse chip calls: one expression, two readouts (PB-363).
+  for (const side of SIDES) summary[side].cities = payingFromCounts(summary[side].type4, summary[side].caps);
   return summary;
 }
 

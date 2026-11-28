@@ -51,16 +51,36 @@ export function isCapitalSite(site) {
   return type === 1 || type === 2;
 }
 
-// The paying count for one side from its owned sites, the original's expression:
-//     count(type 4) + max(0, count(type 1) + count(type 2) − 1)
+// What one subtype contributes to the PB-150 paying count. THE ONLY place the subtype-to-purse
+// mapping is written: the purse chip's incomeCounts and the oil summary's per-side cities both
+// read this, so a subtype cannot pay in one readout and not in the other (PB-363).
+//   4    -> "city"     one paying site each
+//   1/2  -> "capital"  the side's first is free; every extra capital pays like a city
+//   else -> ""         bases (3), oil fields (5) and docks (0) never pay cash
+// PB-155's capture reward is a different rule (a type-3 or type-4 capture pays 2 b) and is not
+// derived here: it keys on the capture, not on the paying count.
+export function payingBucket(type) {
+  if (type === 4) return "city";
+  if (type === 1 || type === 2) return "capital";
+  return "";
+}
+
+// The PB-150 expression itself (FUN_2dfc_1246 @ 2dfc:1246):
+//     count(type 4) + max(0, count(type 1) + count(type 2) - 1)
 // i.e. every city pays and the side's extra capitals pay as cities, one of them free.
+export function payingFromCounts(cities, capitals) {
+  return cities + Math.max(0, capitals - 1);
+}
+
+// The paying count for one side from its owned sites. Same rule as the chip; this entry point
+// exists so a caller holding a site list (resources.mjs) never re-derives the expression.
 export function payingCount(sites) {
   let cities = 0;
   let capitals = 0;
   for (const site of Array.isArray(sites) ? sites : []) {
-    const type = siteTypeOf(site);
-    if (type === 4) cities += 1;
-    else if (type === 1 || type === 2) capitals += 1;
+    const bucket = payingBucket(siteTypeOf(site));
+    if (bucket === "city") cities += 1;
+    else if (bucket === "capital") capitals += 1;
   }
-  return cities + Math.max(0, capitals - 1);
+  return payingFromCounts(cities, capitals);
 }
