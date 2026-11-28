@@ -13,6 +13,8 @@
 //   - the militia pin stops asking the kind (FUN_1c0d_00b4, 9061-9063: the 0xfff6 store sits
 //     inside `bVar1 < 7`)                                           -> (c)/(d) read a pinned
 //     submarine and a cruiser that cannot be re-ordered, which Manual p.24 forbids;
+//   - the unowned branch starts writing a pin (PB-357: 9075 is `0x6fe := byte[0x197a]`, the
+//     20 move-allowance refill, not the 0xfff6 pin)          -> (d) reads a pinned land hull;
 //   - the militia DAMAGE starts asking the kind                     -> (c)/(d) read 0 where the
 //     original pays 2 at an enemy port and 20 at an unowned one (local_4 = 0x82 is assigned
 //     before the kind test, 9061).
@@ -292,10 +294,14 @@ export async function run(ctx) {
       eq(pieceState(boat, { round: 2 }), "moving", "pb355 (d)/D12: a " + kind + " keeps its order on an unowned dock");
     }
 
-    const walker = foot(dock);
+    const walker = holding(foot(dock), dock);
     const land = beat(bare.list, walker);
     if (land.length !== 1) fail("pb355 (d): the unowned dock must charge a land hull once, got " + land.length);
-    eq(walker.pinned, true, "pb355 (d)/D12: the land arm is still pinned on an unowned dock");
+    // PB-357: the unowned branch writes byte[0x197a] (0x14 = 20), a move-allowance refill, not the
+    // 0xfff6 pin - so the land hull is charged 20 and is NOT pinned on an unowned dock either.
+    eq(land[0].pinned, false, "pb357 (d)/D12: the unowned dock's beat must not report a pin");
+    if (walker.pinned === true) fail("pb357 (d)/D12: an unowned site pins nobody, land included");
+    eq(pieceState(walker, { round: 2 }), "moving", "pb357 (d)/D12: the land hull keeps its order on an unowned dock");
 
     // PB-356 retracts D11's floor: 0x199a is the 0xf4 row (0x80 set = no floor), so a 25-strength
     // hull goes to 5 and the next beat takes it to 0 and clears the slot. Manual p.10.

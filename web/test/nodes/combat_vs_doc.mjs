@@ -355,9 +355,9 @@ export async function run(ctx) {
   const ownSite = [{ id: 2, name: "Testville", kind: "city", owner: "blue", x: 10, y: 10 }];
   eq(drain("city", 100, ownSite).events.length, 0, "s5 an own site must not drain");
 
-  // Militia (FUN_1c0d_00b4, 9056-9077): an enemy-OWNED site costs 2 per pass, an UNOWNED site 20,
-  // and both pin the occupant (move points to -10; the unowned branch's write is
-  // `0x6fe := byte[0x197a]` and PB-349 read it as the same pin, which this cut does not change).
+  // Militia (FUN_1c0d_00b4, 9056-9077): an enemy-OWNED site costs 2 per pass and pins the occupant;
+  // an UNOWNED site costs 20 and pins NOBODY. The unowned branch's write is `0x6fe := byte[0x197a]`,
+  // a 20 move-allowance refill rather than the -10 pin (PB-357; PB-349 had read it as the same pin).
   // The enemy branch's pin is gated by kind - kind >= 7 writes nothing - and, on a later pass, by
   // the 0x1996 byte under the occupant (PB-355 b2, docs/re/COMBAT.md s5). PB-216/PB-288 put the
   // militia on the OCCUPIED cell, which is the doc's "standing on" case, so the two pieces below
@@ -392,7 +392,7 @@ export async function run(ctx) {
   eq(beat.amount, 20, "s5 an unowned site costs 20 per beat until the capture lands (9056-9077)");
   eq(neutral.squat.strength, 80, "PB-349/D11: 100 -> 80 on an unowned site, the measured leg");
   eq(beat.side, null, "PB-349/D11: an unowned site's militia has no owner side to name");
-  eq(neutral.squat.pinned, true, "s5/D12: the neutral beat pins too");
+  must(neutral.squat.pinned !== true, "s5/D12: an unowned site pins nobody - 9075 is an allowance refill, not the pin");
 
   // PB-356 retracts D11's floor. Neither militia branch is floored: 0x199a is the terrain table's
   // 0xf4 byte (0x80 set = through the combat path) and 9089-9093's min(amount, strength-20) sits on

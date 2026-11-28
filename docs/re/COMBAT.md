@@ -276,7 +276,8 @@ therefore 2 (enemy city) or
   carrier, transport) pays 2 and is **not** pinned.
 - **Unowned site**: `local_4 = byte[0x199a]` (20) is assigned outside the kind test (9077), so every
   kind pays the 20. The kind test at `1c0d:01ef` gates the capture call and the `0x6fe = byte[0x197a]`
-  write (9074-9075), not the damage.
+  write (9074-9075), not the damage - and that write is a 20-point move-allowance refill, not the
+  `0xfff6` pin (PB-357).
 
 So the manual's two sentences both hold: the militia fires at whoever occupies the site (p.10), and a
 sea unit is never pinned (p.24). The live leg measured the land arm only (k3, 100 -> 98 enemy /
@@ -310,15 +311,16 @@ pin and the militia pin - and `militiaPinWrite` adds the three-valued store:
 | enemy site, land, later beat, byte < 0x80 | `0xfff6` | true | pinned |
 | enemy site, land, later beat, byte >= 0x80 | none | false | flag left standing |
 | any site, kind >= 7 (sea, or cargo on one) | none | false | stale flag dropped |
-| unowned site, land (unchanged from 1cc4d6d) | `byte[0x197a]` | true | pinned |
+| unowned site, land (PB-357) | `byte[0x197a]` allowance only | false | not pinned |
 
 The bytes come from `measured.combat.attritionTable` through `combatRules().attritionTableBytes` -
 the same 15 bytes the attrition rows read, not a second literal. `game.json`'s `militiaDamage` /
 `measured.combat.militia` are untouched: this is the pin, not the damage. Two modelling notes: the
 port's beat is per site per `shotEveryRounds`, so the first beat of an occupation is the arrival
 analog (a leave-and-return inside one clock window is not re-graded as an arrival). The unowned
-branch's own write (`0x6fe := byte[0x197a]`, 9075) is outside this cut: PM 10633 scopes the recut to
-the enemy branch, so that write keeps the shape PB-349 shipped and its byte is parked for a ruling. `web/test/nodes/pb355_dock_owner.mjs` grades own / enemy / unowned docks for all
+branch's own write (`0x6fe := byte[0x197a]`, 9075) is the 20-point move-allowance refill, not the
+`0xfff6` pin, so it stores no pin at all: PB-357 retracts PB-349's read of that byte as a pin, and
+an unowned site pins nobody, land included. `web/test/nodes/pb355_dock_owner.mjs` grades own / enemy / unowned docks for all
 three hulls, the later tick, the arrival/later pair (i)/(ii)/(iii), the step, and the land control,
 over both the extract board and the baked board. A hull the beat does not pin keeps
 its order (`pieceState` reads `moving`), so G3 grades the store rather than its absence, and the beat

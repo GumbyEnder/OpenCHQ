@@ -75,11 +75,11 @@ const pinnedByBeat = (piece) => Boolean(piece) && piece.domain !== "sea" && piec
 //               unengaged piece at the top of every resolve, so the flag is already false when the
 //               beat runs. The rows and the order are what the node reads.)
 //
-// PB-355 (b2) does NOT touch the unowned branch (9075, `0x6fe := byte[0x197a]`). The byte at
-// DS:0x197a is 0x14 (20), not the -10 constant, so that branch's write looks like a positive move
-// allowance rather than a pin - but PM 10633 bounds this cut to the ENEMY branch ("Do not add this
-// guard to the unowned 0x197a write"), so that read is parked for a ruling rather than smuggled into
-// this commit. The arms here grade what shipped at 1cc4d6d: an unowned site still pins land.
+// PB-357: the unowned branch (9075, `0x6fe := byte[0x197a]`) is NOT this pin. DS:0x197a is 0x14
+// (20), the move-allowance refill a capture attempt gets, and the store sits outside the
+// `bVar1 < 7` block that writes the -10 pin at 9063. The port carries no move-point field, so the
+// faithful shape is "no store at all": an unowned site pins nobody, land included, and the 20
+// damage above still lands. PB-349 had read 9075 as the same pin; that read is retracted here.
 function pinTerrainByte(piece, combat) {
   const id = terrainIdAt(piece.x, piece.y);
   if (id === null || id === undefined) return null;
@@ -91,9 +91,9 @@ function pinTerrainByte(piece, combat) {
 
 function militiaPinWrite(piece, { firstBeatAtSite, neutral, combat }) {
   if (!pinnedByBeat(piece)) return "cleared";   // 9061: the store is inside `bVar1 < 7`
-  // 9075 writes byte[0x197a] at an unowned site; PB-349 read that as the pin and this cut keeps
-  // that shape (PM 10633). The byte read (0x14) is parked as PB-357, not shipped here.
-  if (neutral) return "set";
+  // PB-357: 9075 writes byte[0x197a] (0x14 = 20) at an unowned site - the move-allowance refill,
+  // not the 0xfff6 pin. No store on this branch: an unowned site pins nobody, land included.
+  if (neutral) return null;
   if (firstBeatAtSite) return "set";            // 7721 passes 0, and table[0] = 0 clears the guard
   const byte = pinTerrainByte(piece, combat);
   if (byte === null) return "set";              // no board under the piece: keep the old answer
