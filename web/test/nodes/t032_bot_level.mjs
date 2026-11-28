@@ -42,6 +42,30 @@ const EXPECTED = [
   [5, "MARS GOD OF WAR"],
 ];
 
+// The suite shares one undici pool across every node module, and this arm reads /api/setup twice
+// with ~10 s of synchronous bot arithmetic in between - longer than node's 5 s default keep-alive
+// timeout, so a socket the server has retired can be handed to the second call: measured `fetch
+// failed / UND_ERR_SOCKET other side closed`. That is a pooled-socket race in the harness, not an
+// HTTP answer and not a product failure (the same arm passes standalone, and the base commit is
+// green only because the race did not land). One retry, on a socket-class error only: a real
+// non-2xx or an unparseable body still fails the arm on the first try.
+async function servedJson(base, pathName) {
+  const read = async () => {
+    const response = await fetch(base + pathName, { cache: "no-store" });
+    if (!response.ok) throw new Error(pathName + " did not answer " + response.status);
+    return response.json();
+  };
+  try {
+    return await read();
+  } catch (err) {
+    const code = err && err.cause ? String(err.cause.code || "") : "";
+    const text = String(err && err.message ? err.message : err);
+    const socketClass = /UND_ERR_SOCKET|other side closed|ECONNRESET/.test(code + " " + text);
+    if (!socketClass) throw err;
+    return read();
+  }
+}
+
 function piece(id, side, x, y, extra = {}) {
   return {
     id, side, domain: "land", kind: "infantry", x, y, path: [], pace: 1,
@@ -149,9 +173,7 @@ export async function run(ctx) {
     if (defaultOpponentLevel() !== 3) say("the lobby default is not the declared level 3", defaultOpponentLevel());
 
     // The served table is the one the page builds its select from, so it has to carry the same five.
-    const response = await fetch(ctx.base + "/api/setup", { cache: "no-store" });
-    if (!response.ok) say("/api/setup did not answer", response.status);
-    const setup = await response.json();
+    const setup = await servedJson(ctx.base, "/api/setup");
     const served = setup.bot && Array.isArray(setup.bot.opponents) ? setup.bot.opponents : [];
     if (served.length !== 6) say("/api/setup does not serve all six lobby entries", served);
     for (const [index, [level, expected]] of EXPECTED.entries()) {
@@ -463,7 +485,7 @@ export async function run(ctx) {
       say("2023's spinner moved the player's pool", { plain: plain2023.sides.blue.cash, poor: poor2023.sides.blue.cash });
     }
     // The served table is what the lobby page reads; 2023 must carry a value there, not null.
-    const served = await (await fetch(ctx.base + "/api/setup", { cache: "no-store" })).json();
+    const served = await servedJson(ctx.base, "/api/setup");
     const served2023 = served.handicap && served.handicap.defaults ? served.handicap.defaults["2023"] : undefined;
     if (Number(served2023) !== 600) say("/api/setup does not serve 2023's spinner default", served2023);
   }
