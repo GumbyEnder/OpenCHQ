@@ -14,6 +14,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
+import { createWitness, landRangeFromConfig } from "./combat-handcheck-witness.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -39,6 +40,10 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const config = JSON.parse(readFileSync(path.join(root, "config", "game.json"), "utf8"));
 const matrix = config.combat.measured.value.damageMatrix;
+// PB-353 re-cut: land range is config.combat.landEngageCells.value and nothing else. A missing key
+// throws HERE, at load, instead of being papered over by a silent default - the default was the
+// defect, not the value.
+const LAND_RANGE = landRangeFromConfig(config);
 // `kinds` is code -> name (1: "infantry", ...), so the cell lookup needs the inverse.
 const KIND_CODE = {};
 for (const [code, name] of Object.entries(matrix.kinds)) KIND_CODE[name] = Number(code);
@@ -198,6 +203,10 @@ try {
     return Boolean(after && after.clock === want);
   };
   const orderTo = async (pieceId, cell) => {
+    // A piece left selected by an earlier attempt turns the next click on a piece into an ORDER for
+    // it, so the selection check below fails and the leg stages nothing. Escape clears it first.
+    await page.keyboard.press("Escape").catch(() => {});
+    await sleep(80);
     const cur = await room();
     const me = (cur.pieces || []).find((p) => p.id === pieceId);
     if (!me) return null;
@@ -206,7 +215,12 @@ try {
     const selected = await page.evaluate(() => window.__chq.state().selected);
     if (String(selected) !== String(pieceId)) return null;
     await hoverCell(cell);
-    if (!/^Route:/.test(await boardNote())) return null;
+    // PB-353 staging: the note lands on the hover's own frame, so a fixed 120 ms read raced it and
+    // a slow frame staged no order at all (3 of 5 live attempts). Wait for the route sentence.
+    const routed = await page.waitForFunction(
+      () => /^Route:/.test((document.querySelector("#boardNote") || {}).textContent || ""),
+      null, { timeout: 4000, polling: 50 }).then(() => true).catch(() => false);
+    if (!routed) return null;
     await clickCell(cell);
     await sleep(300);
     return cell;
@@ -289,34 +303,36 @@ try {
   beforeShot = "02-before-fight.png";
   await clockIs("running");
   const fightDeadline = Date.now() + 240000;
-  let previous = new Map();
+  // PB-353: the sampler is combat-handcheck-witness.mjs. Its test replays frames without a match;
+  // the witness, the monotonic guard and the named FAIL all live there and this loop only feeds it.
+  const witness = createWitness({ landRange: LAND_RANGE });
+  let attackerGone = null;
   while (Date.now() < fightDeadline && !loss) {
     const cur = await room();
-    if (!cur) break;
-    const rows = cur.pieces || [];
-    for (const p of rows) {
-      const prev = previous.get(p.id);
-      if (prev === undefined || !(p.strength < prev) || p.side === cur.you) continue;
-      const tank = rows.find((q) => q.id === tankId && q.side === cur.you);
-      if (!tank) continue;
-      // Only a drop OUR tank caused counts: it is the piece the defender is fighting, or the two
-      // are inside land range of each other. Anything else is the bot's own fight elsewhere on the
-      // board - the false positive the first local run took for the hand-check.
-      const linked = String(tank.fighting) === String(p.id);
-      const reach = dist(tank, p) <= 4;
-      if (!linked && !reach) continue;
-      loss = {
-        round: Number(cur.round), enemy: { id: p.id, kind: p.kind, at: { x: p.x, y: p.y } },
-        before: prev, after: p.strength, delta: prev - p.strength,
-        attacker: { id: tank.id, kind: tank.kind, strength: tank.strength, facing: tank.facing, fighting: tank.fighting },
-        witness: linked ? "the tank's target link names the defender" : "the tank is inside land range",
-        enemyEntrenched: p.entrenched === true,
-      };
-      enemyNow = p;
+    if (!cur) {
+      mark("fight sampling", false, { why: "the room closed while the fight was being sampled" });
       break;
     }
-    for (const p of rows) previous.set(p.id, p.strength);
+    const step = witness.observe({ round: cur.round, pieces: cur.pieces || [], you: cur.you, tankId });
+    if (step.kind === "graded") {
+      loss = step.loss;
+      enemyNow = step.enemyNow;
+      break;
+    }
+    if (step.kind === "attacker-gone") {
+      attackerGone = step.gone;
+      break;
+    }
     await sleep(120);
+  }
+  if (attackerGone) {
+    mark("attacker disappeared", false, {
+      ...attackerGone, landRangeCells: LAND_RANGE,
+      why_it_is_named: "a leg that cannot grade the contact round must say so on the frame it happens, not sit out 240 s and throw 'no loss'",
+    });
+    await shot("03-attacker-gone.png").catch(() => {});
+    throw new Error("the attacker disappeared before a strike could be graded: "
+      + JSON.stringify(attackerGone.lastSeen) + (attackerGone.refusals.length ? " refused: " + attackerGone.refusals.join("; ") : ""));
   }
   await shotAt("03-after-fight.png", { x: enemyNow.x, y: enemyNow.y });
   afterShot = "03-after-fight.png";
