@@ -532,7 +532,12 @@ export function purseText(seat, showFoe = false) {
   if (Number.isFinite(seat.cash)) parts.push("pool " + formatBillions(seat.cash) + "b");
   if (Number.isFinite(seat.fuel)) parts.push("fuel " + seat.fuel);
   const budget = showFoe ? seat.foeOil : seat.oil;
-  if (budget) parts.push(oilText(budget, showFoe === true));
+  // PB-365: the eras whose reserve is REWRITTEN (config `resources.oil.freeEras`: 1918 and 1942)
+  // still ship an oil readout - the payload carries it so the warning can name the flow - but the
+  // purse must not print in/out/reserve figures for a stock nothing spends. The flag is the
+  // server's own oilReadout field (`uses`, resources.mjs:389), never an era name in this file, and
+  // `uses === undefined` keeps the figures for a host older than the field.
+  if (budget && budget.uses !== false) parts.push(oilText(budget, showFoe === true));
   // Every other resource kind the scenario carries, drawn from the same list the server builds.
   // Fuel is above already; a kind with no held number is left out rather than shown as zero.
   for (const meter of Array.isArray(seat.reserves) ? seat.reserves : []) {
