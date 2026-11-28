@@ -10,6 +10,11 @@
 //
 //   node tests/e2e/combat-handcheck.mjs --url=https://openchq-web-production.up.railway.app
 //   node tests/e2e/combat-handcheck.mjs --url=http://127.0.0.1:8094 --out=/tmp/hc
+//   node tests/e2e/combat-handcheck.mjs --url=<base> --gone-frames=40
+//
+// PB-359: --gone-frames=K bounds how long the fight sampler keeps feeding frames after the attacker
+// leaves the pieces list. 0 (the default) keeps the contact window open to its own deadline: the
+// contact round does not stop when our tank dies, so a later frame can still grade the strike.
 //
 // Screenshots and the JSON evidence land in --out (default notes/t009/handcheck-live).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -17,7 +22,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
-import { createWitness, landRangeFromConfig } from "./combat-handcheck-witness.mjs";
+import { createWitness, keepsSampling, landRangeFromConfig } from "./combat-handcheck-witness.mjs";
 // PB-358: the expected number is the SHIPPED fight, so the leg runs the server's own damageFor and
 // names the defender's terrain off the board the live host serves. Tests-only: neither module is
 // changed by this leg.
@@ -45,6 +50,14 @@ const OUT = evidenceDir("t009-handcheck-live", argOf("out"));
 mkdirSync(OUT, { recursive: true });
 const ERA = argOf("era", "1942");
 const WAIT_MS = Number(argOf("wait", "600000")) || 600000;
+// PB-359: K frames to keep sampling after the attacker leaves the pieces list. 0 (default) samples
+// to the contact window's own deadline; a gate that names a K passes --gone-frames=K.
+const GONE_FRAMES_RAW = argOf("gone-frames", "0");
+const GONE_FRAMES = GONE_FRAMES_RAW === "" ? 0 : Number(GONE_FRAMES_RAW);
+if (!Number.isInteger(GONE_FRAMES) || GONE_FRAMES < 0) {
+  console.error("--gone-frames must be a non-negative integer, got " + JSON.stringify(GONE_FRAMES_RAW));
+  process.exit(2);
+}
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const config = JSON.parse(readFileSync(path.join(root, "config", "game.json"), "utf8"));
@@ -314,8 +327,9 @@ try {
   const fightDeadline = Date.now() + 240000;
   // PB-353: the sampler is combat-handcheck-witness.mjs. Its test replays frames without a match;
   // the witness, the monotonic guard and the named FAIL all live there and this loop only feeds it.
-  const witness = createWitness({ landRange: LAND_RANGE });
+  const witness = createWitness({ landRange: LAND_RANGE, goneFrames: GONE_FRAMES });
   let attackerGone = null;
+  let goneSamples = 0;
   while (Date.now() < fightDeadline && !loss) {
     const cur = await room();
     if (!cur) {
@@ -323,32 +337,42 @@ try {
       break;
     }
     const step = witness.observe({ round: cur.round, pieces: cur.pieces || [], you: cur.you, tankId });
+    goneSamples = Math.max(goneSamples, witness.absentFrames);
     if (step.kind === "graded") {
       loss = step.loss;
       enemyNow = step.enemyNow;
       break;
     }
-    if (step.kind === "attacker-gone") {
-      attackerGone = step.gone;
-      break;
-    }
+    // PB-359: an attacker-gone frame is an observation, not the end of the leg. The contact round
+    // keeps running after the tank is killed, so the remaining frames are sampled and a later drop
+    // still reaches the grading block. Only keepsSampling() ends the loop early (a spent
+    // --gone-frames tail); with the default K=0 the window deadline does it.
+    if (step.kind === "attacker-gone" && !attackerGone) attackerGone = step.gone;
+    if (!keepsSampling(step)) break;
     await sleep(120);
-  }
-  if (attackerGone) {
-    mark("attacker disappeared", false, {
-      ...attackerGone, landRangeCells: LAND_RANGE,
-      why_it_is_named: "a leg that cannot grade the contact round must say so on the frame it happens, not sit out 240 s and throw 'no loss'",
-    });
-    await shot("03-attacker-gone.png").catch(() => {});
-    throw new Error("the attacker disappeared before a strike could be graded: "
-      + JSON.stringify(attackerGone.lastSeen) + (attackerGone.refusals.length ? " refused: " + attackerGone.refusals.join("; ") : ""));
   }
   await shotAt("03-after-fight.png", { x: enemyNow.x, y: enemyNow.y });
   afterShot = "03-after-fight.png";
   await shot("04-after-fight-full.png");
   await page.click("#clockBtn").catch(() => {});
 
-  if (!loss) throw new Error("no enemy strength loss observed in the window");
+  if (!loss) {
+    if (attackerGone) {
+      mark("attacker disappeared", false, {
+        ...attackerGone, landRangeCells: LAND_RANGE,
+        framesAfterGone: goneSamples, goneFrames: GONE_FRAMES,
+        why_it_is_named: "the contact round was sampled past the attacker's last frame and no "
+          + "frame in the window could be graded; the leg still fails by name",
+      });
+      await shot("03-attacker-gone.png").catch(() => {});
+      throw new Error("the attacker disappeared before a strike could be graded: "
+        + JSON.stringify(attackerGone.lastSeen)
+        + " (sampled " + goneSamples + " frame(s) after it left"
+        + (GONE_FRAMES ? ", --gone-frames=" + GONE_FRAMES : ", to the window deadline") + ")"
+        + (attackerGone.refusals.length ? " refused: " + attackerGone.refusals.join("; ") : ""));
+    }
+    throw new Error("no enemy strength loss observed in the window");
+  }
 
   // PB-358: the number this leg compares against is the SHIPPED fight, not the raw matrix row.
   // damageFor is the function resolve() applies, so the defender's terrain cover - and flank/rear,

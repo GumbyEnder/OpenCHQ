@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createWitness, landRangeFromConfig } from "./combat-handcheck-witness.mjs";
+import { createWitness, keepsSampling, landRangeFromConfig } from "./combat-handcheck-witness.mjs";
 
 // PB-353 re-cut: the frame test uses the same range read as the leg, so the shipped literal is the
 // only source. A caller that hard-codes a range (the 4 that read 0 reds on the first cut) moves
@@ -98,6 +98,91 @@ function check(name, ok, detail) {
   const f3 = w.observe(frame(38, [tank(150, 31), foe(150, 32, 96)]));
   check("F1 a drop after a rise is refused", f3.kind === "none", f3.kind);
   check("F2 the refusal names the rise", w.refusals.length === 1 && /history rose/.test(w.refusals[0]), w.refusals);
+}
+
+// The leg's loop, replayable: observe -> grade or consult keepsSampling. The live leg calls the same
+// two functions in the same order; this is the driver the fixture runs through.
+function runFrames(w, frames) {
+  let loss = null;
+  let gone = null;
+  let sampled = 0;
+  for (const f of frames) {
+    const step = w.observe(f);
+    if (step.kind === "graded") { loss = step.loss; break; }
+    if (step.kind === "attacker-gone" && !gone) gone = step.gone;
+    sampled++;
+    if (!keepsSampling(step)) break;
+  }
+  return { loss, gone, sampled };
+}
+
+// G. PB-359: the contact window outlives the attacker. The fixture is 10683 §5 Run B - the tank is
+// killed on the frame its shot is still in the air, the bar does not move on the gone frame, and it
+// moves two frames later. A leg that aborts as attacker-gone never reaches the grading block.
+{
+  const frames = [
+    frame(36, [tank(150, 31, { fighting: FOE }), foe(150, 32, 100)]),
+    frame(37, [foe(150, 32, 100)]), // tank killed, no drop yet
+    frame(38, [foe(150, 32, 100)]), // window still open
+    frame(39, [foe(150, 32, 87)]), // the strike lands with the shooter gone
+    frame(40, [foe(150, 32, 87)]),
+  ];
+  const leg = runFrames(createWitness({ landRange: LAND_RANGE }), frames);
+  check("G0 the leg's own loop grades the fight the attacker left", Boolean(leg.loss)
+    && leg.loss.delta === 13 && leg.sampled === 4 && leg.gone && leg.gone.absentFrames === 1,
+    { delta: leg.loss && leg.loss.delta, sampled: leg.sampled });
+
+  const w = createWitness({ landRange: LAND_RANGE });
+  w.observe(frames[0]);
+  const gone = w.observe(frames[1]);
+  check("G1 the gone frame is named with the last-seen sample", gone.kind === "attacker-gone"
+    && gone.gone.lastSeen.round === 36, gone.kind);
+  check("G2 the gone frame does not close the contact window", keepsSampling(gone) === true
+    && gone.gone.continues === true && gone.gone.absentFrames === 1,
+    { keeps: keepsSampling(gone), continues: gone.gone.continues });
+  const mid = w.observe(frames[2]);
+  check("G3 the remaining frames are still sampled", mid.kind === "attacker-gone"
+    && mid.gone.absentFrames === 2 && keepsSampling(mid) === true, mid.gone && mid.gone.absentFrames);
+  const drop = w.observe(frames[3]);
+  check("G4 the later drop is witnessed from the tank's last frame", drop.kind === "pending"
+    && drop.pending.attacker.present === false
+    && drop.pending.witness === "the target link carried from the tank's last frame names the defender", drop.kind);
+  const graded = w.observe(frames[4]);
+  check("G5 the grading block is reached after the attacker left", graded.kind === "graded"
+    && graded.loss.delta === 13 && graded.loss.monotonic === true, graded.loss && { delta: graded.loss.delta });
+
+  // The policy this ticket removes, replayed through the same frames: break on the gone frame.
+  let reached = false;
+  const wm = createWitness({ landRange: LAND_RANGE });
+  for (const f of frames) {
+    const step = wm.observe(f);
+    if (step.kind === "attacker-gone") break; // 10683 §5 Run B
+    if (step.kind === "graded") { reached = true; break; }
+  }
+  check("G6 aborting on the gone frame never reaches the grading block", reached === false, { reached });
+}
+
+// H. PB-359: when a gate names K, the tail spends out and the leg still fails by name.
+{
+  const w = createWitness({ landRange: LAND_RANGE, goneFrames: 2 });
+  w.observe(frame(36, [tank(150, 31), foe(150, 32, 100)]));
+  const g1 = w.observe(frame(37, [foe(150, 32, 100)]));
+  const g2 = w.observe(frame(38, [foe(150, 32, 100)]));
+  const g3 = w.observe(frame(39, [foe(150, 32, 100)]));
+  check("H1 the tail samples K frames after the attacker leaves", g1.gone.absentFrames === 1
+    && keepsSampling(g1) === true && g2.gone.absentFrames === 2 && keepsSampling(g2) === true,
+    [g1.gone.absentFrames, g2.gone.absentFrames]);
+  check("H2 a spent tail stops the leg by name", g3.kind === "attacker-gone"
+    && g3.gone.absentFrames === 3 && g3.gone.continues === false && keepsSampling(g3) === false,
+    g3.gone && { absentFrames: g3.gone.absentFrames, continues: g3.gone.continues });
+}
+
+// I. A non-integer or negative K is a caller bug, not a silent default.
+{
+  const threw = (k) => {
+    try { createWitness({ landRange: LAND_RANGE, goneFrames: k }); return false; } catch { return true; }
+  };
+  check("I1 a bad gone-frames value throws", threw(-1) && threw(1.5) && threw("2"), { neg: threw(-1), half: threw(1.5), text: threw("2") });
 }
 
 console.log("\nwitness frames: " + (failed ? failed + " failed" : "all pass"));

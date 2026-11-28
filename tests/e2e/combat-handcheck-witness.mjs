@@ -13,8 +13,20 @@
 //     (100 -> 96 -> 100) is refused and named instead of graded as a strike;
 //   - monotonic strength is required across the samples the leg saw for that piece;
 //   - an attacker that leaves the list with nothing gradeable returns "attacker-gone" on that frame,
-//     so the leg fails by name instead of waiting out its window.
+//     but that is an OBSERVATION, not the end of the leg (PB-359): the contact window is still open,
+//     so the leg keeps feeding frames until the grading block runs or the window closes. A K-frame
+//     tail (`goneFrames`) is available when a gate names one; 0 keeps the whole window.
 const ROSE_BACK = "rose back";
+
+// PB-359: the leg's per-frame decision, in one place so a mutant of the sampler's policy reds the
+// frame test instead of a private copy of the loop. Only a graded strike stops the sampling; an
+// attacker-gone frame is sampled past.
+export function keepsSampling(step) {
+  if (step.kind === "graded") return false;
+  // A bounded tail (goneFrames K) spends out; with K=0 the window runs to its own deadline.
+  if (step.kind === "attacker-gone" && step.gone && step.gone.continues === false) return false;
+  return true;
+}
 
 // PB-353 re-cut: the land range is read from ONE literal - combat.landEngageCells.value - and a
 // missing or non-numeric entry throws here, at load. The first cut read
@@ -31,10 +43,16 @@ export function landRangeFromConfig(config) {
   return value;
 }
 
-export function createWitness({ landRange, historyLimit = 40 } = {}) {
+export function createWitness({ landRange, historyLimit = 40, goneFrames = 0 } = {}) {
   if (typeof landRange !== "number" || !Number.isFinite(landRange)) {
     throw new Error("createWitness: landRange must be a number, got " + JSON.stringify(landRange)
       + " - the sampler has no default range");
+  }
+  // PB-359: 0 is "keep the rest of the contact window"; a positive K stops sampling K frames after
+  // the attacker leaves. Anything else is a caller bug, not a silent default.
+  if (!Number.isInteger(goneFrames) || goneFrames < 0) {
+    throw new Error("createWitness: goneFrames must be a non-negative integer, got "
+      + JSON.stringify(goneFrames));
   }
   const previous = new Map(); // id -> strength at the prior sample
   const previousPos = new Map(); // id -> {x, y} at the prior sample
@@ -42,6 +60,7 @@ export function createWitness({ landRange, historyLimit = 40 } = {}) {
   const refusals = []; // drops seen but not gradeable, as named strings
   let lastTank = null; // the tank's last sample while it was in the list
   let pending = null; // a drop waiting for the next sample to confirm monotonicity
+  let absentFrames = 0; // consecutive samples with the attacker out of the pieces list
 
   const monotonic = (id) => {
     const rows = history.get(id) || [];
@@ -136,15 +155,23 @@ export function createWitness({ landRange, historyLimit = 40 } = {}) {
 
     if (pending) return { kind: "pending", pending };
     if (!tank) {
+      absentFrames += 1;
+      // PB-359: the contact window outlives the attacker. This frame is named so a leg that never
+      // reaches the grading block can still say why, but the leg samples past it: the defender's bar
+      // can move on a later frame (a second shooter, a delayed round) and that frame must grade.
       return {
         kind: "attacker-gone",
         gone: {
-          round: Number(round), lastSeen: lastTank,
-          why: "the tank is no longer in the pieces list and no witnessed strength drop was gradeable",
+          round: Number(round), lastSeen: lastTank, absentFrames, goneFrames,
+          continues: goneFrames === 0 || absentFrames <= goneFrames,
+          why: "the tank is no longer in the pieces list and no witnessed strength drop was gradeable"
+            + (goneFrames === 0 ? " on this frame; the contact window is still open"
+              : " on this frame; sampling " + absentFrames + " of " + goneFrames + " tail frames"),
           refusals: refusals.slice(-4),
         },
       };
     }
+    absentFrames = 0;
     for (const p of rows) {
       previous.set(p.id, p.strength);
       previousPos.set(p.id, { x: p.x, y: p.y });
@@ -161,6 +188,7 @@ export function createWitness({ landRange, historyLimit = 40 } = {}) {
     get refusals() { return refusals.slice(); },
     get lastTank() { return lastTank; },
     get pending() { return pending; },
+    get absentFrames() { return absentFrames; },
   };
 }
 
