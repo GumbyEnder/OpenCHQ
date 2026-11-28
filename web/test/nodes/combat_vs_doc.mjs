@@ -53,8 +53,9 @@ export const DEVIATIONS = [
 
 // PB-349 closed D10, D11 and D12 at this commit, so their rows are gone: the table holds only what
 // is still measured-and-unfixed. The arms that pinned them are now positive assertions in the s5
-// block below (a site cell with no row drains, an unowned site pays 20 into the floor, the beat
-// pins the occupant), and the three server files name the routine each figure comes from.
+// block below (a site cell with no row drains, an unowned site pays 20 unfloored - PB-356 retracts
+// D11's floor - the enemy beat pins the occupant, and a sea or cargo hull is never pinned), and the
+// three server files name the routine each figure comes from.
 //
 // PB-350 closes D1, D2, D3, D4 and D13 on top of that: the doc prints the dumped bytes, its cover
 // and shore-cap sentences say wired, and its flank prose gives the integer form. Those rows are gone
@@ -355,9 +356,12 @@ export async function run(ctx) {
   eq(drain("city", 100, ownSite).events.length, 0, "s5 an own site must not drain");
 
   // Militia (FUN_1c0d_00b4, 9056-9077): an enemy-OWNED site costs 2 per pass, an UNOWNED site 20,
-  // and both pin the occupant (move points to -10). PB-216/PB-288 put the militia on the OCCUPIED
-  // cell, which is the doc's "standing on" case, so the two pieces below do not have to be
-  // fighting: the squat pays, the garrison does not.
+  // and both pin the occupant (move points to -10; the unowned branch's write is
+  // `0x6fe := byte[0x197a]` and PB-349 read it as the same pin, which this cut does not change).
+  // The enemy branch's pin is gated by kind - kind >= 7 writes nothing - and, on a later pass, by
+  // the 0x1996 byte under the occupant (PB-355 b2, docs/re/COMBAT.md s5). PB-216/PB-288 put the
+  // militia on the OCCUPIED cell, which is the doc's "standing on" case, so the two pieces below
+  // do not have to be fighting: the squat pays, the garrison does not.
   const militiaMatch = (siteOwner, strength = 100) => {
     const squat = piece("blue:foot", "blue", "infantry", 10, 10, { strength });
     const guard = piece("red:tank", "red", "tank", 14, 10);
