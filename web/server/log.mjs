@@ -9,7 +9,7 @@
 
 import { CELL_W } from "./board.mjs";
 import { announceFromCities, millionsPerBillion, payEvery, sightCells } from "./rules.mjs";
-import { isOilField } from "./sitetype.mjs";
+import { isOilField, siteKindOf } from "./sitetype.mjs";
 import { countryName } from "./countries.mjs";
 import { unitNoun, unitPhrase } from "../public/units.mjs";
 import { resourceSpec } from "./resources.mjs";
@@ -659,11 +659,16 @@ function usableName(name) {
 // "an" when the board offers no landmark. Before this, an unnamed oil field read as "a facility",
 // and the extract's placeholder row name reached the player as "took site_72".
 function unnamedSitePhrase(site, kind, placed) {
-  const word = String((site && site.kind) || kind || "site");
-  if (isOilField(site) || word === "oilfield" || word === "well") {
+  // PB-364: the subtype names the site, the asset list's word does not. The two disagree on 14 of
+  // 84 sites at 1986 (era.mjs) - a type-3 base is drawn as a `city` in the asset list - and a
+  // capture line that called Sevastopol "a city" is the same confusion that made its 2 b reward
+  // look like a city's income (PB-360). sitetype.siteKindOf is the reader the purse uses.
+  const subtype = siteKindOf(site);
+  const word = String(subtype || (site && site.kind) || kind || "site");
+  if (subtype === "oil" || isOilField(site) || word === "oilfield" || word === "well") {
     return (placed ? "the" : "an") + " oil field";
   }
-  if (word === "docks") return "a dock";
+  if (word === "docks" || word === "dock") return "a dock";
   return "a " + word;
 }
 

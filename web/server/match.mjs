@@ -214,6 +214,9 @@ export function openMatch(era, sites = [], options = {}) {
     // the opening for the years the original wrote one from a file. Docks and oil wells are not
     // in the table: neither field reaches them, and the economy seeds them from country/region.
     ...(site.type === undefined ? {} : { type: site.type }),
+    // PB-364: the manual's word for this site, carried from board.matchSites so the page's inspect
+    // line reads the subtype instead of the asset list's `kind` (Sevastopol id 21 is subtype 3).
+    ...(site.siteKind === undefined ? {} : { siteKind: site.siteKind }),
     owner: site.owner === "blue" || site.owner === "red" ? site.owner : null,
     // A dock or a well carries the country or region the asset list named, so ownership
     // seeds from the board rather than from a guess.

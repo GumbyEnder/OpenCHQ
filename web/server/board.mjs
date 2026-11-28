@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { applyEra } from "./era.mjs";
+import { siteKindOf } from "./sitetype.mjs";
 import { sightCells } from "./rules.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -205,7 +206,9 @@ export function matchSites(era = "1986", board = boardPayload()) {
   // back as the same array, so this is a no-op where the table has nothing to say. Ports are
   // attributed from the whole asset list, before this runs, so a dock keeps its port's country even
   // when the port's town is absent that year.
-  const live = applyEra(base, era);
+  // PB-364: the subtype also travels as the manual's word for the site, from the same reader the
+  // purse uses, so a room's inspect line never has to guess from the asset list's `kind`.
+  const live = applyEra(base, era).map((site) => ({ ...site, siteKind: siteKindOf(site) }));
   // PB-355: a dock's owner is its port's owner, and "its port" means the year's row, not the asset
   // list - `base` above is built without an owner, so a dock resolved against it can only ever be
   // null. Keyed by string id, the same join economy.seedOwners uses: an era that drops the port's
@@ -241,6 +244,7 @@ export function matchSites(era = "1986", board = boardPayload()) {
           x,
           y,
           kind: "dock",
+          siteKind: "",
           owner,
           country_id: port ? port.country_id : null,
           // PB-320: the port this dock serves. A dock is a painted water cell, not a site the
@@ -280,6 +284,7 @@ export function matchSites(era = "1986", board = boardPayload()) {
     x: field.x,
     y: field.y,
     kind: field.kind,
+    siteKind: siteKindOf(field),
     region: field.region,
   }))];
 }
@@ -380,8 +385,35 @@ export function bundledBoard() {
 
 // Everything the page needs to draw the board. No image bytes, no stills, and no
 // path to the extract: those stay on this machine.
-export function boardPayload(env = process.env) {
-  return withEraCapitals(boardPayloadRaw(env));
+export function boardPayload(env = process.env, era = "1986") {
+  return withEraKinds(withEraCapitals(boardPayloadRaw(env)), era);
+}
+
+// PB-364: every site travels with the word the manual uses for it, resolved through the SAME era
+// join a match uses (applyEra) and the SAME subtype reader the purse reads (sitetype.siteKindOf).
+// The payload's `kind` is the asset list's word and disagrees with the subtype on 14 of 84 sites
+// at 1986, so a page that labelled by `kind` called Sevastopol (id 21, subtype 3) a city while its
+// capture paid a base and its purse counted nothing (PB-360); that is the confusion this closes.
+// The map is untouched: `cells`, `paint` and `counts` are computed before this and are returned
+// unchanged - only the site records gain a field.
+function withEraKinds(payload, era) {
+  if (!payload || !Array.isArray(payload.sites)) return payload;
+  const key = String(era === undefined || era === null || era === "" ? "1986" : era);
+  const rows = applyEra(payload.sites, key);
+  const byId = new Map();
+  for (const row of rows) {
+    if (row && row.id !== undefined && row.id !== null) byId.set(String(row.id), row);
+  }
+  const sites = payload.sites.map((place) => {
+    const row = byId.get(String(place.id));
+    // A site the year's table drops (subtype 0) has no kind THAT YEAR; it is not relabelled from
+    // the asset list, because that is the bug. A year with no table row at all falls back to the
+    // site's own record, which is what matchSites does for those years too.
+    return { ...place, siteKind: row ? siteKindOf(row) : (rows === payload.sites ? siteKindOf(place) : "") };
+  });
+  // NOT `era`: the page reads board.era as the lobby's selected year (render.capitalMarkers), so a
+  // label-era key there would relabel a no-era pre-room frame as 1986 (PB-125 AC3).
+  return { ...payload, siteKindEra: key, sites };
 }
 
 // PB-125: the pre-room preview needs the era's OWN capitals, not the archive's fixed pair. The era

@@ -30,10 +30,12 @@ function viewAt(scale) {
   };
 }
 
-const CITY = { id: 23, name: "Detroit", kind: "city", owner: "blue", x: 79, y: 44, type: 3 };
+// Detroit is subtype 4 in the era table (a paying city); the fixture carried 3, which PB-364 now
+// labels "base" - the record here is deliberately a city, so its subtype is 4.
+const CITY = { id: 23, name: "Detroit", kind: "city", owner: "blue", x: 79, y: 44, type: 4 };
 const GARRISON = { id: "blue:infantry:1", side: "blue", kind: "infantry", domain: "land", x: 79, y: 44, strength: 100 };
 const SEAM_GARRISON = { ...GARRISON, id: "blue:infantry:2", x: BOARD_W + 7, y: 44 };
-const NEIGHBOUR_SITE = { id: 24, name: "Chicago", kind: "city", owner: "blue", x: 80, y: 44, type: 3 };
+const NEIGHBOUR_SITE = { id: 24, name: "Chicago", kind: "city", owner: "blue", x: 80, y: 44, type: 4 };
 
 function clickAt(piece, cell, scale, selectedId) {
   const view = viewAt(scale);

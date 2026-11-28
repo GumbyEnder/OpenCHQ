@@ -65,6 +65,23 @@ export function payingBucket(type) {
   return "";
 }
 
+// What a site IS, in the manual's words, from the same subtype the purse reads (PB-364). The
+// manual names bases separately from cities (technical supplement map text, p.6) and says only
+// cities produce income (p.27); the asset list's `kind` disagrees with the subtype on 14 of 84
+// sites at 1986 (era.mjs), which is how "Sevastopol is a city" got told to players while its
+// capture paid a base's reward and its purse counted nothing (PB-360). The paying buckets come
+// from payingBucket above, so a site cannot read as paying in one place and not the other:
+//   4 -> "city", 1/2 -> "capital", 3 -> "base", 5 -> "oil", anything else -> "".
+// This labels a site; it never decides income. The economy still keys on payingBucket alone.
+export function siteKindOf(site) {
+  const type = siteTypeOf(site);
+  const bucket = payingBucket(type);
+  if (bucket) return bucket;
+  if (type === 3) return "base";
+  if (type === 5) return "oil";
+  return "";
+}
+
 // The PB-150 expression itself (FUN_2dfc_1246 @ 2dfc:1246):
 //     count(type 4) + max(0, count(type 1) + count(type 2) - 1)
 // i.e. every city pays and the side's extra capitals pay as cities, one of them free.

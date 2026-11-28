@@ -748,9 +748,35 @@ const SITE_KINDS = Object.freeze({
 // Cities, capitals and bases produce; an oil field and a dock take no readiness timer.
 const PRODUCING = new Set(["city", "capital", "base"]);
 
+// The manual's word for a site (PB-364). The server sends it on every site record (`siteKind`,
+// resolved in server/sitetype.mjs from the era table's subtype), and that field is what the page
+// reads: the asset list's `kind` disagrees with the subtype on 14 of 84 sites at 1986, so a type-3
+// base drawn as a `city` read "city" to the player while it paid nothing (Sevastopol, PB-360).
+//
+// The subtype fallback below is for fixtures that predate the field (and for a client older than
+// the host it talks to); it is the same mapping the server applies, and the node test pins both
+// paths so a fixture cannot smuggle the old word back in.
+const SITE_SUBTYPE_KINDS = Object.freeze({ 1: "capital", 2: "capital", 3: "base", 4: "city", 5: "oil field" });
+
 function siteKindLabel(site) {
+  const served = String((site && site.siteKind) || "").toLowerCase();
+  if (served === "oil") return "oil field";
+  if (SITE_KINDS[served]) return SITE_KINDS[served];
+  const type = Number(site && site.type);
+  if (Number.isInteger(type) && SITE_SUBTYPE_KINDS[type]) return SITE_SUBTYPE_KINDS[type];
   const kind = String((site && site.kind) || "").toLowerCase();
   return SITE_KINDS[kind] || "site";
+}
+
+// The production timer belongs to the site's SUBTYPE, the same reader the label uses: a type-3 base
+// carries one and a type-5 oil field does not, whatever the asset list called them.
+function siteProduces(site) {
+  const served = String((site && site.siteKind) || "").toLowerCase();
+  if (served) return PRODUCING.has(served);
+  const type = Number(site && site.type);
+  if (Number.isInteger(type)) return type === 1 || type === 2 || type === 3 || type === 4;
+  const kind = String((site && site.kind) || "").toLowerCase();
+  return PRODUCING.has(kind);
 }
 
 function siteOwnerLabel(site) {
@@ -787,8 +813,7 @@ export function siteInspectText(site, round) {
   if (!site) return "";
   const name = String(site.name || "A site");
   const head = name + " — " + siteKindLabel(site) + ", " + siteOwnerLabel(site) + ".";
-  const kind = String(site.kind || "").toLowerCase();
-  if (!PRODUCING.has(kind)) {
+  if (!siteProduces(site)) {
     return head + " No production timer.";
   }
   const now = Number.isFinite(Number(round)) ? Math.floor(Number(round)) : 0;

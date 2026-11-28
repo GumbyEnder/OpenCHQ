@@ -33,6 +33,19 @@ function fail(message) {
   throw new Error("node test pb163_inspect: " + message);
 }
 
+// PB-364: the word the MANUAL uses for a site's subtype (p.6 map text, p.27 income), written here
+// independently of the served `siteKind` so the fixture cannot follow the label it grades. The 1986
+// placement mask offers Reykjavik (id 1, subtype 3) as a producing site, drawn as a `city` in the
+// asset list; a siteKindOf that called a subtype-3 site a city has to red THIS arm as well as
+// pb364_site_kind (frodo 10755 s2 asks for both names under the mutant).
+function manualSiteWord(type) {
+  const n = Number(type);
+  if (n === 1 || n === 2) return "capital";
+  if (n === 3) return "base";
+  if (n === 4) return "city";
+  return "";
+}
+
 function eq(actual, expected, label) {
   if (actual !== expected) fail(label + ": expected " + JSON.stringify(expected) + ", got " + JSON.stringify(actual));
 }
@@ -162,8 +175,15 @@ export async function run(ctx) {
   if (!peaceRecord) fail("the peacetime purchase's frame has no record for " + peaceAt.site.name);
   eq(Number(peaceRecord.readyRound) || 0, 0,
     "peacetime production writes no timer, so the purchase's frame carries none (" + peaceAt.site.name + ")");
+  // PB-364: the sentence names the site by its SUBTYPE word, not the asset list's `kind` - the 1986
+  // mask offers Reykjavik (id 1) drawn as a `city` while its subtype is 3. The expected word comes
+  // from the manual's own mapping above, never from the served label.
+  const peaceWord = manualSiteWord(peaceRecord.type);
+  eq(peaceWord, "base", "precondition: the peacetime purchase sits on a subtype-3 base (" + peaceAt.site.name + ")");
+  eq(String(peaceRecord.siteKind || ""), peaceWord,
+    "the purchase's frame labels " + peaceAt.site.name + " by its subtype, not the asset list's word");
   eq(siteInspectText(peaceRecord, Number(peaceFrame.room.round)),
-    peaceAt.site.name + " — " + String(peaceRecord.kind) + ", blue. Ready.",
+    peaceAt.site.name + " — " + peaceWord + ", blue. Ready.",
     "at peace the inspect sentence reads ready, which is the rule rather than a missing field");
 
   // ---- 3b. war resumed: the purchase frame carries the timer ----------------------------------
@@ -209,8 +229,11 @@ export async function run(ctx) {
 
   // And the sentence the click path reads from exactly that record is the unready one, so the
   // inspect click after a buy tells the truth instead of "Ready".
+  const boughtWord = manualSiteWord(record.type);
+  eq(String(record.siteKind || ""), boughtWord,
+    "the purchase's frame labels " + boughtSite.name + " by its subtype");
   eq(siteInspectText(record, Number(frame.room.round)),
-    boughtSite.name + " — " + String(record.kind) + ", blue. Unready — ready at round " + expected.round +
+    boughtSite.name + " — " + boughtWord + ", blue. Unready — ready at round " + expected.round +
       " (" + expected.round + " rounds).",
     "the inspection sentence reads the timer out of the purchase's own frame");
 

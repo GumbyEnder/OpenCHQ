@@ -91,6 +91,10 @@ function siteStatics(era) {
         y: site.y,
         kind: site.kind,
         ...(site.type === undefined ? {} : { type: site.type }),
+        // PB-364: the static half carries the label too. A rebuilt room row that dropped it would
+        // send the page back to the asset list's word on the next load (the PB-120/PB-124 lesson:
+        // a field not in this map is a field a resumed room does not have).
+        ...(site.siteKind === undefined ? {} : { siteKind: site.siteKind }),
         ...(site.country_id === undefined ? {} : { country_id: site.country_id }),
         ...(site.port === undefined ? {} : { port: site.port }),
         ...(site.region === undefined ? {} : { region: site.region }),
