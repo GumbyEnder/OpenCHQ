@@ -1,9 +1,12 @@
 // T-009 AC10: the live combat hand-check.
 //
 // One fight, on the deployed build, driven through the real page and the real socket: a bought tank
-// is ordered into contact, and the enemy's strength delta is compared with the cell of the 0x18f0
-// pairing matrix that the shipped config says applies. Every number below comes out of
-// window.__chq.room(); the only local read is config/game.json, to name the expected cell.
+// is ordered into contact, and the enemy's strength delta is compared with the SHIPPED fight for
+// that pairing - web/server/combat.mjs damageFor(), which is the matrix cell after the defender's
+// terrain cover, flank/rear and entrenchment. (PB-358: it used to compare with the raw 0x18f0 cell,
+// so a city fight shipping 13 sat red against 20.) Every number below comes out of
+// window.__chq.room(); the local reads are config/game.json (to name the raw cell) and the board the
+// live host serves (to name the cover).
 //
 //   node tests/e2e/combat-handcheck.mjs --url=https://openchq-web-production.up.railway.app
 //   node tests/e2e/combat-handcheck.mjs --url=http://127.0.0.1:8094 --out=/tmp/hc
@@ -15,6 +18,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
 import { createWitness, landRangeFromConfig } from "./combat-handcheck-witness.mjs";
+// PB-358: the expected number is the SHIPPED fight, so the leg runs the server's own damageFor and
+// names the defender's terrain off the board the live host serves. Tests-only: neither module is
+// changed by this leg.
+import { boardPayload, resetBoardCache, TERRAIN } from "../../web/server/board.mjs";
+import { damageFor } from "../../web/server/combat.mjs";
+import { boardDigest, gradeFight, terrainAt } from "./combat-handcheck-cell.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -340,16 +349,81 @@ try {
   await page.click("#clockBtn").catch(() => {});
 
   if (!loss) throw new Error("no enemy strength loss observed in the window");
+
+  // PB-358: the number this leg compares against is the SHIPPED fight, not the raw matrix row.
+  // damageFor is the function resolve() applies, so the defender's terrain cover - and flank/rear,
+  // entrenchment and shore fire after it - arrive by construction instead of being re-derived here.
+  // It reads its own board, so the board is checked first: a cover cell named off a different
+  // terrain map is a different fight, and 10659 filed exactly that (raw 20 against a city's 13).
+  const served = await page.evaluate(async () => {
+    const res = await fetch("/api/board", { cache: "no-store" });
+    if (!res.ok) return { error: "HTTP " + res.status };
+    const json = await res.json();
+    return {
+      source: json.source || null, width: Number(json.width) || 320, height: Number(json.height) || 136,
+      cells: Array.isArray(json.cells) ? json.cells : null,
+    };
+  });
+  let board = boardPayload();
+  let alignment = {
+    servedSource: served.source || null, served: boardDigest(served.cells),
+    instrumentSource: board.source, instrument: boardDigest(board.cells), reread: false,
+  };
+  if (served.cells && alignment.served !== alignment.instrument) {
+    // A developer host pointed at the extract (OPENCHQ_DATA or local/data_root.txt) can name a
+    // different terrain map than the host that fought. The baked board is what a public host serves,
+    // so fall back to it once, re-digest, and let the arm below be the verdict.
+    process.env.OPENCHQ_NO_EXTRACT = "1";
+    resetBoardCache();
+    board = boardPayload();
+    alignment = { ...alignment, instrumentSource: board.source, instrument: boardDigest(board.cells), reread: true };
+  }
+  mark("instrument board is the board live serves", Boolean(served.cells) && alignment.served === alignment.instrument, {
+    ...alignment, error: served.error || null,
+    why: "the shipped cell is named off this board; a different terrain map would name a different fight",
+  });
+
   const expected = cellFor("tank", { kind: loss.enemy.kind, entrenched: loss.enemyEntrenched });
   mark("matrix cell named", expected !== null, {
     attacker: "tank (kind " + KIND_CODE.tank + ")",
     defender: loss.enemy.kind + (loss.enemyEntrenched ? " (entrenched, kind 3)" : ""),
     cell: expected, config: "config.combat.measured.value.damageMatrix",
+    role: "the raw 0x18f0 cell, carried for the report; it is not the fight once cover applies",
   });
-  const multiplier = expected && loss.delta !== expected ? loss.delta / expected : 1;
-  mark("fight matches the shipped cell", Boolean(expected) && Math.abs(loss.delta - expected) < 0.001,
-    { ...loss, expectedCell: expected, multiplier, beforeShot, afterShot,
-      note: multiplier !== 1 ? "the observed loss is not the base cell: a modifier or a second shooter was in play" : "no modifier applied" });
+
+  // The defender's cell is where it stood when the bar moved: the shipped fight reads cover from it.
+  const fightTerrain = terrainAt(board.cells, loss.enemy.at.x, loss.enemy.at.y);
+  mark("terrain named for the defender's cell", fightTerrain !== null, {
+    cell: loss.enemy.at, terrainId: fightTerrain,
+    terrain: fightTerrain === null ? null : (TERRAIN[fightTerrain] || "unknown"),
+    board: board.source,
+  });
+
+  // The pair the server fought, as the witness saw it. damageFor compares the attacker's facing with
+  // the defender's and only applies flank/rear while the defender is fighting a THIRD piece, so both
+  // facings and the defender's target link are handed over rather than assumed absent.
+  const attackerPiece = {
+    id: loss.attacker.id, side: loss.attacker.side || "blue", domain: loss.attacker.domain || "land",
+    kind: loss.attacker.kind, x: loss.attacker.at.x, y: loss.attacker.at.y,
+    strength: loss.attacker.strength, maxStrength: 100,
+    facing: loss.attacker.facing ?? null, fighting: loss.attacker.fighting ?? null,
+  };
+  const defenderPiece = {
+    id: loss.enemy.id, side: loss.enemySide || "red", domain: loss.enemyDomain || "land",
+    kind: loss.enemy.kind, x: loss.enemy.at.x, y: loss.enemy.at.y,
+    strength: loss.after, maxStrength: 100,
+    entrenched: loss.enemyEntrenched === true,
+    facing: loss.enemyFacing ?? null, fighting: loss.enemyFighting ?? null,
+  };
+  const fight = damageFor(attackerPiece, defenderPiece);
+  const graded = gradeFight({ fight, observed: loss.delta, rawCell: expected });
+  mark("fight matches the shipped cell", graded.ok, {
+    ...loss, rawCell: expected, shippedCell: graded.shipped, base: fight.base, covered: fight.covered,
+    modifiers: graded.modifiers, compared: graded.compared,
+    terrain: fightTerrain === null ? null : (TERRAIN[fightTerrain] || "unknown"),
+    board: { instrument: board.source, served: served.source },
+    beforeShot, afterShot, note: graded.note,
+  });
 
   writeFileSync(path.join(OUT, "combat-handcheck.json"), JSON.stringify(evidence, null, 2));
   const failed = evidence.filter((row) => !row.ok).length;

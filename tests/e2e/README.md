@@ -64,6 +64,25 @@ a Playwright install that is already on the box:
 Exit code is 0 when every check passed, 1 otherwise. The summary is printed at the end and is what
 a task report pastes.
 
+## combat-handcheck.mjs — and the frame tests that grade its fight (PB-358)
+
+    node tests/e2e/combat-handcheck.mjs --url=https://openchq-web-production.up.railway.app
+    node tests/e2e/combat-handcheck-cell.test.mjs      # no browser: the shipped fight, on the baked board
+    node tests/e2e/combat-handcheck-witness.test.mjs   # no browser: what counts as a witnessed strike
+
+The live leg buys a tank, waits for the bot's column, and compares the strength the defender lost
+with the **shipped fight** — `web/server/combat.mjs damageFor()`, the same function `resolve()`
+applies, so cover (the defender's terrain), flank/rear and entrenchment are already in the number.
+It is not the raw 0x18f0 matrix cell: a city fight is 20 raw and 13 shipped, a mountain 20 and 15.
+The raw cell still rides in the evidence as `rawCell`, labelled as the matrix row.
+
+Before grading, the leg fetches `/api/board` and digests the cells: the instrument's own board must
+be the board the live host served (it falls back once to the baked board), because a cover cell named
+off a different terrain map is a different fight. `combat-handcheck-cell.mjs` holds `gradeFight`,
+`terrainAt` and `boardDigest`; its frame test pins city 13, mountain 15, plain 20 (no cover), a rear
+hit at 26, and refuses the raw cell in every covered case. The mutants named in PB-358 are a one-line
+change in that helper (`shipped` -> `rawCell`, or -> `fight.covered`).
+
 ## speed-handcheck.mjs — the user-visible half of T-004
 
     node tests/e2e/speed-handcheck.mjs --url=https://openchq-web-production.up.railway.app

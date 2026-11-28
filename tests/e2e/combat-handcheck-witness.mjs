@@ -108,6 +108,11 @@ export function createWitness({ landRange, historyLimit = 40 } = {}) {
           attacker: {
             id: witnessTank.id, kind: witnessTank.kind, strength: witnessTank.strength,
             facing: witnessTank.facing, fighting: witnessTank.fighting, present: live,
+            // PB-358: the witness now carries the geometry the shipped fight reads - the attacker's
+            // cell and class, and the defender's own facing/target link - so the leg can hand
+            // damageFor the same pair the server fought instead of re-deriving the cell by hand.
+            at: { x: witnessTank.x, y: witnessTank.y },
+            side: witnessTank.side ?? null, domain: witnessTank.domain ?? null,
             lastSeen: live ? null : { x: lastTank.x, y: lastTank.y, round: lastTank.round },
           },
           witness: linked
@@ -116,6 +121,13 @@ export function createWitness({ landRange, historyLimit = 40 } = {}) {
             : (live ? "the tank is inside land range"
               : "the defender is inside land range of the tank's last-seen cell"),
           enemyEntrenched: p.entrenched === true,
+          // PB-358: the defender's own facts, so the shipped fight can be recomputed rather than
+          // guessed: its class (land/sea decides flank and shore rules) and the facing/target link
+          // damageFor reads.
+          enemySide: p.side ?? null,
+          enemyDomain: p.domain ?? null,
+          enemyFacing: p.facing ?? null,
+          enemyFighting: p.fighting ?? null,
           samples: (history.get(p.id) || []).slice(-4),
         };
         break;
