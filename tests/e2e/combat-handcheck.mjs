@@ -60,6 +60,18 @@ if (!Number.isInteger(GONE_FRAMES) || GONE_FRAMES < 0) {
 }
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// PB-361: how the leg stages its contact. "wait" is the old behaviour - hope the bot's column
+// walks within 6 cells of our capital (RUN B: it never does; the 1942 bot masses near its own
+// capital). "isolated" stages the contact itself: it picks the (attacker, defender) PAIR with the
+// shortest walk where the defender has at most one other enemy within 3 cells and no second blue
+// shooter in reach, walks the attacker onto a cell inside land range, and holds. RUN A charged the
+// mass and died 3 cells short with no target link; this stages a 1v1 that survives to be graded.
+const STAGE = String(argOf("stage", "isolated") || "isolated").toLowerCase();
+if (STAGE !== "isolated" && STAGE !== "wait") {
+  console.error("--stage must be isolated or wait, got " + JSON.stringify(STAGE));
+  process.exit(2);
+}
+
 const config = JSON.parse(readFileSync(path.join(root, "config", "game.json"), "utf8"));
 const matrix = config.combat.measured.value.damageMatrix;
 // PB-353 re-cut: land range is config.combat.landEngageCells.value and nothing else. A missing key
@@ -259,11 +271,16 @@ try {
     x: (Number(capital.x) - dx * 10 + 320) % 320,
     y: Math.max(0, Math.min(135, Number(capital.y) - dy * 10)),
   };
-  const parked = opening && away ? await orderTo(opening.id, away) : null;
-  mark("opening infantry sent away", Boolean(parked), {
-    piece: opening && opening.id, at: opening && { x: opening.x, y: opening.y }, ordered: parked,
-    why: "behind the capital and off the bot's line of march, so only the tank is in range when it arrives",
-  });
+  // Only the "wait" staging needs the corridor cleared: it parks the opening infantry so the bot's
+  // column meets the bought tank alone. "isolated" stages the attacker nearest an isolated enemy,
+  // and that piece may BE the opening infantry - moving it away first would spend the walk twice.
+  const parked = STAGE === "wait" && opening && away ? await orderTo(opening.id, away) : null;
+  if (STAGE === "wait") {
+    mark("opening infantry sent away", Boolean(parked), {
+      piece: opening && opening.id, at: opening && { x: opening.x, y: opening.y }, ordered: parked,
+      why: "behind the capital and off the bot's line of march, so only the tank is in range when it arrives",
+    });
+  }
 
   // --advance=1 sends the tank AT the enemy capital instead of standing on our own: the bot's
   // column meets it in the open, so the contact is an order rather than a wait (gate 3557 item 2).
@@ -279,26 +296,146 @@ try {
 
   // Wait for the bot's land piece to come into sight, then pause on the sighting so the "before"
   // bar is the one the first exchange starts from rather than one an exchange already reduced.
+  //
+  // PB-361: "isolated" does not wait for the column to find us. It picks the pair with the
+  // shortest walk (isolated defender, single blue shooter) and holds the attacker on a cell inside
+  // land range, re-ordering only when the destination changes. The engine's reach is a SQUARED
+  // threshold (5 for a 2-cell land range), so the cell is chosen by d^2 <= landRange^2 + 1 and not
+  // by Chebyshev - a (2,2) offset is 8 and would park the attacker out of range with no target
+  // link, which is exactly the frame RUN A graded as "attacker disappeared".
+  const sq = (a, b) => {
+    const raw = Math.abs(Number(a.x) - Number(b.x));
+    const dx = Math.min(raw, 320 - raw);
+    const dy = Math.abs(Number(a.y) - Number(b.y));
+    return dx * dx + dy * dy;
+  };
+  const reach2 = LAND_RANGE * LAND_RANGE + 1;
+  const ATTACKER_KINDS = new Set(["tank", "infantry"]);
+  let attackerId = tankId;
+  const cellsInReach = (cell) => {
+    const out = [];
+    for (let dx = -LAND_RANGE; dx <= LAND_RANGE; dx++) {
+      for (let dy = -LAND_RANGE; dy <= LAND_RANGE; dy++) {
+        const c = { x: ((Number(cell.x) + dx) % 320 + 320) % 320, y: Math.max(0, Math.min(135, Number(cell.y) + dy)) };
+        if (sq(c, cell) <= reach2) out.push(c);
+      }
+    }
+    return out;
+  };
+
   let enemy = null;
   const deadline = Date.now() + WAIT_MS;
   let lastRound = -1;
+  let staged = null;
+  let stagedRound = -99;
+  let chosenPair = null;
+  let chosenRound = -999;
+  let absent = 0;
+  let lastMe = null;
+  let progressCell = null;
+  let progressRound = 0;
   while (Date.now() < deadline) {
     const cur = await room();
     if (!cur) break;
-    const me = (cur.pieces || []).find((p) => p.id === tankId);
-    if (me) tankId = me.id;
-    const foes = (cur.pieces || []).filter((p) => p.side !== cur.you && p.domain === "land");
-    if (foes.length) {
-      foes.sort((a, b) => dist(a, me || cur.capitals[cur.you]) - dist(b, me || cur.capitals[cur.you]));
+    const pieces = cur.pieces || [];
+    const attackers = pieces.filter((p) => p.side === cur.you && p.domain === "land" && ATTACKER_KINDS.has(String(p.kind)));
+    const me = attackers.find((p) => String(p.id) === String(attackerId)) || null;
+    const foes = pieces.filter((p) => p.side !== cur.you && p.domain === "land");
+    if (me) {
+      absent = 0;
+      lastMe = { x: me.x, y: me.y, s: me.strength, round: Number(cur.round) };
+      if (!progressCell || progressCell.x !== me.x || progressCell.y !== me.y) {
+        progressCell = { x: me.x, y: me.y };
+        progressRound = Number(cur.round);
+      }
+    } else {
+      absent += 1;
+      if (absent >= 2) {
+        throw new Error("the staged attacker was destroyed before it reached the contact"
+          + " (round " + cur.round + ", last seen " + JSON.stringify(lastMe) + ")");
+      }
+    }
+    if (STAGE === "isolated" && me && foes.length) {
+      const pairValid = chosenPair
+        && String(chosenPair.attacker) === String(me.id)
+        && foes.some((f) => String(f.id) === String(chosenPair.defender));
+      if (!pairValid || (Number(cur.round) - chosenRound > 30 && sq(me, chosenPair.defenderAt) > reach2)) {
+        // The pair is chosen by the SHORTEST WALK. Ranking the defender alone sent an attacker 71
+        // cells into the bot's mass, where it was destroyed two cells short (measured r37-38 and
+        // again on the live leg's RUN A). An attacker already near an isolated enemy is a short
+        // walk and a fight that survives long enough to be graded.
+        const pairs = [];
+        for (const a of attackers) {
+          for (const f of foes) {
+            const crowd = foes.filter((g) => String(g.id) !== String(f.id) && dist(g, f) <= 3).length;
+            if (crowd > 1) continue;
+            // a second blue shooter inside reach of the defender makes the drop a compound sum
+            const second = attackers.some((b) => String(b.id) !== String(a.id) && sq(b, f) <= reach2);
+            if (second) continue;
+            pairs.push({ attacker: a.id, defender: f.id, defenderAt: { x: f.x, y: f.y }, crowd, walk: sq(a, f) });
+          }
+        }
+        pairs.sort((x, y) => x.walk - y.walk || x.crowd - y.crowd);
+        if (!pairs.length) {
+          for (const a of attackers) for (const f of foes) {
+            pairs.push({ attacker: a.id, defender: f.id, defenderAt: { x: f.x, y: f.y }, crowd: null, walk: sq(a, f) });
+          }
+          pairs.sort((x, y) => x.walk - y.walk);
+        }
+        const next = pairs[0];
+        if (!next) break;
+        chosenPair = next;
+        chosenRound = Number(cur.round);
+        if (String(next.attacker) !== String(attackerId)) {
+          attackerId = next.attacker;
+          staged = null;
+          mark("staged attacker chosen", true, {
+            piece: attackerId, defender: next.defender, walkCells2: next.walk, crowd: next.crowd,
+            why: "the blue land piece with the shortest walk to an isolated enemy",
+          });
+          continue;
+        }
+      }
+      const target = foes.find((f) => String(f.id) === String(chosenPair.defender));
+      if (!target) continue;
+      if (sq(target, me) <= reach2) {
+        enemy = target;
+        tankId = me.id;
+        mark("attacker staged inside land range", true, {
+          piece: me.id, at: { x: me.x, y: me.y }, target: target.id, targetAt: { x: target.x, y: target.y },
+          crowd: chosenPair.crowd, distance2: sq(target, me), landRangeCells: LAND_RANGE, reach2,
+          why: "one shooter and one isolated defender inside reach - the exchange this round is gradeable",
+        });
+        break;
+      }
+      const near = cellsInReach(target).sort((a, b) => sq(a, me) - sq(b, me) || dist(a, me) - dist(b, me))[0];
+      // ONE order per destination: re-issuing the same order every 6 rounds kept an attacker
+      // between x=106 and x=112 for 120 rounds (measured), while a single order walked 79 -> 148
+      // in 36. A destination change or a real stall re-orders; the clock does the rest.
+      const stalled = Number(cur.round) - progressRound >= 10;
+      if (near && (!staged || staged.x !== near.x || staged.y !== near.y || stalled)) {
+        const ordered = await orderTo(me.id, near);
+        stagedRound = Number(cur.round);
+        staged = { ...near, target: target.id, crowd: chosenPair.crowd };
+        mark("attacker ordered inside land range of the isolated defender", Boolean(ordered), {
+          piece: me.id, to: near, target: target.id, crowd: chosenPair.crowd,
+          targetAt: { x: target.x, y: target.y }, distance2: sq(near, target), landRangeCells: LAND_RANGE,
+        });
+      }
+    } else if (foes.length) {
+      const here = me || cur.capitals[cur.you];
+      foes.sort((a, b) => dist(a, here) - dist(b, here));
       if (me && dist(foes[0], me) <= 6) { enemy = foes[0]; break; }
     }
     if (Number(cur.round) >= lastRound + 10) {
       lastRound = Number(cur.round);
-      console.log("round " + cur.round + " tank " + JSON.stringify(me && { x: me.x, y: me.y, s: me.strength }) + " foes " + foes.length);
+      console.log("round " + cur.round + " attacker " + JSON.stringify(me && { x: me.x, y: me.y, s: me.strength })
+        + " foes " + foes.length + (staged ? " staged " + JSON.stringify(staged) : ""));
     }
-    await sleep(300);
+    await sleep(STAGE === "isolated" ? 150 : 300);
   }
   if (!enemy) throw new Error("no enemy land piece came into sight around the capital");
+
   await clockIs("held"); // pause on the sighting
   await sleep(250);
   const sighted = (await room()).pieces.find((p) => p.id === enemy.id) || enemy;
@@ -310,7 +447,10 @@ try {
 
   // A sighting at 6 cells is out of land range (2). Close the last few cells with an order rather
   // than waiting for the bot to choose us: walk onto its cell and the walker stops one short.
-  if (advance) {
+  // PB-361: charging the sighted piece is the "wait" staging's step. In "isolated" mode the tank is
+  // already standing on a cell inside reach and must hold there; walking onto the defender would
+  // trade the reachable cell for a moving one and lose the exchange.
+  if (advance && STAGE === "wait") {
     const closed = await orderTo(tankId, { x: enemy.x, y: enemy.y });
     mark("tank ordered onto the sighted piece", Boolean(closed), { piece: tankId, to: { x: enemy.x, y: enemy.y }, target: enemy.id });
     await sleep(250);
@@ -407,10 +547,13 @@ try {
     why: "the shipped cell is named off this board; a different terrain map would name a different fight",
   });
 
-  const expected = cellFor("tank", { kind: loss.enemy.kind, entrenched: loss.enemyEntrenched });
+  // PB-361: the attacker is whichever blue land piece was staged, so the raw cell is named off ITS
+  // kind. Hard-coding "tank" here would have printed cell 20 for an infantry attack that ships 10.
+  const attackerKind = String(loss.attacker.kind || "tank");
+  const expected = cellFor(attackerKind, { kind: loss.enemy.kind, entrenched: loss.enemyEntrenched });
   mark("matrix cell named", expected !== null, {
-    attacker: "tank (kind " + KIND_CODE.tank + ")",
-    defender: loss.enemy.kind + (loss.enemyEntrenched ? " (entrenched, kind 3)" : ""),
+    attacker: attackerKind + " (kind " + (KIND_CODE[attackerKind] ?? "?") + ")",
+    defender: loss.enemy.kind + (loss.enemyEntrenched ? " (entrenched, kind " + KIND_CODE["entrenched infantry"] + ")" : ""),
     cell: expected, config: "config.combat.measured.value.damageMatrix",
     role: "the raw 0x18f0 cell, carried for the report; it is not the fight once cover applies",
   });
