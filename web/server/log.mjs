@@ -83,7 +83,13 @@ function legible(match, side, event) {
 function largeNation(event) {
   const cut = announceFromCities();
   if (cut === null) return false;
-  const cities = Number(event && event.cities);
+  // PB-374 (PM 10873 §6): `cities` is now what moved in this gift; the nation's SIZE rides beside
+  // it as `nationCities`. An older event (or a pin constructing one) carries only `cities`, which
+  // then still means the size the cut was written against.
+  const raw = event && event.nationCities !== undefined && event.nationCities !== null
+    ? event.nationCities
+    : event && event.cities;
+  const cities = Number(raw);
   return Number.isFinite(cities) && cities >= cut;
 }
 

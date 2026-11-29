@@ -54,7 +54,7 @@ export function nationName(nation) {
   const named = nation ? countryName(nation.country) : null;
   return named || "that nation";
 }
-export function aidNote(name, nation, turned, gifts, needed, cancelled, sway = false) {
+export function aidNote(name, nation, turned, gifts, needed, cancelled, sway = false, payerHeld = 0) {
   const label = nationName(nation);
   // PB-228 §3: a gift that cancelled one the other side had banked says so, because the player's
   // own count is not the whole story that round.
@@ -62,7 +62,12 @@ export function aidNote(name, nation, turned, gifts, needed, cancelled, sway = f
   // PB-374 (f): a gift into a nation whose neutrality the other side broke costs little, and the
   // sentence says why the count is small - otherwise "1 of 1 gifts" reads like a one-city nation.
   const broke = sway ? ` ${label}'s neutrality was broken, so little aid is needed.` : "";
-  if (turned === "neutral") return `Foreign aid to ${name}: ${label} has gone neutral.${tail}${broke}`;
+  // PM 10873 §6: the payer may hold a city in the nation (PB-374's (f) shape), so the neutral
+  // sentence must not claim the whole nation went neutral when only the remainder moved.
+  if (turned === "neutral") {
+    const what = Number(payerHeld) > 0 ? `${label}'s remaining cities are neutral now` : `${label} has gone neutral`;
+    return `Foreign aid to ${name}: ${what}.${tail}${broke}`;
+  }
   if (turned === "allied") return `Foreign aid to ${name}: ${label} has come over to your side.${tail}${broke}`;
   return `Foreign aid to ${name}: ${label} is ${gifts} of ${needed} gifts from turning; this gift is banked.${tail}${broke}`;
 }
@@ -280,9 +285,15 @@ export function kitBriefing(match, side) {
 
 // PB-227: the countries the opponent's own capitals stand in. The 1986 file gives a side more than
 // one capital row - Washington (country 0), London (3) and Tokyo (14) for blue, Moscow (1) for red -
-// so "home country" is read as the SET of countries the opponent's held capitals sit in; a year with
+// so "home country" is read as the SET of countries the opponent's capitals sit in; a year with
 // one capital per side reduces to the manual's single sentence. A capital held by nobody (the
 // original's neutral capital) contributes nothing, because it is nobody's home.
+//
+// PB-374 H1: the holder is the capitalSet row's OWNER - the declaration the set was built with at
+// launch (matchSites hands openMatch the era table's opening owners) - never the live site's
+// `owner`. Reading the board would erase the enemy's home ground the moment a player captured its
+// capital, and the manual's "can never be the target" (p.30) would evaporate with it. The country
+// is geography and still comes from the site record.
 function homeCountries(match, side) {
   const set = match && match.capitalSet;
   const sites = (match && Array.isArray(match.sites)) ? match.sites : [];
@@ -290,10 +301,10 @@ function homeCountries(match, side) {
   const out = new Set();
   for (const row of set.list) {
     if (!row) continue;
+    const declared = row.owner === "blue" || row.owner === "red" ? row.owner : null;
+    if (declared !== side) continue;
     const site = sites.find((place) => place && Number(place.id) === Number(row.siteId));
     if (!site) continue;
-    const holder = site.owner === "blue" || site.owner === "red" ? site.owner : null;
-    if (holder !== side) continue;
     const country = site.country_id;
     if (country === undefined || country === null) continue;
     out.add(Number(country));
@@ -333,8 +344,32 @@ export function nationOf(match, city) {
   return { key: String(country), country, cities: cities.length ? cities : [city] };
 }
 
-export function giftsNeeded(nation) {
-  return Math.max(1, nation.cities.length) * giftsPerCity();
+// PB-374 H1/H3: the cities of a nation a payer can actually sway. ONE list, THREE consumers -
+// giftsNeeded, nationStanding and stepNation all read this and nothing else - so the count that
+// prices a campaign, the standing that decides its step and the cities the step moves can never
+// disagree. The exclusion is the OPPONENT's declared home ground (capitalSet rows, PB-374 H1), not
+// the board's current owners, and it is per country: a nation is either reachable in all its cities
+// or in none of them.
+export function targetableCities(match, nation, side) {
+  if (!nation || !Array.isArray(nation.cities)) return [];
+  const rival = side === "blue" ? "red" : "blue";
+  const home = homeCountries(match, rival);
+  if (!home) return nation.cities.slice();
+  return nation.cities.filter((site) => {
+    const country = site && site.country_id;
+    if (country === undefined || country === null) return true;
+    return !home.has(Number(country));
+  });
+}
+
+export function giftsNeeded(match, nation, side) {
+  const list = targetableCities(match, nation, side);
+  // PB-374 H3: the count scales on the TARGETABLE list, not the raw nation - a city in the
+  // opponent's declared home country can never be swayed, so it never prices the step. Counting
+  // cities the payer already holds is part of the (a) stand-in and stays UNVERIFIED (Q52,
+  // PM 10873 §4); the count never falls to zero, and a nation with nothing but home ground is
+  // refused as a target anyway (p.30's "can never be the target").
+  return Math.max(1, list.length) * giftsPerCity();
 }
 
 // PB-374 (f), Manual p.31 (chq-manual-layout.txt L1227-1230, "Violating Neutrality"): "If the
@@ -384,7 +419,7 @@ export function nationSway(match, nation, side) {
 // One place the aid tool asks for its threshold. The discount is not a second price list: it is
 // the same `giftsNeeded` with the nation's size taken out of it, so a pin can read both numbers.
 export function aidGiftsNeeded(match, nation, side) {
-  return nationSway(match, nation, side) ? swayGifts() : giftsNeeded(nation);
+  return nationSway(match, nation, side) ? swayGifts() : giftsNeeded(match, nation, side);
 }
 
 // The record outlives the foothold until the nation has come over: once anybody's allied step
@@ -398,14 +433,22 @@ export function clearNationSway(match, nation) {
   return true;
 }
 
-// A nation's standing as the payer sees it. A split nation reads hostile: the first step is to
-// unseat the other side's hold on it.
-export function nationStanding(nation, side) {
-  const mine = nation.cities.filter((site) => site.owner === side).length;
-  if (mine === nation.cities.length) return "allied";
-  const unheld = nation.cities.filter((site) => site.owner !== "blue" && site.owner !== "red").length;
-  if (unheld === nation.cities.length) return "neutral";
-  return "hostile";
+// A nation's standing as the payer sees it, read on the SAME targetable list the price and the step
+// use, and computed over "the remainder of that nation" (manual p.31 L1228): the reachable cities
+// that are NOT held by the opponent. PM 10873 §3: that is what makes (f) reachable at all - the
+// city the enemy took to break the neutrality is not part of the remainder, so it can no longer
+// freeze the nation at hostile (the old "every city unheld" test did exactly that, forever).
+// PB-374 (i): an empty targetable set - or a targetable set the enemy holds entirely - is not
+// allied by vacuity; it reads hostile, and aidTarget refuses every city in the opponent's home
+// ground anyway (p.30's "can never be the target").
+export function nationStanding(match, nation, side) {
+  const list = targetableCities(match, nation, side);
+  const rival = side === "blue" ? "red" : "blue";
+  const remainder = list.filter((site) => site.owner !== rival);
+  if (remainder.length === 0) return "hostile";
+  const mine = remainder.filter((site) => site.owner === side).length;
+  if (mine === remainder.length) return "allied";
+  return "neutral";
 }
 
 // The gift ledger: one count per (side, nation). It lives on the match so a reload keeps the
@@ -416,17 +459,29 @@ function aidLedger(match, side) {
   return match.aid[side];
 }
 
-// The step itself. hostile -> neutral unseats the other side and leaves the payer's own cities
-// alone; neutral -> allied brings the WHOLE nation over at once, which is what "the whole nation
-// switches" means and why one gift after the threshold moves more than one city.
-function stepNation(nation, side, standing) {
-  for (const site of nation.cities) {
+// The step itself, on the SAME targetable list giftsNeeded prices and nationStanding reads.
+// A hostile step unseats the opponent from every reachable city. A neutral -> allied step moves
+// "the remainder of that nation" (manual p.31 L1228) and nothing else: the reachable cities the
+// opponent does NOT hold. In the broken-neutral case that leaves the city the enemy captured in
+// the enemy's hands (PORT DECISION, PM 10873 §5) - the remainder comes over, the foothold has to be
+// retaken by force. Returns how many cities actually changed hands, so the event can report the
+// movement instead of the nation's size (PM 10873 §6).
+export function stepNation(match, nation, side, standing) {
+  const list = targetableCities(match, nation, side);
+  const rival = side === "blue" ? "red" : "blue";
+  let moved = 0;
+  for (const site of list) {
     if (standing === "hostile") {
-      if (site.owner !== side) site.owner = null;
-    } else {
+      if (site.owner === rival) {
+        site.owner = null;
+        moved += 1;
+      }
+    } else if (site.owner !== rival && site.owner !== side) {
       site.owner = side;
+      moved += 1;
     }
   }
+  return moved;
 }
 
 // PB-226: which city an aid is aimed at, or the sentence that says why it was refused.
@@ -560,13 +615,17 @@ export function useTool(match, side, tool, target) {
     const from = city.owner;
     // PB-228: the gift buys a step for the nation the picked city stands in, not a flip of that one
     // city. `giftsNeeded` scales with the nation's city count, so a nation with more cities takes
-    // more gifts; the threshold moves the WHOLE nation, and it moves one step per threshold.
+    // more gifts; one gift buys one step, and a step moves the nation's REMAINDER - the cities
+    // still within aid's reach - never the opponent's home ground (PB-374 H1) and, in the broken-
+    // neutral case, never the city the enemy took (p.31's "remainder", PM 10873 §5).
     const nation = nationOf(match, city);
     // PB-374 (f): a nation whose neutrality the OTHER side broke (manual p.31) is priced off
-    // `loyalty.swayGifts` instead of its city count; the capturer pays the ordinary price.
+    // `loyalty.swayGifts` instead of its reachable city count; the capturer pays the ordinary price.
+    // PB-374 H1/H3: the ordinary price counts targetableCities - the nation minus the opponent's
+    // declared home ground - never the raw city list.
     const sway = nationSway(match, nation, side);
-    const needed = sway ? swayGifts() : giftsNeeded(nation);
-    const standing = nationStanding(nation, side);
+    const needed = sway ? swayGifts() : giftsNeeded(match, nation, side);
+    const standing = nationStanding(match, nation, side);
     const ledger = aidLedger(match, side);
     // PB-228 §3: a gift from the other side to the same nation cancels ONE of the payer's banked
     // gifts BEFORE this gift builds its own. The manual states the negation (p.30) and never says
@@ -578,9 +637,10 @@ export function useTool(match, side, tool, target) {
     if (cancelled) rivalLedger[nation.key] = rivalBanked - cancelled;
     const spent = (Number(ledger[nation.key]) || 0) + 1;
     let turned = null;
+    let movedCities = 0;
     if (spent >= needed) {
       turned = standing === "hostile" ? "neutral" : "allied";
-      stepNation(nation, side, standing);
+      movedCities = stepNation(match, nation, side, standing);
       ledger[nation.key] = 0;
       // PB-374 (f): an allied step ends the broken-neutral window whoever took it - the nation is
       // no longer a neutral country with a foothold in it, so the discount must not linger.
@@ -588,15 +648,21 @@ export function useTool(match, side, tool, target) {
     } else {
       ledger[nation.key] = spent;
     }
+    // PM 10873 §6: the payer holds a city in this nation (the (f) shape's other half), so the
+    // sentence must not claim the whole nation "has gone neutral" when only the remainder moved.
+    const payerHeld = nation.cities.filter((site) => site.owner === side).length;
     events.push({
       type: "aid", side, site: city.id, name: city.name, x: city.x, y: city.y, from, round,
       cost: paid.price, country: nation.country, stance: standing, turned,
-      gifts: Number(ledger[nation.key]) || 0, spent, needed, cities: nation.cities.length,
+      gifts: Number(ledger[nation.key]) || 0, spent, needed,
+      // `cities` is what actually MOVED in this gift (PM 10873 §6); `nationCities` is the nation's
+      // size, which is what the announce cut reads (PB-236), so the two questions stay separate.
+      cities: movedCities, nationCities: nation.cities.length,
       cancelled, cancelledSide: cancelled ? rival : null, rivalBanked,
       // PB-374 (f): the event carries whether this gift was priced by a broken neutrality and who
       // broke it, so the log and a leg can read the rule instead of inferring it from `needed`.
       sway: Boolean(sway), swayBy: sway ? sway.by : null,
-      note: aidNote(city.name, nation, turned, spent, needed, cancelled, Boolean(sway)),
+      note: aidNote(city.name, nation, turned, spent, needed, cancelled, Boolean(sway), payerHeld),
     });
     return { ok: true, events };
   }

@@ -34,8 +34,8 @@ import path from "node:path";
 import { openMatch } from "../../server/match.mjs";
 import { configPath, resetRules, rules } from "../../server/rules.mjs";
 import {
-  AID_HOME_COUNTRY, aidGiftsNeeded, counterAid, giftsNeeded, giftsPerCity, nationOf, nationSway,
-  swayGifts, useTool,
+  AID_HOME_COUNTRY, AID_OWN_CITY, aidGiftsNeeded, counterAid, giftsNeeded, giftsPerCity, nationOf, nationStanding, nationSway,
+  stepNation, swayGifts, targetableCities, useTool,
 } from "../../server/late.mjs";
 import { logLines } from "../../server/log.mjs";
 import { occupy } from "../../server/economy.mjs";
@@ -141,9 +141,9 @@ export async function run() {
     const match = fresh();
     const ussr = nationOfId(match, 14);
     eq("(a) USSR's city count", ussr.cities.length, 3);
-    eq("(a) gifts needed for a three-city nation", giftsNeeded(ussr), 3 * giftsPerCity());
+    eq("(a) gifts needed for a three-city nation", giftsNeeded(match, ussr, "blue"), 3 * giftsPerCity());
     const one = nationOfId(match, 20);
-    eq("(a) gifts needed for a one-city nation", giftsNeeded(one), 1 * giftsPerCity());
+    eq("(a) gifts needed for a one-city nation", giftsNeeded(match, one, "blue"), 1 * giftsPerCity());
     const first = aidOf(useTool(match, "blue", "aid", { x: 190, y: 30 }));
     must(Boolean(first), "(a) the first gift to a three-city nation produced no aid event");
     eq("(a) the first gift's threshold", first.needed, 3 * giftsPerCity());
@@ -235,6 +235,80 @@ export async function run() {
     eq("(e) the allied step brings the whole nation at once", owners(match, [12, 14, 16]), "12:blue,14:blue,16:blue");
   }
 
+  // ---- (g) PB-374 H1/H2/H3: ONE list, THREE consumers ---------------------------------------
+  // The gate's shape: targetableCities feeds the price, the standing and the step. The three holes
+  // frodo measured on f418b69 are arms here, not prose:
+  //   H1 the home set is the DECLARATION (capitalSet rows), so taking the enemy's capital does not
+  //      open its home country to aid;
+  //   H2 a nation the payer half-holds reads neutral (no enemy in it), so the allied step is
+  //      reachable - the old "every city unheld" test made it hostile forever;
+  //   H3 the ordinary price counts the reachable list, not the raw nation.
+  {
+    // H1: blue takes red's declared capital. The country is still red's home.
+    const taken = fresh();
+    taken.pieces = [groundPiece("blue:inf:moscow", "blue", 183, 25)];
+    const captures = occupy(taken);
+    must(captures.some((row) => row.type === "capture" && row.site === 90),
+      "(g) H1: the blue piece did not capture Moscow");
+    eq("(g) H1: the board now holds red's capital", ownerOf(taken, 90), "blue");
+    const cash0 = taken.sides.blue.cash;
+    const refused = useTool(taken, "blue", "aid", { x: 176, y: 44 }); // Leningrad, same country
+    eq("(g) H1: the home country is still closed after its capital changed hands",
+      refused.error, AID_HOME_COUNTRY);
+    eq("(g) H1: the refused gift charged nothing", taken.sides.blue.cash, cash0);
+    const redHome = nationOfId(taken, 90);
+    eq("(g) H1: the declared home country has no targetable city for the enemy",
+      targetableCities(taken, redHome, "blue").length, 0);
+
+    // H2: the standing is computed over the remainder - targetable cities NOT held by the enemy -
+    // so (f) can reach allied, and a payer's own foothold no longer freezes the nation at hostile.
+    const payerFoot = fresh();
+    // A city the payer already holds, set directly: this arm is about the STANDING over a
+    // half-held nation, not about the capture path (a capture would add a sway record and mix
+    // the (f) price into the arm).
+    payerFoot.sites.find((site) => site.id === 30).owner = "blue";
+    eq("(g) H2: blue holds Beijing", ownerOf(payerFoot, 30), "blue");
+    const china = nationOfId(payerFoot, 32);
+    eq("(g) H2: a nation the payer half-holds, with no enemy in it, reads neutral",
+      nationStanding(payerFoot, china, "blue"), "neutral");
+    const g1 = aidOf(useTool(payerFoot, "blue", "aid", { x: 224, y: 58 }));
+    must(Boolean(g1), "(g) H2: the first gift was refused: " + JSON.stringify(g1));
+    eq("(g) H2: the event's threshold is giftsNeeded on the same list", g1.needed, giftsNeeded(payerFoot, china, "blue"));
+    eq("(g) H2: the first gift banks", g1.turned, null);
+    eq("(g) H2: the event's cities count is what moved", g1.cities, 0);
+    const g2 = aidOf(useTool(payerFoot, "blue", "aid", { x: 224, y: 58 }));
+    eq("(g) H2: the second gift allies the remainder", g2.turned, "allied");
+    eq("(g) H2: the remainder comes over", owners(payerFoot, [30, 32]), "30:blue,32:blue");
+    eq("(g) H2: the allied step ends the standing at allied", nationStanding(payerFoot, china, "blue"), "allied");
+
+    // H2/(f): the enemy holds the foothold and the payer holds none. Standing already reads neutral
+    // (the enemy's city is outside the remainder), so the sway price buys the allied step directly.
+    const foeFoot = fresh();
+    foeFoot.pieces = [groundPiece("red:inf:beijing", "red", 220, 50)];
+    occupy(foeFoot);
+    const chinaFoe = nationOfId(foeFoot, 32);
+    eq("(g) H2: the enemy's captured foothold is outside the remainder, so the payer is not hostile",
+      nationStanding(foeFoot, chinaFoe, "blue"), "neutral");
+    eq("(g) H2: the targetable price still counts the whole reachable nation",
+      giftsNeeded(foeFoot, chinaFoe, "blue"), 2 * giftsPerCity());
+
+    // H3: the count scales on the targetable list.
+    const allHomeEarly = fresh();
+    allHomeEarly.capitalSet.list.push({ siteId: 30, name: "Beijing", x: 220, y: 50, owner: "blue" });
+    allHomeEarly.capitalSet.list.push({ siteId: 32, name: "Shanghai", x: 224, y: 58, owner: "blue" });
+    const chinaHome = nationOfId(allHomeEarly, 32);
+    eq("(g) H3: every reachable city is home ground", targetableCities(allHomeEarly, chinaHome, "red").length, 0);
+    eq("(g) H3: an all-home nation's count is the smallest one-gift price, never zero",
+      giftsNeeded(allHomeEarly, chinaHome, "red"), 1 * giftsPerCity());
+    eq("(g) (i) an empty targetable set does not read allied by vacuity",
+      nationStanding(allHomeEarly, chinaHome, "red"), "hostile");
+    eq("(g) H3: aid refuses the city in the enemy's declared home",
+      useTool(allHomeEarly, "red", "aid", { x: 220, y: 50 }).error, AID_HOME_COUNTRY);
+    const nothingMoved = stepNation(allHomeEarly, chinaHome, "red", "neutral");
+    eq("(g) (i) a step cannot move home ground", owners(allHomeEarly, [30, 32]), "30:null,32:null");
+    eq("(g) (i) the step reports no movement", nothingMoved, 0);
+  }
+
   // ---- (f) a broken neutrality makes the remainder cheap (manual p.31) -----------------------
   {
     // Red takes Beijing, the first foothold in a country that was entirely neutral.
@@ -249,9 +323,9 @@ export async function run() {
     eq("(f) the sway record names the side that broke the neutrality", record.by, "red");
 
     const china = nationOfId(match, 32);
-    eq("(f) the ordinary price of a two-city nation", giftsNeeded(china), 2 * giftsPerCity());
+    eq("(f) the ordinary price of a two-city nation", giftsNeeded(match, china, "blue"), 2 * giftsPerCity());
     eq("(f) blue's price for the broken nation", aidGiftsNeeded(match, china, "blue"), swayGifts());
-    eq("(f) the capturer pays the ordinary price", aidGiftsNeeded(match, china, "red"), giftsNeeded(china));
+    eq("(f) the capturer pays the ordinary price", aidGiftsNeeded(match, china, "red"), giftsNeeded(match, china, "red"));
     eq("(f) nationSway reads the record for the enemy of the capturer", nationSway(match, china, "blue").by, "red");
     eq("(f) nationSway is null for the capturer", nationSway(match, china, "red"), null);
 
@@ -260,17 +334,23 @@ export async function run() {
     eq("(f) the discounted threshold is in the event", gift1.needed, swayGifts());
     eq("(f) the event says the price came from the broken neutrality", gift1.sway, true);
     eq("(f) the event names who broke it", gift1.swayBy, "red");
-    eq("(f) one discounted gift takes the hostile step", gift1.turned, "neutral");
-    eq("(f) the neutral step unseats the capturer and leaves the nation unowned",
-      owners(match, [30, 32]), "30:null,32:null");
+    // PM 10873 §5: the switch moves only the remainder (p.31 L1228) - the city the enemy captured
+    // stays theirs - and §6: `cities` reports what actually moved, not the nation's size.
+    eq("(f) one discounted gift brings the REMAINDER over", gift1.turned, "allied");
+    eq("(f) the neutral step is not needed for a remainder that has no enemy in it", gift1.stance, "neutral");
+    eq("(f) the event's cities count is the one city that moved", gift1.cities, 1);
+    eq("(f) the enemy's captured foothold stays theirs, the remainder comes over",
+      owners(match, [30, 32]), "30:red,32:blue");
     must(/neutrality was broken/.test(String(gift1.note)),
       "(f) the sentence does not say why the count is small: " + gift1.note);
-
-    const gift2 = aidOf(useTool(match, "blue", "aid", { x: 224, y: 58 }));
-    eq("(f) the second discounted gift allies the whole nation", gift2.turned, "allied");
-    eq("(f) the whole nation comes over on two minimal gifts", owners(match, [30, 32]), "30:blue,32:blue");
+    must(!/has gone neutral/.test(String(gift1.note)),
+      "(f) the sentence claims a whole-nation neutral step the remainder never took: " + gift1.note);
     must(!(match.nationSway && match.nationSway["12"]),
       "(f) the discount outlived the allied step: " + JSON.stringify(match.nationSway));
+    // The foothold is not aid's to take: picking it now is refused as an own-city pick for red and
+    // as nothing-to-sway for blue (the remainder is already ours).
+    eq("(f) the remainder is ours, so there is no second pick at Shanghai",
+      useTool(match, "blue", "aid", { x: 224, y: 58 }).error, AID_OWN_CITY);
 
     // The control: a capture of a city whose country ALREADY had a side in it writes no record.
     const held = fresh();
@@ -286,7 +366,7 @@ export async function run() {
     lonely.pieces = [groundPiece("red:inf:9", "red", 100, 60)];
     occupy(lonely);
     const nowhere = nationOf(lonely, lonely.sites[0]);
-    eq("(f) a country-less city has no sway price", aidGiftsNeeded(lonely, nowhere, "red"), giftsNeeded(nowhere));
+    eq("(f) a country-less city has no sway price", aidGiftsNeeded(lonely, nowhere, "red"), giftsNeeded(lonely, nowhere, "red"));
   }
 
   // ---- the multiplier swap: (a) and (f) both follow the config ------------------------------
@@ -302,7 +382,8 @@ export async function run() {
     process.env.OPENCHQ_CONFIG = file;
     resetRules();
     try {
-      eq("(a) the configured multiplier is read, not a constant", giftsNeeded(nationOfId(fresh(), 14)), 6);
+      const swapped = fresh();
+      eq("(a) the configured multiplier is read, not a constant", giftsNeeded(swapped, nationOfId(swapped, 14), "blue"), 6);
       eq("(f) the configured minimal price is read, not a constant", swayGifts(), 2);
       const match = fresh();
       match.pieces = [groundPiece("red:inf:2", "red", 220, 50)];

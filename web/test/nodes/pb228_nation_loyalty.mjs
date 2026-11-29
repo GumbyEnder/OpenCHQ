@@ -86,7 +86,7 @@ export async function run(ctx) {
   const nationA = nationOf(match, match.sites.find((site) => site.id === 14));
   eq(nationA.cities.length, 3, "nation A's city count");
   eq(giftsPerCity(), 1, "the shipped gifts-per-city multiplier");
-  eq(giftsNeeded(nationA), 3, "gifts needed for a three-city nation at 1 per city");
+  eq(giftsNeeded(match, nationA, "blue"), 3, "gifts needed for a three-city nation at 1 per city");
 
   const cash0 = match.sides.blue.cash;
   const first = aidOf(useTool(match, "blue", "aid", { x: 190, y: 30 }));
@@ -247,7 +247,7 @@ export async function run(ctx) {
     eq(giftsPerCity(), 2, "the configured multiplier");
     const doubled = fresh();
     const oneCity = nationOf(doubled, doubled.sites.find((site) => site.id === 20));
-    eq(giftsNeeded(oneCity), 2, "a one-city nation at 2 gifts per city");
+    eq(giftsNeeded(doubled, oneCity, "blue"), 2, "a one-city nation at 2 gifts per city");
     const g1 = aidOf(useTool(doubled, "blue", "aid", { x: 60, y: 80 }));
     eq(g1.turned, null, "the first gift at the doubled multiplier");
     eq(ownerOf(doubled, 20), "red", "Havana at 1 of 2 gifts");

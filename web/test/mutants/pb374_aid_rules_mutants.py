@@ -12,6 +12,11 @@ means the arm it targets does not exist, whatever the arm is called.
   M-e  (e) the first threshold jumps a hostile nation straight to allied
   M-f1 (f) the price break is not applied (the broken nation still costs its city count)
   M-f2 (f) the price break is applied to the CAPTURER too, not only to the side it was taken from
+  M-g  H1 the home set is read off the live board, so taking the enemy capital opens its home country
+  M-h  H2 "neutral" needs every city unheld again, so a half-held nation reads hostile forever
+  M-i  (i) an empty targetable list reads allied by vacuity
+  M-j  H3 the ordinary price counts the raw nation, not the targetable list
+  M-k  the step moves the raw nation, so it can take ground aid can never target
 
 Usage:  python3 pb374_aid_rules_mutants.py [--worktree <path>] [--log <path>]
 The tree must be clean before and after; every mutant is restored byte-for-byte.
@@ -32,7 +37,7 @@ PIN = "web/test/nodes/_only.mjs"
 # (name, file, old, new, the arm text the red must carry)
 MUTANTS = [
     ("M-a-gifts-ignore-size", LATE,
-     "  return Math.max(1, nation.cities.length) * giftsPerCity();",
+     "  return Math.max(1, list.length) * giftsPerCity();",
      "  return giftsPerCity(); // MUTANT M-a: the nation's size stops pricing the step",
      "(a)"),
     ("M-b-home-country-open", LATE,
@@ -52,13 +57,49 @@ MUTANTS = [
      '      turned = "allied"; // MUTANT M-e: hostile jumps straight to allied',
      "(e)"),
     ("M-f1-no-sway-discount", LATE,
-     "    const sway = nationSway(match, nation, side);\n    const needed = sway ? swayGifts() : giftsNeeded(nation);",
-     "    const sway = null; // MUTANT M-f1: the broken neutrality buys nothing\n    const needed = giftsNeeded(nation);",
+     "    const sway = nationSway(match, nation, side);\n    const needed = sway ? swayGifts() : giftsNeeded(match, nation, side);",
+     "    const sway = null; // MUTANT M-f1: the broken neutrality buys nothing\n    const needed = giftsNeeded(match, nation, side);",
      "(f)"),
     ("M-f2-discount-to-the-capturer", LATE,
      "  return record.by === side ? null : record;",
      "  return record; // MUTANT M-f2: the capturer gets the price break too",
      "(f)"),
+    ("M-g-home-read-off-the-board", LATE,
+     '    const declared = row.owner === "blue" || row.owner === "red" ? row.owner : null;\n    if (declared !== side) continue;',
+     '    const live = sites.find((place) => place && Number(place.id) === Number(row.siteId));\n'
+     '    const declared = live && (live.owner === "blue" || live.owner === "red") ? live.owner : null;\n'
+     '    if (declared !== side) continue; // MUTANT M-g: home is read off the live board',
+     "(g)"),
+    ("M-h-neutral-needs-all-unheld", LATE,
+     '  const list = targetableCities(match, nation, side);\n'
+     '  const rival = side === "blue" ? "red" : "blue";\n'
+     '  const remainder = list.filter((site) => site.owner !== rival);\n'
+     '  if (remainder.length === 0) return "hostile";\n'
+     '  const mine = remainder.filter((site) => site.owner === side).length;\n'
+     '  if (mine === remainder.length) return "allied";\n'
+     '  return "neutral";',
+     '  const list = targetableCities(match, nation, side);\n'
+     '  const mine = list.filter((site) => site.owner === side).length;\n'
+     '  if (mine === list.length) return "allied"; // MUTANT M-h: a half-held nation never allies\n'
+     '  const unheld = list.filter((site) => site.owner !== "blue" && site.owner !== "red").length;\n'
+     '  if (unheld === list.length) return "neutral";\n'
+     '  return "hostile";',
+     "(g)"),
+    ("M-i-allied-by-vacuity", LATE,
+     '  const remainder = list.filter((site) => site.owner !== rival);\n  if (remainder.length === 0) return "hostile";',
+     '  const remainder = list.filter((site) => site.owner !== rival);\n'
+     '  if (list.length === 0) return "allied"; // MUTANT M-i: empty targetable reads allied by vacuity\n'
+     '  if (remainder.length === 0) return "hostile";',
+     "(g)"),
+    ("M-j-price-counts-the-raw-nation", LATE,
+     "  return Math.max(1, list.length) * giftsPerCity();",
+     "  return Math.max(1, nation.cities.length) * giftsPerCity(); // MUTANT M-j: the unreachable cities still price it",
+     "(g)"),
+    ("M-k-step-moves-the-raw-nation", LATE,
+     '  const list = targetableCities(match, nation, side);\n  const rival = side === "blue" ? "red" : "blue";\n  let moved = 0;',
+     '  const list = nation.cities; // MUTANT M-k: the step moves ground aid cannot target\n'
+     '  const rival = side === "blue" ? "red" : "blue";\n  let moved = 0;',
+     "(g)"),
 ]
 
 def run_pin():
@@ -85,7 +126,7 @@ def main():
             rc, out = run_pin()
         finally:
             path.write_bytes(original)
-        reds = re.search(r"Error: (\([a-f]\))", out)
+        reds = re.search(r"Error: (\([a-g]\))", out)
         hit = bool(reds) and reds.group(1) == arm
         verdict = "PASS(red %s)" % arm if (rc != 0 and hit) else "FAIL(%s)" % (
             "green" if rc == 0 else "red without the %s arm" % arm)
