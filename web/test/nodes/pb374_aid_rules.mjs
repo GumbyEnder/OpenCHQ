@@ -34,7 +34,7 @@ import path from "node:path";
 import { openMatch } from "../../server/match.mjs";
 import { configPath, resetRules, rules } from "../../server/rules.mjs";
 import {
-  AID_HOME_COUNTRY, AID_OWN_CITY, aidGiftsNeeded, counterAid, giftsNeeded, giftsPerCity, nationOf, nationStanding, nationSway,
+  AID_HOME_COUNTRY, AID_OWN_CITY, AID_ALREADY_ALLIED, aidGiftsNeeded, aidNote, counterAid, giftsNeeded, giftsPerCity, nationOf, nationStanding, nationSway,
   stepNation, swayGifts, targetableCities, useTool,
 } from "../../server/late.mjs";
 import { logLines } from "../../server/log.mjs";
@@ -226,6 +226,10 @@ export async function run() {
     const step3 = aidOf(useTool(match, "blue", "aid", { x: 186, y: 36 }));
     eq("(e) the first threshold is the NEUTRAL step", step3.turned, "neutral");
     eq("(e) the neutral step leaves every city unowned", owners(match, [12, 14, 16]), "12:null,14:null,16:null");
+    // PM 10873 §6: `cities=` is the number that MOVED - here all three did - never the raw nation.
+    eq("(e) the neutral event's cities= is the moved count", [step3.cities, step3.nationCities], [3, 3]);
+    eq("(e) the neutral sentence is the whole-nation one when every city moved", step3.note,
+      "Foreign aid to Kharkov: USSR has gone neutral.");
     for (let gift = 0; gift < 2; gift += 1) {
       const banked = aidOf(useTool(match, "blue", "aid", { x: 190, y: 30 }));
       eq("(e) a gift under the second threshold does not ally", banked.turned, null);
@@ -233,6 +237,32 @@ export async function run() {
     const step4 = aidOf(useTool(match, "blue", "aid", { x: 190, y: 30 }));
     eq("(e) the second threshold is the ALLIED step", step4.turned, "allied");
     eq("(e) the allied step brings the whole nation at once", owners(match, [12, 14, 16]), "12:blue,14:blue,16:blue");
+    // The sentence for a step that moved EVERY city still names the whole nation; the remainder
+    // wording is for the shape that moved a part (PM 10873 §5/§6).
+    eq("(e) the whole-nation sentence is unchanged when every city moved", step4.note,
+      "Foreign aid to Minsk: USSR has come over to your side.");
+  }
+
+  // ---- PM 10873 §6: the words and `cities=` agree with what MOVED -----------------------------
+  // Reachable shape first: the hostile -> neutral step on the three-red-city USSR moves all three,
+  // and the copy arm below pins the guarded wording §6 asked for ("remaining cities ...") on the
+  // producer itself. The neutral-with-a-payer-foothold state cannot be reached under §3's standing
+  // rule (a targetable set with the payer's city in it reads neutral, not hostile), so that branch is
+  // graded as copy, not as a board state - the defect M-m puts back is a wrong sentence, and a
+  // sentence is what the arm reads.
+  {
+    const nation = { country: 1, cities: [{ id: 12 }, { id: 14 }, { id: 16 }] };
+    const neutralPart = aidNote("Minsk", nation, "neutral", 0, 3, false, false, 1, 2);
+    must(/remaining cities are neutral now/.test(neutralPart),
+      "(g) §6 the guarded neutral sentence does not name only the remainder: " + neutralPart);
+    must(!/has gone neutral/.test(neutralPart),
+      "(g) §6 the guarded neutral sentence claims the whole nation while the payer holds a city: " + neutralPart);
+    const alliedPart = aidNote("Minsk", nation, "allied", 0, 2, false, false, 1, 2);
+    must(/remaining cities have come over/.test(alliedPart) && !/has come over to your side/.test(alliedPart),
+      "(g) §6 the guarded allied sentence does not name the remainder: " + alliedPart);
+    eq("(g) §6 a whole-nation allied step keeps its sentence",
+      aidNote("Minsk", nation, "allied", 0, 3, false, false, 0, 3),
+      "Foreign aid to Minsk: USSR has come over to your side.");
   }
 
   // ---- (g) PB-374 H1/H2/H3: ONE list, THREE consumers ---------------------------------------
@@ -309,6 +339,22 @@ export async function run() {
     eq("(g) (i) the step reports no movement", nothingMoved, 0);
   }
 
+  // ---- PM 10873 §5: the enemy foothold is not aid's, so an allied nation takes no gift ----------
+  // Standing is read over the cities the enemy does NOT hold (§3), so a nation whose every reachable
+  // city is the payer's reads allied while the enemy still holds a foothold. The only pick left is
+  // that foothold; aid must refuse it above the charge, because the step would move nothing.
+  {
+    const match = fresh();
+    match.sites.find((site) => site.id === 14).owner = "blue";
+    match.sites.find((site) => site.id === 16).owner = "blue";
+    const cash0 = match.sides.blue.cash;
+    const answer = useTool(match, "blue", "aid", { x: 180, y: 22 }); // Kiev, still red
+    eq("(g) §5 an allied nation's enemy foothold is refused", answer.error, AID_ALREADY_ALLIED);
+    eq("(g) §5 the refusal charged nothing", match.sides.blue.cash, cash0);
+    eq("(g) §5 the foothold stayed the enemy's", owners(match, [12, 14, 16]), "12:red,14:blue,16:blue");
+    eq("(g) §5 the refusal banked nothing", match.aid, undefined);
+  }
+
   // ---- (f) a broken neutrality makes the remainder cheap (manual p.31) -----------------------
   {
     // Red takes Beijing, the first foothold in a country that was entirely neutral.
@@ -345,6 +391,12 @@ export async function run() {
       "(f) the sentence does not say why the count is small: " + gift1.note);
     must(!/has gone neutral/.test(String(gift1.note)),
       "(f) the sentence claims a whole-nation neutral step the remainder never took: " + gift1.note);
+    // PM 10873 §5/§6: Beijing stays red, so the allied sentence names the remainder that actually
+    // moved - never "the nation has come over" while the captured foothold is still the enemy's.
+    must(/remaining cities have come over/.test(String(gift1.note)),
+      "(f) the allied sentence does not name the remainder: " + gift1.note);
+    must(!/has come over to your side/.test(String(gift1.note)),
+      "(f) the allied sentence claims the whole nation while the enemy holds its foothold: " + gift1.note);
     must(!(match.nationSway && match.nationSway["12"]),
       "(f) the discount outlived the allied step: " + JSON.stringify(match.nationSway));
     // The foothold is not aid's to take: picking it now is refused as an own-city pick for red and

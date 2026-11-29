@@ -54,7 +54,7 @@ export function nationName(nation) {
   const named = nation ? countryName(nation.country) : null;
   return named || "that nation";
 }
-export function aidNote(name, nation, turned, gifts, needed, cancelled, sway = false, payerHeld = 0) {
+export function aidNote(name, nation, turned, gifts, needed, cancelled, sway = false, payerHeld = 0, moved = 0) {
   const label = nationName(nation);
   // PB-228 §3: a gift that cancelled one the other side had banked says so, because the player's
   // own count is not the whole story that round.
@@ -68,7 +68,17 @@ export function aidNote(name, nation, turned, gifts, needed, cancelled, sway = f
     const what = Number(payerHeld) > 0 ? `${label}'s remaining cities are neutral now` : `${label} has gone neutral`;
     return `Foreign aid to ${name}: ${what}.${tail}${broke}`;
   }
-  if (turned === "allied") return `Foreign aid to ${name}: ${label} has come over to your side.${tail}${broke}`;
+  if (turned === "allied") {
+    // PM 10873 §5/§6: the allied step moves "the remainder of that nation" (p.31), so when the enemy
+    // still holds the city it captured - or the payer already held part of the nation - the sentence
+    // names the remainder, not the whole nation. `cities` beside it is the moved count, and the two
+    // must agree with the owners the board now shows.
+    const size = nation && Array.isArray(nation.cities) ? nation.cities.length : 0;
+    const what = Number(moved) < size
+      ? `${label}'s remaining cities have come over to your side`
+      : `${label} has come over to your side`;
+    return `Foreign aid to ${name}: ${what}.${tail}${broke}`;
+  }
   return `Foreign aid to ${name}: ${label} is ${gifts} of ${needed} gifts from turning; this gift is banked.${tail}${broke}`;
 }
 // PB-226: aid names its city, and every refusal has to be a sentence the player can act on.
@@ -76,6 +86,10 @@ export const AID_NEEDS_CITY = "Aid needs a city: pick the one you want to sway."
 export const AID_OFF_MAP = "The target is off the map.";
 export const AID_NO_CITY = "That cell holds no city.";
 export const AID_OWN_CITY = "That city is already yours.";
+// PB-374 H2/PM 10873 §5: standing is read over the cities the enemy does not hold, so a nation can
+// read allied while an enemy foothold still stands in it. Aid has nothing left to sway there - the
+// foothold is retaken by force - so the gift is refused instead of charging for a no-op.
+export const AID_ALREADY_ALLIED = "That nation is already allied; foreign aid has nothing left to sway there.";
 // PB-227 (manual p.30, L988): "Cities within an opponent's home country can never be the target of
 // foreign aid." The refusal is about the country the city stands in, not who holds it.
 export const AID_HOME_COUNTRY = "That city is inside the opponent's home country; foreign aid cannot reach it.";
@@ -610,6 +624,13 @@ export function useTool(match, side, tool, target) {
     const picked = aidTarget(match, side, target);
     if (picked.error) return picked;
     const city = picked.site;
+    // PB-374 H2/PM 10873 §5: with standing read over the targetable cities the enemy does NOT hold,
+    // a nation whose every reachable city is already the payer's reads allied - and the only pick
+    // left there is the enemy's foothold, which aid cannot take (p.31's "remainder"; retake it by
+    // force). A gift in that state would charge and move nothing, so it is refused above the charge.
+    const nation = nationOf(match, city);
+    const standing = nationStanding(match, nation, side);
+    if (standing === "allied") return { error: AID_ALREADY_ALLIED };
     const paid = charge(match, side, name);
     if (paid.error) return paid;
     const from = city.owner;
@@ -618,14 +639,12 @@ export function useTool(match, side, tool, target) {
     // more gifts; one gift buys one step, and a step moves the nation's REMAINDER - the cities
     // still within aid's reach - never the opponent's home ground (PB-374 H1) and, in the broken-
     // neutral case, never the city the enemy took (p.31's "remainder", PM 10873 §5).
-    const nation = nationOf(match, city);
     // PB-374 (f): a nation whose neutrality the OTHER side broke (manual p.31) is priced off
     // `loyalty.swayGifts` instead of its reachable city count; the capturer pays the ordinary price.
     // PB-374 H1/H3: the ordinary price counts targetableCities - the nation minus the opponent's
     // declared home ground - never the raw city list.
     const sway = nationSway(match, nation, side);
     const needed = sway ? swayGifts() : giftsNeeded(match, nation, side);
-    const standing = nationStanding(match, nation, side);
     const ledger = aidLedger(match, side);
     // PB-228 §3: a gift from the other side to the same nation cancels ONE of the payer's banked
     // gifts BEFORE this gift builds its own. The manual states the negation (p.30) and never says
@@ -662,7 +681,7 @@ export function useTool(match, side, tool, target) {
       // PB-374 (f): the event carries whether this gift was priced by a broken neutrality and who
       // broke it, so the log and a leg can read the rule instead of inferring it from `needed`.
       sway: Boolean(sway), swayBy: sway ? sway.by : null,
-      note: aidNote(city.name, nation, turned, spent, needed, cancelled, Boolean(sway), payerHeld),
+      note: aidNote(city.name, nation, turned, spent, needed, cancelled, Boolean(sway), payerHeld, movedCities),
     });
     return { ok: true, events };
   }

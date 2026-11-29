@@ -17,6 +17,9 @@ means the arm it targets does not exist, whatever the arm is called.
   M-i  (i) an empty targetable list reads allied by vacuity
   M-j  H3 the ordinary price counts the raw nation, not the targetable list
   M-k  the step moves the raw nation, so it can take ground aid can never target
+  M-l  the allied step takes the enemy's foothold too, against p.31's "remainder"
+  M-m  the neutral sentence claims the whole nation while the payer holds a city in it
+  M-n  an allied nation takes a gift for an enemy foothold the step can never move
 
 Usage:  python3 pb374_aid_rules_mutants.py [--worktree <path>] [--log <path>]
 The tree must be clean before and after; every mutant is restored byte-for-byte.
@@ -99,6 +102,18 @@ MUTANTS = [
      '  const list = targetableCities(match, nation, side);\n  const rival = side === "blue" ? "red" : "blue";\n  let moved = 0;',
      '  const list = nation.cities; // MUTANT M-k: the step moves ground aid cannot target\n'
      '  const rival = side === "blue" ? "red" : "blue";\n  let moved = 0;',
+     "(g)"),
+    ("M-l-allied-takes-the-foothold", LATE,
+     "    } else if (site.owner !== rival && site.owner !== side) {",
+     "    } else if (site.owner !== side) { // MUTANT M-l: the allied step takes the enemy's foothold",
+     "(f)"),
+    ("M-m-neutral-claims-whole-nation", LATE,
+     "    const what = Number(payerHeld) > 0 ? `${label}'s remaining cities are neutral now` : `${label} has gone neutral`;",
+     "    const what = `${label} has gone neutral`; // MUTANT M-m: claims the whole nation while the payer holds a city",
+     "(g)"),
+    ("M-n-charge-for-an-allied-nation", LATE,
+     '    if (standing === "allied") return { error: AID_ALREADY_ALLIED };',
+     '    // MUTANT M-n: an allied nation still takes the gift, and moves nothing',
      "(g)"),
 ]
 
