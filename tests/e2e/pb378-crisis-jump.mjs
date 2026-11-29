@@ -11,7 +11,8 @@
 // capital and left standing. The bot's land column marches on that capital, so contact is the
 // bot's arrival rather than a scripted fight - the same staging tests/e2e/combat-handcheck.mjs uses
 // for its "wait" arm. The clock is NOT paused when a class arrives: the leg acts on the line it
-// found by cell, so a newer line cannot move the target.
+// found by cell, so a newer line cannot move the target. The status-strip arm reads the strip's cell
+// and clicks Zoom in one page task for the same reason.
 //
 // Every number below comes out of window.__chq (room, log, crisis, cameraCell). The camera centre is
 // the page's own pixelToCell of its viewport centre - the same inverse the painter uses - never a
@@ -235,23 +236,39 @@ try {
   mark("rounds actually played", lastRound > 0, { round: lastRound, waitedMs: Date.now() - started });
 
   // The status strip is the other half of AC (b): the newest crisis is jumpable without the Log.
+  //
+  // The read and the click happen in ONE page task. The product is right when a newer crisis lands
+  // between a read and a click - the strip retargets and Zoom goes where the strip now points - so
+  // reading first and clicking after (as this arm used to) is a race, not a product red: it measured
+  // a cell the click was not obliged to use. Taken together, the cell the strip shows at click time
+  // and the cell jumpToCrisis recorded in lastCrisisJump must be the same one, and the camera must
+  // sit on it.
   const strip = await page.evaluate(() => {
-    const text = (document.querySelector("#crisisLine") || {}).textContent || "";
-    const cell = (document.querySelector("#crisisLine") || {}).dataset ? document.querySelector("#crisisLine").dataset.cell : "";
+    const el = document.querySelector("#crisisLine");
     const button = document.querySelector("#crisisJump");
-    const hidden = document.querySelector("#crisisLine") ? document.querySelector("#crisisLine").classList.contains("hidden") : true;
-    return { text, cell, hidden, hasButton: Boolean(button) };
+    const text = el ? el.textContent || "" : "";
+    const hidden = el ? el.classList.contains("hidden") : true;
+    const cell = el && el.dataset ? el.dataset.cell || "" : "";
+    const hasButton = Boolean(button) && button && !button.classList.contains("hidden");
+    let clicked = false;
+    if (!hidden && cell && hasButton) {
+      button.click();
+      clicked = true;
+    }
+    return { text, cell, hidden, hasButton, clicked };
   });
   mark("the status line carries the newest crisis", !strip.hidden && Boolean(strip.cell), strip);
-  if (!strip.hidden && strip.cell) {
+  if (strip.clicked) {
     const [sx, sy] = strip.cell.split(",").map(Number);
-    await page.click("#crisisJump");
     await sleep(200);
     const centre = await cameraCell();
+    const state = await crisis();
+    const jumped = state.jumped || {};
     const dx = wrapDistance(centre.x, sx);
     const dy = Math.abs(Number(centre.y) - sy);
-    mark("AC f status line: the strip's Zoom centres on the crisis cell", dx <= 1 && dy <= 1,
-      { strip: strip.cell, centre, dx, dy, mark: (await crisis()).mark });
+    const sameTarget = Number(jumped.x) === sx && Number(jumped.y) === sy;
+    mark("AC f status line: the strip's Zoom centres on the crisis cell", dx <= 1 && dy <= 1 && sameTarget,
+      { strip: strip.cell, jumped: state.jumped, centre, dx, dy, sameTarget, mark: state.mark });
     await shot("crisis-statusline-" + strip.cell + ".png");
   } else {
     mark("AC f status line: the strip's Zoom centres on the crisis cell", false, strip);
