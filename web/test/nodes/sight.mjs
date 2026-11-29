@@ -158,7 +158,11 @@ export async function run(ctx) {
   // only: it is null here because this arm calls forSeat without a room, and the key is present so a
   // field that stops riding the seat fails this pin rather than silently disappearing. The list stays
   // exhaustive and sorted so an ACCIDENTAL field is still a red.
-  expect(fail, topKeys === "alarm,capitalList,capitals,chat,notes,opponent,over,ownership,peace,pieces,result,roundSeconds,routes,satellites,seat,sites,unscreened,winner", "the view shape changed: " + topKeys);
+  // countries (PB-375) is the nation-name table, indexed by country_id, and it names only what the
+  // site table already carries: a site's country_id is public on both sides, so the name of that
+  // country leaks nothing a seat could not read off the site row. It is one table per snapshot, not
+  // a per-site copy, and it carries no position, count or flag.
+  expect(fail, topKeys === "alarm,capitalList,capitals,chat,countries,notes,opponent,over,ownership,peace,pieces,result,roundSeconds,routes,satellites,seat,sites,unscreened,winner", "the view shape changed: " + topKeys);
   for (const piece of reachView.pieces) {
     for (const key of ["hidden", "visible", "concealed", "seen"]) {
       expect(fail, !(key in piece), "a piece carries a '" + key + "' flag: " + JSON.stringify(piece));

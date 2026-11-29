@@ -25,6 +25,10 @@ import { peaceActive, peaceOf } from "./peace.mjs";
 import { ensureStrength } from "./combat.mjs";
 import { holderOf as capitalHolder } from "./capitals.mjs";
 import { ownershipOf } from "./territory.mjs";
+// PB-375 (manual L485): the nation a `country_id` names, so a held pointer can put the name in
+// front of the player instead of a number. The table is baked from the archive's own
+// game_meta.json country list (tools/bake_countries.mjs); nothing here is inferred.
+import { countries } from "./countries.mjs";
 // The payday itself, so the economy dialog shows the figure the tick will pay rather than a page-side
 // copy of the rule.
 import { payoutFor } from "./economy.mjs";
@@ -279,7 +283,7 @@ function seatStatus(match, side) {
 // — the filter is the branch, not a caller's care.
 export function forSeat(match, side, now = Date.now(), chat = null, showCommon = false) {
   if (!match || !Array.isArray(match.pieces)) {
-    return { pieces: [], routes: {}, sites: [], capitals: {}, notes: [] };
+    return { pieces: [], routes: {}, sites: [], capitals: {}, notes: [], countries: countries() };
   }
 
   // A non-seat caller is a spectator or the harness: no filter to apply, so send the match
@@ -305,6 +309,8 @@ export function forSeat(match, side, now = Date.now(), chat = null, showCommon =
       // Territory is public: both sides see the same ground and the same owners. It is a view of
       // the site table, so nothing here is a second source of truth (T-018).
       ownership: ownershipOf(match),
+      // PB-375: the nation-name table rides the room snapshot once, indexed by country_id.
+      countries: countries(),
       satellites: satelliteView(match),
       roundSeconds: roundLength(),
     };
@@ -411,6 +417,10 @@ export function forSeat(match, side, now = Date.now(), chat = null, showCommon =
     // One entry per region (184 of them), in region id order: "blue", "red" or null. The page
     // fills the ground from this and the geometry that came with the board.
     ownership: ownershipOf(match),
+    // PB-375 (manual L485): the nation-name table, sent ONCE per room snapshot and indexed by
+    // `country_id`. The page looks names up here and never invents one; a site whose id is past
+    // the end of the table says "that nation" instead of a guess.
+    countries: countries(),
     // PB-224: both sides' satellites, always. AC5's Show Satellites view reads this list; what a
     // satellite SEES is still gated above by revealedRound, so this leaks no ground unit.
     satellites: satelliteView(match),

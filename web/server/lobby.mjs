@@ -421,6 +421,10 @@ export function createLobby() {
       satellites: seen && Array.isArray(seen.satellites) ? seen.satellites : [],
       routes: seen ? seen.routes : {},
       sites: seen ? seen.sites : [],
+      // PB-375 (manual L485): the nation-name table, once per room frame, indexed by country_id.
+      // A delta does not carry it: the table is constant for a match, and a seat that has the
+      // frame has it (the page keeps it across deltas).
+      countries: seen && Array.isArray(seen.countries) ? seen.countries : [],
       capitals: seen ? seen.capitals : null,
       // The era's capitals and who holds each one right now. Sent from round 0: the map labels the
       // capitals anyway, and the War panel must be able to show the list before a match ends.

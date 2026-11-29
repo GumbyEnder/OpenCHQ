@@ -853,3 +853,41 @@ export function siteInspectText(site, round) {
   const rounds = Math.floor(at) - now;
   return head + " Unready — ready at round " + Math.floor(at) + " (" + roundsText(rounds) + ").";
 }
+
+// PB-375 (manual L485: "Monitor Two automatically displays the national flag for any city, base or
+// oil field over which the cursor is held"). A flag is art this port does not have, so the line is
+// TEXT instead - a PORT DECISION, and the one place the name can come from is the server's own
+// country table (`room.countries`, indexed by country_id), never a page-side guess.
+//
+// The holder is said from the seat's chair - you / enemy / neutral - because that is the question
+// a player holding a pointer is asking. A cell with no site, a water or wasteland site, and a unit
+// standing alone all answer "" : the unit hover has its own line and must not be shadowed.
+const HOVER_SITE_KINDS = new Set(["city", "capital", "base", "oil field", "dock"]);
+
+export function siteHoverLine(site, seat, names) {
+  if (!site) return "";
+  const kind = siteKindLabel(site);
+  if (!HOVER_SITE_KINDS.has(kind)) return "";
+  const name = String(site.name || "").trim();
+  // A facility has no printed name in the archive's own table; the bake writes `site_64` there as an
+  // id, not a name. Reading that out to a player would be the port inventing a label, so a
+  // placeholder falls back to the kind's word - "Oil field" is what manual L485 calls the cell.
+  const placeholder = /^site_?\d+$/i.test(name);
+  const label = (name && !placeholder) ? name : (kind === "oil field" ? "Oil field" : "Site");
+  const id = Number(site.country_id);
+  const named = names && Number.isInteger(id)
+    ? (Array.isArray(names) ? names[id] : names[String(id)])
+    : null;
+  const nation = typeof named === "string" && named ? named : null;
+  const owner = String(site.owner || "").toLowerCase();
+  const mine = String(seat || "").toLowerCase();
+  const held = owner === "blue" || owner === "red";
+  const who = !held ? "neutral" : (mine === "blue" || mine === "red") ? (owner === mine ? "you" : "enemy") : owner;
+  // The kind is dropped when the label IS the kind ("Oil field — China — neutral"), so one site
+  // cannot say the same word twice on a line the player has to read at a glance.
+  const parts = [label];
+  if (kind.toLowerCase() !== label.toLowerCase()) parts.push(kind);
+  if (nation) parts.push(nation);
+  parts.push(who);
+  return parts.join(" — ");
+}

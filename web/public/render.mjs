@@ -1105,6 +1105,49 @@ export function paintSiteTicks(ctx, sites, groups, view, opts = {}) {
   return drawn;
 }
 
+// ---- PB-375: owner ink for the terrain view (manual L144) ------------------------------------
+// "press Show Terrain ... also shows which side owns the cities and which side owns the oil
+// fields." The terrain view used to carry no ownership cue for a site at all: a city was a name
+// plate and the owner only appeared in Show Ownership. This paints a short bar in the owner's
+// ink under every OWNED site cell - the same palette the ownership fill uses, so the two views
+// cannot disagree about who holds a city. Unheld sites get no bar: absence reads as nobody, and
+// a neutral bar on every neutral city would paint the map white.
+//
+// It is drawn on the ground and before the fog, so a site the seat cannot see is not given away
+// by its bar (PB-375 AC4: site facts the seat already has, never more).
+const SITE_INK_KINDS = new Set(["city", "capital", "base", "facility", "oilfield", "well", "dock", "docks"]);
+
+export function paintSiteOwnerInk(ctx, sites, view, opts = {}) {
+  const list = Array.isArray(sites) ? sites : [];
+  const palette = opts.palette || OWNERSHIP;
+  const casing = opts.casing || "rgba(0, 0, 0, 0.72)";
+  const scale = Math.max(1, Number(view && view.scale) || 1);
+  const boardW = Number(view && view.boardW) || BOARD_W;
+  const span = Math.max(3, Math.round(scale));
+  const bar = Math.max(2, Math.round(scale * 0.34));
+  let drawn = 0;
+  for (const site of list) {
+    if (!site) continue;
+    const kind = String(site.siteKind || site.kind || "").toLowerCase();
+    if (!SITE_INK_KINDS.has(kind)) continue;
+    const owner = String(site.owner || "").toLowerCase();
+    if (owner !== "blue" && owner !== "red") continue;
+    const x = Number(site.x);
+    const y = Number(site.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    const at = cellToPixel(wrapX(x, boardW), y, view);
+    if (at.x < -span || at.x > view.viewW + span || at.y < -span || at.y > view.viewH + span) continue;
+    const left = Math.round(at.x);
+    const bottom = Math.round(at.y + span);
+    ctx.fillStyle = casing;
+    ctx.fillRect(left, bottom - bar - 1, span, bar + 2);
+    ctx.fillStyle = ownershipInk(owner, palette);
+    ctx.fillRect(left, bottom - bar, span, bar);
+    drawn += 1;
+  }
+  return drawn;
+}
+
 // Which badge is under a pointer, for hover: type and strength have to be readable without a click.
 // The groups are the same ones the frame drew, so what the tooltip names is what the player sees.
 export function badgeAt(pieces, view, px, py, opts = {}) {
@@ -2106,6 +2149,7 @@ export function paintMatch(ctx, board, room, opts = {}) {
   let fogged = 0;
   let political = 0;
   let tally = null;
+  let siteInk = 0;
   // The scan bar's rect count, reported in the frame (painted under the pieces, above the shade).
   let scanBar = 0;
   // The layer list records the painter's own order, so a pin can hold the order rather than the
@@ -2117,6 +2161,13 @@ export function paintMatch(ctx, board, room, opts = {}) {
     if (painted === 0) mode = "schematic";
     else {
       layers.push("cells");
+      // PB-375: the terrain view carries the site owners too (manual L144). Painted on the ground
+      // and before the fog, and only where that view is what the player is looking at.
+      if (opts.viewMode === "terrain") {
+        siteInk = paintSiteOwnerInk(ctx, room && room.sites, view,
+          { palette: theme.ownership, casing: theme.labelPlate });
+        if (siteInk) layers.push("siteOwnerInk");
+      }
       // Show Ownership goes down on the ground and UNDER the fog: the fill is a base layer, but a
       // cell the seat cannot see has to stay unreadable. Painted after the fog, the fill covered
       // every unknown cell and the ownership view showed a fully lit world.
@@ -2242,7 +2293,7 @@ export function paintMatch(ctx, board, room, opts = {}) {
     layers.push("satelliteInset");
   }
   return { mode, painted, fogged, pieces, groups: groups.length, scanBar,
-    siteTicks, capitals, labels: labelled,
+    siteTicks, siteInk, capitals, labels: labelled,
     political, tally, preview, pending, hoverPath, selection, layers, theme: theme.id, message: "", view,
     satelliteRings, satellites };
 }

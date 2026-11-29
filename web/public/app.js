@@ -43,6 +43,7 @@ import {
   selectionNote,
   selectionToast,
   siteAtCell,
+  siteHoverLine,
   siteInspectText,
   siteUnderPiece,
   snapPlacementCell,
@@ -1153,6 +1154,8 @@ function drawMatch() {
     hoverPath: result.hoverPath || 0,
     // The badges drawn, so a leg can say "the units are still there" without reading pixels.
     pieces: result.pieces || 0,
+    // PB-375: the owner bars the terrain view painted, so a leg reads the layer instead of a pixel.
+    siteInk: result.siteInk || 0,
   };
   // While a unit is armed, the cells the server will accept are painted underneath everything else.
   if (placement) paintPlacement(ctx, placement, view);
@@ -1635,21 +1638,21 @@ function hideBadgeTip() {
 }
 
 function hoverBadge(event) {
-  if (!badgeTip) return;
+  if (!badgeTip) return false;
   // PB-224: a satellite is hoverable and selectable like any other badge.
   const pieces = piecesOnScreen();
-  if (!pieces.length) return hideBadgeTip();
+  if (!pieces.length) { hideBadgeTip(); return false; }
   const view = viewForCanvas();
   const at = screenPoint(event);
   const group = badgeAt(pieces, view, at.x, at.y, { badgeMinPx: BADGE_MIN_PX * dpr() });
-  if (!group) return hideBadgeTip();
+  if (!group) { hideBadgeTip(); return false; }
   // PB-272: the hovered unit's route follows the badge, and only a change of unit repaints the board.
   if ((group.top && group.top.id) !== (hoverPiece && hoverPiece.id)) {
     hoverPiece = group.top || null;
     drawMatch();
   }
   const text = badgeHoverText(group);
-  if (!text) return hideBadgeTip();
+  if (!text) { hideBadgeTip(); return false; }
   if (badgeTip.textContent !== text) badgeTip.textContent = text;
   badgeTip.classList.remove("hidden");
   const stage = document.getElementById("mapStage");
@@ -1660,13 +1663,74 @@ function hoverBadge(event) {
   const top = Math.max(4, event.clientY - rect.top - height - 10);
   badgeTip.style.left = Math.round(left) + "px";
   badgeTip.style.top = Math.round(top) + "px";
+  return true;
+}
+
+// ---- PB-375: the held-pointer site line (manual L485) ---------------------------------------
+// Holding the pointer over a city, base or oil field for about 300 ms shows ONE line: name, kind,
+// nation and holder. A unit under the pointer keeps its own tip and shows nothing extra (the
+// unit hover is unchanged); an empty cell shows nothing. The text is a pure function in
+// command.mjs (siteHoverLine), so the suite pins the words without a DOM.
+const SITE_TIP_DWELL = 300;
+const siteTip = document.getElementById("siteTip");
+let siteTipTimer = 0;
+let siteTipKey = "";
+
+function hideSiteTip() {
+  if (siteTipTimer) { clearTimeout(siteTipTimer); siteTipTimer = 0; }
+  siteTipKey = "";
+  if (siteTip) siteTip.classList.add("hidden");
+}
+
+// Same box rule as the badge tip: it lives inside #mapStage and is clamped to it, so it can
+// never sit over the header or the status line at any window size (PB-375 AC5).
+function placeSiteTip(text, clientX, clientY) {
+  if (!siteTip) return;
+  if (siteTip.textContent !== text) siteTip.textContent = text;
+  siteTip.classList.remove("hidden");
+  const stage = document.getElementById("mapStage");
+  const rect = stage ? stage.getBoundingClientRect() : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+  const width = siteTip.offsetWidth || 180;
+  const height = siteTip.offsetHeight || 18;
+  const left = Math.max(4, Math.min(Math.max(4, rect.width - width - 6), clientX - rect.left + 12));
+  const top = Math.max(4, Math.min(Math.max(4, rect.height - height - 4), clientY - rect.top - height - 10));
+  siteTip.style.left = Math.round(left) + "px";
+  siteTip.style.top = Math.round(top) + "px";
+}
+
+function hoverSite(event, cell, overUnit) {
+  const site = !overUnit && room && cell ? siteAtCell(room.sites, cell) : null;
+  if (!site) { hideSiteTip(); return; }
+  const key = String(site.id);
+  // The same site under a moving pointer: the countdown or the standing line stays; only the
+  // text is refreshed, so a capture that lands mid-hover is not repeated stale.
+  if (siteTipKey === key) {
+    if (siteTip && !siteTip.classList.contains("hidden")) {
+      const text = siteHoverLine(site, room && room.you, room && room.countries);
+      if (text && siteTip.textContent !== text) siteTip.textContent = text;
+    }
+    return;
+  }
+  hideSiteTip();
+  siteTipKey = key;
+  const atX = event.clientX;
+  const atY = event.clientY;
+  siteTipTimer = setTimeout(() => {
+    siteTipTimer = 0;
+    const again = room && siteAtCell(room.sites, cell);
+    const text = again ? siteHoverLine(again, room && room.you, room && room.countries) : "";
+    if (!text) { hideSiteTip(); return; }
+    placeSiteTip(text, atX, atY);
+  }, SITE_TIP_DWELL);
 }
 
 board.addEventListener("mousemove", (event) => {
   // A pan is not a hover: while the pointer is down the badge tip and the route preview stay put.
   if (panFrom) return;
-  hoverBadge(event);
+  const overUnit = hoverBadge(event);
   const cell = room ? cellAtEvent(event, board, viewForCanvas()) : null;
+  // PB-375: the site line follows the same pointer, behind its own dwell and never over a unit.
+  hoverSite(event, cell, overUnit);
   const moved = cell
     ? !pointerCell || pointerCell.x !== cell.x || pointerCell.y !== cell.y
     : Boolean(pointerCell);
@@ -1680,6 +1744,7 @@ board.addEventListener("mousemove", (event) => {
 
 board.addEventListener("mouseleave", () => {
   hideBadgeTip();
+  hideSiteTip();
   if (pointerCell) {
     pointerCell = null;
     renderDebug();

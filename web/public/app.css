@@ -210,6 +210,10 @@ button.ghost {
 /* The map stage: the canvas and, directly beneath it, the original's monitor band. It is a flex
    column so the canvas can take every pixel the window has once a match is up. */
 .mapstage {
+  /* PB-375: the badge and site tips position themselves against this box, so it has to be the
+     containing block. Without it both tips escaped to the page and could sit between the header
+     and the board (measured at 1280x800: the tip landed at y=42 with the stage starting at 98). */
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;

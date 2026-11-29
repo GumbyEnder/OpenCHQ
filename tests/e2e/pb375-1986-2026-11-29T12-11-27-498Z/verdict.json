@@ -1,0 +1,214 @@
+{
+  "leg": "pb375-hover-nation",
+  "base": "http://127.0.0.1:8123",
+  "era": "1986",
+  "served": {
+    "commit": "b7f92ae2c48ea016c9c9d5868ba930b774a69354",
+    "short": "b7f92ae",
+    "source": "env"
+  },
+  "picks": {
+    "countries": 38,
+    "table12": "China",
+    "blue": {
+      "x": 133,
+      "y": 14,
+      "name": "Reykjavik",
+      "country_id": 21
+    },
+    "red": {
+      "x": 182,
+      "y": 13,
+      "name": "Archangel",
+      "country_id": 1
+    },
+    "field": {
+      "x": 18,
+      "y": 18,
+      "kind": "oil",
+      "country_id": 0,
+      "owner": "blue"
+    },
+    "empty": {
+      "x": 20,
+      "y": 8
+    },
+    "viewMode": "terrain",
+    "paint": {
+      "mode": "cells",
+      "layers": [
+        "cells",
+        "siteOwnerInk",
+        "pending",
+        "preview",
+        "pieces",
+        "siteTicks",
+        "capitals",
+        "labels",
+        "selection"
+      ],
+      "fogged": 0,
+      "political": 0,
+      "painted": 43520,
+      "tally": null,
+      "satelliteRings": 0,
+      "satellites": 0,
+      "pending": 0,
+      "hoverPath": 0,
+      "pieces": 4,
+      "siteInk": 195
+    }
+  },
+  "shots": {
+    "blue-city": "/home/gumbyender/agents/game/worktrees/pb375-hover-nations/tests/e2e/pb375-1986-2026-11-29T12-11-27-498Z/pb375-blue-city-1280x800.png",
+    "red-city": "/home/gumbyender/agents/game/worktrees/pb375-hover-nations/tests/e2e/pb375-1986-2026-11-29T12-11-27-498Z/pb375-red-city-1280x800.png",
+    "oil-field": "/home/gumbyender/agents/game/worktrees/pb375-hover-nations/tests/e2e/pb375-1986-2026-11-29T12-11-27-498Z/pb375-oil-field-1280x800.png",
+    "empty-cell": "/home/gumbyender/agents/game/worktrees/pb375-hover-nations/tests/e2e/pb375-1986-2026-11-29T12-11-27-498Z/pb375-empty-cell-1280x800.png"
+  },
+  "pageErrors": [],
+  "checks": [
+    {
+      "ok": true,
+      "label": "signed in",
+      "detail": ""
+    },
+    {
+      "ok": true,
+      "label": "Play a bot opens a 1986 match as blue",
+      "detail": ""
+    },
+    {
+      "ok": true,
+      "label": "the room snapshot carries the country table",
+      "detail": "countries=38"
+    },
+    {
+      "ok": true,
+      "label": "the table is indexed by country_id",
+      "detail": "countries[12]=China"
+    },
+    {
+      "ok": true,
+      "label": "found a blue city, a red city, an oil field and an empty cell",
+      "detail": "{\"blue\":{\"x\":133,\"y\":14,\"name\":\"Reykjavik\",\"country_id\":21},\"red\":{\"x\":182,\"y\":13,\"name\":\"Archangel\",\"country_id\":1},\"field\":{\"x\":18,\"y\":18,\"kind\":\"oil\",\"country_id\":0,\"owner\":\"blue\"},\"empty\":{\"x\":20,\"y\":8}}"
+    },
+    {
+      "ok": true,
+      "label": "the board is in the terrain view",
+      "detail": "terrain"
+    },
+    {
+      "ok": true,
+      "label": "the terrain view painted owner ink for the sites it can see",
+      "detail": "siteInk=195"
+    },
+    {
+      "ok": true,
+      "label": "blue-city: the held pointer shows one line",
+      "detail": "\"Reykjavik — base — Iceland — you\""
+    },
+    {
+      "ok": true,
+      "label": "blue-city: the line is single-line fields",
+      "detail": "\"Reykjavik — base — Iceland — you\""
+    },
+    {
+      "ok": true,
+      "label": "blue-city: the line names the holder from this seat's chair",
+      "detail": "\"Reykjavik — base — Iceland — you\""
+    },
+    {
+      "ok": true,
+      "label": "blue-city: measured at 1280x800",
+      "detail": "{\"w\":1280,\"h\":800}"
+    },
+    {
+      "ok": true,
+      "label": "blue-city: the tip sits over neither the header nor the status line",
+      "detail": "{\"tip\":{\"x\":548,\"y\":140.234375,\"width\":211.328125,\"height\":24.1875,\"top\":140.234375,\"right\":759.328125,\"bottom\":164.421875,\"left\":548},\"header\":{\"x\":0,\"y\":0,\"width\":1280,\"height\":34,\"top\":0,\"right\":1280,\"bottom\":34,\"left\":0},\"status\":{\"x\":115.421875,\"y\":746.0625,\"width\":504.40625,\"height\":15.9375,\"top\":746.0625,\"right\":619.828125,\"bottom\":762,\"left\":115.421875}}"
+    },
+    {
+      "ok": true,
+      "label": "blue-city: the tip stays inside the map stage",
+      "detail": "{\"tip\":{\"x\":548,\"y\":140.234375,\"width\":211.328125,\"height\":24.1875,\"top\":140.234375,\"right\":759.328125,\"bottom\":164.421875,\"left\":548},\"stage\":{\"x\":10,\"y\":98.234375,\"width\":1260,\"height\":626.4375,\"top\":98.234375,\"right\":1270,\"bottom\":724.671875,\"left\":10}}"
+    },
+    {
+      "ok": true,
+      "label": "red-city: the held pointer shows one line",
+      "detail": "\"Archangel — base — USSR — enemy\""
+    },
+    {
+      "ok": true,
+      "label": "red-city: the line is single-line fields",
+      "detail": "\"Archangel — base — USSR — enemy\""
+    },
+    {
+      "ok": true,
+      "label": "red-city: the line names the holder from this seat's chair",
+      "detail": "\"Archangel — base — USSR — enemy\""
+    },
+    {
+      "ok": true,
+      "label": "red-city: measured at 1280x800",
+      "detail": "{\"w\":1280,\"h\":800}"
+    },
+    {
+      "ok": true,
+      "label": "red-city: the tip sits over neither the header nor the status line",
+      "detail": "{\"tip\":{\"x\":740,\"y\":136.234375,\"width\":222.015625,\"height\":24.1875,\"top\":136.234375,\"right\":962.015625,\"bottom\":160.421875,\"left\":740},\"header\":{\"x\":0,\"y\":0,\"width\":1280,\"height\":34,\"top\":0,\"right\":1280,\"bottom\":34,\"left\":0},\"status\":{\"x\":115.421875,\"y\":746.0625,\"width\":504.40625,\"height\":15.9375,\"top\":746.0625,\"right\":619.828125,\"bottom\":762,\"left\":115.421875}}"
+    },
+    {
+      "ok": true,
+      "label": "red-city: the tip stays inside the map stage",
+      "detail": "{\"tip\":{\"x\":740,\"y\":136.234375,\"width\":222.015625,\"height\":24.1875,\"top\":136.234375,\"right\":962.015625,\"bottom\":160.421875,\"left\":740},\"stage\":{\"x\":10,\"y\":98.234375,\"width\":1260,\"height\":626.4375,\"top\":98.234375,\"right\":1270,\"bottom\":724.671875,\"left\":10}}"
+    },
+    {
+      "ok": true,
+      "label": "oil-field: the held pointer shows one line",
+      "detail": "\"Oil field — USA — you\""
+    },
+    {
+      "ok": true,
+      "label": "oil-field: the line is single-line fields",
+      "detail": "\"Oil field — USA — you\""
+    },
+    {
+      "ok": true,
+      "label": "oil-field: the line names the holder from this seat's chair",
+      "detail": "\"Oil field — USA — you\""
+    },
+    {
+      "ok": true,
+      "label": "oil-field: measured at 1280x800",
+      "detail": "{\"w\":1280,\"h\":800}"
+    },
+    {
+      "ok": true,
+      "label": "oil-field: the tip sits over neither the header nor the status line",
+      "detail": "{\"tip\":{\"x\":98,\"y\":155.234375,\"width\":139.46875,\"height\":24.1875,\"top\":155.234375,\"right\":237.46875,\"bottom\":179.421875,\"left\":98},\"header\":{\"x\":0,\"y\":0,\"width\":1280,\"height\":34,\"top\":0,\"right\":1280,\"bottom\":34,\"left\":0},\"status\":{\"x\":115.421875,\"y\":746.0625,\"width\":504.40625,\"height\":15.9375,\"top\":746.0625,\"right\":619.828125,\"bottom\":762,\"left\":115.421875}}"
+    },
+    {
+      "ok": true,
+      "label": "oil-field: the tip stays inside the map stage",
+      "detail": "{\"tip\":{\"x\":98,\"y\":155.234375,\"width\":139.46875,\"height\":24.1875,\"top\":155.234375,\"right\":237.46875,\"bottom\":179.421875,\"left\":98},\"stage\":{\"x\":10,\"y\":98.234375,\"width\":1260,\"height\":626.4375,\"top\":98.234375,\"right\":1270,\"bottom\":724.671875,\"left\":10}}"
+    },
+    {
+      "ok": true,
+      "label": "an empty cell shows nothing",
+      "detail": "{\"visible\":false,\"text\":\"Oil field — USA — you\"}"
+    },
+    {
+      "ok": true,
+      "label": "the blue city's nation resolves from the snapshot",
+      "detail": "{\"name\":\"Reykjavik\",\"nation\":\"Iceland\"}"
+    },
+    {
+      "ok": true,
+      "label": "0 page errors",
+      "detail": ""
+    }
+  ],
+  "passed": 28,
+  "failed": 0,
+  "startedAt": "2026-11-29T12:11:30.570Z"
+}
