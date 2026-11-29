@@ -1,0 +1,58 @@
+{
+  "_meta": {
+    "what": "PB-385: the nation an oil field belongs to, keyed by the `region` word the oil resource list itself carries, plus the names for the producer nations the archive's own 38-row table has no row for",
+    "why": "world.json's wells keep the archive's producer word and no country_id; the manual (L485, L179) puts the national flag on an oil field, so the display needs an id the nation table can name",
+    "source": "web/data/world.json wells[].region (25 distinct values across the four eras) -> country_id; ids 0-37 index web/data/countries.json, ids 38-47 are the extension rows below",
+    "not": "not inferred from the territory raster or from a neighbouring site: measured at 58462bf, the region under Baku resolves to Iran, Kirkuk to Saudi Arabia, Burgan to Oman, Daqing to USSR (China), Cabinda to S Africa (Angola), California to Mexico, the North Sea to France; nearest-owned-site is worse (1918 Baku -> Israel, Borneo -> Philippines). The producer word is the only exact source on the row.",
+    "not-merged": "PORT DECISION (PM 10938): an oil field's nation is its PRODUCER word, not who holds the ground, and no producer word is folded into another nation. Russia is not USSR, Azerbaijan is not USSR, UK/Norway is not UK, Indonesia/Malaysia is not Indonesia - each is its own row named exactly as the oil list prints it. Folding would be a guess, and the guess changes by era.",
+    "bake": "web/data/countries.json is the bake and is NOT touched by this file's rows: ids 0-37 keep their archive order and names. countries.mjs reads the bake, applies `extension.overrides` to it, then appends `extension.names` at ids 38+."
+  },
+  "extension": {
+    "_meta": {
+      "name": "PB-385 extension rows: producer nations the archive's 38-row table lacks",
+      "ids": "38 Romania, 39 Azerbaijan, 40 Russia, 41 Ecuador, 42 UK/Norway, 43 UAE, 44 Qatar, 45 Algeria, 46 Angola, 47 Indonesia/Malaysia",
+      "order": "names[38 and up] are appended in this order; do not reorder without moving an id",
+      "owner": "PB-382 fixes the baked table's own wart (id 34 reads \"USSR ter\") through `overrides` here, never by editing the baked file"
+    },
+    "names": [
+      "Romania",
+      "Azerbaijan",
+      "Russia",
+      "Ecuador",
+      "UK/Norway",
+      "UAE",
+      "Qatar",
+      "Algeria",
+      "Angola",
+      "Indonesia/Malaysia"
+    ],
+    "overrides": {}
+  },
+  "regions": {
+    "USA": 0,
+    "Canada": 6,
+    "Mexico": 22,
+    "Venezuela": 27,
+    "Brazil": 26,
+    "Saudi Arabia": 20,
+    "Kuwait": 30,
+    "Iraq": 37,
+    "Iran": 15,
+    "Libya": 18,
+    "Nigeria": 25,
+    "Indonesia": 36,
+    "China": 12,
+    "India": 19,
+    "Australia": 29,
+    "Romania": 38,
+    "Azerbaijan": 39,
+    "Russia": 40,
+    "Ecuador": 41,
+    "UK/Norway": 42,
+    "UAE": 43,
+    "Qatar": 44,
+    "Algeria": 45,
+    "Angola": 46,
+    "Indonesia/Malaysia": 47
+  }
+}

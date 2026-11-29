@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { applyEra } from "./era.mjs";
+import { oilCountryId } from "./oilfields.mjs";
 import { siteKindOf } from "./sitetype.mjs";
 import { sightCells } from "./rules.mjs";
 import path from "node:path";
@@ -286,6 +287,9 @@ export function matchSites(era = "1986", board = boardPayload()) {
     kind: field.kind,
     siteKind: siteKindOf(field),
     region: field.region,
+    // PB-385: the drawn well's nation, from its own producer word. Display only - the well still
+    // carries no subtype, so it pays nothing and no rule may capture it (PB-153 AC4).
+    country_id: oilCountryId(field.region),
   }))];
 }
 

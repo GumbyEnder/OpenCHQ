@@ -123,14 +123,20 @@ export async function run(ctx) {
     // PB-320: a dock's owner is its port's owner, not its country's. A 1918 blue Britain owns
     // docks in country 3, and that is the rule, not a leak - skip docks in the country checks.
     const isDock = (site) => /^docks?$/.test(String(site.kind));
+    // PB-385, PORT DECISION of 10938: an oil well's nation is its PRODUCER word (Russia is its own
+    // row, id 40), not the ground that names the seat, and its owner comes from that same region
+    // word. So the "a site lives in the side's own country" arm does not apply to wells - it was
+    // written when a well carried no nation at all. Wells stay in the both-sides and tally arms;
+    // only the nation-of-the-ground check is lifted, and a city moved to country 40 still reds it.
+    const isWell = (site) => String(site.kind) === "oilfield";
     for (const site of own.blue) {
-      if (countryless(site) || isDock(site)) continue;
+      if (countryless(site) || isDock(site) || isWell(site)) continue;
       // A table site's owner came from the file, not from its country.
       if (fromFile && site.type !== undefined) continue;
       if (site.country_id !== 0) fail(era + ": blue owns " + site.name + " in country " + site.country_id);
     }
     for (const site of own.red) {
-      if (countryless(site) || isDock(site)) continue;
+      if (countryless(site) || isDock(site) || isWell(site)) continue;
       if (fromFile && site.type !== undefined) continue;
       if (site.country_id !== 1) fail(era + ": red owns " + site.name + " in country " + site.country_id);
     }
