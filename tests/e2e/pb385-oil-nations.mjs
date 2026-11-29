@@ -15,6 +15,11 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
+import { legVerdict, reportLegVerdict } from "./legverdict.mjs";
+
+// PB-388: the leg's own check count, as a constant. This leg is 26 checks against a served board
+// (26/26 at 89afa82 and again at 64121f0); a run that grades fewer than 26 is a red, not a pass.
+const EXPECTED = 26;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const argOf = (name, fallback = "") => {
@@ -66,6 +71,7 @@ async function hold(cell, label) {
 }
 
 let picks = null;
+let thrown = null;
 let perms = null;
 let kirkuk = null;
 let ahvaz = null;
@@ -143,6 +149,11 @@ try {
   check(/\byou\b/.test(type5.text), "the tip says the blue seat holds it", type5.text);
 
   check(pageErrors.length === 0, "no page errors", pageErrors.join(" | "));
+} catch (err) {
+  // PB-388: record the throw instead of letting it fall into `finally` with an empty results
+  // array, which used to print "0 passed / 0 failed" and exit 0.
+  thrown = err;
+  console.log("FAIL the leg threw: " + (err && err.stack ? err.stack : err));
 } finally {
   const passed = results.filter((r) => r.ok).length;
   const verdict = {
@@ -152,8 +163,10 @@ try {
     served,
     wells: picks ? { drawn: picks.wells, named: picks.named, permian: picks.permsNation, kirkuk: picks.kirkukNation, ahvaz: picks.ahvazNation, type5: picks.type5 ? picks.type5.id : null } : null,
     checks: results.length,
+    expected: EXPECTED,
     passed,
     failed: results.length - passed,
+    thrown: thrown ? String(thrown && thrown.message ? thrown.message : thrown) : null,
     pageErrors,
     tipLines: results.filter((r) => /tip/.test(r.label)).map((r) => r.detail),
     shots: [perms && perms.shot, kirkuk && kirkuk.shot, ahvaz && ahvaz.shot, type5 && type5.shot].filter(Boolean),
@@ -161,7 +174,9 @@ try {
   writeFileSync(path.join(OUT, "verdict.json"), JSON.stringify(verdict, null, 2) + "\n");
   const digest = createHash("md5").update(JSON.stringify(verdict)).digest("hex");
   console.log("\n" + passed + " passed / " + (results.length - passed) + " failed, verdict md5 " + digest);
+  console.log("arm base=" + BASE + " checks=" + results.length + "/" + EXPECTED
+    + " rcClass=" + (verdict.thrown ? "threw" : (results.length - passed ? "red" : "clean")));
   await browser.close();
-  process.exit(passed === results.length ? 0 : 1);
+  process.exit(reportLegVerdict("pb385-oil-nations", legVerdict({ results, pageErrors, thrown, expected: EXPECTED })));
 }
 

@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
+import { legVerdict, reportLegVerdict } from "./legverdict.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const arg = (name, fallback = "") => {
@@ -227,5 +228,5 @@ try {
   console.log("summary " + path.join(OUT, "summary.json"));
   console.log(summary.failed === 0 ? "BACKLOG_SHOTS_OK" : "BACKLOG_SHOTS_FAILED rows=" + summary.failed);
   await browser.close();
-  process.exit(0);
+  process.exit(reportLegVerdict("backlog-shots", legVerdict({ results: rows, failed: summary.failed, thrown: summary.error ? new Error(summary.error) : null })));
 }
