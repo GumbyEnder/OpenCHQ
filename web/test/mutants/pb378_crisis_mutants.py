@@ -10,6 +10,11 @@ The fourth mutant runs in the other direction: it GIVES the payday a cell. AC (c
 line gets no jump, and the pin's payday assertion is the only place that is graded, so the control
 proves the assertion actually bites rather than passing because nothing reads it.
 
+The fifth and sixth mutants grade PD-4: M-5 restores the vetoed once-per-match reading of "the first
+time", and M-6 (the militia arm, in web/server/tick.mjs rather than log.mjs) removes the on-board
+guard so an id carrying a pieceId is stamped whether or not it is a board piece. M-6 must red the
+pin's militia assertion by name - a militia id never raises a first-engagement crisis.
+
 Usage:  python3 web/test/mutants/pb378_crisis_mutants.py <worktree>
 (Both aliases used by earlier harnesses - path as the only positional argument - work the same way.)
 The tree must be clean before and after; any mutant that leaves it dirty aborts the run.
@@ -22,6 +27,7 @@ import pathlib
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
 WT = pathlib.Path(args[0] if args else ".").resolve()
 LOG = WT / "web/server/log.mjs"
+TICK = WT / "web/server/tick.mjs"
 
 NODE = (
     "import('./web/test/nodes/pb378_crisis_cells.mjs')"
@@ -58,6 +64,15 @@ MUTANTS = [
      "    if (toldFirstFight.has(key)) return null;",
      "    if (toldFirstFight.size > 0) return null; // MUTANT M-5: once per match, the vetoed reading",
      "RED", "PD-4 is per piece: B's first fight in the same round as A's must still carry a cell"),
+    # PD-4 (f) rider (PM 11057 §3, filed as PM 11060): the militia exemption is an arm of this pin,
+    # so it gets an in-tree mutant. Removing the on-board guard stamps ANY id carrying a pieceId,
+    # militia ids included; the pin must red on the militia assertion while the per-piece A/B arms
+    # stay green (measured at 64121f0 by militia-arms-probe.mjs, frodo 11045/11047).
+    ("M-6-militia-gets-a-stamp",
+     "    if (!onBoard.has(key)) continue;",
+     "    // M-6 MUTANT: any event carrying a pieceId stamps, board piece or not (PD-4 f broken)",
+     "RED", "a militia id must never be stamped (PD-4 f)", TICK,
+     "a militia id is never stamped"),
 ]
 
 
@@ -77,24 +92,29 @@ def main():
     head = git("rev-parse", "--short", "HEAD").stdout.strip()
     print("worktree %s at %s" % (WT, head))
     rows = []
-    for name, old, new, expect, why in MUTANTS:
-        src = LOG.read_text()
+    for entry in MUTANTS:
+        name, old, new, expect, why = entry[:5]
+        target = entry[5] if len(entry) > 5 else LOG
+        want = entry[6] if len(entry) > 6 else ""
+        src = target.read_text()
         if src.count(old) != 1:
-            print("ABORT: %s: anchor occurs %d times in %s" % (name, src.count(old), LOG.name))
+            print("ABORT: %s: anchor occurs %d times in %s" % (name, src.count(old), target.name))
             sys.exit(2)
-        LOG.write_text(src.replace(old, new))
+        target.write_text(src.replace(old, new))
         try:
             run = subprocess.run(["node", "-e", NODE], cwd=str(WT), capture_output=True, text=True,
                                  env=os.environ.copy())
             verdict = "RED" if run.returncode != 0 else "GREEN"
             detail = (run.stdout + run.stderr).strip().splitlines()
             detail = detail[0] if detail else "(no output)"
-            ok = verdict == expect
+            # A mutant must red for the arm it names, not for any failure: when the row carries an
+            # expected detail substring, the pin's own message has to contain it.
+            ok = verdict == expect and (want in detail if want else True)
             print("%-24s %-5s expected %-5s %-2s %s" % (name, verdict, expect, "OK" if ok else "!!", why))
             print("    %s" % detail[:300])
             rows.append((name, verdict, expect, ok))
         finally:
-            LOG.write_text(src)
+            target.write_text(src)
         clean_check("after mutant " + name)
 
     bad = [r for r in rows if not r[3]]
