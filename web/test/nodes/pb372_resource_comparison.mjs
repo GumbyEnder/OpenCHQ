@@ -7,7 +7,8 @@
 //   - both sides' cities / bases / oil fields are counted off the ONE public site table, by the same
 //     subtype reader (dialogs.siteSubtype), and agree with an independent count written from
 //     `site.type` alone;
-//   - nothing is double counted: the two sides' buckets sum to the table's own totals;
+//   - nothing is double counted: the two sides' buckets sum to the table's OWNED total, and the
+//     unowned residue is asserted as its own number rather than folded in or dropped;
 //   - the foe's unit count in that view is the SEEN count (the fogged piece list), never a total;
 //   - no foe cash figure exists in the model (the payload carries none);
 //   - the page prints the three rows and the seen-only unit row.
@@ -82,18 +83,28 @@ export async function run(ctx) {
     // The comparison has to be a partition of the table, not two overlapping reads of it.
     // A site with no owner (a neutral settlement) belongs to neither column, so the partition is
     // over OWNED sites and the neutral residue is asserted as its own number rather than dropped.
-    const total = { city: 0, base: 0, oilfield: 0 };
+    // This grades the MODULE's two buckets against an independent owned total; the earlier form
+    // compared census() with itself and could not fail whatever the module did.
+    const owned = { city: 0, base: 0, oilfield: 0 };
     const neutral = { city: 0, base: 0, oilfield: 0 };
     for (const site of match.sites) {
       const type = Number(site.type);
       const bucket = type === 4 ? "city" : type === 3 ? "base" : type === 5 ? "oilfield" : null;
       if (!bucket) continue;
-      if (site.owner === "blue" || site.owner === "red") total[bucket] += 1;
+      if (site.owner === "blue" || site.owner === "red") owned[bucket] += 1;
       else neutral[bucket] += 1;
     }
-    eq(era + " cities partition", [mine.city + theirs.city, total.city], [total.city, total.city]);
-    eq(era + " bases partition", [mine.base + theirs.base, total.base], [total.base, total.base]);
-    eq(era + " oilfield partition", [mine.oilfield + theirs.oilfield, total.oilfield], [total.oilfield, total.oilfield]);
+    // The residue is a board fact, written down: 1942 has one unowned city; 1986 has nine unowned
+    // cities and one unowned field. If the board moves, this pin has to move with it.
+    const NEUTRAL = {
+      "1942": { city: 1, base: 0, oilfield: 0 },
+      "1986": { city: 9, base: 0, oilfield: 1 },
+    };
+    eq(era + " neutral residue", neutral, NEUTRAL[era]);
+    for (const key of ["city", "base", "oilfield"]) {
+      eq(era + " " + key + " partition (model vs owned census)",
+        model.held[key] + model.opponent.held[key], owned[key]);
+    }
 
     // The foe's UNITS are the seat's seen count, never a total: the fogged piece list is the only
     // source, and it is strictly smaller than the match's red pieces on this board.
@@ -108,15 +119,22 @@ export async function run(ctx) {
     const solo = economyModel({ you: "blue", sites: view.sites, pieces: view.pieces, seat: view.seat });
     if (solo.opponent !== null) fail(era + ": an opponent block appeared from a room that had none");
     eq(era + " own cities without an opponent", solo.held.city, mine.city);
-    // Subtype reader and the census must be the same map, on this table.
-    for (const site of match.sites) {
-      const type = Number(site.type);
-      const wanted = type >= 0 ? type : null;
-      if (wanted !== null && siteSubtype(site) !== wanted) {
-        fail(era + ": siteSubtype disagreed with site.type at " + site.id + " (" + siteSubtype(site) + " vs " + wanted + ")");
-      }
-    }
   }
+
+  // The subtype reader's fallback path: when the board carries no type byte the kind decides, and a
+  // present type byte wins over the kind (PB-162: 1986 draws six bases and three capitals as "city").
+  // The old check compared siteSubtype(site) to site.type on the real table, which the reader returns
+  // by definition and so could not fail; this grades the branch that can.
+  eq("subtype kind fallback", {
+    city: siteSubtype({ kind: "city" }),
+    capital: siteSubtype({ kind: "capital" }),
+    base: siteSubtype({ kind: "base" }),
+    facility: siteSubtype({ kind: "facility" }),
+    dock: siteSubtype({ kind: "dock" }),
+    unknown: siteSubtype({ kind: "nope" }),
+    missing: siteSubtype(null),
+    typedWins: siteSubtype({ type: 3, kind: "city" }),
+  }, { city: 4, capital: 1, base: 3, facility: 5, dock: 0, unknown: 0, missing: 0, typedWins: 3 });
 
   // ---- the page prints the comparison ------------------------------------------------------
   // PB-372 rider (manual L283 and L487, "a comparison of resources owned by you and your opponent...

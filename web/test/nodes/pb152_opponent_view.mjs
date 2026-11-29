@@ -62,7 +62,13 @@ export async function run(ctx) {
     cities: blue.opponent.income.cities, amount: blue.opponent.income.amount });
   must(model.opponent && model.opponent.held && typeof model.opponent.held === "object",
     "PB-372: the opponent block carries no site holdings");
-  eq("PB-372: the foe's holdings are the model's", model.opponent.held.city >= 0, true);
+  // R4: the held block is exactly PB-162's five buckets - no field of its own after the narrowing.
+  eq("PB-372: the foe's holdings carry exactly the five buckets",
+    Object.keys(model.opponent.held).sort(), ["base", "capital", "city", "dock", "oilfield"]);
+  for (const [bucket, value] of Object.entries(model.opponent.held)) {
+    must(Number.isFinite(value) && value >= 0, "PB-372: held." + bucket + " is not a count: " + value);
+  }
+  must(model.opponent.held.city > 0, "PB-372: the foe holds no cities on 1986, so the holdings prove nothing");
   must(!JSON.stringify(model.opponent).includes("cash"), "the dialog model invented an opponent purse");
 
   // A view with no opponent block (an older save, a spectator) yields no toggle rather than a
