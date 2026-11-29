@@ -302,8 +302,13 @@ export async function run(ctx) {
   if (!homeBrief || homeBrief.allowed) {
     fail("the kit offers aid when every remaining target is in the opponent's home country: " + JSON.stringify(homeBrief));
   }
-  // PM 8866 §2b: the Foreign Aid rules are on p.30 (tutorial p.14), not p.31.
-  if (/p\.31/.test(brief.text)) fail("the aid briefing still cites p.31: " + brief.text);
+  // PM 8866 §2b: the Foreign Aid LADDER is on p.30 (tutorial p.14), not p.31. PB-374 narrows this
+  // arm, not the rule: the manual prints "Violating Neutrality" on p.31 (chq-manual-layout.txt
+  // L1227-1230), so a p.31 mention is allowed only inside the sentence that states that rule. Any
+  // other sentence citing p.31 still reds - the ladder must not drift back to the wrong page.
+  const p31Sentences = brief.text.split(/(?<=[.!?])\s+/).filter((sentence) => /p\.31/.test(sentence));
+  const strayP31 = p31Sentences.filter((sentence) => !/neutral countr|neutrality|very little aid/i.test(sentence));
+  if (strayP31.length) fail("the aid briefing cites p.31 outside the neutrality rule: " + JSON.stringify(strayP31));
   if (!/p\.30/.test(brief.text)) fail("the aid briefing does not cite p.30: " + brief.text);
   if (!/cancels one gift you had banked/i.test(brief.text)) {
     fail("the aid briefing does not describe the counter-aid cancel: " + brief.text);

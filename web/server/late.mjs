@@ -54,14 +54,17 @@ export function nationName(nation) {
   const named = nation ? countryName(nation.country) : null;
   return named || "that nation";
 }
-export function aidNote(name, nation, turned, gifts, needed, cancelled) {
+export function aidNote(name, nation, turned, gifts, needed, cancelled, sway = false) {
   const label = nationName(nation);
   // PB-228 §3: a gift that cancelled one the other side had banked says so, because the player's
   // own count is not the whole story that round.
   const tail = cancelled ? " Your gift cancels one the other side had banked." : "";
-  if (turned === "neutral") return `Foreign aid to ${name}: ${label} has gone neutral.${tail}`;
-  if (turned === "allied") return `Foreign aid to ${name}: ${label} has come over to your side.${tail}`;
-  return `Foreign aid to ${name}: ${label} is ${gifts} of ${needed} gifts from turning; this gift is banked.${tail}`;
+  // PB-374 (f): a gift into a nation whose neutrality the other side broke costs little, and the
+  // sentence says why the count is small - otherwise "1 of 1 gifts" reads like a one-city nation.
+  const broke = sway ? ` ${label}'s neutrality was broken, so little aid is needed.` : "";
+  if (turned === "neutral") return `Foreign aid to ${name}: ${label} has gone neutral.${tail}${broke}`;
+  if (turned === "allied") return `Foreign aid to ${name}: ${label} has come over to your side.${tail}${broke}`;
+  return `Foreign aid to ${name}: ${label} is ${gifts} of ${needed} gifts from turning; this gift is banked.${tail}${broke}`;
 }
 // PB-226: aid names its city, and every refusal has to be a sentence the player can act on.
 export const AID_NEEDS_CITY = "Aid needs a city: pick the one you want to sway.";
@@ -245,7 +248,7 @@ export function kitBriefing(match, side) {
 
   add("intel", "Intel scan", "Every enemy unit is revealed for one round, and the other side is told it was read.",
     foes > 0, foes > 0 ? null : "There is nothing to reveal.");
-  add("aid", "Foreign aid", "Turns the nation of the city you pick - an enemy's or a neutral one - into one that fights for you. The manual says the player selects the city, that a city inside the opponent's home country can never be a target (p.30), and that a nation moves one step at a time, hostile to neutral and neutral to allied, with more gifts needed the more cities it has. It also says the other side can give aid to the same nation, negating your efforts: a gift from the other side to the same nation cancels one gift you had banked there.",
+  add("aid", "Foreign aid", "Turns the nation of the city you pick - an enemy's or a neutral one - into one that fights for you. The manual says the player selects the city, that a city inside the opponent's home country can never be a target (p.30), and that a nation moves one step at a time, hostile to neutral and neutral to allied, with more gifts needed the more cities it has. It also says the other side can give aid to the same nation, negating your efforts: a gift from the other side to the same nation cancels one gift you had banked there. And if the other side takes a city in a neutral country, the rest of that nation comes over on very little aid (p.31).",
     turnable > 0, turnable > 0 ? null : (homeKnown ? "There is no city to turn." : AID_HOME_UNKNOWN));
   add("ceasefire", "Cease fire", "A proposal: your opponent must agree to it, or the war continues. Until they answer, nothing changes.", true);
 
@@ -332,6 +335,67 @@ export function nationOf(match, city) {
 
 export function giftsNeeded(nation) {
   return Math.max(1, nation.cities.length) * giftsPerCity();
+}
+
+// PB-374 (f), Manual p.31 (chq-manual-layout.txt L1227-1230, "Violating Neutrality"): "If the
+// enemy captures a city within a neutral country, the remainder of that nation can be swayed to
+// your side with only minimal foreign aid efforts." The manual gives no count for "minimal" and
+// there is no RE or Ghidra citation for one, so the per-step price of a broken nation is config
+// (`loyalty.swayGifts`, shipped 1) and is labelled UNVERIFIED - it is a stand-in, not a decoded
+// value. One gift per step is the smallest reading of "minimal": the two-step ladder
+// (hostile -> neutral -> allied) still costs two gifts, but the nation's size stops pricing it.
+export function swayGifts() {
+  const cfg = rules().loyalty || {};
+  const value = Number(cfg.swayGifts);
+  return Number.isFinite(value) && value >= 1 ? Math.floor(value) : 1;
+}
+
+// The per-nation ledger a broken neutrality writes: one record per country, naming the side that
+// took the first foothold. It lives on the match so a reload keeps the state the board shows.
+export function recordNationSway(match, site, by, round) {
+  const country = site && site.country_id !== undefined && site.country_id !== null
+    ? Number(site.country_id)
+    : null;
+  if (country === null) return null;
+  if (!match || typeof match !== "object") return null;
+  if (!match.nationSway || typeof match.nationSway !== "object") match.nationSway = {};
+  const record = {
+    by: by === "blue" || by === "red" ? by : null,
+    round: Number(round) || 0,
+    site: site.id ?? null,
+    name: site.name ?? null,
+  };
+  match.nationSway[String(country)] = record;
+  return record;
+}
+
+// The record, or null when this payer does not get the discount. Only the side the capture was
+// made AGAINST (the enemy of `by`) may sway the remainder on minimal effort; the capturer pays the
+// ordinary price for its own foothold.
+export function nationSway(match, nation, side) {
+  if (!nation || nation.country === null || nation.country === undefined) return null;
+  const book = match && match.nationSway;
+  const record = book && typeof book === "object" ? book[String(nation.country)] : null;
+  if (!record || typeof record !== "object") return null;
+  if (record.by !== "blue" && record.by !== "red") return null;
+  return record.by === side ? null : record;
+}
+
+// One place the aid tool asks for its threshold. The discount is not a second price list: it is
+// the same `giftsNeeded` with the nation's size taken out of it, so a pin can read both numbers.
+export function aidGiftsNeeded(match, nation, side) {
+  return nationSway(match, nation, side) ? swayGifts() : giftsNeeded(nation);
+}
+
+// The record outlives the foothold until the nation has come over: once anybody's allied step
+// lands, the nation is no longer a broken neutral and the discount must not linger.
+export function clearNationSway(match, nation) {
+  if (!match || !match.nationSway || typeof match.nationSway !== "object") return false;
+  if (!nation || nation.country === null || nation.country === undefined) return false;
+  const key = String(nation.country);
+  if (!Object.prototype.hasOwnProperty.call(match.nationSway, key)) return false;
+  delete match.nationSway[key];
+  return true;
 }
 
 // A nation's standing as the payer sees it. A split nation reads hostile: the first step is to
@@ -498,7 +562,10 @@ export function useTool(match, side, tool, target) {
     // city. `giftsNeeded` scales with the nation's city count, so a nation with more cities takes
     // more gifts; the threshold moves the WHOLE nation, and it moves one step per threshold.
     const nation = nationOf(match, city);
-    const needed = giftsNeeded(nation);
+    // PB-374 (f): a nation whose neutrality the OTHER side broke (manual p.31) is priced off
+    // `loyalty.swayGifts` instead of its city count; the capturer pays the ordinary price.
+    const sway = nationSway(match, nation, side);
+    const needed = sway ? swayGifts() : giftsNeeded(nation);
     const standing = nationStanding(nation, side);
     const ledger = aidLedger(match, side);
     // PB-228 §3: a gift from the other side to the same nation cancels ONE of the payer's banked
@@ -515,6 +582,9 @@ export function useTool(match, side, tool, target) {
       turned = standing === "hostile" ? "neutral" : "allied";
       stepNation(nation, side, standing);
       ledger[nation.key] = 0;
+      // PB-374 (f): an allied step ends the broken-neutral window whoever took it - the nation is
+      // no longer a neutral country with a foothold in it, so the discount must not linger.
+      if (turned === "allied") clearNationSway(match, nation);
     } else {
       ledger[nation.key] = spent;
     }
@@ -523,7 +593,10 @@ export function useTool(match, side, tool, target) {
       cost: paid.price, country: nation.country, stance: standing, turned,
       gifts: Number(ledger[nation.key]) || 0, spent, needed, cities: nation.cities.length,
       cancelled, cancelledSide: cancelled ? rival : null, rivalBanked,
-      note: aidNote(city.name, nation, turned, spent, needed, cancelled),
+      // PB-374 (f): the event carries whether this gift was priced by a broken neutrality and who
+      // broke it, so the log and a leg can read the rule instead of inferring it from `needed`.
+      sway: Boolean(sway), swayBy: sway ? sway.by : null,
+      note: aidNote(city.name, nation, turned, spent, needed, cancelled, Boolean(sway)),
     });
     return { ok: true, events };
   }

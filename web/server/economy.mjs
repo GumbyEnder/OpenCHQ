@@ -28,6 +28,9 @@ import { capitalSetFor } from "./match.mjs";
 import { AIRSTRIP_KINDS, inactiveRounds } from "./air.mjs";
 // PB-156: the income roll reads the global detonation count off the same module the launch writes.
 import { detonatedCount, incomeSkipPercent, nukesEnabled, nukeRoll } from "./nukes.mjs";
+// PB-374 (f): a capture that breaks a neutral country's neutrality writes the aid ledger the late
+// kit reads. late.mjs imports none of this module, so this edge has no cycle.
+import { recordNationSway } from "./late.mjs";
 
 const SIDES = Object.freeze(["blue", "red"]);
 
@@ -365,12 +368,30 @@ export function capture(match, side, x, y) {
   return [{ type: "capture", site: field.id, name: field.name, side, from }];
 }
 
+// PB-374 (f): is this country's city set still all-neutral? `site` is the city being taken, whose
+// owner byte is still the OLD value while occupy() runs, so the city being captured is skipped and
+// every OTHER city of the country must be unowned for the capture to be a first foothold.
+function countryWasNeutral(sites, site) {
+  const country = site && site.country_id !== undefined && site.country_id !== null
+    ? Number(site.country_id)
+    : null;
+  if (country === null) return false;
+  for (const other of sites) {
+    if (!other || other === site) continue;
+    if (String(other.kind) !== "city") continue;
+    if (Number(other.country_id) !== country) continue;
+    if (other.owner === "blue" || other.owner === "red") return false;
+  }
+  return true;
+}
+
 // --- occupation: what standing on a site does ----------------------------------------------
 //
 // A well was the only site a piece could take, which left every city and both capitals
 // decorative: income could never move with the map. Standing on a site is now the capture
 // rule. A city or dock changes hands permanently; a capital's owner byte is what the win
 // condition reads, so taking the center cell rewrites it and the seat is whoever took it last.
+
 export function occupy(match) {
   const events = [];
   if (!match || !Array.isArray(match.sites) || !Array.isArray(match.pieces)) return events;
@@ -434,6 +455,16 @@ export function occupy(match) {
     if (side && site.owner !== side) {
       const from = site.owner ?? null;
       events.push({ type: "capture", site: site.id, name: site.name, kind, side, from });
+      // PB-374 (f), Manual p.31 (chq-manual-layout.txt L1227-1230, "Violating Neutrality"): "If the
+      // enemy captures a city within a neutral country, the remainder of that nation can be swayed
+      // to your side with only minimal foreign aid efforts." The country is neutral when no side
+      // holds any of its cities, so THIS capture is the first foothold - read before the owner byte
+      // is written, because `from` is the only record of what the cell was. late.recordNationSway
+      // writes the ledger the aid price reads; the beneficiary is the other side, and the amount is
+      // config (`loyalty.swayGifts`, UNVERIFIED - the manual prints no count).
+      if (from === null && String(kind) === "city" && countryWasNeutral(sites, site)) {
+        recordNationSway(match, site, side, match.round);
+      }
       site.owner = side;
       // PB-155: a captured type-3 base or type-4 city is unready for 15 rounds and pays the
       // capturer 2 b (FUN_1c0d_02ce @ 1c0d:02ce, decompiled.c 9169/9179-9182). The owner test
