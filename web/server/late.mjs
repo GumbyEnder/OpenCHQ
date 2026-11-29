@@ -10,6 +10,10 @@
 
 import { millionsPerBillion, priceOf, rules } from "./rules.mjs";
 import { PEACE_ACCEPTED_NOTE, enterPeace } from "./peace.mjs";
+// PB-374 R1: the swayability class lives in its own module because aftermath.mjs writes an owner
+// too and importing it from here would make a cycle.
+import { SITE_TAKEN_BY_AID, SITE_TAKEN_BY_FORCE, recordSiteProvenance, siteProvenance, siteSwayable } from "./provenance.mjs";
+export { SITE_TAKEN_BY_AID, SITE_TAKEN_BY_FORCE, recordSiteProvenance, siteProvenance, siteSwayable };
 import { countryName } from "./countries.mjs";
 import { beginScan } from "./scan.mjs";
 import { siteAtCell } from "./siteindex.mjs";
@@ -97,7 +101,7 @@ export const AID_ALREADY_ALLIED = "That nation is already allied; foreign aid ha
 // PB-374 R1 (PM 10881 §b): a city the enemy took by force is never swayable at any step, so a hostile
 // step can reach a nation and move nothing. The refusal sits above charge(): a paid step that turns no
 // city, with a sentence saying the nation went neutral, is an unbounded spend and a lie.
-export const AID_HELD_BY_FORCE = "Those cities are held by force; foreign aid cannot sway them.";
+export const AID_FORCE_HELD = "Those cities are held by force; foreign aid cannot sway them.";
 // The same zero-move guard when nothing is force-held - an empty reachable set, or a step with no
 // city left to move. Kept a separate sentence so the player is never told "held by force" about a
 // nation with no foothold in it.
@@ -480,55 +484,9 @@ export function nationStanding(match, nation, side) {
   return "neutral";
 }
 
-// PB-374 R1 (PM 10881 ruling on 10878): how a city came to the holder it has now, which is what
-// decides whether foreign aid can move it. Three provenance classes, not two:
-//   1. opening-held      - the era table's owners. Swayable at every step, which is what keeps rule
-//                          (e) (p.30 L1201-1204, "causing hostile ones to become neutral") whole.
-//   2. aid-acquired      - a previous aid step landed the city on a side. Swayable: p.30 L990 "Once a
-//                          nation switches to your side, however, your opponent might try to sway it
-//                          back." Whether a garrison resists the sway-back is NOT decided here; it is
-//                          PB-379 and UNVERIFIED, so a garrison has no effect in this build.
-//   3. force-captured    - taken in play by a piece standing on it. Never swayable at any step: the
-//                          enemy's foothold stays theirs (PORT DECISION from p.31 L1228 "the remainder
-//                          of that nation" and the (f) foothold, PM 10873 §5, UNVERIFIED).
-// The ledger is MATCH-level and keyed by site id, the way nationSway is: rooms.packMatch folds `sites`
-// into owner id lists and rebuilds the table from the era roster, so a per-site field would not
-// survive a save (measured on the room save path). A field on the match rides through packMatch's
-// spread and round-trips with the room.
-export const SITE_TAKEN_BY_FORCE = "force";
-export const SITE_TAKEN_BY_AID = "aid";
-const SITE_KEY = (site) => (site && site.id !== undefined && site.id !== null ? String(site.id) : null);
-
-// A force capture (re-)sets the class: a city swayed over by aid and then retaken by force must not
-// keep its stale "aid" mark, or the other side buys back a force-held city for one gift.
-export function recordSiteProvenance(match, site, how) {
-  const key = SITE_KEY(site);
-  if (key === null || !match || typeof match !== "object") return null;
-  if (how !== SITE_TAKEN_BY_FORCE && how !== SITE_TAKEN_BY_AID) return null;
-  if (!match.siteProvenance || typeof match.siteProvenance !== "object") match.siteProvenance = {};
-  match.siteProvenance[key] = how;
-  return how;
-}
-
-// A site with no mark is opening-held. An unknown mark is read as opening-held too: the only value
-// that changes behaviour is "force", and guessing it from a corrupt row would refuse aid forever.
-export function siteProvenance(match, site) {
-  const key = SITE_KEY(site);
-  const book = match && match.siteProvenance;
-  const how = key !== null && book && typeof book === "object" ? book[key] : null;
-  if (how === SITE_TAKEN_BY_FORCE) return SITE_TAKEN_BY_FORCE;
-  if (how === SITE_TAKEN_BY_AID) return SITE_TAKEN_BY_AID;
-  return "opening";
-}
-
-// R1 in one predicate, so the step, the price of a refusal and the kit's own row cannot disagree.
-export function siteSwayable(match, site) {
-  return siteProvenance(match, site) !== SITE_TAKEN_BY_FORCE;
-}
-
 // The cities a step WOULD move, and how many it cannot because they were taken by force. ONE list,
 // read by the step itself and by the zero-move refusal in useTool, so "would it move anything" is
-// answered by the same walk that does the moving (PM 10881 §b).
+// answered by the same walk that does the moving (PM 10881 §b, frodo 10886 §4).
 export function aidStepTargets(match, nation, side, standing) {
   const list = targetableCities(match, nation, side);
   const rival = side === "blue" ? "red" : "blue";
@@ -721,7 +679,7 @@ export function useTool(match, side, tool, target) {
     // neutral", left the board untouched and could be repeated forever (frodo's probe on 16f03f1).
     const step = aidStepTargets(match, nation, side, standing);
     if (step.moves.length === 0) {
-      return { error: step.held > 0 ? AID_HELD_BY_FORCE : AID_NOTHING_TO_SWAY };
+      return { error: step.held > 0 ? AID_FORCE_HELD : AID_NOTHING_TO_SWAY };
     }
     const paid = charge(match, side, name);
     if (paid.error) return paid;

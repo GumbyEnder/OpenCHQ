@@ -17,7 +17,7 @@ means the arm it targets does not exist, whatever the arm is called.
   M-i  (i) an empty targetable list reads allied by vacuity
   M-j  H3 the ordinary price counts the raw nation, not the targetable list
   M-k  the step moves the raw nation, so it can take ground aid can never target
-  M-l  the allied step takes the enemy's foothold too, against p.31's "remainder"
+  M-l  RETIRED under PB-374 R1 - the (f) foothold is class 3, so the shape is unreachable; M-o covers it
   M-m  the neutral sentence claims the whole nation while the payer holds a city in it
   M-n  an allied nation takes a gift for an enemy foothold the step can never move
 
@@ -34,6 +34,8 @@ args = [a for a in sys.argv[1:] if not a.startswith("--")]
 WT = pathlib.Path(args[0] if args else os.environ.get("PB374_WT", ".")).resolve()
 LATE = WT / "web/server/late.mjs"
 ECON = WT / "web/server/economy.mjs"
+ROOMS = WT / "web/server/rooms.mjs"
+AFTER = WT / "web/server/aftermath.mjs"
 LOG = WT / "web/server/log.mjs"
 PIN = "web/test/nodes/_only.mjs"
 
@@ -99,22 +101,66 @@ MUTANTS = [
      "  return Math.max(1, nation.cities.length) * giftsPerCity(); // MUTANT M-j: the unreachable cities still price it",
      "(g)"),
     ("M-k-step-moves-the-raw-nation", LATE,
-     '  const list = targetableCities(match, nation, side);\n  const rival = side === "blue" ? "red" : "blue";\n  let moved = 0;',
-     '  const list = nation.cities; // MUTANT M-k: the step moves ground aid cannot target\n'
-     '  const rival = side === "blue" ? "red" : "blue";\n  let moved = 0;',
+     '  const { moves } = aidStepTargets(match, nation, side, standing);',
+     '  const { moves } = { moves: nation.cities }; // MUTANT M-k: the step moves ground aid cannot target',
      "(g)"),
-    ("M-l-allied-takes-the-foothold", LATE,
-     "    } else if (site.owner !== rival && site.owner !== side) {",
-     "    } else if (site.owner !== side) { // MUTANT M-l: the allied step takes the enemy's foothold",
-     "(f)"),
+    # M-l-allied-takes-the-foothold IS RETIRED (PB-374 R1): the (f) foothold is now class 3, so
+    # "the allied step takes the enemy's foothold" can no longer be reached from a board state - the
+    # swayability guard rejects it first, and this mutant went green for that reason rather than
+    # because the arm vanished. M-o grades the same ground (a force-held city is swayable again).
     ("M-m-neutral-claims-whole-nation", LATE,
-     "    const what = Number(payerHeld) > 0 ? `${label}'s remaining cities are neutral now` : `${label} has gone neutral`;",
+     "    const what = Number(payerHeld) > 0 || partial ? `${label}'s remaining cities are neutral now` : `${label} has gone neutral`;",
      "    const what = `${label} has gone neutral`; // MUTANT M-m: claims the whole nation while the payer holds a city",
      "(g)"),
     ("M-n-charge-for-an-allied-nation", LATE,
      '    if (standing === "allied") return { error: AID_ALREADY_ALLIED };',
      '    // MUTANT M-n: an allied nation still takes the gift, and moves nothing',
      "(g)"),
+    # --- PB-374 R1 (PM 10877 rider, posed under the PM 10881 scope ruling) ----------------------
+    # Force-captured cities are never swayable, a zero-move step is refused above charge(), the
+    # force mark is re-set on a re-capture, and the class ledger rides the room save.
+    ("M-o-force-city-is-swayable", LATE,
+     '    if (!siteSwayable(match, site)) {',
+     '    if (false) { // MUTANT M-o: a city taken by force is swayable again',
+     "(R1)"),
+    ("M-p-charge-a-zero-move-step", LATE,
+     '    if (step.moves.length === 0) {',
+     '    if (false) { // MUTANT M-p: a step that moves nothing is charged and announced',
+     "(R1)"),
+    ("M-q-keep-the-aid-mark-on-recapture", ECON,
+     '      recordSiteProvenance(match, site, SITE_TAKEN_BY_FORCE);',
+     '      if (from === null) recordSiteProvenance(match, site, SITE_TAKEN_BY_FORCE); // MUTANT M-q',
+     "(R1)"),
+    ("M-r-save-drops-the-ledger", ROOMS,
+     '  const { sites, ...rest } = match;',
+     '  const { sites, siteProvenance, ...rest } = match; // MUTANT M-r: the save drops the class ledger',
+     "(R1)"),
+    ("M-s-sentence-claims-whole-nation", LATE,
+     "    const what = Number(payerHeld) > 0 || partial ?",
+     "    const what = Number(payerHeld) > 0 || false ?",
+     "(R1)"),
+    ("M-t-force-refusal-has-no-sentence", LATE,
+     'export const AID_FORCE_HELD = "Those cities are held by force; foreign aid cannot sway them.";',
+     'export const AID_FORCE_HELD = ""; // MUTANT M-t: the force refusal has no sentence',
+     "(R1)"),
+    ("M-u-refusal-announces-first", LATE,
+     '    if (step.moves.length === 0) {\n'
+     '      return { error: step.held > 0 ? AID_FORCE_HELD : AID_NOTHING_TO_SWAY };\n'
+     '    }',
+     '    if (step.moves.length === 0) {\n'
+     '      // MUTANT M-u: the refusal announces the step it never took\n'
+     '      events.push({ type: "aid", side, site: city.id, round, stance: standing, cities: 0, note: aidNote(city.name, nation, standing === "hostile" ? "neutral" : "allied", 0, 1) });\n'
+     '      return { error: step.held > 0 ? AID_FORCE_HELD : AID_NOTHING_TO_SWAY, events };\n'
+     '    }',
+     "(R1)"),
+    ("M-v-aftermath-leaves-the-city-unmarked", AFTER,
+     '    if (to === enemy) recordSiteProvenance(match, site, SITE_TAKEN_BY_FORCE);',
+     '    // MUTANT M-v: the aftermath switch does not mark what it gives the enemy',
+     "(R1)"),
+    ("M-w-mark-only-the-allied-branch", LATE,
+     '  for (const site of moves) {\n    site.owner = allied ? side : null;\n    recordSiteProvenance(match, site, SITE_TAKEN_BY_AID);\n  }',
+     '  for (const site of moves) {\n    site.owner = allied ? side : null;\n    if (allied) recordSiteProvenance(match, site, SITE_TAKEN_BY_AID); // MUTANT M-w\n  }',
+     "(R1)"),
 ]
 
 def run_pin():
@@ -141,7 +187,7 @@ def main():
             rc, out = run_pin()
         finally:
             path.write_bytes(original)
-        reds = re.search(r"Error: (\([a-g]\))", out)
+        reds = re.search(r"Error: (\([a-g]\)|\(R1\))", out)
         hit = bool(reds) and reds.group(1) == arm
         verdict = "PASS(red %s)" % arm if (rc != 0 and hit) else "FAIL(%s)" % (
             "green" if rc == 0 else "red without the %s arm" % arm)

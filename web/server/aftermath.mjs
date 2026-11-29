@@ -38,6 +38,7 @@
 
 import { rules } from "./rules.mjs";
 import { draw, seedOf } from "./rng.mjs";
+import { recordSiteProvenance, SITE_TAKEN_BY_FORCE } from "./provenance.mjs";
 
 // Fallbacks for a config that predates this block. They are the same values config/game.json
 // publishes, and every one is a COUNT or a PER CENT, never currency.
@@ -203,6 +204,11 @@ export function switchCities(match, firer, countries, { struckCities = [], frien
     const site = eligible[(start + i) % eligible.length];
     const from = site.owner === firer ? firer : null;
     const to = from === firer ? null : enemy;
+    // PB-374 R1 (frodo 10886 §1, PORT DECISION owned by PM 10887): a change of hands in play is not
+    // aid-acquired, so a city the switch gives the enemy is class 3 and aid cannot buy it back
+    // (UNVERIFIED). A city the switch pushes to nobody is unowned, not enemy-held: it keeps class 1
+    // and stays reachable by aid's own neutral step.
+    if (to === enemy) recordSiteProvenance(match, site, SITE_TAKEN_BY_FORCE);
     site.owner = to;
     switched.push({
       id: site.id, name: site.name || null, x: site.x, y: site.y,

@@ -30,7 +30,9 @@ import { AIRSTRIP_KINDS, inactiveRounds } from "./air.mjs";
 import { detonatedCount, incomeSkipPercent, nukesEnabled, nukeRoll } from "./nukes.mjs";
 // PB-374 (f): a capture that breaks a neutral country's neutrality writes the aid ledger the late
 // kit reads. late.mjs imports none of this module, so this edge has no cycle.
-import { recordNationSway, recordSiteProvenance, SITE_TAKEN_BY_FORCE } from "./late.mjs";
+import { recordNationSway } from "./late.mjs";
+// PB-374 R1: the class ledger is its own module so the aftermath switch can write it too.
+import { recordSiteProvenance, SITE_TAKEN_BY_FORCE } from "./provenance.mjs";
 
 const SIDES = Object.freeze(["blue", "red"]);
 
@@ -357,6 +359,9 @@ export function capture(match, side, x, y) {
   if (field.owner === side) return [];
   const from = field.owner ?? null;
   field.owner = side;
+  // PB-374 R1 (frodo 10886 §1): every in-play owner write is class 3. Aid only moves cities,
+  // so an oil field is out of its reach already; the mark keeps one rule for the whole ledger.
+  recordSiteProvenance(match, field, SITE_TAKEN_BY_FORCE);
   syncWellLists(match, field.id, side);
   // occupy() leaves paying-site counts behind for pay(); a type-5 field changing hands changes
   // only the informational field count, so patch that summary instead of forcing a rescan.
@@ -544,7 +549,8 @@ export function occupy(match) {
   // PB-320: the dock follows its city in the same pass the city flips, and silently - a
   // "dock changed hands" line without a city capture is exactly the defect (a neutral berth
   // being claimed by the first unit that walked over it). The city's own took/lost line is the
-  // whole event.
+  // whole event. PB-374 R1: a dock INHERITS its port's owner and is never an independent capture, so
+  // it takes no provenance mark - the port's write above is what marked the class.
   if (dockPortIds) {
     const ownerByPortId = new Map();
     for (const site of sites) {
