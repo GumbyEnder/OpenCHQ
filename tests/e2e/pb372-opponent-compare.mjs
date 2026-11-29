@@ -128,12 +128,24 @@ try {
   });
 
   check(reading.togglePresent, "the Economy dialogue offers the opponent view");
-  check(reading.rows["Opponent cities held"] === String(reading.census.city),
-    "Opponent cities held matches the site table", reading.rows["Opponent cities held"] + " vs " + reading.census.city);
-  check(reading.rows["Opponent bases held"] === String(reading.census.base),
-    "Opponent bases held matches the site table", reading.rows["Opponent bases held"] + " vs " + reading.census.base);
-  check(reading.rows["Opponent oilfields held"] === String(reading.census.oilfield),
-    "Opponent oilfields held matches the site table", reading.rows["Opponent oilfields held"] + " vs " + reading.census.oilfield);
+  // PB-372 rider (manual L283 / L487: ONE display comparing your resources with your opponent's, "the
+  // number of each that you hold"): each held row prints the foe's count and yours, e.g.
+  // "Cities held 16 (you 29)". Asserted as literal text AND parsed, so a row that dropped the
+  // parenthetical or printed our count twice cannot pass.
+  const pairOf = (text) => {
+    const hit = /^(\d+) \(you (\d+)\)$/.exec(String(text || ""));
+    return hit ? { foe: Number(hit[1]), you: Number(hit[2]) } : null;
+  };
+  for (const [label, key] of [["Cities held", "city"], ["Bases held", "base"], ["Oilfields held", "oilfield"]]) {
+    const text = reading.rows[label];
+    const pair = pairOf(text);
+    check(pair !== null, label + " prints both sides as '<foe> (you <you>)'", String(text));
+    if (!pair) continue;
+    check(pair.foe === reading.census[key] && pair.you === reading.ownHoldings[key],
+      label + " prints the foe's count and yours", text + " vs foe " + reading.census[key] + " / you " + reading.ownHoldings[key]);
+  }
+  check(!reading.rows["Opponent cities held"] && !reading.rows["Opponent bases held"] && !reading.rows["Opponent oilfields held"],
+    "the old foe-only held rows are gone", Object.keys(reading.rows).join(","));
   check(reading.rows["Opponent units seen"] === String(reading.seenFoeUnits),
     "the foe's unit row is the seen count", reading.rows["Opponent units seen"] + " vs " + reading.seenFoeUnits);
   check(reading.rows["Opponent balance"] === "???",

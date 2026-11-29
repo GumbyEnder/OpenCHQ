@@ -63,7 +63,7 @@ import { fitScale, textBitmap, validateAtlas } from "./font.mjs";
 // The shell: the strip a match collapses the navigation into, and the box the map may fill.
 import { BOARD_H, BOARD_W, debugRows, fitCells, stripInfo, stripInfoParts, STRIP_TIER_MAX } from "./shell.mjs";
 // The navigation itself, and the two dialogues this page was missing: buying and the economy.
-import { NAV, buyRows, economyModel, foeIncomeValue, navFor, navHint, oilLine, paydayRows, reserveLine, untypedCount, warControls } from "./dialogs.mjs";
+import { NAV, buyRows, economyModel, foeIncomeValue, heldRows, navFor, navHint, oilLine, paydayRows, reserveLine, untypedCount, warControls } from "./dialogs.mjs";
 // T-031 step 3: the War Films replay. The pure view model lives in film.mjs so the node tests and the
 // page toggle the same four shows (Show Red / Blue / Common / Both) with one implementation.
 import {
@@ -3154,9 +3154,10 @@ const DIALOG_PAINTERS = {
       // PB-372 (manual L282-283 / L487): the comparison names cities, oil fields and bases held on
       // both sides. These are the foe's own holdings off the public site table, counted by the same
       // subtype reader as the player's column; their units stay seen-only and their cash stays ???.
-      definition(foe, "Opponent cities held", String(model.opponent.held.city));
-      definition(foe, "Opponent bases held", String(model.opponent.held.base));
-      definition(foe, "Opponent oilfields held", String(model.opponent.held.oilfield));
+      // PB-372 rider: each held row prints BOTH numbers ("Cities held 16 (you 29)") - the manual's
+      // comparison is one display, so a foe-only figure that reads as a total is the defect. The
+      // strings come from heldRows in dialogs.mjs so a node test pins exactly what is painted here.
+      for (const row of heldRows(model)) definition(foe, row.label, row.value);
       definition(foe, "Opponent units seen", String(model.units.known));
       definition(foe, "Opponent balance", "???");
       body.append(foe);

@@ -15,7 +15,7 @@ import { readFileSync } from "node:fs";
 import { boardPayload, matchSites } from "../../server/board.mjs";
 import { openMatch } from "../../server/match.mjs";
 import { forSeat } from "../../server/view.mjs";
-import { economyModel, heldSites, siteSubtype } from "../../public/dialogs.mjs";
+import { economyModel, heldRows, heldSites, siteSubtype } from "../../public/dialogs.mjs";
 
 export const name = "pb372_resource_comparison";
 
@@ -119,16 +119,57 @@ export async function run(ctx) {
   }
 
   // ---- the page prints the comparison ------------------------------------------------------
-  for (const label of ["Opponent cities held", "Opponent bases held", "Opponent oilfields held", "Opponent units seen"]) {
-    if (!SRC.includes('definition(foe, "' + label + '"')) fail("app.js does not print the row \"" + label + "\"");
+  // PB-372 rider (manual L283 and L487, "a comparison of resources owned by you and your opponent...
+  // including the number of each that you hold"): every held row prints BOTH numbers, the foe's first
+  // and the player's in "(you N)". Asserted three ways per row: heldRows carries each side's number,
+  // the rendered text is exactly "<foe> (you <you>)", and the text PARSES into those two numbers - so
+  // a mutant that drops the parenthetical or swaps the two numbers reds here rather than passing a
+  // string compare against its own output.
+  for (const era of ["1942", "1986"]) {
+    const match = openMatch(era, matchSites(era, board));
+    match.peace = { ...(match.peace || {}), active: false };
+    const view = forSeat(match, "blue");
+    const model = economyModel({
+      era,
+      you: "blue",
+      sites: view.sites,
+      pieces: view.pieces,
+      seat: view.seat,
+      opponent: { income: { cities: 0, amount: 0 } },
+      shop: [],
+      satellites: Array.isArray(view.satellites) ? view.satellites : [],
+    });
+    const mine = census(match.sites, "blue");
+    const theirs = census(match.sites, "red");
+    const rows = heldRows(model);
+    eq(era + " held row labels", rows.map((row) => row.label), ["Cities held", "Bases held", "Oilfields held"]);
+    for (const row of rows) {
+      eq(era + " " + row.key + " row foe number", row.foe, theirs[row.key]);
+      eq(era + " " + row.key + " row you number", row.you, mine[row.key]);
+      eq(era + " " + row.key + " row text", row.value, theirs[row.key] + " (you " + mine[row.key] + ")");
+      const parsed = /^(\d+) \(you (\d+)\)$/.exec(row.value);
+      if (!parsed) fail(era + " " + row.key + " row is not '<foe> (you <you>)': " + JSON.stringify(row.value));
+      eq(era + " " + row.key + " row text parses the foe's number", Number(parsed[1]), theirs[row.key]);
+      eq(era + " " + row.key + " row text parses your number", Number(parsed[2]), mine[row.key]);
+    }
+    // A paired row that printed the foe twice would still parse, so require the discriminator row to
+    // carry two different numbers. Cities differ in both eras (1942 16/29, 1986 10/29); 1986's bases
+    // are 6 and 6, so the base row is graded by the two independent censuses above, not by difference.
+    const cities = rows.find((row) => row.key === "city");
+    if (cities.foe === cities.you) {
+      fail(era + ": the cities row reads the same number on both sides, so the pairing is vacuous on this board");
+    }
   }
-  if (!SRC.includes("model.opponent.held.city")) fail("app.js prints the foe's cities from somewhere other than model.opponent.held");
+
+  // The page paints those strings, from that helper - not a foe-only figure typed into the DOM code.
+  if (!/for \(const row of heldRows\(model\)\) definition\(foe, row\.label, row\.value\)/.test(SRC)) {
+    fail("app.js does not paint the held rows from heldRows(model)");
+  }
+  if (!SRC.includes('definition(foe, "Opponent units seen"')) fail("app.js does not print the seen-only unit row");
+  if (SRC.includes('definition(foe, "Cities held"') || SRC.includes('definition(foe, "Opponent cities held"')) {
+    fail("app.js types a held row instead of taking it from heldRows");
+  }
   if (SRC.includes("shows nothing else of theirs")) {
     fail("app.js still says the opponent view shows nothing else, after PB-372 added the holdings");
-  }
-  // A count that is swapped between two buckets is the defect this pins: the rows must read their
-  // own key.
-  if (!SRC.includes("model.opponent.held.base") || !SRC.includes("model.opponent.held.oilfield")) {
-    fail("app.js reads the foe's base or oilfield count from the wrong key");
   }
 }

@@ -139,6 +139,26 @@ export function heldSites(room, you) {
   return held;
 }
 
+// PB-372 rider: the manual's comparison is ONE display (L487: "a comparison of resources owned by you
+// and your opponent... including the number of each that you hold"), so the opponent view prints the
+// foe's count and the player's own beside it rather than a foe-only figure that reads as a total. The
+// text is built here, not in the DOM code, so a node test can pin the exact string the page paints.
+const HELD_ROWS = [
+  ["city", "Cities held"],
+  ["base", "Bases held"],
+  ["oilfield", "Oilfields held"],
+];
+
+export function heldRows(model) {
+  const mine = (model && model.held) || {};
+  const theirs = (model && model.opponent && model.opponent.held) || {};
+  return HELD_ROWS.map(([key, label]) => {
+    const foe = Number(theirs[key]) || 0;
+    const you = Number(mine[key]) || 0;
+    return { key, label, foe, you, value: foe + " (you " + you + ")" };
+  });
+}
+
 // The economy dialogue's model. `income` is the server's own count (economy.payoutFor), so the figure
 // under "next payday" is the figure the tick will pay, not one this page made up by counting cities.
 export function economyModel(room) {
