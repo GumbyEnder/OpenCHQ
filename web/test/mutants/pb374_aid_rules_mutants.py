@@ -20,6 +20,16 @@ means the arm it targets does not exist, whatever the arm is called.
   M-l  RETIRED under PB-374 R1 - the (f) foothold is class 3, so the shape is unreachable; M-o covers it
   M-m  the neutral sentence claims the whole nation while the payer holds a city in it
   M-n  an allied nation takes a gift for an enemy foothold the step can never move
+  M-o  (r1-flip) a city taken by force is swayable again
+  M-p  (r1-zero-move) a step that moves nothing is charged and announced
+  M-q  (r1-recapture) a force re-capture keeps the stale aid mark
+  M-r  (r1-save) the room save drops the class ledger
+  M-s  (r1-flip) the sentence claims the whole nation while a force-held city stays red
+  M-t  (r1-zero-move) the force refusal has no sentence
+  M-u  (r1-zero-move) the refusal announces the step it never took
+  M-v  (r1-aftermath) the aftermath switch marks nothing
+  M-w  (r1-sway-back) only the allied branch marks class 2, so the hostile branch's cities read opening-held
+  M-x  (r1-aftermath) the switch also marks the city it unseats, so aid can never reach it (PM 10898)
 
 Usage:  python3 pb374_aid_rules_mutants.py [--worktree <path>] [--log <path>]
 The tree must be clean before and after; every mutant is restored byte-for-byte.
@@ -36,6 +46,7 @@ LATE = WT / "web/server/late.mjs"
 ECON = WT / "web/server/economy.mjs"
 ROOMS = WT / "web/server/rooms.mjs"
 AFTER = WT / "web/server/aftermath.mjs"
+PROV = WT / "web/server/provenance.mjs"
 LOG = WT / "web/server/log.mjs"
 PIN = "web/test/nodes/_only.mjs"
 
@@ -119,30 +130,33 @@ MUTANTS = [
     # --- PB-374 R1 (PM 10877 rider, posed under the PM 10881 scope ruling) ----------------------
     # Force-captured cities are never swayable, a zero-move step is refused above charge(), the
     # force mark is re-set on a re-capture, and the class ledger rides the room save.
+    # One mutant per R1 arm, named as frodo 10888 §3 names them (PM 10902): (r1-flip),
+    # (r1-zero-move), (r1-sway-back), (r1-recapture), (r1-save), (r1-aftermath). The (a)-(g) arms
+    # above keep their labels; the scorer reads either form.
     ("M-o-force-city-is-swayable", LATE,
      '    if (!siteSwayable(match, site)) {',
      '    if (false) { // MUTANT M-o: a city taken by force is swayable again',
-     "(R1)"),
+     "(r1-flip)"),
     ("M-p-charge-a-zero-move-step", LATE,
      '    if (step.moves.length === 0) {',
      '    if (false) { // MUTANT M-p: a step that moves nothing is charged and announced',
-     "(R1)"),
-    ("M-q-keep-the-aid-mark-on-recapture", ECON,
-     '      recordSiteProvenance(match, site, SITE_TAKEN_BY_FORCE);',
-     '      if (from === null) recordSiteProvenance(match, site, SITE_TAKEN_BY_FORCE); // MUTANT M-q',
-     "(R1)"),
+     "(r1-zero-move)"),
+    ("M-q-keep-the-aid-mark-on-recapture", PROV,
+     '  match.siteProvenance[key] = how;',
+     '  if (how === SITE_TAKEN_BY_FORCE && match.siteProvenance[key] === SITE_TAKEN_BY_AID) return how; // MUTANT M-q: the aid mark outlives the re-capture\n  match.siteProvenance[key] = how;',
+     "(r1-recapture)"),
     ("M-r-save-drops-the-ledger", ROOMS,
      '  const { sites, ...rest } = match;',
      '  const { sites, siteProvenance, ...rest } = match; // MUTANT M-r: the save drops the class ledger',
-     "(R1)"),
+     "(r1-save)"),
     ("M-s-sentence-claims-whole-nation", LATE,
      "    const what = Number(payerHeld) > 0 || partial ?",
      "    const what = Number(payerHeld) > 0 || false ?",
-     "(R1)"),
+     "(r1-flip)"),
     ("M-t-force-refusal-has-no-sentence", LATE,
      'export const AID_FORCE_HELD = "Those cities are held by force; foreign aid cannot sway them.";',
      'export const AID_FORCE_HELD = ""; // MUTANT M-t: the force refusal has no sentence',
-     "(R1)"),
+     "(r1-zero-move)"),
     ("M-u-refusal-announces-first", LATE,
      '    if (step.moves.length === 0) {\n'
      '      return { error: step.held > 0 ? AID_FORCE_HELD : AID_NOTHING_TO_SWAY };\n'
@@ -152,15 +166,21 @@ MUTANTS = [
      '      events.push({ type: "aid", side, site: city.id, round, stance: standing, cities: 0, note: aidNote(city.name, nation, standing === "hostile" ? "neutral" : "allied", 0, 1) });\n'
      '      return { error: step.held > 0 ? AID_FORCE_HELD : AID_NOTHING_TO_SWAY, events };\n'
      '    }',
-     "(R1)"),
+     "(r1-zero-move)"),
     ("M-v-aftermath-leaves-the-city-unmarked", AFTER,
      '    if (to === enemy) recordSiteProvenance(match, site, SITE_TAKEN_BY_FORCE);',
      '    // MUTANT M-v: the aftermath switch does not mark what it gives the enemy',
-     "(R1)"),
+     "(r1-aftermath)"),
     ("M-w-mark-only-the-allied-branch", LATE,
      '  for (const site of moves) {\n    site.owner = allied ? side : null;\n    recordSiteProvenance(match, site, SITE_TAKEN_BY_AID);\n  }',
      '  for (const site of moves) {\n    site.owner = allied ? side : null;\n    if (allied) recordSiteProvenance(match, site, SITE_TAKEN_BY_AID); // MUTANT M-w\n  }',
-     "(R1)"),
+     "(r1-sway-back)"),
+    # PM 10898: the ->null arm is UNMARKED and aid can reach it. This mutant marks it, which is the
+    # shape the pin exists to refuse (a mark there reads class 3 and refuses the enemy's gift).
+    ("M-x-aftermath-marks-the-unseated-arm", AFTER,
+     '    if (to === enemy) recordSiteProvenance(match, site, SITE_TAKEN_BY_FORCE);',
+     '    recordSiteProvenance(match, site, SITE_TAKEN_BY_FORCE); // MUTANT M-x: the ->null arm is marked too',
+     "(r1-aftermath)"),
 ]
 
 def run_pin():
@@ -187,7 +207,7 @@ def main():
             rc, out = run_pin()
         finally:
             path.write_bytes(original)
-        reds = re.search(r"Error: (\([a-g]\)|\(R1\))", out)
+        reds = re.search(r"Error: (\([a-g]\)|\(r1-[a-z0-9-]+\))", out)
         hit = bool(reds) and reds.group(1) == arm
         verdict = "PASS(red %s)" % arm if (rc != 0 and hit) else "FAIL(%s)" % (
             "green" if rc == 0 else "red without the %s arm" % arm)
