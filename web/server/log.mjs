@@ -698,10 +698,18 @@ export function logLines(match, side, events, round) {
         }
         break;
       }
-      case "nuke":
-        if (mine) push("a nuke was launched");
-        else push("an enemy nuke was launched");
+      case "nuke": {
+        // PB-389 (PM 10984): the strike's own line names the side that FIRED. It used to read "a
+        // nuke was launched" to the firing seat and "an enemy nuke was launched" to the other one,
+        // so the actor's identity had to be inferred from the peace line, and a seat reading its own
+        // history (or anyone reading both panes) could not tell who launched at all. The name is the
+        // ACTOR's - late.mjs files the nuke event with `side` = the launcher - never the reader's:
+        // the firing seat reads "you (Blue)", every other seat reads "Blue". Voice and name are two
+        // different questions and this line answers both.
+        const who = event.side === "blue" ? "Blue" : event.side === "red" ? "Red" : "the other side";
+        push(mine ? "you (" + who + ") launched a nuke" : who + " launched a nuke");
         break;
+      }
       case "nuke_warning":
         // Global news: the count is shared, so both seats read the same warning.
         push("the sky is dimming: " + (Number(event.detonated) || 0) + " detonations");
