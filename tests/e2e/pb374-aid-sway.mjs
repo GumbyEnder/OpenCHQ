@@ -142,8 +142,8 @@ try {
   await sleep(400);
   const firstNote = await said();
   check(/Foreign aid to /.test(String(firstNote)), "the first gift answers with the aid sentence", firstNote);
-  check(new RegExp("gifts from turning|has gone neutral").test(String(firstNote)),
-    "the first gift reports its step or its banked progress", firstNote);
+  check(new RegExp("gifts banked; \\d+ more to turn|has gone neutral").test(String(firstNote)),
+    "the first gift reports what is banked, what remains, or its step", firstNote);
 
   let cur = await room();
   let gifts = 1;
@@ -217,8 +217,8 @@ try {
       pick.name + " owner " + (done && done.owner) + " after " + n + " gifts");
     check(n >= want, "the neutral campaign costs at least one gift per city (the bot may counter-gift)",
       n + " gifts for " + want + " cities");
-    check(rows.slice(0, -1).every((note) => /gifts from turning/.test(String(note))),
-      "the gifts before the threshold all report banked progress", rows.slice(0, -1).map(String).join(" | ").slice(0, 200));
+    check(rows.slice(0, -1).every((note) => /gifts banked; \d+ more to turn/.test(String(note))),
+      "the gifts before the threshold all report what is banked and what remains", rows.slice(0, -1).map(String).join(" | ").slice(0, 200));
   } else {
     check(false, "the board offers no neutral nation of two or more cities");
   }

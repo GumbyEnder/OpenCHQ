@@ -53,7 +53,9 @@ export const SATELLITE_NOTE = "Satellite overhead. Its pass is quiet.";
 // PB-228: the aid line names the CITY, the NATION and the STEP it moved the nation to, or the
 // progress it banked. The manual's unit is the nation (L382 + p.30: "hostile ones become neutral,
 // or neutral ones become allied"), so a gift that has not yet turned the nation says so instead of
-// claiming a flip. PM 8866 §2a: "Foreign aid to Beijing: China is 1 of 3 gifts from turning."
+// claiming a flip. PM 8866 §2a named the shape; PB-383 (PM 11057) fixed its reading: the words
+// "1 of 3 gifts from turning" sound like ONE GIFT LEFT when one has been BANKED, so the banked
+// branch states both numbers - what is banked and how many more the step needs.
 export function nationName(nation) {
   const named = nation ? countryName(nation.country) : null;
   return named || "that nation";
@@ -87,7 +89,11 @@ export function aidNote(name, nation, turned, gifts, needed, cancelled, sway = f
       : `${label} has come over to your side`;
     return `Foreign aid to ${name}: ${what}.${tail}${broke}`;
   }
-  return `Foreign aid to ${name}: ${label} is ${gifts} of ${needed} gifts from turning; this gift is banked.${tail}${broke}`;
+  // PB-383 AC 1: both numbers, in one line - "China: 1 of 3 gifts banked; 2 more to turn". The
+  // count itself is unchanged (AC 4): `gifts` is what the ledger holds, `needed` the threshold the
+  // step has to reach, so the remainder is arithmetic on the same two numbers, never a new tally.
+  const left = Math.max(0, Number(needed) - Number(gifts));
+  return `Foreign aid to ${name}: ${label} has ${gifts} of ${needed} gifts banked; ${left} more to turn.${tail}${broke}`;
 }
 // PB-226: aid names its city, and every refusal has to be a sentence the player can act on.
 export const AID_NEEDS_CITY = "Aid needs a city: pick the one you want to sway.";

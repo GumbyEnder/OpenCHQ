@@ -107,8 +107,8 @@ export async function run(ctx) {
   ok(pre.sides.blue.cash < preCash, "the round-0 gift charged the seat");
   equal(event.cost, preCash - pre.sides.blue.cash, "the charge matches the event's stated cost");
   equal(pre.sites.map((site) => site.id + ":" + site.owner).join(","), preOwners, "no city changed hands on a banked gift");
-  match(event.note, /^Foreign aid to Minsk: .+ is 1 of 3 gifts from turning; this gift is banked\.$/,
-    "the round-0 sentence names the city, the step and the bank");
+  match(event.note, /^Foreign aid to Minsk: .+ has 1 of 3 gifts banked; 2 more to turn\.$/,
+    "the round-0 sentence names the city, the step, what is banked and what remains");
 
   const war = fixture(4);
   const warCash = war.sides.blue.cash;

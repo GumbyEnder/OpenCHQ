@@ -143,9 +143,9 @@ export async function run(ctx) {
   const accepted = aidOf(useTool(complete, "blue", "aid", { x: 190, y: 30 }));
   eq(Boolean(accepted), true, "the same pick is accepted when the capital set is complete");
 
-  // ---- the sentence names the city, the nation and the step (PM 8866 §2a) -------------------
-  eq(String(first.note), "Foreign aid to Minsk: USSR is 1 of 3 gifts from turning; this gift is banked.",
-    "the banked gift's sentence (city, nation, step)");
+  // ---- the sentence names the city, the nation, the step, and BOTH counts (PM 8866 §2a, PB-383) --
+  eq(String(first.note), "Foreign aid to Minsk: USSR has 1 of 3 gifts banked; 2 more to turn.",
+    "the banked gift's sentence (city, nation, step, banked and remaining)");
   eq(String(third.note), "Foreign aid to Kharkov: USSR has gone neutral.", "the neutral step's sentence");
 
   // ---- the second threshold brings the WHOLE nation over --------------------------------
