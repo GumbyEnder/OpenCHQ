@@ -368,10 +368,51 @@ export function oilFlow(match, side) {
   return { fields, cities, pieces, air, cityOut, in: inAmount, out: outAmount };
 }
 
-// What the page draws for one side. `in`/`out` are the per-round flow, `held` the reserve, and
-// `short` the one condition the red OIL warning is allowed to mean: the side BURNS MORE THAN ITS
-// WELLS PRODUCE (manual p.6 l.118 + p.27 l.841: "In" is production, "Out" consumption, and OIL
-// warns when In < Out).
+// The Out bill, split into the terms the round pays in order (7668 Out list: cities, then each air
+// unit, then each piece), and how far a given amount of oil can actually pay it.
+//
+// PB-368: ONE body of arithmetic, THREE readers. settleOil pays the allocation, and oilReadout
+// reports the same two totals to the page — `demand` (what the round asks for) and `supplied` (what
+// the reserve could pay of it). manual_pages.txt l.171: once the reserves are gone "a small bar has
+// appeared in your 'out' column. This shows how much oil you need, as opposed to the solid bar that
+// shows how much you have", and p.27: "the red bar above the 'Out' oil column indicates how much oil
+// you would be using if you had enough for all your units and cities." Splitting the settlement in
+// two is what makes the page's two figures the settlement's own numbers rather than a second guess.
+function oilBills(spec, flow) {
+  const city = Number(flow && flow.cityOut) || 0;
+  const perAir = Number.isFinite(Number(spec && spec.outPerAirUnit)) ? Number(spec.outPerAirUnit) : 0;
+  const air = perAir * (Number(flow && flow.air) || 0);
+  const perPiece = Number.isFinite(Number(spec && spec.perPiece)) ? Number(spec.perPiece) : 0;
+  const pieces = perPiece * (Number(flow && flow.pieces) || 0);
+  return { city, air, pieces, demand: city + air + pieces };
+}
+
+function oilAllocation(available, bills) {
+  const paidCity = Math.min(available, bills.city);
+  let residual = available - paidCity;
+  const airPaid = Math.min(residual, bills.air);
+  residual -= airPaid;
+  const piecePaid = Math.min(residual, bills.pieces);
+  residual -= piecePaid;
+  // `short` is the settlement's own shortfall test: any term that could not be paid in full leaves
+  // the reserve at 0 rather than draining it to the floor.
+  const short = paidCity < bills.city || airPaid < bills.air || piecePaid < bills.pieces;
+  return {
+    paidCity,
+    airPaid,
+    piecePaid,
+    demand: bills.demand,
+    supplied: paidCity + airPaid + piecePaid,
+    residual,
+    short,
+  };
+}
+
+// What the page draws for one side. `in` is the per-round production, `out` the oil the round
+// actually USES (what the reserve paid), `demand` what the round would use if the reserve could
+// cover it, and `held` the reserve. `short` is the one condition the red OIL warning is allowed to
+// mean: the side BURNS MORE THAN ITS WELLS PRODUCE (manual p.6 l.118 + p.27 l.841: "In" is
+// production, "Out" consumption, and OIL warns when In < Out).
 //
 // PB-239: the flag used to be `held + in < out` — consumption above the RESERVE plus production —
 // which stays quiet on a side that is losing oil every round just because it still has a big pile.
@@ -379,6 +420,14 @@ export function oilFlow(match, side) {
 // whether it is running one. `dry` remains its own flag so a side whose wells pay it back is still
 // readable, and the money effects that DO read the reserve (economy.incomeGate, city starvation)
 // keep their own tests; this flag is the warning chip only.
+//
+// PB-368: `out` used to be the bill (what the round asks for), which is not what the manual's Out
+// column shows — that is "the amount of oil you are currently using" (p.27), and the SECOND bar
+// above it is the demand (manual_pages.txt l.171, p.27 "the red bar ... how much oil you would be using if you
+// had enough for all your units and cities"). So `out` is now `supplied` and `demand` carries the
+// bill; `unmet` is the reserve shortfall (supplied < demand), the only state that draws the small
+// bar. Where the reserve covers the bill the two numbers are equal and nothing extra is drawn, so
+// every readout that was honest before reads the same number it always did.
 export function oilReadout(match, side) {
   const spec = oilSpec();
   if (!spec) return null;
@@ -390,12 +439,31 @@ export function oilReadout(match, side) {
   const held = Number(meter.held);
 
   const short = uses && Number.isFinite(flow.in) && Number.isFinite(flow.out) && flow.in < flow.out;
+  // The bill this round asks for. Free eras list it but never pay it, so `uses` gates the split
+  // below: 1918 and 1942 carry no demand leg at all (PB-365: the purse prints no oil figures in
+  // the eras whose reserve is rewritten), and their `out` keeps the flow value it always had.
+  const bill = Number.isFinite(Number(flow.out)) ? Number(flow.out) : null;
+  const demand = uses ? bill : null;
+  let supplied = bill;
+  let unmet = false;
+  if (demand !== null) {
+    // The same `available` the settlement will use for this round: the reserve, plus production,
+    // minus oil a bombing run took (PB-157). Charge-as-you-move was already debited from `held`.
+    const bombed = Math.max(0, Number(meter.bombed) || 0);
+    const available = Math.max(0, (Number.isFinite(held) ? held : 0) + (Number(flow.in) || 0) - bombed);
+    const paid = oilAllocation(available, oilBills(spec, flow));
+    supplied = paid.supplied;
+    unmet = paid.short;
+  }
   return {
     side,
     held: Number.isFinite(held) ? held : null,
     cap: Number.isFinite(cap) ? cap : null,
     in: flow.in,
-    out: flow.out,
+    out: supplied,
+    demand,
+    supplied,
+    unmet,
     wells: flow.fields,
     fields: flow.fields,
     cities: flow.cities,
@@ -530,22 +598,14 @@ function settleOil(match, side, spec) {
   const bombed = Math.max(0, Number(meter.bombed) || 0);
   if (bombed > 0) meter.bombed = 0;
   const available = Math.max(0, held + Number(flow.in || 0) - bombed);
-  const cityOut = Number(flow.cityOut || 0);
-  const perAir = Number.isFinite(Number(spec.outPerAirUnit)) ? Number(spec.outPerAirUnit) : 0;
-  const airBill = perAir * Number(flow.air || 0);
-  const perPiece = Number.isFinite(Number(spec.perPiece)) ? Number(spec.perPiece) : 0;
-  const pieceBill = perPiece * Number(flow.pieces || 0);
   // The terms are paid in the brief's order (7668 Out list: cities, then each air unit, then each
   // piece) out of what is available; a shortfall in any one leaves the reserve at 0 rather than
-  // draining it to the floor.
-  const paidCity = Math.min(available, cityOut);
-  let residual = available - paidCity;
-  const airPaid = Math.min(residual, airBill);
-  residual -= airPaid;
-  const piecePaid = Math.min(residual, pieceBill);
-  residual -= piecePaid;
+  // draining it to the floor. PB-368: the same two functions feed the page's Out and demand.
+  const billed = oilBills(spec, flow);
+  const paid = oilAllocation(available, billed);
+  const residual = paid.residual;
   const floor = Number.isFinite(Number(spec.reserveFloor)) ? Number(spec.reserveFloor) : 0;
-  const short = paidCity < cityOut || airPaid < airBill || piecePaid < pieceBill;
+  const short = paid.short;
   let next = short ? 0 : Math.max(residual, floor);
   if (Number.isFinite(cap) && next > cap) next = cap;
   const wasDry = meter.dry === true;

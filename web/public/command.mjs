@@ -475,7 +475,12 @@ export function refusalLine(message) {
 export function oilText(oil, foe = false) {
   if (!oil || !Number.isFinite(oil.held)) return "";
   const label = foe ? "foe oil" : "oil";
-  const parts = [label + " in " + (Number.isFinite(oil.in) ? oil.in : "?") +
+  // PB-368: the small bar above the Out column (manual_pages.txt l.171, p.27). The demand leg sits
+  // between In and Out because the original draws it above Out, and it is printed only in the state
+  // the server calls `unmet` — a reserve too small to pay the round's bill. The figure is the
+  // server's `demand`; nothing here recomputes it from In and Out.
+  const need = oil.unmet === true && Number.isFinite(Number(oil.demand)) ? " / need " + oil.demand : "";
+  const parts = [label + " in " + (Number.isFinite(oil.in) ? oil.in : "?") + need +
     " / out " + (Number.isFinite(oil.out) ? oil.out : "?") +
     " / reserve " + oil.held];
   if (oil.cap !== null && Number.isFinite(oil.cap)) parts.push("of " + oil.cap);

@@ -171,6 +171,10 @@ export function economyModel(room) {
       cap: Number.isFinite(Number(seat.oil.cap)) ? Number(seat.oil.cap) : null,
       in: Number.isFinite(Number(seat.oil.in)) ? Number(seat.oil.in) : null,
       out: Number.isFinite(Number(seat.oil.out)) ? Number(seat.oil.out) : null,
+      // PB-368: the small bar's number and its one state. Both are the server's (oilReadout), so
+      // the dialogue cannot disagree with the purse chip about when a demand leg exists.
+      demand: Number.isFinite(Number(seat.oil.demand)) ? Number(seat.oil.demand) : null,
+      unmet: seat.oil.unmet === true,
       wells: Number(seat.oil.wells) || 0,
       uses: seat.oil.uses !== false,
       short: seat.oil.short === true,
@@ -296,7 +300,13 @@ export function oilLine(oil) {
   if (!oil.uses) return "oil: no oil use in this scenario";
   const held = oil.held === null ? "unknown" : String(oil.held);
   const cap = oil.cap === null ? "" : " of " + oil.cap;
-  const flow = (oil.in === null ? "In unknown" : "In " + oil.in) +
+  // PB-368: the small bar above the Out column (manual_pages.txt l.171, p.27). It prints only where the
+  // reserve could not pay the round's bill — the demand leg sits BETWEEN In and Out because the
+  // original draws it above Out, and the figure is read off the server's `demand`/`unmet`, never
+  // recomputed from In and Out here. Where the bill is covered the two numbers are equal and the
+  // leg is absent, so an Out of 850 never reads "need 850" beside it.
+  const need = oil.unmet === true && Number.isFinite(Number(oil.demand)) ? " / need " + oil.demand : "";
+  const flow = (oil.in === null ? "In unknown" : "In " + oil.in) + need +
     (oil.out === null ? " / Out unknown" : " / Out " + oil.out);
   return "oil: " + held + cap + " held · " + flow + " a round" +
     (oil.short ? " · short" : "") + (oil.dry ? " · dry" : "");
