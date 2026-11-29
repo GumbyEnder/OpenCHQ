@@ -169,6 +169,48 @@ export function logLines(match, side, events, round) {
     }
     lines.push(line);
   };
+
+  // PB-380: one destroyed piece is ONE loss line per seat, whatever produced the event and however
+  // many rounds the batch takes to deliver it. The memory is kept ON THE MATCH, the same way
+  // `sightSeen` is (PB-196): room.match is replaced by tickMatch's copy every round, so a
+  // module-level Set would be discarded at the next tick, and a JS Set serialises to {} through the
+  // room save - the exact way PB-378's per-piece stamp would have died at the first save/resume.
+  // The map is keyed by PIECE ID, never by sentence or cell: two units can die on one cell in one
+  // round (PB-216's overrun pair), and those are two real losses that must both read. The value is
+  // the ROUND it was told, not a bare flag, because the log must stay re-buildable: a rebuild of
+  // round N after round N printed is the same round, and the round-scoped indexes below (lostTold,
+  // overrunCells) are what keep a rebuilt round from saying it twice (PB-346, pb123_place_prose).
+  if (!match.lossTold || typeof match.lossTold !== "object" || Array.isArray(match.lossTold)) match.lossTold = {};
+  const seatTold = match.lossTold[side] && typeof match.lossTold[side] === "object" && !Array.isArray(match.lossTold[side])
+    ? match.lossTold[side]
+    : {};
+  match.lossTold[side] = seatTold;
+  const toldAt = (id) => (Object.prototype.hasOwnProperty.call(seatTold, id) ? Number(seatTold[id]) : null);
+  // Push a loss line unless every piece it names was already told in an EARLIER round. The ids are
+  // recorded with the line's own round only when a line actually lands, so a kill the seat could
+  // not see is not consumed by fog and can still be reported if the same piece is later seen.
+  // PB-378: the cell rides the line like every other crisis row.
+  const pushLoss = (text, ids, cell) => {
+    if (!text) return false;
+    const list = (Array.isArray(ids) ? ids : [ids])
+      .filter((id) => id !== null && id !== undefined && id !== "")
+      .map(String);
+    const earlier = (id) => {
+      const at = toldAt(id);
+      return at !== null && at < lineTurn;
+    };
+    if (list.length && list.every(earlier)) return false;
+    push(text, null, null, cell);
+    const line = lines[lines.length - 1];
+    if (list.length) {
+      line.piece = list[0];
+      if (list.length > 1) line.pieces = list;
+    }
+    for (const id of list) {
+      if (!earlier(id)) seatTold[id] = lineTurn;
+    }
+    return true;
+  };
   // PB-378 PD-4 (PM 11032/11038, frodo 11037 a-e): the manual's "whenever your units engage for
   // the first time" is PER PIECE. tick.mjs stamps match.firstFight as a plain object keyed by piece
   // id (a Set would serialise to {} through packMatch/unpackMatch and forget every unit at the
@@ -204,8 +246,11 @@ export function logLines(match, side, events, round) {
   for (const event of rows) {
     if (!event || event.type !== "overrun") continue;
     const key = overrunKey(event);
-    const row = overruns.get(key) || { count: 0 };
+    const row = overruns.get(key) || { count: 0, ids: [] };
     row.count += 1;
+    // PB-380: the group's target ids are the pieces it counts, so the count line can record every
+    // one of them as told - and a re-delivered overrun for any of them is one loss, not two.
+    if (event.target !== null && event.target !== undefined) row.ids.push(String(event.target));
     overruns.set(key, row);
   }
   const overrunDone = new Set();
@@ -346,12 +391,14 @@ export function logLines(match, side, events, round) {
         // the cell whether the seat lost the piece or saw it die.
         const cell = crisisCell(event);
         if (mine && cargo) {
-          push("lost your " + unitNoun(cargo) + " - it was cargo on a transport" + (where ? "," + where : "") + why, null, null, cell);
-        } else if (mine) push("lost " + (event.kind ? unitPhrase(event.kind) : "a unit") + where + why, null, null, cell);
+          pushLoss("lost your " + unitNoun(cargo) + " - it was cargo on a transport" + (where ? "," + where : "") + why, event.pieceId, cell);
+        } else if (mine) pushLoss("lost " + (event.kind ? unitPhrase(event.kind) : "a unit") + where + why, event.pieceId, cell);
         // PB-216: the winner reads its own overrun line for the piece it ran over, so the generic
         // "an enemy unit was destroyed" on the same cell and round would be the same loss twice.
         else if (event.note === "Overrun." && overrunCells.has(roundCellOf(event))) break;
-        else if (legible(match, side, event)) push("an enemy unit was destroyed" + where + why, null, null, cell);
+        else if (legible(match, side, event)) {
+          pushLoss("an enemy unit was destroyed" + where + why, event.pieceId, cell);
+        }
         break;
       }
       case "overrun": {
@@ -364,6 +411,9 @@ export function logLines(match, side, events, round) {
         overrunDone.add(key);
         const group = overruns.get(key);
         const count = group ? group.count : 1;
+        const ids = group && Array.isArray(group.ids) && group.ids.length
+          ? group.ids
+          : [event.target || event.pieceId];
         const place = placeOf(match, event, side);
         const where = place ? " " + place : "";
         // PB-216: `mine` is the seat that WON the overrun - move.mjs has always written `side` that
@@ -375,12 +425,12 @@ export function logLines(match, side, events, round) {
         // PB-378: an overrun is a unit destroyed - the same crisis class - so each arm carries the cell.
         const cell = crisisCell(event);
         if (mine) {
-          push((count === 1 ? "an enemy " + what + " was overrun" : count + " enemy units were overrun") + where, null, null, cell);
+          pushLoss((count === 1 ? "an enemy " + what + " was overrun" : count + " enemy units were overrun") + where, ids, cell);
         } else if (event.targetSide === side) {
           if (lostTold.has(String(side) + ":" + roundCellOf(event))) break;
-          push((count === 1 ? "lost " + unitPhrase(event.kind) : "lost " + count + " units") + where, null, null, cell);
+          pushLoss((count === 1 ? "lost " + unitPhrase(event.kind) : "lost " + count + " units") + where, ids, cell);
         } else if (legible(match, side, event)) {
-          push((count === 1 ? "an enemy unit was overrun" : count + " enemy units were overrun") + where, null, null, cell);
+          pushLoss((count === 1 ? "an enemy unit was overrun" : count + " enemy units were overrun") + where, ids, cell);
         }
         break;
       }
