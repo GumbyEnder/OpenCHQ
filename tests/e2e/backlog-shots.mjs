@@ -190,7 +190,12 @@ try {
   mark(Boolean(steel && steel.title && /non-original/i.test(steel.title)),
     "PB-005: the non-original label is a hover title, not visible prose (records the gap)", steel);
   summary.steelVisibleProse = Boolean(steel && /non-original|D-003/i.test(steel.text));
-  mark(summary.steelVisibleProse, "PB-005: the non-original note appears in the text a screenshot can show", steel && steel.text);
+  // PB-244 (ACCEPTED 2026-11-25, live bd7ee75): a maintainer's tag never prints inside a player's
+  // sentence. The D-003 provenance lives in the hover title (asserted above) and in
+  // config.resources.steel. This arm used to assert the retired T-010 AC5 visible prose, so it
+  // failed by construction on the accepted shape (PB-399).
+  mark(!summary.steelVisibleProse, "PB-244: the provenance stays a hover title, not printed at the player",
+    steel && { text: steel.text, title: steel.title });
 
   // ---- PB-006: the refusal message ----------------------------------------
   await page.keyboard.press("Escape").catch(() => {});
@@ -211,7 +216,13 @@ try {
   await sleep(900);
   const flash = await page.evaluate(() => (document.querySelector("#flash") || {}).textContent || "");
   summary.refusal = { cell, flash };
-  mark(/not a valid place for/i.test(flash), "PB-006: the refusal names the unit and the rule", { cell, flash });
+  // PB-006's intent — the refusal names the unit and the rule — is met by the sentence the product
+  // prints and web/test/nodes/placement.mjs:183 pins byte for byte. The old /not a valid place for/
+  // string retired with T-011's faithful placement rule (PB-399).
+  const refusalNamesUnitAndRule =
+    /Can(?:no)?'?t place cruiser here:/.test(flash) &&
+    /Ships go only at a dock, or on the water beside a coastal city or base\./.test(flash);
+  mark(refusalNamesUnitAndRule, "PB-006: the refusal names the unit and the rule", { cell, flash });
   await shot("pb006-not-a-valid-place.png");
   await page.keyboard.press("Escape").catch(() => {});
 

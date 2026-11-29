@@ -134,6 +134,7 @@ try {
 
   // ---- the 10 s cut ---------------------------------------------------------
   const before = frames.filter((f) => f.op === "bought").length;
+  const beforeIds = new Set(((await room()).pieces || []).map((p) => p.id));
   const piecesAt = async () => ((await room()).pieces || []).filter((p) => Number(p.x) === cell.x && Number(p.y) === cell.y).length;
   summary.buy.piecesBefore = await piecesAt();
   cut(ips, true);
@@ -200,15 +201,29 @@ try {
   summary.buy.newBoughtFrames = bought.length - before;
   summary.buy.errorTexts = errs.map((e) => e.error);
   summary.buy.flashAfter = await flash();
-  const got = (summary.buy.flashAfter.match(/at (\d+),(\d+)/) || []).slice(1).map(Number);
-  summary.buy.serverCell = got;
-  summary.buy.cellMatch = got[0] === cell.x && got[1] === cell.y;
+  // PB-399: the cell arm used to parse "#flash" for "at x,y". The toast after a queued order is
+  // not that sentence (it is empty here), so the arm read [] and failed on a piece the server had
+  // in fact placed on the mask cell. The server's own two witnesses are used instead: the
+  // "bought" frame names the piece it placed and its cell, and the room view carries that piece's
+  // coordinates. The mask cell is compared against a coordinate, never against a hint box.
+  const newBought = frames.filter((f) => f.op === "bought").slice(before);
+  const boughtFrame = newBought.length === 1 ? newBought[0] : null;
+  summary.buy.boughtFrame = boughtFrame ? { piece: boughtFrame.piece, at: boughtFrame.at, kind: boughtFrame.kind } : null;
+  const placed = boughtFrame ? ((await room()).pieces || []).find((p) => p.id === boughtFrame.piece) : null;
+  summary.buy.placedPiece = placed ? { id: placed.id, x: placed.x, y: placed.y, kind: placed.kind, side: placed.side } : null;
+  const addedIds = ((await room()).pieces || []).map((p) => p.id).filter((id) => !beforeIds.has(id));
+  summary.buy.addedPieceIds = addedIds;
+  summary.buy.serverCell = placed ? [Number(placed.x), Number(placed.y)] : [];
+  summary.buy.cellMatch = Boolean(placed) && Number(placed.x) === cell.x && Number(placed.y) === cell.y;
   mark(summary.buy.newBoughtFrames === 1, "exactly one purchase landed after the restore", summary.buy.newBoughtFrames);
+  mark(Boolean(boughtFrame) && Boolean(boughtFrame.piece),
+    "the server's bought frame names the piece it placed", summary.buy.boughtFrame);
   summary.buy.piecesAfter = await piecesAt();
   mark(summary.buy.piecesAfter === summary.buy.piecesBefore + 1,
     "the server holds exactly one new piece on that cell", { before: summary.buy.piecesBefore, after: summary.buy.piecesAfter });
   mark(summary.buy.errorTexts.length === 0, "no refusal came back", summary.buy.errorTexts);
-  mark(summary.buy.cellMatch, "the unit landed on the cell the mask named", { wanted: cell, server: got, flash: summary.buy.flashAfter });
+  mark(summary.buy.cellMatch, "the unit landed on the cell the mask named",
+    { wanted: { x: cell.x, y: cell.y }, placed: summary.buy.placedPiece, added: addedIds, flash: summary.buy.flashAfter });
   await shot("02-after-restore.png");
 } catch (err) {
   mark(false, "run threw", String(err && err.message ? err.message : err));

@@ -183,9 +183,20 @@ try {
   // Destination: a water cell about twenty cells away, preferring a different sea area. The board
   // payload's cells are the authority on what is water, so the ship is never sent onto land.
   const board = await page.evaluate(() => window.__chq.board());
+  // The server's own sea rule is move.mjs WATER_MAX_ID = 2: ocean (0), docks (1) and shallows (2)
+  // are water for a hull. A berth is a dock cell, so a route that leaves port crosses id 1; the old
+  // `id === 0 || id === 2` read every departure as a dry step (PB-399).
+  // PB-399: the sea accepts every cell class 0 names — ocean (0), docks (1), shallows (2).
+  // `server/rules.mjs seaAccepts(0, id)` is `id <= 2` and `server/board.mjs TERRAIN` lists them in
+  // that order. This predicate used to read `id === 0 || id === 2`, so a legal dock step on a real
+  // route was called dry (PB-399 dump: step {182,12} id 1 = docks in a 70-step crossing). The route
+  // was right and the leg's copy of the rule was stale. Names, not ids, so a reordered TERRAIN
+  // table cannot reopen the same drift.
+  const seaNames = new Set(["ocean", "docks", "shallows"]);
+  const terrainNames = Array.isArray(board.terrain) ? board.terrain : [];
   const water = (x, y) => {
     const id = board.cells[y * W + wrapX(x)];
-    return id === 0 || id === 2;
+    return seaNames.has(terrainNames[id]);
   };
   const start = { x: Number(ship.x), y: Number(ship.y) };
   const candidates = [];
@@ -212,11 +223,17 @@ try {
   // The path itself: every step is water, and no step is a jump.
   const withPath = (await room()).pieces.find((p) => p.id === shipId);
   const steps = (withPath && withPath.path) || [];
+  // The piece may already have eaten a step or two before the clock was held (speed 6 is 0.6 s a
+  // round), so a jump is measured from where the piece IS now, not from the cell it was bought on.
+  const nowAt = withPath ? { x: Number(withPath.x), y: Number(withPath.y) } : start;
+  const terrainId = (x, y) => board.cells[y * W + wrapX(x)];
   const dry = steps.filter((s) => !water(s.x, s.y));
   const jumps = steps.filter((s, i) => {
-    const prev = i === 0 ? start : steps[i - 1];
+    const prev = i === 0 ? nowAt : steps[i - 1];
     return dist(prev, s) > 1;
   });
+  summary.pathStart = { orderedFrom: start, pieceNow: nowAt, eaten: dist(start, nowAt) };
+  summary.pathCells = steps.map((s) => ({ x: s.x, y: s.y, pace: s.pace ?? null, id: terrainId(s.x, s.y) }));
   summary.path = { steps: steps.length, dry: dry.length, jumps: jumps.length };
   mark(steps.length > 0, "the server's route has steps", steps.length);
   mark(dry.length === 0, "every step of the sea route is water", dry.slice(0, 5));
