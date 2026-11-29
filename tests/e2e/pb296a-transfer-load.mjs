@@ -363,19 +363,38 @@ try {
   await page.click('.navbtn[data-dialog="air"]').catch(() => {});
   await page.waitForFunction(() => document.querySelectorAll("#dialogBody .airtable .buyrow").length > 0, null, { timeout: 8000, polling: 100 })
     .catch(() => {});
+  // PB-398: the Air door is capture evidence for "the Transfer control is OFFERED", not only for the
+  // order it sends. The AC asks for a screenshot of the dialog with Transfer showing, and a leg that
+  // fails later on a wire frame cannot show whether the row ever had the button.
+  const airDoorShot = await shot("pb296a-0-air-door-transfer");
+  mark("the Air door is on screen with this plane's mission row", Boolean(airDoorShot), String(airDoorShot));
   const armedTransfer = await page.evaluate((id) => {
     const rows = [...document.querySelectorAll("#dialogBody .airtable .buyrow")].filter((r) => !r.classList.contains("head"));
     const row = rows.find((r) => { const c = r.children[0]; return Boolean(c) && String(c.dataset.piece || (c.textContent || "").trim()) === String(id); });
     if (!row) return { clicked: false, missing: true };
-    const button = [...row.querySelectorAll("button")].find((b) => (b.textContent || "").trim() === "Transfer");
-    if (!button) return { clicked: false, noTransfer: true };
+    // PB-398: since PB-338 (061535a) a mission button prints its away rounds in VISIBLE text -
+    // "Transfer · 4" - from the briefing's own missions[].rounds (web/public/airlabels.mjs). This
+    // leg matched the bare word and reported the control MISSING on every build after that commit
+    // (17/8 at 43ca18c, 17/8 at 061535a, 25/0 at its parent 8c7f624). The control never left the
+    // dialog: only its label carries the figure the accepted PB-338 card put there. Match the
+    // mission NAME and leave the figure to its own arm, so a label that loses the rounds still reds
+    // here rather than passing as "some button".
+    const labelOf = (b) => String(b.textContent || "").trim();
+    const button = [...row.querySelectorAll("button")].find((b) => /^Transfer(\s*\u00b7\s*\d+)?$/.test(labelOf(b)));
+    const labels = [...row.querySelectorAll("button")].map(labelOf);
+    if (!button) return { clicked: false, noTransfer: true, labels };
     if (button.disabled) return { clicked: false, disabled: true };
     const title = button.title || "";
+    const label = labelOf(button);
     button.click();
-    return { clicked: true, title };
+    return { clicked: true, title, label, labels };
   }, planeId);
   await sleep(400);
   mark("the Air door arms Transfer for the plane", Boolean(armedTransfer.clicked), JSON.stringify(armedTransfer));
+  // PB-338's accepted shape: the visible label carries the mission's own away rounds. Roots the
+  // leg's tolerance in that card rather than in "anything starting with Transfer".
+  mark("the Transfer row prints its away rounds (PB-338 shape)",
+    /^Transfer \u00b7 \d+$/.test(String(armedTransfer.label || "")), JSON.stringify(String(armedTransfer.label || "")));
   mark("the Transfer door names the loader rule before the player aims",
     /infantry/i.test(String(armedTransfer.title || "")) && /entrench/i.test(String(armedTransfer.title || "")),
     JSON.stringify(String(armedTransfer.title || "").slice(0, 200)));
