@@ -251,6 +251,47 @@ export async function run() {
       "Foreign aid to Minsk: USSR has come over to your side.");
   }
 
+  // ---- PB-383: the banked line says what is BANKED and what REMAINS (PM 11057) ----------------
+  // "1 of 3 gifts from turning" read as ONE GIFT LEFT when one had been BANKED. Same ladder the (e)
+  // arm walks, one arm per question so a defect names the number it broke:
+  //   (b1-banked)    the note stops saying how many gifts are banked;
+  //   (b2-remaining) the "more to turn" number stops being needed - banked;
+  //   (b3-final)     the step that brings the nation over prints a banked count instead of "come
+  //                  over", so the ladder never states its outcome.
+  {
+    const match = fresh();
+    const ladder = [
+      useTool(match, "blue", "aid", { x: 180, y: 22 }), // gift 1, hostile step
+      useTool(match, "blue", "aid", { x: 190, y: 30 }), // gift 2, hostile step
+      useTool(match, "blue", "aid", { x: 186, y: 36 }), // gift 3, turns the nation neutral
+      useTool(match, "blue", "aid", { x: 190, y: 30 }), // gift 4, allied step
+      useTool(match, "blue", "aid", { x: 190, y: 30 }), // gift 5, allied step
+      useTool(match, "blue", "aid", { x: 190, y: 30 }), // gift 6, turns the nation allied
+    ].map(aidOf);
+    eq("(b1-banked) the ladder is the same two three-gift steps as (e)", ladder.map((row) => row && row.turned),
+      [null, null, "neutral", null, null, "allied"]);
+    // Two banked gifts per step: 1 of 3 then 2 of 3, and the other number is 2 then 1.
+    const rungs = [
+      ["gift 1 (hostile)", ladder[0], 1, 2],
+      ["gift 2 (hostile)", ladder[1], 2, 1],
+      ["gift 4 (neutral)", ladder[3], 1, 2],
+      ["gift 5 (neutral)", ladder[4], 2, 1],
+    ];
+    for (const [where, row, banked, left] of rungs) {
+      const note = String(row && row.note);
+      must(new RegExp("has " + banked + " of 3 gifts banked").test(note),
+        "(b1-banked) " + where + " does not say how many gifts are banked: " + note);
+      must(!/from turning|this gift is banked/.test(note),
+        "(b1-banked) " + where + " still carries the old one-number wording: " + note);
+      must(new RegExp("; " + left + " more to turn\\.").test(note),
+        "(b2-remaining) " + where + " does not say how many gifts remain: " + note);
+    }
+    eq("(b3-final) the step that brings the nation over says so", ladder[5] && ladder[5].note,
+      "Foreign aid to Minsk: USSR has come over to your side.");
+    must(!/gifts banked/.test(String(ladder[5] && ladder[5].note)),
+      "(b3-final) the final step printed a banked count: " + (ladder[5] && ladder[5].note));
+  }
+
   // ---- PM 10873 §6: the words and `cities=` agree with what MOVED -----------------------------
   // Reachable shape first: the hostile -> neutral step on the three-red-city USSR moves all three,
   // and the copy arm below pins the guarded wording §6 asked for ("remaining cities ...") on the
