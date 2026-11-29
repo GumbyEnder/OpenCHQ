@@ -2242,6 +2242,16 @@ export function paintMatch(ctx, board, room, opts = {}) {
   if (opts.sightAt && Number(opts.sight) > 0) {
     paintSightRing(ctx, opts.sightAt, view, opts.sight, opts.ringColor || theme.selectionInk);
   }
+  // PB-378: the crisis jump rings the cell the message names, for as long as the page says. It is
+  // the same ring the sight view draws, at radius 1 - the cell and its immediate neighbours - and it
+  // is drawn on the cell the seat's own log already reported, so it cannot reveal anything the
+  // message did not (AC d).
+  let crisis = 0;
+  if (opts.crisisAt && Number.isFinite(Number(opts.crisisAt.x)) && Number.isFinite(Number(opts.crisisAt.y))) {
+    paintSightRing(ctx, opts.crisisAt, view, 1, opts.crisisInk || theme.selectionInk);
+    crisis = 1;
+    layers.push("crisis");
+  }
   // Old orders first and on the ground (PB-060): a path already on the wire belongs under the
   // pieces and under the route the player is hovering now, or the newest line is the one that
   // disappears into the clutter.
@@ -2314,7 +2324,7 @@ export function paintMatch(ctx, board, room, opts = {}) {
   }
   return { mode, painted, fogged, pieces, groups: groups.length, scanBar,
     siteTicks, siteInk, capitals, labels: labelled,
-    political, tally, preview, pending, hoverPath, selection, layers, theme: theme.id, message: "", view,
+    political, tally, preview, pending, hoverPath, selection, crisis, layers, theme: theme.id, message: "", view,
     satelliteRings, satellites };
 }
 

@@ -290,6 +290,13 @@
             <button type="submit" id="chatSend">Send</button>
           </form>
           <p id="boardNote" class="fine">Loading the cell grid.</p>
+        <!-- PB-378: the newest crisis, jumpable from the status line without opening the Log. The
+             manual puts the crisis message at the bottom of the screen and the area in Monitor Three;
+             this is that pair in one line, with the one control that looks at the spot. -->
+        <p id="crisisLine" class="crisisline hidden" role="status">
+          <span id="crisisText"></span>
+          <button type="button" id="crisisJump" title="Centre the map on this crisis">Zoom</button>
+        </p>
         </div>
       </section>
     </section>

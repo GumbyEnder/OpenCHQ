@@ -333,6 +333,37 @@ button.ghost {
   display: none;
 }
 
+/* PB-378: the newest crisis, on the status line under the board note. Deliberately quieter than the
+   capital alarm (which is about the war being lost) and louder than the plain note, so a sighting or
+   a loss is readable without opening the Log. */
+.crisisline {
+  margin: 4px 0 0;
+  padding: 4px 8px;
+  border-left: 3px solid #c8a34a;
+  background: #22201a;
+  color: #efe6cf;
+  font-size: 13px;
+  border-radius: 3px;
+}
+.crisisline.hidden {
+  display: none;
+}
+.crisisline button {
+  margin-left: 8px;
+}
+.crisisline button.hidden {
+  display: none;
+}
+/* The same one action on a Log row: a small button, never the whole row, so reading cannot move the
+   camera by accident. */
+.roundLog li.crisisLine { color: #f0e4c4; }
+.roundLog .logzoom {
+  margin-left: 6px;
+  padding: 0 6px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
 /* PB-273: the chat field. Bottom-left, so it never fights the centred flash/result lines, and out of
    the strip entirely — PB-276/PB-181b own that row's geometry. */
 .chatbar {

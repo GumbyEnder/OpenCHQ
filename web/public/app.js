@@ -139,6 +139,22 @@ const resultLine = document.querySelector("#result");
 const flashLine = createFlashLine({ element: flash, resultElement: resultLine });
 const board = document.querySelector("#board");
 const boardNote = document.querySelector("#boardNote");
+// PB-378: the status-line half of a crisis message. The manual (L350-354) has the crisis appear at
+// the bottom of the screen while Monitor Three shows the area; here the newest crisis keeps its own
+// line under the board note, with the one control that looks at it, so a crisis is jumpable without
+// opening the Log.
+const crisisStrip = document.querySelector("#crisisLine");
+const crisisStripText = document.querySelector("#crisisText");
+const crisisStripJump = document.querySelector("#crisisJump");
+// PB-378 PORT DECISION (the manual fixes neither): a jump CENTRES the board at the zoom the player
+// already chose rather than zooming in like the original's Zoom key, and the ring it leaves on the
+// cell lasts CRISIS_MARK_MS.
+const CRISIS_MARK_MS = 2500;
+let crisisMark = null;
+let crisisTimer = 0;
+// The last jump the player made, for the e2e leg: the cell asked for and the cell the camera landed
+// on, from the same call that moved it.
+let lastCrisisJump = null;
 const alarmStrip = document.querySelector("#alarm");
 const legendBox = document.querySelector("#legend");
 
@@ -1127,6 +1143,8 @@ function drawMatch() {
     sight: Number(boardPayload.sightCells || 8),
     sightAt: selected,
     viewMode,
+    // PB-378: the ring a crisis jump leaves on the cell the message names, until its timer runs out.
+    crisisAt: crisisMark && crisisMark.until > Date.now() ? { x: crisisMark.x, y: crisisMark.y } : null,
     // The map theme: a table of inks the painter reads (T-019). Cosmetic, per player, never sent to
     // the server and never part of a room frame.
     theme: currentTheme(),
@@ -1156,6 +1174,9 @@ function drawMatch() {
     pieces: result.pieces || 0,
     // PB-375: the owner bars the terrain view painted, so a leg reads the layer instead of a pixel.
     siteInk: result.siteInk || 0,
+    // PB-378: the crisis ring the frame painted (0 or 1), so a leg can say the mark was drawn
+    // rather than infer it from a screenshot.
+    crisis: result.crisis || 0,
   };
   // While a unit is armed, the cells the server will accept are painted underneath everything else.
   if (placement) paintPlacement(ctx, placement, view);
@@ -1192,6 +1213,8 @@ function drawMatch() {
   const selectionLine = [selectionNote(selected), cargoNote(selected) || airNote(selected)].filter(Boolean).join(" ");
   boardNote.textContent = previewLine(preview) || selectionLine || satelliteNote || politicalNote || escortNote ||
     statusLine(boardPayload, room, result);
+  // PB-378: the newest crisis keeps its own line under the note, with its Zoom control.
+  paintCrisisStrip();
   // PB-167b: the note has just been re-measured, so the toast re-anchors above it.
   seatFootLines();
   // A capital under threat is the loudest thing on the page, and it stays up until the threat
@@ -2752,12 +2775,79 @@ function paintLog(list) {
     // PB-263: the warning tag is on the element, not inferred from the sentence, so a reader (and
     // the e2e leg) can tell a spotted line from a threat without parsing prose.
     if (line.tag) item.dataset.tag = line.tag;
+    // PB-378: a crisis line carries its cell, so the row gets the one action that looks at it. The
+    // button, not the whole row, is the target: a click on a row must never move the camera by
+    // accident while the player is reading.
+    if (Number.isFinite(Number(line.x)) && Number.isFinite(Number(line.y))) {
+      item.classList.add("crisisLine");
+      item.dataset.cell = Number(line.x) + "," + Number(line.y);
+      const zoom = document.createElement("button");
+      zoom.type = "button";
+      zoom.className = "logzoom";
+      zoom.textContent = "Zoom";
+      zoom.title = "Centre the map on this cell";
+      zoom.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        jumpToCrisis(line);
+      });
+      item.append(" ", zoom);
+    }
     list.append(item);
   }
   list.scrollTop = scrollAfterPaint(logView, { clientHeight: list.clientHeight, scrollHeight: list.scrollHeight });
   logView.scrollTop = list.scrollTop;
   syncLogJump(list);
+  paintCrisisStrip();
 }
+
+// The newest line in the buffer that carries a cell. The status strip and the "jump to the crisis"
+// affordance both read this one producer, so they cannot disagree about which crisis is current.
+function newestCrisis() {
+  const lines = log.lines;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i];
+    if (Number.isFinite(Number(line.x)) && Number.isFinite(Number(line.y))) return line;
+  }
+  return null;
+}
+
+// The manual's second half of a crisis message: put the cursor in Monitor Three and press Zoom, and
+// it goes to that area. The cell is the one the seat's own log already reported, so the jump looks
+// at news the seat has; it paints a ring on that cell for CRISIS_MARK_MS and nothing else - no fog
+// is lifted and no unit is revealed past what the line already said (AC d).
+function jumpToCrisis(line) {
+  if (!line) return;
+  const x = Number(line.x);
+  const y = Number(line.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  camera = centerOn({ x, y }, viewForCanvas());
+  // A camera the player asked for is theirs: the next resize keeps it rather than refitting.
+  userCamera = true;
+  crisisMark = { x, y, until: Date.now() + CRISIS_MARK_MS };
+  lastCrisisJump = { x, y, round: Number(line.round) || 0, text: String(line.text) };
+  if (crisisTimer) clearTimeout(crisisTimer);
+  crisisTimer = setTimeout(() => {
+    crisisMark = null;
+    crisisTimer = 0;
+    drawMatch();
+  }, CRISIS_MARK_MS);
+  drawMatch();
+}
+
+// The crisis strip under the board note. It names the newest crisis and offers the same one action
+// the log row does, so the newest crisis is jumpable without opening the Log (AC b).
+function paintCrisisStrip() {
+  if (!crisisStrip) return;
+  const line = newestCrisis();
+  const text = line ? "Crisis \u2014 " + line.text : "";
+  if (crisisStripText) crisisStripText.textContent = text;
+  crisisStrip.classList.toggle("hidden", !text);
+  if (crisisStripJump) crisisStripJump.classList.toggle("hidden", !line);
+  crisisStrip.dataset.cell = line ? Number(line.x) + "," + Number(line.y) : "";
+}
+
+if (crisisStripJump) crisisStripJump.addEventListener("click", () => jumpToCrisis(newestCrisis()));
 
 // A delta is the difference since the frame this page already has. If the round does not follow
 // on from the one on screen, the page has missed something and asks for the whole room rather
@@ -5391,6 +5481,26 @@ window.__chq = {
   // pixels, so a screenshot cannot be read back: this is the same call the frame makes.
   capitalLabels: () => capitalMarkers(boardPayload, room).map((c) => ({ name: c.name, x: c.x, y: c.y, side: c.side, color: c.color })),
   log: () => log.lines.slice(),
+  // PB-378: the crisis picture - the newest jumpable line, the strip the page paints for it, and the
+  // ring the last frame drew - plus the camera's own centre cell. A leg grades the jump from these,
+  // never from a pixel guess.
+  crisis: () => {
+    const line = newestCrisis();
+    return {
+      latest: line ? { round: line.round, text: line.text, x: line.x, y: line.y } : null,
+      strip: (crisisStrip && crisisStrip.textContent) || "",
+      stripCell: (crisisStrip && crisisStrip.dataset.cell) || "",
+      jumpCells: log.lines.filter((l) => Number.isFinite(Number(l.x)) && Number.isFinite(Number(l.y))).length,
+      mark: crisisMark && crisisMark.until > Date.now() ? { x: crisisMark.x, y: crisisMark.y } : null,
+      jumped: lastCrisisJump,
+      painted: lastPaint ? Number(lastPaint.crisis) || 0 : 0,
+    };
+  },
+  cameraCell: () => {
+    const view = viewForCanvas();
+    const cell = pixelToCell(view.viewW / 2, view.viewH / 2, view);
+    return { x: cell.x, y: cell.y, scale: view.scale };
+  },
   // PB-274: the macro book's stored slots and whether Undo Macro has something to return to.
   macros: () => macroBook().entries(),
   macroHelp: () => MACRO_HELP,

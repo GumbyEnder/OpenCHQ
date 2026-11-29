@@ -51,6 +51,12 @@ export function appendLog(state, lines, keep = LOG_KEEP) {
     const entry = { round: Number(line.round) || 0, text: String(line.text) };
     if (line.key) entry.key = String(line.key);
     if (line.tag) entry.tag = String(line.tag);
+    // PB-378: a crisis line carries the cell it is about. The panel reads the buffer, so the cell
+    // has to survive the append or the jump would disappear on the first repaint.
+    if (Number.isFinite(Number(line.x)) && Number.isFinite(Number(line.y))) {
+      entry.x = Number(line.x);
+      entry.y = Number(line.y);
+    }
     state.lines.push(entry);
     added += 1;
   }

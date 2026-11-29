@@ -105,6 +105,23 @@ function siteOf(match, id) {
   return (match.sites || []).find((site) => site.id === id) || null;
 }
 
+// The seat a piece belongs to, by id. A shot event names the target, not its side: the first-fight
+// crisis has to know whether the seat was the one firing or the one being fired at.
+function sideOfPiece(match, id) {
+  const piece = (match.pieces || []).find((unit) => unit.id === id);
+  return piece ? piece.side : "";
+}
+
+// The three classes the manual calls crisis messages (Manual "Crisis Messages", manual_pages
+// L350-354): a first engagement, an enemy in sight, a unit destroyed. Each carries its cell so the
+// page can offer one action that looks at the spot. Everything else - payday, a purchase, peace
+// text - carries money or a sentence about the rules and no cell, because a jump on those would
+// point at a place the news is not about.
+function crisisCell(event) {
+  const cell = cellOf(event);
+  return cell ? { x: cell.x, y: cell.y } : null;
+}
+
 // Money is integer millions inside the server and billions everywhere a player reads it (Manual
 // p.27). The round log used to print the raw millions - "paid 650" for a 0.65 billion payday - which
 // read as 650 billion beside a pool that shows 0.65b (T-007 AC8).
@@ -138,12 +155,39 @@ export function logLines(match, side, events, round) {
   // "serious".
   // `key` is the act's identity, shared with the page (public/acts.mjs): the mover's own echo and
   // this delivered line are one row, not two, whichever lands first (PB-330).
-  const push = (text, tag, key) => {
+  const push = (text, tag, key, cell) => {
     if (!text) return;
     const line = { round: lineTurn, text };
     if (tag) line.tag = tag;
     if (key) line.key = key;
+    // PB-378: the crisis classes carry the cell they are about, so the page can offer one action
+    // that looks there (Manual L350-354). A line with no cell - payday, a purchase, peace text -
+    // gets no jump, and the page decides that from the payload rather than by reading the sentence.
+    if (cell && Number.isFinite(Number(cell.x)) && Number.isFinite(Number(cell.y))) {
+      line.x = Number(cell.x);
+      line.y = Number(cell.y);
+    }
     lines.push(line);
+  };
+  // PB-378 PD-4 (PM 11032/11038, frodo 11037 a-e): the manual's "whenever your units engage for
+  // the first time" is PER PIECE. tick.mjs stamps match.firstFight as a plain object keyed by piece
+  // id (a Set would serialise to {} through packMatch/unpackMatch and forget every unit at the
+  // first save/resume), and this reader only reads it.
+  const firstFight = match && match.firstFight && typeof match.firstFight === "object" && !Array.isArray(match.firstFight)
+    ? match.firstFight
+    : null;
+  // One crisis line per piece: the engage and the shot of the same piece in the same round are one
+  // event to the player, so the first line that speaks consumes the piece.
+  const toldFirstFight = new Set();
+  const firstFightCell = (event) => {
+    if (!firstFight || !event) return null;
+    const id = event.pieceId;
+    if (id === undefined || id === null) return null;
+    const key = String(id);
+    if (Number(firstFight[key]) !== turn) return null;
+    if (toldFirstFight.has(key)) return null;
+    toldFirstFight.add(key);
+    return crisisCell(event);
   };
 
   // PB-316: a mission ordered on a held clock is delivered to both seats at the ORDER
@@ -298,13 +342,16 @@ export function logLines(match, side, events, round) {
         // "transport" (the hull the player never ordered), so a loss of an infantry they marched
         // read as "lost a transport" with nothing tying it back. Name the unit, then the hull.
         const cargo = event.cargoKind ? String(event.cargoKind) : null;
+        // PB-378: a unit destroyed is one of the manual's three crisis classes, so the row carries
+        // the cell whether the seat lost the piece or saw it die.
+        const cell = crisisCell(event);
         if (mine && cargo) {
-          push("lost your " + unitNoun(cargo) + " - it was cargo on a transport" + (where ? "," + where : "") + why);
-        } else if (mine) push("lost " + (event.kind ? unitPhrase(event.kind) : "a unit") + where + why);
+          push("lost your " + unitNoun(cargo) + " - it was cargo on a transport" + (where ? "," + where : "") + why, null, null, cell);
+        } else if (mine) push("lost " + (event.kind ? unitPhrase(event.kind) : "a unit") + where + why, null, null, cell);
         // PB-216: the winner reads its own overrun line for the piece it ran over, so the generic
         // "an enemy unit was destroyed" on the same cell and round would be the same loss twice.
         else if (event.note === "Overrun." && overrunCells.has(roundCellOf(event))) break;
-        else if (legible(match, side, event)) push("an enemy unit was destroyed" + where + why);
+        else if (legible(match, side, event)) push("an enemy unit was destroyed" + where + why, null, null, cell);
         break;
       }
       case "overrun": {
@@ -325,13 +372,15 @@ export function logLines(match, side, events, round) {
         // loss from the `destroyed` event of the same round; this branch only speaks for it when
         // that event is not in the batch (an overrun held in an earlier round).
         const what = event.kind ? unitNoun(event.kind) : "unit";
+        // PB-378: an overrun is a unit destroyed - the same crisis class - so each arm carries the cell.
+        const cell = crisisCell(event);
         if (mine) {
-          push((count === 1 ? "an enemy " + what + " was overrun" : count + " enemy units were overrun") + where);
+          push((count === 1 ? "an enemy " + what + " was overrun" : count + " enemy units were overrun") + where, null, null, cell);
         } else if (event.targetSide === side) {
           if (lostTold.has(String(side) + ":" + roundCellOf(event))) break;
-          push((count === 1 ? "lost " + unitPhrase(event.kind) : "lost " + count + " units") + where);
+          push((count === 1 ? "lost " + unitPhrase(event.kind) : "lost " + count + " units") + where, null, null, cell);
         } else if (legible(match, side, event)) {
-          push((count === 1 ? "an enemy unit was overrun" : count + " enemy units were overrun") + where);
+          push((count === 1 ? "an enemy unit was overrun" : count + " enemy units were overrun") + where, null, null, cell);
         }
         break;
       }
@@ -369,7 +418,10 @@ export function logLines(match, side, events, round) {
         const left = Number.isFinite(Number(row.strength))
           ? " (" + Math.round(Number(row.strength)) + " left)"
           : "";
-        push(who + " landed " + hits + " on " + whom + " for " + amount + left);
+        // PB-378 PD-4: this piece's first fight is the manual's first crisis class; a later fight
+        // by the same piece, or a round it did not first fight in, is an ordinary row.
+        push(who + " landed " + hits + " on " + whom + " for " + amount + left, null, null,
+          firstFightCell(row.event));
         break;
       }
       case "escort": {
@@ -406,8 +458,15 @@ export function logLines(match, side, events, round) {
         // same shape as the shot line - and no cell, no distance, no piece id. `kind`/`targetKind`
         // are written by move.mjs completeAsEngage; an event from before that falls back to "unit"
         // rather than inventing a noun, and always keeps the side.
-        if (mine) push("your " + unitNoun(event.kind) + " engaged an enemy " + unitNoun(event.targetKind) + " at range");
-        else if (legible(match, side, event)) push("an enemy " + unitNoun(event.kind) + " engaged your " + unitNoun(event.targetKind) + " at range");
+        // PB-378 PD-4: closing at range is the other half of "engaged for the first time" - the
+        // engage event usually lands in the round BEFORE the piece's first shot. This piece's first
+        // fight carries the cell; a later engagement by the same piece is an ordinary row. The
+        // stamp is only consumed when a line is actually written.
+        if (mine) {
+          push("your " + unitNoun(event.kind) + " engaged an enemy " + unitNoun(event.targetKind) + " at range", null, null, firstFightCell(event));
+        } else if (legible(match, side, event)) {
+          push("an enemy " + unitNoun(event.kind) + " engaged your " + unitNoun(event.targetKind) + " at range", null, null, firstFightCell(event));
+        }
         break;
       case "ready":
         if (mine) push("an aircraft is ready for a mission");
@@ -657,7 +716,17 @@ export function logLines(match, side, events, round) {
     const count = visible.filter(
       (other) => other.side !== side && wrapX(other.x) === cell.x && Number(other.y) === cell.y
     ).length;
-    lines.push({ round: turn, key: "sight:" + id, text: sightText(match, side, cell, count), tag: "spotted" });
+    lines.push({
+      round: turn,
+      key: "sight:" + id,
+      text: sightText(match, side, cell, count),
+      tag: "spotted",
+      // PB-378: an enemy spotted is a crisis class. The cell carried here is the sighting cell -
+      // the last cell the message itself already tells the seat about - never where the unit might
+      // be heading, so a jump cannot reveal a cell the seat cannot see (AC d).
+      x: cell.x,
+      y: cell.y,
+    });
   }
   match.sightSeen[side] = [...seenCells];
 

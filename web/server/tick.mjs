@@ -324,5 +324,35 @@ export function tickMatch(match) {
     });
   }
 
+  // PB-378: the manual's first crisis is "whenever your units engage for the first time", which is
+  // PER PIECE (PM 11032, PD-4), not once per match. Stamped here, not in log.mjs: the log is a
+  // reading of the round, never a mutation of it.
+  stampFirstFights(match, events);
+
   return { match, events };
+}
+
+// PB-378 PD-4 (PM 11032/11038, frodo 11037 a-e): the round each PIECE first fought, keyed by piece
+// id. A plain object, never a Set: a match round-trips through slots.mjs packMatch/unpackMatch
+// (JSON), and a Set serialises to {} - every unit's memory would die at the first save/resume,
+// invisibly to any pin that never reloads.
+//
+// PD-4 (f): only a piece that is ON THE BOARD at the stamp is "your unit engaging". combat.mjs:695
+// fires a militia shot under a synthetic "militia:<site>" id, so a per-piece map would otherwise
+// raise a fresh crisis for every city's militia. Ids that are not board pieces never stamp.
+export function stampFirstFights(match, events) {
+  if (!match || typeof match !== "object") return;
+  if (!match.firstFight || typeof match.firstFight !== "object" || Array.isArray(match.firstFight)) {
+    match.firstFight = {};
+  }
+  const onBoard = new Set((match.pieces || []).map((piece) => String(piece.id)));
+  const round = Number(match.round) || 0;
+  for (const event of events || []) {
+    if (!event || (event.type !== "engage" && event.type !== "shot")) continue;
+    const id = event.pieceId;
+    if (id === undefined || id === null) continue;
+    const key = String(id);
+    if (!onBoard.has(key)) continue;
+    if (match.firstFight[key] === undefined) match.firstFight[key] = round;
+  }
 }
