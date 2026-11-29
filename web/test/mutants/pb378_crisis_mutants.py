@@ -36,8 +36,8 @@ NODE = (
     ".catch(e => { console.log('PIN_RED: ' + e.message); process.exit(1); })"
 )
 
-DESTROYED_CELL = 'push("lost " + (event.kind ? unitPhrase(event.kind) : "a unit") + where + why, null, null, cell);'
-DESTROYED_NO_CELL = 'push("lost " + (event.kind ? unitPhrase(event.kind) : "a unit") + where + why);'
+DESTROYED_CELL = 'pushLoss("lost " + (event.kind ? unitPhrase(event.kind) : "a unit") + where + why, event.pieceId, cell);'
+DESTROYED_NO_CELL = 'pushLoss("lost " + (event.kind ? unitPhrase(event.kind) : "a unit") + where + why, event.pieceId, null);'
 SIGHT_CELL = "      x: cell.x,\n      y: cell.y,"
 SIGHT_NO_CELL = "      // mutant: the sighting cell dropped"
 # PD-4 made the engage arm call the per-piece reader directly, so the anchor is the line itself:
