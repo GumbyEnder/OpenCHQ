@@ -608,17 +608,20 @@ export async function run() {
   // (UNVERIFIED). A city the switch pushes to nobody stays unowned and UNMARKED - that is aid's own
   // neutral step, and the pin below proves aid can still reach such a city.
   {
-    // Arm 1: the TO-ENEMY direction. Both Chinese cities are neutral, so this board's switch only
-    // ever gives cities away (to === red).
+    // Arm 1: the TO-ENEMY direction. PB-384 made the rotation worldwide, so the pin reads the city
+    // the switch ACTUALLY gave away (its row carries x/y) instead of assuming a blast-country city;
+    // most of this board is neutral, so at least one row goes to the enemy.
     const blast = fresh();
     const answer = switchCities(blast, "blue", [12], { struckCities: 3, friendlyLosses: 2 });
     const given = answer.switched.filter((row) => row.to === "red");
     must(given.length > 0, "(r1-aftermath) the aftermath switch flipped no city to the enemy: " + JSON.stringify(answer));
+    const givenSite = blast.sites.find((site) => site.id === given[0].id);
+    must(Boolean(givenSite), "(r1-aftermath) the switch named a city that is not on the board: " + JSON.stringify(given[0]));
     eq("(r1-aftermath) the aftermath switch marks every city it gave the enemy force",
       given.map((row) => siteProvenance(blast, blast.sites.find((site) => site.id === row.id))),
       given.map(() => "force"));
     const cash0 = blast.sides.blue.cash;
-    const refused = useTool(blast, "blue", "aid", { x: 220, y: 50 });
+    const refused = useTool(blast, "blue", "aid", { x: givenSite.x, y: givenSite.y });
     eq("(r1-aftermath) aid cannot buy back a city the aftermath gave the enemy", refused.error, AID_FORCE_HELD);
     eq("(r1-aftermath) that refusal charged nothing", blast.sides.blue.cash, cash0);
 

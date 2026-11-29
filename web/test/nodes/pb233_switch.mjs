@@ -163,15 +163,16 @@ export async function run(ctx) {
     // --- a2(i). the count, the direction, and the rotation ------------------------------------
     {
       const restoreCounts = withNukes(true, {
-        switchChance: 100, switchPerCity: 1, switchPerLoss: 1, firstStrikePenalty: 2,
+        switchChance: 100, switchPerCity: 500, switchPerLoss: 1, firstStrikePenalty: 2,
       });
       try {
         const built = fixture();
         const { match, countries } = built;
         const country = countries[0];
         seedCities(match, country, 9);
-        // The control: a real city in a country the blast did NOT touch, held by the firer. It must
-        // be untouched - a country inside the same blast is a legal target, so it cannot control.
+        // PB-384: the rotation is over the WORLD, so the control is the opposite of the old one - a
+        // real city in a country the blast did NOT touch must be able to move once the rotation
+        // reaches it. switchPerCity is raised above the city count so the rotation reaches all.
         const outsideCity = match.sites.find((site) => site.kind === "city"
           && site.country_id !== undefined && site.country_id !== null
           && !countries.includes(Number(site.country_id)));
@@ -181,15 +182,22 @@ export async function run(ctx) {
         // First side to fire (mine fired once, theirs never), two cities levelled, no friendly loss.
         match.late = { launched: { blue: { fired: 1 }, red: { fired: 0 } } };
         const result = switchCities(match, "blue", countries, { struckCities: 2, friendlyLosses: 0 });
-        eq("the count is random + per-city casualties + the first-strike penalty", result.wanted, 1 + 2 + 2);
+        eq("the count is random + per-city casualties + the first-strike penalty", result.wanted, 1 + 1000 + 2);
         eq("it is the first side to fire", result.first, true);
-        eq("the eligible cities moved, up to the count", result.switched.length, 5);
+        // PB-384 (frodo 10989 bounce 1): the success path returns the blast's country list too. The
+        // record is how a caller knows what ground the strike was read for; a key that appears only
+        // on the two no-move paths is shape drift, and this arm is what keeps the shape from
+        // diverging again.
+        eq("the record carries the blast's country list on the path that moved cities",
+          result.blastCountries, countries.slice().sort((a, b) => a - b));
+        must(result.switched.length > 5,
+          "the switch stopped inside the attacked countries: " + result.switched.length);
         must(result.switched.every((row) => row.to === null || row.to === "red"),
           "a city switched TO the firer: " + JSON.stringify(result.switched));
         must(!result.switched.some((row) => row.from === "red"),
           "a city the enemy already held was counted as a switch: " + JSON.stringify(result.switched));
-        must(result.switched.every((row) => countries.includes(Number(row.country))),
-          "a city outside the attacked countries switched: " + JSON.stringify(result.switched));
+        must(result.switched.some((row) => !countries.includes(Number(row.country))),
+          "no city outside the attacked countries moved: " + JSON.stringify(result.switched));
         for (const row of result.switched) {
           const site = match.sites.find((entry) => entry.id === row.id);
           eq("the site row itself moved", site.owner, row.to);
@@ -198,7 +206,9 @@ export async function run(ctx) {
             row.from === "blue" ? ["blue", null] : [null, "red"]);
         }
         if (outsideCity) {
-          eq("a city in another country did not move", outsideCity.owner, outsideBefore);
+          must(outsideCity.owner !== outsideBefore,
+            "a city in an untouched country did not move when the rotation reached it: " +
+              JSON.stringify(outsideCity.name) + " stayed " + outsideBefore);
         }
       } finally {
         restoreCounts();
@@ -291,8 +301,8 @@ export async function run(ctx) {
         const event = (result.events || []).find((entry) => entry.type === "nuke_switch");
         must(Boolean(event), "the launch emitted no nuke_switch event");
         eq("the launch switched a city", event.switched.length, 1);
-        must(event.switched.every((row) => countries.includes(Number(row.country))),
-          "the launch switched a city outside the attacked countries: " + JSON.stringify(event.switched));
+        must(event.switched.every((row) => match.sites.some((site) => site.id === row.id && site.kind === "city")),
+          "the launch switched something that is not a city: " + JSON.stringify(event.switched));
         must(/city switched after the strike/.test(String(event.note)),
           "the seat is not told which city changed hands: " + event.note);
         // A tool that is not the nuke flips nothing.
@@ -306,11 +316,82 @@ export async function run(ctx) {
       }
     }
 
-    // --- a2(vi). ground with no nation switches nothing instead of crashing ---------------------
+    // --- a2(vi). ground with no nation still moves a city in the world (PB-384) ------------------
     {
       const { match } = base;
       const moved = switchCities(match, "blue", [null, undefined, 999], { struckCities: 1, friendlyLosses: 0 });
-      eq("a strike on ground with no nation switches nothing", moved.switched, []);
+      // PB-384: a blast country list of nulls used to mean "no eligible city". The manual's rule is
+      // about the world, so the rotation still runs; what must never happen is a null/999 id being
+      // read as country 0 and a city being picked BY the bad id.
+      must(moved.switched.length >= 1,
+        "a strike on ground with no nation moved no city in the world: " + JSON.stringify(moved));
+      must(moved.switched.every((row) => Number.isInteger(row.country) && row.country !== 999),
+        "a no-nation blast moved a city by a bogus country id: " + JSON.stringify(moved.switched));
+    }
+    // --- a2(vii). a world with no swayable city says so, and blames the world (PB-384) -------------
+    {
+      const restoreNote = withNukes(true, {
+        switchChance: 100, switchPerCity: 0, switchPerLoss: 0, firstStrikePenalty: 0,
+      });
+      const TURNED_NONE = "The strike turned no city: every city in the world is already held by the enemy or has no nation to turn.";
+      try {
+        // Arm A: wanted>0 (the roll alone) and every city on the board enemy-held, so the eligible
+        // set is empty. The old sentence blamed "the nations it hit", which is exactly the cause
+        // PB-384 removed.
+        const held = fixture();
+        for (const site of held.match.sites) {
+          if (site && String(site.kind) === "city") site.owner = "red";
+        }
+        const heldResult = useTool(held.match, "blue", "nuke", held.at);
+        if (heldResult.error) fail("the launch was refused: " + heldResult.error);
+        const heldEvent = (heldResult.events || []).find((entry) => entry.type === "nuke_switch");
+        must(Boolean(heldEvent), "the launch emitted no nuke_switch event on an all-enemy-held board");
+        must(heldEvent.wanted > 0, "the arm never reached the wanted>0 branch: " + heldEvent.wanted);
+        eq("no city can move when the enemy holds them all", heldEvent.switched.length, 0);
+        eq("the log names the world cause: every city enemy-held", String(heldEvent.note), TURNED_NONE);
+        must(!/nations it hit/.test(String(heldEvent.note)),
+          "the log still blames the attacked nations: " + heldEvent.note);
+
+        // Arm B: the second world reason the branch can fire for (PM 10998). Every city that is not a
+        // resolved capital loses its country_id, so the switch has no nation to hand it to; the
+        // capital city rows (Washington, Moscow on this board) keep their country bytes or the home
+        // guard refuses above the after-effects, and are set enemy-held instead. The aim is a cell the
+        // territory map can still name from a NON-city row, because a cell whose only site is a city
+        // that just lost its byte reads as unknown and refuses on a different guard. What is left is a
+        // world where no city is swayable and the enemy does NOT hold them all - the exact case the
+        // approved sentence's first clause alone would misreport.
+        const stateless = fixture();
+        const capitalIds = new Set(resolvedCapitals(stateless.match).list.map((cap) => Number(cap.siteId)));
+        for (const site of stateless.match.sites) {
+          if (!site || String(site.kind) !== "city") continue;
+          if (capitalIds.has(Number(site.id))) {
+            site.owner = "red";
+          } else {
+            site.owner = null;
+            delete site.country_id;
+          }
+        }
+        const statelessHome = homeCountriesOf(stateless.match, "blue") || new Set();
+        let aim = null;
+        for (let y = 4; y < 132 && !aim; y += 1) {
+          for (let x = 4; x < 316 && !aim; x += 1) {
+            const here = cellCountry(stateless.match, x, y);
+            if (!here || here.country === null || statelessHome.has(here.country)) continue;
+            if (resolvedCapitals(stateless.match).list.some((cap) => Math.abs(cap.x - x) <= 3 && Math.abs(cap.y - y) <= 3)) continue;
+            aim = { x, y };
+          }
+        }
+        must(Boolean(aim), "no aimed cell with a nameable non-home country was found for the nationless arm");
+        const statelessResult = useTool(stateless.match, "blue", "nuke", aim);
+        if (statelessResult.error) fail("the launch was refused on a nationless board: " + statelessResult.error);
+        const statelessEvent = (statelessResult.events || []).find((entry) => entry.type === "nuke_switch");
+        must(Boolean(statelessEvent), "the launch emitted no nuke_switch event on a nationless board");
+        must(statelessEvent.wanted > 0, "the nationless arm never reached the wanted>0 branch: " + statelessEvent.wanted);
+        eq("no city can move when no city carries a nation", statelessEvent.switched.length, 0);
+        eq("the log names the world cause: no city carries a nation", String(statelessEvent.note), TURNED_NONE);
+      } finally {
+        restoreNote();
+      }
     }
   } finally {
     restore();

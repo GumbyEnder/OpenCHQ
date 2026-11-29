@@ -15,15 +15,16 @@
 //                levelled site comes back when the room is reloaded;
 //   (b-attrition) a painted cell stops reading as wasteland, or wasteland stops being able to kill;
 //   (c-switch)   a launch stops moving cities, moves them the wrong way, moves an enemy-held city,
-//                or (the named gap below) moves one outside the ground the blast covered.
+//                or stays inside the ground the blast covered (PB-384 closed that gap: the switch
+//                is worldwide, per p.30 "some number of cities in the world").
 //
 // MEASURED AT b7f92ae (PB-376 verify-first): all three rules are already implemented by PB-230
 // (nukestrike.mjs), PB-231 (blast.mjs) and PB-233 (aftermath.mjs); this node is the per-rule pin the
 // PM's brief asks for. Two things it names rather than fixes:
 //   * killRadius 3 read as a CHEBYSHEV square is a PORT DECISION (config nukes.killRadiusSource).
-//   * (c) is restricted to the countries the blast TOUCHED. p.30 says "cities in the world"; that is
-//     a DEVIATION from the printed rule, filed as PB-384 rather than changed inside this ticket
-//     because web/test/nodes/pb233_switch.mjs and pb374_aid_rules.mjs both pin the restriction.
+//   * the switch's eligible set is the WORLD (p.30 "cities in the world"). PB-376 shipped it
+//     restricted to the countries the blast touched and named that as a deviation; PB-384 removed
+//     the filter and flipped every pin that had encoded it.
 // The count rule itself is a named PORT DECISION: one city on a 50% roll + 1 per city levelled +
 // 1 per friendly unit lost + 2 on the first side to fire (config nukes.switch*Source).
 
@@ -256,7 +257,7 @@ export async function run(ctx) {
     // ---- (c-switch): every launch moves cities, by the named count rule, the right way ---------
     {
       const restoreCounts = withNukes(true, {
-        switchChance: 100, switchPerCity: 1, switchPerLoss: 1, firstStrikePenalty: 2,
+        switchChance: 100, switchPerCity: 500, switchPerLoss: 1, firstStrikePenalty: 2,
       });
       try {
         const match = fixture();
@@ -276,19 +277,38 @@ export async function run(ctx) {
           match.sites.push(site);
           made.push(site);
         }
+        // One city in a country the blast does NOT cover (PB-384): the manual's rule is about the
+        // world, so this row is eligible and must move once the rotation reaches it.
+        const outsideCountry = [7, 6, 22, 15, 30].find((id) => !countries.includes(id));
+        const outside = {
+          id: synthetic++, name: "Test city outside", x: 30, y: 30, kind: "city",
+          country_id: outsideCountry, owner: null,
+        };
+        match.sites.push(outside);
         // One enemy unit inside the square dies (a friendly loss is zero here: no Blue unit in it).
         match.pieces = [piece("in-red", "red", target.at.x, target.at.y)];
+        // PB-384: the eligible set is worldwide, so the count rule can ask for more cities than
+        // exist. The arm's claim is then "as many as the rule asked for, or every eligible city".
         const result = useTool(match, "blue", "nuke", target.at);
         if (result.error) fail("(c-switch) the launch was refused: " + result.error);
         const event = result.events.find((entry) => entry.type === "nuke_switch");
         must(Boolean(event), "(c-switch) the launch emitted no nuke_switch event");
+        // PB-384 review (frodo 10989): the eligible count is read off the board the switch actually
+        // saw - AFTER the blast - with the neutral rows the switch itself pushed to the enemy added
+        // back (they were eligible by construction). Counting before the launch was equal only
+        // because this fixture's target square happens to hold no city.
+        const eligibleCount = match.sites.filter((site) => String(site.kind) === "city"
+          && site.country_id !== null && site.country_id !== undefined
+          && (site.owner === "blue" || site.owner === null || site.owner === undefined)).length
+          + event.switched.filter((row) => row.from === null).length;
         const cities = result.events.find((entry) => entry.type === "nuke").sites
           .filter((site) => String(site.kind) === "city").length;
         const losses = result.events.filter((entry) => entry.type === "destroyed" && entry.side === "blue").length;
         eq("(c-switch) the count is the named rule: random + per city + per loss + first strike",
-          event.wanted, 1 + cities + losses + 2);
+          event.wanted, 1 + 500 * cities + losses + 2);
         eq("(c-switch) the launch is the first side to fire", event.first, true);
-        eq("(c-switch) it moved as many cities as the rule asked for", event.switched.length, event.wanted);
+        eq("(c-switch) it moved as many cities as the rule asked for", event.switched.length,
+          Math.min(event.wanted, eligibleCount));
         for (const row of event.switched) {
           eq("(c-switch) a city goes one of the manual's two ways",
             [row.from, row.to], row.from === "blue" ? ["blue", null] : [null, "red"]);
@@ -302,11 +322,13 @@ export async function run(ctx) {
               siteProvenance(match, site), SITE_TAKEN_BY_FORCE);
           }
         }
-        // NAMED GAP (PB-384): the manual says "in the world"; this build restricts the eligible set
-        // to the countries the blast covered. Pinned as shipped so a later fix has a red arm to
-        // flip, and named in the PB-376 report as a DEVIATION rather than silently changed here.
-        eq("(c-switch) every switched city is in a country the blast touched (the named gap)",
-          event.switched.filter((row) => !countries.includes(Number(row.country))), []);
+        // PB-384 closes the named gap that stood here: the eligible set is the world, so a city in
+        // an untouched country is eligible and the exhaustive rotation above reaches it.
+        const movedOutside = event.switched.filter((row) => !countries.includes(Number(row.country)));
+        must(movedOutside.length > 0,
+          "(c-switch) no city outside the blast countries moved: " + JSON.stringify(event.switched));
+        must(event.switched.some((row) => String(row.id) === String(outside.id)),
+          "(c-switch) the seeded city in an untouched country did not move: " + JSON.stringify(event.switched));
       } finally {
         restoreCounts();
       }

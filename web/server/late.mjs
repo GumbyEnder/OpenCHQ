@@ -797,8 +797,10 @@ export function useTool(match, side, tool, target) {
       wasteland: strike.wasteland,
       note: nukeNote(strike),
     });
-    // PB-233: the manual's p.30 after-effects. Both read the ground the blast actually covered
-    // (`blastCountries`), not the aim cell, because the manual's subject is "the attacked country".
+    // PB-233: the manual's p.30 after-effects. shiftAttitude reads the ground the blast actually
+    // covered (`blastCountries`), not the aim cell, because the manual's subject THERE is "the
+    // attacked country". The city switch does not: PB-384 made it worldwide, so `countries` is only
+    // the record of what the blast touched and never narrows the eligible set.
     // The attitude move is FUN_1eb5_0eae 12133-12166; the city switch is the manual's sentence with
     // STAND-IN counts. The manual's third sentence (production down 25 per cent or more) is the
     // decoded 5n gate, logged in economy.pay with the cities it skipped - no cut is applied here.
@@ -822,7 +824,13 @@ export function useTool(match, side, tool, target) {
         wanted: switched.wanted, switched: switched.switched,
         note: names.length
           ? `${names.length} ${names.length === 1 ? "city" : "cities"} switched after the strike: ${names.join(", ")}.`
-          : "The strike turned no city: the nations it hit had none left to move.",
+          // PB-384: with the blast-country filter gone this branch fires when wanted>0 and NO city
+          // in the world can be swayed. There are exactly two world reasons for that: every city
+          // is already enemy-held, or the city carries no country_id (the switch needs a nation to
+          // hand a city to). The sentence names both; "the nations it hit" was the old restriction
+          // talking and is false for every input that can still reach here. a2(vii) pins the text
+          // and one arm per reason.
+          : "The strike turned no city: every city in the world is already held by the enemy or has no nation to turn.",
       });
     }
     // The manual's "25 per cent or more" is the 5n gate itself (frodo 8983 §4): the gate's skip is

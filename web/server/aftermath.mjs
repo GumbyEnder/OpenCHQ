@@ -166,11 +166,17 @@ function isFirstFirer(match, firer) {
   return mine === 1 && theirs === 0;
 }
 
-// Cities that a strike can move: the manual's sentence is about the ATTACKED country, so only
-// cities standing in a country the blast touched qualify. A city the firer holds goes NEUTRAL; a
-// neutral one goes to the ENEMY; a city the enemy already holds is not a switch and is skipped.
+// Cities that a strike can move (PB-384): the manual's sentence is about the WORLD - "some number
+// of cities in the world will shift their alliance" (p.30, L1216-1223) - so the eligible set is
+// every city a side could sway, not only the cities standing in a country the blast touched. The
+// old `touched.has(country_id)` filter was an editorial substitution, and it left a strike aimed at
+// water or at a country with no surviving city moving nobody at all.
+// A city the firer holds goes NEUTRAL; a neutral one goes to the ENEMY; a city the enemy already
+// holds is not a switch and is skipped.
 // The picks are rotated by the roll instead of always taking the lowest ids (PB-226's lesson: the
-// lowest-id stand-in turned a city nobody chose).
+// lowest-id stand-in turned a city nobody chose). `countries` is kept in the signature and returned
+// for the record - the per-country attitude move is shiftAttitude's job, and no caller should have
+// to change shape for this ticket.
 export function switchCities(match, firer, countries, { struckCities = [], friendlyLosses = 0 } = {}) {
   const enemy = firer === "blue" ? "red" : "blue";
   // A null country is NOT country 0: `Number(null)` is 0, which would make the first real nation on
@@ -179,6 +185,7 @@ export function switchCities(match, firer, countries, { struckCities = [], frien
   const touched = new Set((Array.isArray(countries) ? countries : [])
     .filter((country) => country !== null && country !== undefined && Number.isFinite(Number(country)))
     .map(Number));
+  const blastCountries = [...touched].sort((a, b) => a - b);
   const roll = switchRoll(match);
   const chance = switchChance();
   const first = isFirstFirer(match, firer);
@@ -187,16 +194,15 @@ export function switchCities(match, firer, countries, { struckCities = [], frien
     + switchPerCity() * Math.max(0, Number(struckCities) || 0)
     + switchPerLoss() * Math.max(0, Number(friendlyLosses) || 0)
     + (first ? firstStrikePenalty() : 0);
-  if (wanted <= 0) return { roll, chance, first, wanted: 0, switched: [] };
+  if (wanted <= 0) return { roll, chance, first, wanted: 0, switched: [], blastCountries };
 
   const sites = Array.isArray(match.sites) ? match.sites : [];
   const eligible = sites
     .filter((site) => site && site.kind === "city")
     .filter((site) => site.country_id !== undefined && site.country_id !== null)
-    .filter((site) => touched.has(Number(site.country_id)))
     .filter((site) => site.owner === firer || site.owner === null || site.owner === undefined)
     .sort((a, b) => Number(a.id) - Number(b.id));
-  if (!eligible.length) return { roll, chance, first, wanted, switched: [] };
+  if (!eligible.length) return { roll, chance, first, wanted, switched: [], blastCountries };
 
   const start = roll % eligible.length;
   const switched = [];
@@ -215,7 +221,11 @@ export function switchCities(match, firer, countries, { struckCities = [], frien
       country: Number(site.country_id), from, to,
     });
   }
-  return { roll, chance, first, wanted, switched };
+  // PB-384: `blastCountries` comes back on EVERY path, including the one that moves a city. The
+  // record is the only way a caller can tell what ground the strike was read for once `countries`
+  // is no longer the eligible set, and an absent key on the success path is exactly the shape drift
+  // the a2(i) arm pins.
+  return { roll, chance, first, wanted, switched, blastCountries };
 }
 
 // --- provenance ----------------------------------------------------------------------------
