@@ -908,7 +908,10 @@ export function repairStep(match) {
     }
     const before = Number(piece.strength);
     piece.strength = Math.min(max, before + rate);
-    piece.repairing = true;
+    // PB-373: the cue is "while the bar is rising" (manual L700-703). A piece that reaches the
+    // starting maximum on THIS round gained its last points but is no longer repairing, so it must
+    // not keep saying Repairs on a full bar.
+    piece.repairing = piece.strength < max;
     events.push({
       type: "repair_tick",
       side: piece.side,

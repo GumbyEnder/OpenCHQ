@@ -5,7 +5,7 @@ import {
   panBy, pixelToCell, paintPlacement, rememberSeen, routePolyline, routeSpan, sightTable, statusLine,
   wrapX, zoomAt, zoomStepBy, badgeAt, renderBadgeSprite,
 } from "./render.mjs";
-import { BADGE_MIN_PX, badgeHoverText, badgeLegendRows, badgeSvg } from "./badges.mjs";
+import { BADGE_MIN_PX, badgeGroups, badgeHoverText, badgeLegendRows, badgeSvg } from "./badges.mjs";
 import { THEMES, DEFAULT_THEME, isThemeId, nextThemeId, resolveTheme, themeById } from "./themes.mjs";
 import { createFlashLine } from "./flash.mjs";
 import { toastSeat } from "./anchor.mjs";
@@ -5295,6 +5295,21 @@ window.__chq = {
   // tally. T-019's shot leg asserts fog presence and the fill-under-fog order from this, not from
   // a screenshot.
   paintReport: () => lastPaint,
+  // PB-373: paint the badge tooltip from the page's OWN producer for a piece the leg supplies. A
+  // repairing unit is not reachable in a gate run (it needs a damaged piece standing on a friendly
+  // site across a tick), so this is the same seam as stripPreview (PB-323): the leg grades the text
+  // and the element the page would paint, never a string composed inside the leg. The tooltip is the
+  // page's real #badgeTip, at the real role="status" node, positioned over the board.
+  repairTip: (piece) => {
+    if (!badgeTip) return "";
+    const group = badgeGroups([piece], 4)[0];
+    const text = group ? badgeHoverText(group) : "";
+    badgeTip.textContent = text;
+    badgeTip.classList.toggle("hidden", !text);
+    badgeTip.style.left = "44%";
+    badgeTip.style.top = "42%";
+    return text;
+  },
   // The names the painter puts beside capitals, from the room's own era rows (PB-022). The canvas is
   // pixels, so a screenshot cannot be read back: this is the same call the frame makes.
   capitalLabels: () => capitalMarkers(boardPayload, room).map((c) => ({ name: c.name, x: c.x, y: c.y, side: c.side, color: c.color })),

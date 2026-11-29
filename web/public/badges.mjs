@@ -514,7 +514,7 @@ export function badgeHoverText(group) {
   const state = [];
   if (group.top && group.top.pinned === true) state.push("pinned");
   if (group.top && showsEntrench(group.top)) state.push("dug in");
-  if (group.top && group.top.repairing === true) state.push("repairing");
+  if (group.top && group.top.repairing === true) state.push("Repairs");
   const tail = state.length ? " · " + state.join(", ") : "";
   return name(group.top) + (topStrength ? " · " + topStrength : "") + tail;
 }
