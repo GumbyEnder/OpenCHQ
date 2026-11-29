@@ -150,14 +150,24 @@ function ownable(kind) {
   return CITY_KINDS.has(kind) || DOCK_KINDS.has(kind) || FACILITY_KINDS.has(kind);
 }
 
-// Ownership is seeded once per match object: a city, dock or well starts with the country
-// it is in, and nothing re-seeds a site that already carries an owner, so a capture made
-// later in the match is never undone here.
+// Ownership is seeded once per match: a city, dock or oil field starts with the country it is in,
+// and nothing re-seeds a site that already carries an owner, so a capture made later in the match
+// is never undone here.
+//
+// PB-381: the marker lives ON the match, not only in this side table. A room is written as JSON and
+// reloaded into a FRESH object (rooms.unpackMatch), so a WeakSet of objects forgot every match it
+// had ever seeded and a rolled era (2023) re-owned the cities an aid step had left neutral on the
+// next purchase - silently, in a resumed room. `match.ownersSeeded` rides the row because
+// rooms.packMatch carries every non-site field and unpackMatch spreads them back; unpackMatch also
+// marks a row that predates the flag, because a row's recorded owners - nulls included - are the
+// match's own decision, never a blank to re-guess.
 const seeded = new WeakSet();
 
 export function seedOwners(match) {
-  if (!match || !Array.isArray(match.sites) || seeded.has(match)) return;
+  if (!match || !Array.isArray(match.sites)) return;
+  if (match.ownersSeeded === true || seeded.has(match)) return;
   seeded.add(match);
+  match.ownersSeeded = true;
   // For the years the original wrote owners from a file (1918/1942/1986) that table is the opening:
   // a site it names keeps the owner it arrived with, including `null` for the neutrals the file
   // clears. Falling back to the country there would re-own every unaligned city the original leaves

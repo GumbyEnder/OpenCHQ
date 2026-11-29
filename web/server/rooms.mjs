@@ -136,7 +136,20 @@ export function packMatch(match) {
       sitesUnready.push(site.id);
     }
   }
-  return { ...rest, siteIds, siteOwners, sitesUnready, siteReadyRounds, moneyUnit: "millions" };
+  return {
+    ...rest,
+    siteIds,
+    siteOwners,
+    sitesUnready,
+    siteReadyRounds,
+    // PB-381: whether the match ever DECIDED its owners, written as a row fact rather than inferred.
+    // A match saved before economy.seedOwners first ran (lobby/setup/round-0) says false, and the
+    // loader must not hand it back marked as seeded. In this build every room's match is seeded at the
+    // bell (lobby.opened), so no live row says false; it is the fail-safe the loader's condition is
+    // measured against (web/test/nodes/pb381_seed_once.mjs s4).
+    ownersSeeded: match.ownersSeeded === true,
+    moneyUnit: "millions",
+  };
 }
 
 // Rows written before T-001 stored cash in whole billions and could carry the generic "ship"
@@ -147,6 +160,8 @@ export function packMatch(match) {
 // still migrated for unit kinds and the money scale.
 export function unpackMatch(packed) {
   if (!packed || typeof packed !== "object") return null;
+  // PB-381: NOT marked. A row without `siteOwners` is either a pre-T-001 row or a match saved before
+  // its owners were ever decided; both have to be seeded, and the marker would stop it.
   if (!packed.siteOwners && Array.isArray(packed.sites)) return withCapitalSet(migrateMatch({ ...packed }));
   const { siteOwners, sitesUnready, siteIds, sites, ...rest } = packed;
   const owners = new Map();
@@ -181,7 +196,22 @@ export function unpackMatch(packed) {
     });
   }
   const match = migrateMatch({ ...rest, sites: rebuilt });
-  return withCapitalSet(match);
+  return seededOnLoad(withCapitalSet(match), packed.ownersSeeded);
+}
+
+// PB-381: a row's owners ARE the record - every site it names is blue or red, and every null
+// between them is a decision the match already made (an aid step that left the city neutral), not a
+// blank for economy.seedOwners to guess at again. So a loaded match whose row carries `siteOwners`
+// is marked seeded, whatever its vintage: rows written before the marker existed would otherwise be
+// re-seeded on their first purchase or round, which silently re-owned aid-neutral cities in a rolled
+// era. The exception is a row that says `ownersSeeded: false` - a match saved before seedOwners ever
+// ran - which is NOT marked, so the first seed after the reload is the one that happens (and the
+// second is the no-op). A row with no `siteOwners` at all is pre-T-001 and is not marked either: its
+// ownership was never recorded in a form the loader can trust. The marker is the same boolean
+// seedOwners sets, so the two paths cannot spell it differently.
+function seededOnLoad(match, decided) {
+  if (match && typeof match === "object" && decided !== false) match.ownersSeeded = true;
+  return match;
 }
 
 // Rows written before B-3b carry no capital set, and without one the win check refuses every set and
