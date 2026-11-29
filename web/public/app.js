@@ -3151,9 +3151,16 @@ const DIALOG_PAINTERS = {
       // will ever deliver. The row's text is decided in dialogs.mjs so a node test pins both states.
       definition(foe, "Opponent income", foeIncomeValue(model));
       definition(foe, "Opponent cities paid", String(model.opponent.income.cities));
+      // PB-372 (manual L282-283 / L487): the comparison names cities, oil fields and bases held on
+      // both sides. These are the foe's own holdings off the public site table, counted by the same
+      // subtype reader as the player's column; their units stay seen-only and their cash stays ???.
+      definition(foe, "Opponent cities held", String(model.opponent.held.city));
+      definition(foe, "Opponent bases held", String(model.opponent.held.base));
+      definition(foe, "Opponent oilfields held", String(model.opponent.held.oilfield));
+      definition(foe, "Opponent units seen", String(model.units.known));
       definition(foe, "Opponent balance", "???");
       body.append(foe);
-      body.append(note("The Alternate Function shows the other side's income. Their balance prints ??? there, and this panel shows nothing else of theirs."));
+      body.append(note("The Alternate Function compares the two sides: their income, and the cities, bases and oil fields they hold. Their unit count is only what your fog has shown you, and their balance prints ??? - there and here."));
       return;
     }
     const dl = document.createElement("dl");

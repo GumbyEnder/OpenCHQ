@@ -218,7 +218,13 @@ export function economyModel(room) {
       income: peaceIncomeOf(seat),
     },
     income,
-    opponent: foe ? { income: foe } : null,
+    // PB-372 (manual L282-283 / L487): the Alternate Function is a COMPARISON - "a comparison of
+    // resources owned by you and your opponent", naming cities, oil fields and bases. Their sites
+    // are public on this board (view.mjs sends every site with its owner; the fog hides pieces, not
+    // ground), so the foe's column is counted here from the same table as the player's, by the same
+    // subtype reader - never from a second rule. Their units stay what the fog has shown the seat,
+    // and their cash stays out: the payload does not carry it and the original prints ???.
+    opponent: foe ? { income: foe, held: heldSites(room, enemy) } : null,
     held,
     oil,
     reserves,
