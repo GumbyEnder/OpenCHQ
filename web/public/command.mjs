@@ -532,11 +532,12 @@ export function purseText(seat, showFoe = false) {
   if (Number.isFinite(seat.cash)) parts.push("pool " + formatBillions(seat.cash) + "b");
   if (Number.isFinite(seat.fuel)) parts.push("fuel " + seat.fuel);
   const budget = showFoe ? seat.foeOil : seat.oil;
-  // PB-365: the eras whose reserve is REWRITTEN (config `resources.oil.freeEras`: 1918 and 1942)
-  // still ship an oil readout - the payload carries it so the warning can name the flow - but the
-  // purse must not print in/out/reserve figures for a stock nothing spends. The flag is the
-  // server's own oilReadout field (`uses`, resources.mjs:389), never an era name in this file, and
-  // `uses === undefined` keeps the figures for a host older than the field.
+  // PB-365: the eras whose reserve is REWRITTEN (config `resources.fuel.freeEras`: 1918 and 1942,
+  // read by oilSpec() -> resourceSpec("fuel")) still ship an oil readout - the payload carries it
+  // so the warning can name the flow - but the purse must not print in/out/reserve figures for a
+  // stock nothing spends. The flag is the server's own oilReadout field (`uses`,
+  // resources.mjs:389), never an era name in this file, and `uses === undefined` keeps the figures
+  // for a host older than the field.
   if (budget && budget.uses !== false) parts.push(oilText(budget, showFoe === true));
   // Every other resource kind the scenario carries, drawn from the same list the server builds.
   // Fuel is above already; a kind with no held number is left out rather than shown as zero.
@@ -558,6 +559,24 @@ export function purseText(seat, showFoe = false) {
     parts.push("payment in " + seat.payIn + (seat.payIn === 1 ? " round" : " rounds"));
   }
   return parts.join(" · ");
+}
+
+// PB-369: the chip's hint names WHICH readout the Alternate Function swaps in, not merely whose
+// side it is (Manual p.27). Where the era rewrites the reserve (config `resources.fuel.freeEras`,
+// read by oilSpec() -> resourceSpec("fuel")) the purse prints no oil rows at all, so the one thing
+// the click can show is the opponent's INCOME - a hint promising "the opponent's oil" there names a
+// number that is not on the chip. The decision rides the server's own readout flag, exactly like
+// PB-365's figure guard, so a host older than the field (`uses === undefined`) keeps the oil wording.
+export function purseHint(budget, showFoe = false) {
+  const oil = !(budget && budget.uses === false);
+  if (showFoe) {
+    return oil
+      ? "Alternate Function (manual p.27): the opponent's oil. Click or Ctrl+V to show your own."
+      : "Alternate Function (manual p.27): the opponent's income. Click or Ctrl+V to show your own income.";
+  }
+  return oil
+    ? "Click, or press Ctrl+V, for the opponent's oil (manual p.27 Alternate Function)."
+    : "Click, or press Ctrl+V, for the opponent's income (manual p.27 Alternate Function).";
 }
 
 // PB-180 (PM 8316 §1, option (a)): the strip is the original's main display, not its ledger. It

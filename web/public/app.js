@@ -32,6 +32,7 @@ import {
   ownPieceAt,
   previewLine,
   oilWarning,
+  purseHint,
   purseSummaryParts,
   purseText,
   refreshSelection,
@@ -2323,9 +2324,10 @@ function paintPurse(el, seat, mode = "full") {
     el.textContent = full;
   }
   el.classList.toggle("oilshort", Boolean(budget && budget.short === true));
-  const hint = oilFoe
-    ? "Alternate Function (manual p.27): the opponent's oil. Click or Ctrl+V to show your own."
-    : "Click, or press Ctrl+V, for the opponent's oil (manual p.27 Alternate Function).";
+  // PB-369: the hint names what the click ACTUALLY swaps in - the opponent's oil where the era
+  // spends a reserve, the opponent's income where it rewrites it (Manual p.27). It follows the same
+  // server flag as the figures above, so the promise and the readout can never disagree.
+  const hint = purseHint(budget, oilFoe);
   // PB-180: the full economy string is one hover/long-press away, and the income leg is always in the
   // title even when the narrow strip drops it — so the summary is never the only place a number
   // lives. The opponent's cash is never in either string: `full` and `summary` are built from this
