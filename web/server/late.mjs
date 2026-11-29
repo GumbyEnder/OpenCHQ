@@ -56,6 +56,7 @@ export function nationName(nation) {
 }
 export function aidNote(name, nation, turned, gifts, needed, cancelled, sway = false, payerHeld = 0, moved = 0) {
   const label = nationName(nation);
+  const size = nation && Array.isArray(nation.cities) ? nation.cities.length : 0;
   // PB-228 §3: a gift that cancelled one the other side had banked says so, because the player's
   // own count is not the whole story that round.
   const tail = cancelled ? " Your gift cancels one the other side had banked." : "";
@@ -63,9 +64,13 @@ export function aidNote(name, nation, turned, gifts, needed, cancelled, sway = f
   // sentence says why the count is small - otherwise "1 of 1 gifts" reads like a one-city nation.
   const broke = sway ? ` ${label}'s neutrality was broken, so little aid is needed.` : "";
   // PM 10873 §6: the payer may hold a city in the nation (PB-374's (f) shape), so the neutral
-  // sentence must not claim the whole nation went neutral when only the remainder moved.
+  // sentence must not claim the whole nation went neutral when only the remainder moved. PB-374 R1
+  // adds the other way a step can be partial: a city the enemy holds by force is out of aid's reach
+  // at every step, so the hostile step can leave it red while the rest go neutral. The sentence
+  // follows the cities that moved in both shapes.
   if (turned === "neutral") {
-    const what = Number(payerHeld) > 0 ? `${label}'s remaining cities are neutral now` : `${label} has gone neutral`;
+    const partial = Number(moved) > 0 && Number(moved) < size;
+    const what = Number(payerHeld) > 0 || partial ? `${label}'s remaining cities are neutral now` : `${label} has gone neutral`;
     return `Foreign aid to ${name}: ${what}.${tail}${broke}`;
   }
   if (turned === "allied") {
@@ -73,7 +78,6 @@ export function aidNote(name, nation, turned, gifts, needed, cancelled, sway = f
     // still holds the city it captured - or the payer already held part of the nation - the sentence
     // names the remainder, not the whole nation. `cities` beside it is the moved count, and the two
     // must agree with the owners the board now shows.
-    const size = nation && Array.isArray(nation.cities) ? nation.cities.length : 0;
     const what = Number(moved) < size
       ? `${label}'s remaining cities have come over to your side`
       : `${label} has come over to your side`;
@@ -90,6 +94,14 @@ export const AID_OWN_CITY = "That city is already yours.";
 // read allied while an enemy foothold still stands in it. Aid has nothing left to sway there - the
 // foothold is retaken by force - so the gift is refused instead of charging for a no-op.
 export const AID_ALREADY_ALLIED = "That nation is already allied; foreign aid has nothing left to sway there.";
+// PB-374 R1 (PM 10881 §b): a city the enemy took by force is never swayable at any step, so a hostile
+// step can reach a nation and move nothing. The refusal sits above charge(): a paid step that turns no
+// city, with a sentence saying the nation went neutral, is an unbounded spend and a lie.
+export const AID_HELD_BY_FORCE = "Those cities are held by force; foreign aid cannot sway them.";
+// The same zero-move guard when nothing is force-held - an empty reachable set, or a step with no
+// city left to move. Kept a separate sentence so the player is never told "held by force" about a
+// nation with no foothold in it.
+export const AID_NOTHING_TO_SWAY = "There is no city left in that nation for foreign aid to turn.";
 // PB-227 (manual p.30, L988): "Cities within an opponent's home country can never be the target of
 // foreign aid." The refusal is about the country the city stands in, not who holds it.
 export const AID_HOME_COUNTRY = "That city is inside the opponent's home country; foreign aid cannot reach it.";
@@ -262,12 +274,15 @@ export function kitBriefing(match, side) {
   const homeKnown = homeSetComplete(match);
   const turnable = homeKnown ? (match && Array.isArray(match.sites) ? match.sites : [])
     .filter((site) => site && site.kind === "city" && site.owner !== side
+      // PB-374 R1: a city the enemy took by force is never swayable, so it must not keep the row
+      // enabled either - the same "a row that opens onto nothing but refusals is a lie" rule.
+      && siteSwayable(match, site)
       && !(home && site.country_id !== undefined && site.country_id !== null && home.has(Number(site.country_id))))
     .length : 0;
 
   add("intel", "Intel scan", "Every enemy unit is revealed for one round, and the other side is told it was read.",
     foes > 0, foes > 0 ? null : "There is nothing to reveal.");
-  add("aid", "Foreign aid", "Turns the nation of the city you pick - an enemy's or a neutral one - into one that fights for you. The manual says the player selects the city, that a city inside the opponent's home country can never be a target (p.30), and that a nation moves one step at a time, hostile to neutral and neutral to allied, with more gifts needed the more cities it has. It also says the other side can give aid to the same nation, negating your efforts: a gift from the other side to the same nation cancels one gift you had banked there. And if the other side takes a city in a neutral country, the rest of that nation comes over on very little aid (p.31).",
+  add("aid", "Foreign aid", "Turns the nation of the city you pick - an enemy's or a neutral one - into one that fights for you. The manual says the player selects the city, that a city inside the opponent's home country can never be a target (p.30), and that a nation moves one step at a time, hostile to neutral and neutral to allied, with more gifts needed the more cities it has. It also says the other side can give aid to the same nation, negating your efforts: a gift from the other side to the same nation cancels one gift you had banked there. And if the other side takes a city in a neutral country, the rest of that nation comes over on very little aid (p.31). A city the enemy took by force cannot be swayed by aid at all: it has to be retaken.",
     turnable > 0, turnable > 0 ? null : (homeKnown ? "There is no city to turn." : AID_HOME_UNKNOWN));
   add("ceasefire", "Cease fire", "A proposal: your opponent must agree to it, or the war continues. Until they answer, nothing changes.", true);
 
@@ -465,6 +480,80 @@ export function nationStanding(match, nation, side) {
   return "neutral";
 }
 
+// PB-374 R1 (PM 10881 ruling on 10878): how a city came to the holder it has now, which is what
+// decides whether foreign aid can move it. Three provenance classes, not two:
+//   1. opening-held      - the era table's owners. Swayable at every step, which is what keeps rule
+//                          (e) (p.30 L1201-1204, "causing hostile ones to become neutral") whole.
+//   2. aid-acquired      - a previous aid step landed the city on a side. Swayable: p.30 L990 "Once a
+//                          nation switches to your side, however, your opponent might try to sway it
+//                          back." Whether a garrison resists the sway-back is NOT decided here; it is
+//                          PB-379 and UNVERIFIED, so a garrison has no effect in this build.
+//   3. force-captured    - taken in play by a piece standing on it. Never swayable at any step: the
+//                          enemy's foothold stays theirs (PORT DECISION from p.31 L1228 "the remainder
+//                          of that nation" and the (f) foothold, PM 10873 §5, UNVERIFIED).
+// The ledger is MATCH-level and keyed by site id, the way nationSway is: rooms.packMatch folds `sites`
+// into owner id lists and rebuilds the table from the era roster, so a per-site field would not
+// survive a save (measured on the room save path). A field on the match rides through packMatch's
+// spread and round-trips with the room.
+export const SITE_TAKEN_BY_FORCE = "force";
+export const SITE_TAKEN_BY_AID = "aid";
+const SITE_KEY = (site) => (site && site.id !== undefined && site.id !== null ? String(site.id) : null);
+
+// A force capture (re-)sets the class: a city swayed over by aid and then retaken by force must not
+// keep its stale "aid" mark, or the other side buys back a force-held city for one gift.
+export function recordSiteProvenance(match, site, how) {
+  const key = SITE_KEY(site);
+  if (key === null || !match || typeof match !== "object") return null;
+  if (how !== SITE_TAKEN_BY_FORCE && how !== SITE_TAKEN_BY_AID) return null;
+  if (!match.siteProvenance || typeof match.siteProvenance !== "object") match.siteProvenance = {};
+  match.siteProvenance[key] = how;
+  return how;
+}
+
+// A site with no mark is opening-held. An unknown mark is read as opening-held too: the only value
+// that changes behaviour is "force", and guessing it from a corrupt row would refuse aid forever.
+export function siteProvenance(match, site) {
+  const key = SITE_KEY(site);
+  const book = match && match.siteProvenance;
+  const how = key !== null && book && typeof book === "object" ? book[key] : null;
+  if (how === SITE_TAKEN_BY_FORCE) return SITE_TAKEN_BY_FORCE;
+  if (how === SITE_TAKEN_BY_AID) return SITE_TAKEN_BY_AID;
+  return "opening";
+}
+
+// R1 in one predicate, so the step, the price of a refusal and the kit's own row cannot disagree.
+export function siteSwayable(match, site) {
+  return siteProvenance(match, site) !== SITE_TAKEN_BY_FORCE;
+}
+
+// The cities a step WOULD move, and how many it cannot because they were taken by force. ONE list,
+// read by the step itself and by the zero-move refusal in useTool, so "would it move anything" is
+// answered by the same walk that does the moving (PM 10881 §b).
+export function aidStepTargets(match, nation, side, standing) {
+  const list = targetableCities(match, nation, side);
+  const rival = side === "blue" ? "red" : "blue";
+  const moves = [];
+  let held = 0;
+  for (const site of list) {
+    if (!site) continue;
+    if (standing === "hostile") {
+      // A hostile step unseats the enemy. Nothing else is in reach: the neutral cities are what the
+      // NEXT step takes, and unseating a nation nobody holds is not a step.
+      if (site.owner !== rival) continue;
+    } else if (site.owner === rival || site.owner === side) {
+      // The remainder is the cities the opponent does not hold (p.31 L1228); the payer's own are
+      // already theirs.
+      continue;
+    }
+    if (!siteSwayable(match, site)) {
+      held += 1;
+      continue;
+    }
+    moves.push(site);
+  }
+  return { moves, held };
+}
+
 // The gift ledger: one count per (side, nation). It lives on the match so a reload keeps the
 // campaign a player has already paid for, and it is per side so counter-aid is its own campaign.
 function aidLedger(match, side) {
@@ -474,28 +563,23 @@ function aidLedger(match, side) {
 }
 
 // The step itself, on the SAME targetable list giftsNeeded prices and nationStanding reads.
-// A hostile step unseats the opponent from every reachable city. A neutral -> allied step moves
-// "the remainder of that nation" (manual p.31 L1228) and nothing else: the reachable cities the
-// opponent does NOT hold. In the broken-neutral case that leaves the city the enemy captured in
-// the enemy's hands (PORT DECISION, PM 10873 §5) - the remainder comes over, the foothold has to be
-// retaken by force. Returns how many cities actually changed hands, so the event can report the
-// movement instead of the nation's size (PM 10873 §6).
+// A hostile step unseats the opponent from every reachable city IT SWAYED IN - a city the enemy took
+// by force is out of aid's reach at every step (PB-374 R1, PM 10881 class 3). A neutral -> allied step
+// moves "the remainder of that nation" (manual p.31 L1228) and nothing else: the reachable cities the
+// opponent does NOT hold. In the broken-neutral case that leaves the city the enemy captured in the
+// enemy's hands (PORT DECISION, PM 10873 §5) - the remainder comes over, the foothold has to be
+// retaken by force. Every city the step moves is marked aid-acquired, so a later sway-back is priced
+// and allowed on the ordinary rule and a later force capture re-marks it. Returns how many cities
+// actually changed hands, so the event can report the movement instead of the nation's size (PM 10873
+// §6, and the zero-move refusal in useTool is the same walk).
 export function stepNation(match, nation, side, standing) {
-  const list = targetableCities(match, nation, side);
-  const rival = side === "blue" ? "red" : "blue";
-  let moved = 0;
-  for (const site of list) {
-    if (standing === "hostile") {
-      if (site.owner === rival) {
-        site.owner = null;
-        moved += 1;
-      }
-    } else if (site.owner !== rival && site.owner !== side) {
-      site.owner = side;
-      moved += 1;
-    }
+  const { moves } = aidStepTargets(match, nation, side, standing);
+  const allied = standing !== "hostile";
+  for (const site of moves) {
+    site.owner = allied ? side : null;
+    recordSiteProvenance(match, site, SITE_TAKEN_BY_AID);
   }
-  return moved;
+  return moves.length;
 }
 
 // PB-226: which city an aid is aimed at, or the sentence that says why it was refused.
@@ -631,6 +715,14 @@ export function useTool(match, side, tool, target) {
     const nation = nationOf(match, city);
     const standing = nationStanding(match, nation, side);
     if (standing === "allied") return { error: AID_ALREADY_ALLIED };
+    // PB-374 R1 (PM 10881 §b): the zero-move refusal, above charge(). A step that would unseat no
+    // city - every reachable enemy city was taken by force - is refused here: it costs 0, banks
+    // nothing and announces nothing. Without this the gift charged, said the nation "has gone
+    // neutral", left the board untouched and could be repeated forever (frodo's probe on 16f03f1).
+    const step = aidStepTargets(match, nation, side, standing);
+    if (step.moves.length === 0) {
+      return { error: step.held > 0 ? AID_HELD_BY_FORCE : AID_NOTHING_TO_SWAY };
+    }
     const paid = charge(match, side, name);
     if (paid.error) return paid;
     const from = city.owner;

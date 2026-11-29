@@ -21,6 +21,9 @@
 //   (e) the first threshold jumps a hostile nation straight to allied;
 //   (f) a nation whose neutrality the other side broke still costs its full city count, or the
 //       capturer also gets the discount, or the discount outlives the allied step.
+//   (R1) a city the enemy took BY FORCE is unseated by a hostile aid step, a zero-move step is
+//       charged and announces a nation that did not move, a force re-capture keeps a stale "aid"
+//       mark, or the class ledger is lost by the room save.
 //
 // Thresholds the manual does not print are config and labelled: `loyalty.giftsPerCity` and the
 // one-for-one cancel (PB-228), the 4-city announce cut (PB-236), and `loyalty.swayGifts` (PB-374,
@@ -34,9 +37,10 @@ import path from "node:path";
 import { openMatch } from "../../server/match.mjs";
 import { configPath, resetRules, rules } from "../../server/rules.mjs";
 import {
-  AID_HOME_COUNTRY, AID_OWN_CITY, AID_ALREADY_ALLIED, aidGiftsNeeded, aidNote, counterAid, giftsNeeded, giftsPerCity, nationOf, nationStanding, nationSway,
-  stepNation, swayGifts, targetableCities, useTool,
+  AID_HOME_COUNTRY, AID_OWN_CITY, AID_ALREADY_ALLIED, AID_HELD_BY_FORCE, aidGiftsNeeded, aidNote, counterAid, giftsNeeded, giftsPerCity, kitBriefing, nationOf, nationStanding, nationSway,
+  siteProvenance, stepNation, swayGifts, targetableCities, useTool,
 } from "../../server/late.mjs";
+import { packMatch, unpackMatch } from "../../server/rooms.mjs";
 import { logLines } from "../../server/log.mjs";
 import { occupy } from "../../server/economy.mjs";
 
@@ -446,5 +450,119 @@ export async function run() {
       else process.env.OPENCHQ_CONFIG = previous;
       resetRules();
     }
+  }
+
+  // ---- R1 (PM 10877 rider + the 10881 ruling): force is never swayable, aid or opening is ------
+  // "Hostile unseats the enemy from reachable cities" applies only to cities that came over through
+  // aid or alliance. A city the enemy took BY FORCE stays theirs at every step (PORT DECISION from
+  // p.31 L1228 "the remainder of that nation" and the (f) foothold, UNVERIFIED; p.30 "Garrison its
+  // cities quickly to avoid this" is the garrison reading this build does NOT decide - PB-379). The
+  // three provenance classes PM 10881 adopted are: opening-held (era table) swayable, aid-acquired
+  // swayable, force-captured never swayable. The class is a MATCH-level ledger keyed by site id,
+  // because packMatch folds `sites` into owner lists and a per-site marker does not survive a save.
+  {
+    // (R1-a) the mixed flip: a force-retaken city is skipped, the opening-held ones are unseated.
+    const match = fresh();
+    // Blue takes Kiev by force, then red retakes it: one change of hands each way, both by occupy().
+    match.pieces = [groundPiece("blue:inf:kiev", "blue", 180, 22)];
+    occupy(match);
+    eq("(R1) the first force capture moves Kiev", ownerOf(match, 12), "blue");
+    eq("(R1) occupy() marks a city taken in play by force",
+      siteProvenance(match, match.sites.find((site) => site.id === 12)), "force");
+    match.pieces = [groundPiece("red:inf:kiev", "red", 180, 22)];
+    occupy(match);
+    eq("(R1) the force re-capture restores Kiev to red", ownerOf(match, 12), "red");
+    eq("(R1) the force re-capture re-sets the class",
+      siteProvenance(match, match.sites.find((site) => site.id === 12)), "force");
+    // Two banked gifts, then the hostile step: USSR is all red, and Kiev is force-held.
+    aidOf(useTool(match, "blue", "aid", { x: 190, y: 30 }));
+    aidOf(useTool(match, "blue", "aid", { x: 190, y: 30 }));
+    const flip = aidOf(useTool(match, "blue", "aid", { x: 190, y: 30 }));
+    must(Boolean(flip), "(R1) the third gift produced no aid event");
+    eq("(R1) the hostile step still takes the nation to neutral", flip.turned, "neutral");
+    eq("(R1) the hostile step counts only the cities it moved", flip.cities, 2);
+    eq("(R1) the force-held city stays red while the swayed ones go neutral",
+      owners(match, [12, 14, 16]), "12:red,14:null,16:null");
+    eq("(R1) the cities the aid step moved are marked aid-acquired",
+      [siteProvenance(match, match.sites.find((site) => site.id === 14)),
+        siteProvenance(match, match.sites.find((site) => site.id === 16))],
+      ["aid", "aid"]);
+    must(/remaining cities are neutral now/.test(String(flip.note)),
+      "(R1) the sentence claims the whole nation went neutral while a force-held city stays red: " + flip.note);
+
+    // (R1-b) frodo's probe on 16f03f1: red force-takes BOTH Chinese cities and one blue gift
+    // unseated them. The step now moves nothing, so it is refused ABOVE charge() - it costs 0,
+    // banks nothing and announces nothing (PM 10881 §b).
+    const blocked = fresh();
+    blocked.pieces = [groundPiece("red:inf:beijing", "red", 220, 50),
+      groundPiece("red:inf:shanghai", "red", 224, 58)];
+    occupy(blocked);
+    eq("(R1) both Chinese cities were force-taken", owners(blocked, [30, 32]), "30:red,32:red");
+    const cash0 = blocked.sides.blue.cash;
+    const refused = useTool(blocked, "blue", "aid", { x: 224, y: 58 });
+    eq("(R1) a zero-move step is refused", refused.error, AID_HELD_BY_FORCE);
+    must(/held by force/.test(String(refused.error)), "(R1) the refusal does not say why: " + refused.error);
+    eq("(R1) the refusal charged nothing", blocked.sides.blue.cash, cash0);
+    eq("(R1) the refusal banked nothing", blocked.aid, undefined);
+    eq("(R1) the refusal announced nothing", refused.events, undefined);
+    eq("(R1) the refusal moved no city", owners(blocked, [30, 32]), "30:red,32:red");
+
+    // (R1-c) the stale mark: a city swayed over by aid and then retaken by force must not keep its
+    // "aid" class, or the other side buys a force-held city back for one gift.
+    const stale = fresh();
+    stale.pieces = [groundPiece("red:inf:beijing", "red", 220, 50)];
+    occupy(stale);
+    const allied = aidOf(useTool(stale, "blue", "aid", { x: 224, y: 58 }));
+    eq("(R1) the discounted gift takes Shanghai by aid", [allied.turned, owners(stale, [30, 32])],
+      ["allied", "30:red,32:blue"]);
+    eq("(R1) Shanghai is marked aid-acquired",
+      siteProvenance(stale, stale.sites.find((site) => site.id === 32)), "aid");
+    stale.pieces = [groundPiece("red:inf:shanghai", "red", 224, 58)];
+    occupy(stale);
+    eq("(R1) the force re-capture takes Shanghai back", ownerOf(stale, 32), "red");
+    eq("(R1) the re-capture re-marks the class force",
+      siteProvenance(stale, stale.sites.find((site) => site.id === 32)), "force");
+    const cash1 = stale.sides.blue.cash;
+    const again = useTool(stale, "blue", "aid", { x: 224, y: 58 });
+    eq("(R1) aid can no longer reach either city", again.error, AID_HELD_BY_FORCE);
+    eq("(R1) the second refusal charged nothing", stale.sides.blue.cash, cash1);
+    eq("(R1) both cities stay red", owners(stale, [30, 32]), "30:red,32:red");
+  }
+
+  // ---- R1-d: the ledger survives the room save ------------------------------------------------
+  // packMatch folds `sites` into owner id lists and unpackMatch rebuilds the table from the era
+  // roster, so a per-site marker is lost by construction; the match-level ledger is what rides the
+  // save. The rule must still bite on the reloaded board, not merely the number survive.
+  {
+    const saved = fresh();
+    saved.pieces = [groundPiece("blue:inf:kiev", "blue", 180, 22)];
+    occupy(saved);
+    saved.pieces = [groundPiece("red:inf:kiev", "red", 180, 22)];
+    occupy(saved);
+    eq("(R1) Kiev is force-held before the save",
+      siteProvenance(saved, saved.sites.find((site) => site.id === 12)), "force");
+    const reloaded = unpackMatch(JSON.parse(JSON.stringify(packMatch(saved))));
+    // unpack rebuilds site statics from the era roster (the room format, not a defect): the fake
+    // board's countries are re-applied here so this arm measures the LEDGER, not the rebuild.
+    for (const site of reloaded.sites) {
+      const origin = saved.sites.find((row) => row.id === site.id);
+      if (origin) site.country_id = origin.country_id;
+    }
+    reloaded.capitalSet = saved.capitalSet;
+    reloaded.clock = "running";
+    reloaded.pieces = [];
+    reloaded.sides.blue.cash = 500000;
+    eq("(R1) the force mark survives save and reload",
+      siteProvenance(reloaded, reloaded.sites.find((site) => site.id === 12)), "force");
+    eq("(R1) the owner survives the round trip", ownerOf(reloaded, 12), "red");
+    // unpack rebuilds x/y from the era roster too, so the target is the reloaded row, not the fake
+    // board's coordinates.
+    const target = reloaded.sites.find((site) => site.id === 14);
+    aidOf(useTool(reloaded, "blue", "aid", { x: target.x, y: target.y }));
+    aidOf(useTool(reloaded, "blue", "aid", { x: target.x, y: target.y }));
+    const after = aidOf(useTool(reloaded, "blue", "aid", { x: target.x, y: target.y }));
+    must(Boolean(after), "(R1) the third gift on the reloaded board produced no aid event");
+    eq("(R1) the rule still bites after the reload",
+      owners(reloaded, [12, 14, 16]), "12:red,14:null,16:null");
   }
 }

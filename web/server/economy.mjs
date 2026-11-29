@@ -30,7 +30,7 @@ import { AIRSTRIP_KINDS, inactiveRounds } from "./air.mjs";
 import { detonatedCount, incomeSkipPercent, nukesEnabled, nukeRoll } from "./nukes.mjs";
 // PB-374 (f): a capture that breaks a neutral country's neutrality writes the aid ledger the late
 // kit reads. late.mjs imports none of this module, so this edge has no cycle.
-import { recordNationSway } from "./late.mjs";
+import { recordNationSway, recordSiteProvenance, SITE_TAKEN_BY_FORCE } from "./late.mjs";
 
 const SIDES = Object.freeze(["blue", "red"]);
 
@@ -465,6 +465,13 @@ export function occupy(match) {
       if (from === null && String(kind) === "city" && countryWasNeutral(sites, site)) {
         recordNationSway(match, site, side, match.round);
       }
+      // PB-374 R1 (PM 10881 class 3): a site taken by a piece standing on it was taken by FORCE, and a
+      // force capture is never swayable by foreign aid at any step (p.31 L1228 "the remainder of that
+      // nation"; PORT DECISION, UNVERIFIED). This re-marks the class on every change of hands, so a
+      // city swayed over by aid and then retaken keeps no stale "aid" mark. The ledger is match-level
+      // and keyed by site id (late.recordSiteProvenance): a per-site field does not survive the room
+      // save, which rebuilds sites from the era roster.
+      recordSiteProvenance(match, site, SITE_TAKEN_BY_FORCE);
       site.owner = side;
       // PB-155: a captured type-3 base or type-4 city is unready for 15 rounds and pays the
       // capturer 2 b (FUN_1c0d_02ce @ 1c0d:02ce, decompiled.c 9169/9179-9182). The owner test
