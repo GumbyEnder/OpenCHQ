@@ -29,6 +29,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
+import { legVerdict, reportLegVerdict } from "./legverdict.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -41,6 +42,10 @@ function argOf(name, fallback = "") {
 const GIVEN = (argOf("url", process.env.E2E_URL || "") || "").replace(/\/+$/, "");
 const ERA = "1986";
 const OUT = evidenceDir("pb293-page", argOf("out"));
+// PB-388: the leg's own check count as a constant. A throw after check 2 of N is red under the
+// contract, which needs the exact count, not a floor of one. Measured on a good server at
+// 75d3968 (two runs, both passes).
+const EXPECTED = 28;
 mkdirSync(OUT, { recursive: true });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -93,6 +98,8 @@ const dataDir = mkdtempSync(path.join(tmpdir(), "openchq-pb293-"));
 let server = null;
 let browser = null;
 let BASE = GIVEN;
+let thrown = null;
+let pageErrors = [];
 
 try {
   if (!BASE) {
@@ -116,7 +123,7 @@ try {
       return send.call(this, data);
     };
   });
-  const pageErrors = [];
+  pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(String(err)));
 
   const room = () => page.evaluate(() => window.__chq.room());
@@ -408,11 +415,19 @@ try {
 
   mark("no page error", pageErrors.length === 0, pageErrors.join(" | "));
   await context.close();
+} catch (err) {
+  // PB-388: record the throw. Before this, a throw before the first check fell into `finally` with an
+  // empty evidence array, printed "0 passed / 0 failed" and exited 0 - a green row over a leg that
+  // graded nothing.
+  thrown = err;
+  console.log("FAIL the leg threw: " + (err && err.stack ? err.stack : err));
 } finally {
   if (browser) await browser.close();
   if (server) server.kill("SIGKILL");
-  writeFileSync(path.join(OUT, "pb293-page.json"), JSON.stringify({ base: BASE, evidence }, null, 2));
+  writeFileSync(path.join(OUT, "pb293-page.json"), JSON.stringify({ base: BASE, expected: EXPECTED, thrown: thrown ? String(thrown && thrown.message ? thrown.message : thrown) : null, evidence }, null, 2));
   console.log("");
   console.log("pb293 page leg: " + (evidence.length - failed) + " passed / " + failed + " failed; evidence " + OUT);
-  process.exit(failed ? 1 : 0);
+  console.log("arm base=" + BASE + " checks=" + evidence.length + "/" + EXPECTED
+    + " rcClass=" + (thrown ? "threw" : (failed ? "red" : "clean")));
+  process.exit(reportLegVerdict("pb293", legVerdict({ results: evidence, pageErrors, thrown, failed, expected: EXPECTED })));
 }
