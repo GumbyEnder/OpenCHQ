@@ -3021,7 +3021,10 @@ const DIALOG_PAINTERS = {
     table.className = "buytable";
     const head = document.createElement("div");
     head.className = "buyrow head";
-    head.append(cell("Unit"), cell("Yours"), cell("Seen"), cell("Cost"));
+    // PB-370: the manual's own words for the two count columns (p.28): "the numbers of each unit
+    // type which you possess (\"Count\"), and the number of enemy units that are visible
+    // (\"Known\") ... includes only those units currently visible to you."
+    head.append(cell("Unit"), cell("Count"), cell("Known"), cell("Cost"));
     table.append(head);
     for (const row of rows) {
       const line = document.createElement("button");
@@ -3106,7 +3109,9 @@ const DIALOG_PAINTERS = {
     } else {
       body.append(table);
     }
-    body.append(note("Seen counts only enemy units this seat can see. Prices are the server's."));
+    // PB-370: the footnote in plain words instead of the manual's parenthesis. "Known" counts what
+    // the fog shows this seat now, never what the enemy actually holds.
+    body.append(note("Known counts only enemy units you can see now. Prices are the server's."));
     const untyped = untypedCount(room);
     if (untyped > 0) {
       body.append(note(untyped === 1
