@@ -1,6 +1,6 @@
 // Node test: PB-365 - the purse prints oil figures only where the era spends a reserve.
 //
-// 1918 and 1942 rewrite the stock (`resources.oil.freeEras` in config/game.json, read by
+// 1918 and 1942 rewrite the stock (`resources.fuel.freeEras` in config/game.json, read by
 // resources.oilUsesReserve), so their reserve is not a resource a player manages. The purse still
 // received an oil READOUT - the payload carries it so the warning can name the flow - and printed
 // "oil in / out / reserve" figures for a budget nothing spends: measured at served 182032e, four of
@@ -9,7 +9,7 @@
 // Arms:
 //   1. the producer: real `oilReadout` budgets (finite in/out/held/cap/divisor - never null, or
 //      "no figures" would pass vacuously), own and foe, for every era the config lists as free and
-//      for every era it does not. The free set comes from `resourceSpec().freeEras`, never from an
+//      for every era it does not. The free set comes from `oilSpec().freeEras`, never from an
 //      era name written here.
 //   2. the guard's shape: exactly one `oilText(` call in command.mjs and it sits behind
 //      `budget.uses !== false`, so a mutant that makes the call unconditional is a source red as
