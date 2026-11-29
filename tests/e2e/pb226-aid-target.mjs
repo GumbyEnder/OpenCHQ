@@ -23,6 +23,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
+import { countries } from "../../web/server/countries.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
@@ -307,10 +308,12 @@ try {
   const logText = logRows.map((line) => String(line.text || "")).join(" | ");
   mark("the first gift takes the picked city's nation one step", Boolean(turned && turned.owner === (needed === 1 ? null : "red")),
     "site " + target.id + " " + target.name + " owner " + (turned && turned.owner) + ", nation of " + nationSize + " city/cities, needed " + needed);
-  // PM 8866 §2a: the toast names the city, and the nation's name is the archive's own country
-  // list (country_id indexes game_meta.json's countries[]), not a guess from the city's geography.
-  const bakedCountries = JSON.parse(readFileSync(path.join(root, "web", "data", "countries.json"), "utf8")).countries;
-  const nationName = bakedCountries[Number(target.country_id)];
+  // PM 8866 §2a: the toast names the city, and the nation's name comes from the SAME table the
+  // toast reads - the server's countries(): the bake in archive order plus the oilRegions
+  // overrides (PB-382). Reading web/data/countries.json here instead would be a client-side copy
+  // of the baked string, i.e. the one-table defect on the verification side, and it reds the leg
+  // the moment a display override expands a nation's name (PB-382, frodo gate bounce 11034).
+  const nationName = countries()[Number(target.country_id)] || null;
   const prefix = "Foreign aid to " + target.name + ": ";
   mark("the note names the city and its nation",
     String(firstNote).startsWith(prefix) && (!nationName || String(firstNote).startsWith(prefix + nationName + " ")),

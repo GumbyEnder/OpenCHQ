@@ -12,7 +12,8 @@
       "name": "PB-385 extension rows: producer nations the archive's 38-row table lacks",
       "ids": "38 Romania, 39 Azerbaijan, 40 Russia, 41 Ecuador, 42 UK/Norway, 43 UAE, 44 Qatar, 45 Algeria, 46 Angola, 47 Indonesia/Malaysia",
       "order": "names[38 and up] are appended in this order; do not reorder without moving an id",
-      "owner": "PB-382 fixes the baked table's own wart (id 34 reads \"USSR ter\") through `overrides` here, never by editing the baked file"
+      "owner": "PB-382 fixes the baked table's own wart (id 34 reads \"USSR ter\") through `overrides` here, never by editing the baked file",
+      "overrides-note": "PB-382 (PM 10908 AC1, one full name per id from one table): ids 33/34 are the archive's own 8-character shorthand, \"USA ter\" and \"USSR ter\", for the two territories nations. The port expands the word the archive abbreviated and keeps the archive string itself in the bake, untouched and pinned, so nothing is lost: 33 -> USA territories (3 cities in 1986), 34 -> USSR territories (1 city, Kamchatskiy). The expansion is a NAMING PORT DECISION, not a decoded string - the archive prints no fuller form and the manual prints no list - and it is the one place either name may change. A DOSBox read of the original's own display would settle the exact wording; until then the sentence names the nation in full rather than the field's abbreviation."
     },
     "names": [
       "Romania",
@@ -26,7 +27,10 @@
       "Angola",
       "Indonesia/Malaysia"
     ],
-    "overrides": {}
+    "overrides": {
+      "33": "USA territories",
+      "34": "USSR territories"
+    }
   },
   "regions": {
     "USA": 0,
