@@ -33,6 +33,7 @@ import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { terrainNameAt } from "../../web/server/move.mjs";
 import { evidenceDir } from "./evidence.mjs";
+import { legVerdict, reportLegVerdict } from "./legverdict.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -92,6 +93,12 @@ function startServer(port, dataDir) {
 
 const evidence = [];
 let failed = 0;
+// PB-398 AC (c): the check count is the leg's own constant, measured on a good server (27 at
+// 43ca18c and at this branch's base). PB-388's contract then makes a short run or a throw red
+// instead of the old "17 passed" green-adjacent shape, and a dead port exits 1 naming the throw.
+const EXPECTED = 27;
+const pageErrors = [];
+let thrown = null;
 function mark(step, ok, detail = "") {
   if (!ok) failed += 1;
   evidence.push({ step, ok: Boolean(ok), detail: String(detail || "") });
@@ -111,7 +118,20 @@ try {
     BASE = "http://127.0.0.1:" + port;
     mark("a local server answers", true, BASE);
   } else {
-    mark("a given server answers", true, BASE);
+    // PB-398: this arm used to be `mark(..., true, BASE)` - it passed whatever the given server
+    // was, so a dead port still produced a green "answered" line before the throw. Ask the server.
+    let answered = false;
+    let version = "";
+    try {
+      const res = await fetch(BASE + "/api/version", { cache: "no-store" });
+      const body = await res.json();
+      answered = res.status === 200 && Boolean(body && body.commit);
+      version = String((body && body.commit) || "");
+    } catch (err) {
+      answered = false;
+      version = String(err && err.message ? err.message : err);
+    }
+    mark("a given server answers", answered, BASE + " served " + (version || "nothing"));
   }
 
   const { chromium } = await loadPlaywright();
@@ -126,7 +146,6 @@ try {
       return send.call(this, data);
     };
   });
-  const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(String(err)));
 
   const room = () => page.evaluate(() => window.__chq.room());
@@ -447,11 +466,17 @@ try {
 
   mark("no page error", pageErrors.length === 0, pageErrors.join(" | "));
   await context.close();
+} catch (err) {
+  // PB-388 contract: a throw is recorded and printed, never swallowed into a finally that only
+  // counts checks it reached. Before this the leg could die at check 3 of 27 and still exit 0.
+  thrown = err;
+  console.log("FAIL the leg threw: " + (err && err.stack ? err.stack : err));
 } finally {
   if (browser) await browser.close();
   if (server) server.kill("SIGKILL");
   writeFileSync(path.join(OUT, "pb296a-page.json"), JSON.stringify({ base: BASE, evidence }, null, 2));
   console.log("");
   console.log("pb296a page leg: " + (evidence.length - failed) + " passed / " + failed + " failed; evidence " + OUT);
-  process.exit(failed ? 1 : 0);
+  process.exit(reportLegVerdict("pb296a-transfer-load",
+    legVerdict({ results: evidence, pageErrors, thrown, failed, expected: EXPECTED })));
 }
