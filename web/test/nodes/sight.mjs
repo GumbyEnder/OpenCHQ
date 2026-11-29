@@ -162,7 +162,8 @@ export async function run(ctx) {
   // site table already carries: a site's country_id is public on both sides, so the name of that
   // country leaks nothing a seat could not read off the site row. It is one table per snapshot, not
   // a per-site copy, and it carries no position, count or flag.
-  expect(fail, topKeys === "alarm,capitalList,capitals,chat,countries,notes,opponent,over,ownership,peace,pieces,result,roundSeconds,routes,satellites,seat,sites,unscreened,winner", "the view shape changed: " + topKeys);
+  // wasteland (PB-376) is the public burned-ground list; it names cells, not hidden units.
+  expect(fail, topKeys === "alarm,capitalList,capitals,chat,countries,notes,opponent,over,ownership,peace,pieces,result,roundSeconds,routes,satellites,seat,sites,unscreened,wasteland,winner", "the view shape changed: " + topKeys);
   for (const piece of reachView.pieces) {
     for (const key of ["hidden", "visible", "concealed", "seen"]) {
       expect(fail, !(key in piece), "a piece carries a '" + key + "' flag: " + JSON.stringify(piece));

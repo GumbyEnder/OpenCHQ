@@ -186,11 +186,17 @@ export function deltaBetween(last, view) {
     if (!(id in (view.routes || {}))) routes[id] = [];
   }
   const sites = [];
+  const present = new Set();
   for (const site of view.sites || []) {
+    present.add(String(site.id));
     if (last.sites[site.id] !== (site.owner ?? null)) {
       sites.push({ id: site.id, owner: site.owner ?? null, name: site.name, kind: site.kind });
     }
   }
+  // PB-376: a site can LEAVE the board (a nuke levels it). The owner diff can only report rows the
+  // view still has, so membership has to ride the frame as its own list or the page keeps drawing a
+  // city the server destroyed until the next FULL_EVERY frame.
+  const sitesGone = Object.keys(last.sites).filter((id) => !present.has(String(id)));
   // PB-273: chat is state a delta can carry, but only when it changed — a message that already rode
   // one frame must not be re-sent on every round.
   const chatChanged = last.chat !== signature(view.chat || null);
@@ -217,6 +223,7 @@ export function deltaBetween(last, view) {
     gone,
     routes,
     sites,
+    ...(sitesGone.length ? { sitesGone } : {}),
     // PB-224: satellites are not ground pieces (they fly above the board), so they ride the delta as
     // their own whole list rather than through the piece diff.
     satellites: view.satellites || [],
@@ -234,11 +241,16 @@ export function deltaBetween(last, view) {
     // delta is the frame a seat usually sees it in (T-018 AC4). It rides whole, like the result,
     // so a seat that missed a delta cannot keep a stale fill after a sync.
     ownershipChanged: last.ownership !== signature(view.ownership || null),
+    // PB-376: a nuke's burned ground rides the frame that reports the strike, as one whole list (at
+    // most a few hundred short keys) and only when it changed - a room no nuke has touched pays
+    // nothing for it.
+    wastelandChanged: last.wasteland !== signature(view.wasteland || []),
   };
   if (delta.seatChanged) delta.seat = view.seat;
   if (delta.capitalsChanged) delta.capitals = view.capitals;
   if (delta.capitalListChanged) delta.capitalList = view.capitalList || null;
   if (delta.ownershipChanged) delta.ownership = view.ownership || null;
+  if (delta.wastelandChanged) delta.wasteland = view.wasteland || [];
   return delta;
 }
 
@@ -414,6 +426,9 @@ export function createLobby() {
       // Which of this seat's transports are crossing with no warship able to see them. The page
       // cannot work this out for itself without keeping a second copy of the sight rule.
       unscreened: seen && Array.isArray(seen.unscreened) ? seen.unscreened : [],
+      // PB-376: the burned ground, public like the site table. roomView builds its frame field by
+      // field, so a field forSeat adds has to be named here too or it never leaves the process.
+      wasteland: seen && Array.isArray(seen.wasteland) ? seen.wasteland : [],
       pieces: seen ? seen.pieces : piecesFor(room.match),
       // PB-224: the orbital picture rides every frame and every delta. Both sides' satellites are
       // public (manual p.12 shows the blue one over the Atlantic and the red one over Europe), so
@@ -526,6 +541,9 @@ export function createLobby() {
       chat: signature(view.chat || null),
       capitalList: signature(view.capitalList || null),
       ownership: signature(view.ownership || null),
+      // PB-376: the burned ground, whole. A delta that reported a strike without it left the page
+      // painting the old map until the next FULL_EVERY frame (measured by tests/e2e/pb376-nuke.mjs).
+      wasteland: signature(view.wasteland || []),
       pieces,
       routes,
       sites,

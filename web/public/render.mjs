@@ -686,22 +686,42 @@ export function eraGround(board, room) {
   if (!board || !Array.isArray(board.cells) || !Array.isArray(board.terrain)) return board;
   const width = Number(board.width) || BOARD_W;
   const markers = capitalMarkers(board, room);
-  const key = markers.map((m) => `${m.x}:${m.y}`).join("|");
+  // PB-376: a nuke's wasteland is per ROOM, not per board: the grid is static and shared, and the
+  // burned cells ride the seat view (view.wastelandList). They belong in this overlay because it is
+  // already the one place a room-scoped correction is applied to the ground before paint.
+  const burned = Array.isArray(room && room.wasteland) ? room.wasteland : [];
+  const key = markers.map((m) => `${m.x}:${m.y}`).join("|") + "|w:" + burned.join(",");
   const cached = eraGroundCache.get(board);
   if (cached && cached.key === key) return cached.board;
   const capitalId = board.terrain.indexOf("capital");
   const cityId = board.terrain.indexOf("city");
-  if (capitalId < 0 || cityId < 0) return board;
+  const wastelandId = board.terrain.indexOf("wasteland");
+  if ((capitalId < 0 || cityId < 0) && (wastelandId < 0 || burned.length === 0)) return board;
   const wrap = (x) => ((Number(x) % width) + width) % width;
   const keep = new Set(markers.map((m) => Number(m.y) * width + wrap(m.x)));
   const cells = board.cells.slice();
   let corrected = 0;
-  for (let i = 0; i < cells.length; i++) {
-    if (cells[i] !== capitalId || keep.has(i)) continue;
-    cells[i] = cityId;
-    corrected += 1;
+  if (capitalId >= 0 && cityId >= 0) {
+    for (let i = 0; i < cells.length; i++) {
+      if (cells[i] !== capitalId || keep.has(i)) continue;
+      cells[i] = cityId;
+      corrected += 1;
+    }
   }
-  const next = corrected ? { ...board, cells, eraCorrected: corrected } : board;
+  let scorched = 0;
+  if (wastelandId >= 0 && burned.length) {
+    for (const entry of burned) {
+      const [rawX, rawY] = String(entry).split(",");
+      const x = Number(rawX);
+      const y = Number(rawY);
+      if (!Number.isInteger(x) || !Number.isInteger(y)) continue;
+      const at = y * width + wrap(x);
+      if (at < 0 || at >= cells.length || cells[at] === wastelandId) continue;
+      cells[at] = wastelandId;
+      scorched += 1;
+    }
+  }
+  const next = corrected || scorched ? { ...board, cells, eraCorrected: corrected, eraScorched: scorched } : board;
   eraGroundCache.set(board, { key, board: next });
   return next;
 }

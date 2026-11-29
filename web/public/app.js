@@ -2776,7 +2776,9 @@ function applyDelta(delta) {
   for (const piece of delta.pieces || []) byId.set(piece.id, piece);
   for (const id of delta.gone || []) byId.delete(id);
   const routes = { ...(room.routes || {}), ...(delta.routes || {}) };
-  const sites = (room.sites || []).map((site) => {
+  // PB-376: a levelled site leaves the board on a delta too, not only on a whole frame.
+  const vanished = new Set((delta.sitesGone || []).map((id) => String(id)));
+  const sites = (room.sites || []).filter((site) => !vanished.has(String(site.id))).map((site) => {
     const hit = (delta.sites || []).find((change) => change.id === site.id);
     return hit ? { ...site, owner: hit.owner } : site;
   });
@@ -2805,6 +2807,9 @@ function applyDelta(delta) {
     // Who holds each region rides whole when the site table moves, so a capture recolours the
     // ground on the same frame the city changes hands (T-018 AC4).
     ownership: delta.ownership === undefined ? room.ownership : delta.ownership,
+    // PB-376: the burned ground arrives whole on the frame that reports a strike; a delta without it
+    // keeps what this page already holds.
+    wasteland: Array.isArray(delta.wasteland) ? delta.wasteland : (room.wasteland || []),
     // PB-224: the orbital list rides every delta whole. It is at most a few rows, and a satellite
     // that moved without its row would paint a ring in the wrong place for a whole frame window.
     satellites: Array.isArray(delta.satellites) ? delta.satellites : room.satellites,

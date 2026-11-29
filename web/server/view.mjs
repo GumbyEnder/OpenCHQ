@@ -40,6 +40,15 @@ import { satelliteView } from "./satellite.mjs";
 const SIDES = ["blue", "red"];
 const CONCEALED_ERA = "9999";
 
+// PB-376: the ground a nuke has burned is PUBLIC - both seats watched the same launch, and the
+// manual's wasteland is terrain, not a unit (p.30). It rides every seat's payload (and the
+// spectator's) so the page can paint it; the terrain grid itself is static per board, so this is the
+// only per-room ground state there is. A room no nuke has touched sends an empty list, which is the
+// pre-PB-376 payload shape the painter already handles.
+function wastelandList(match) {
+  return Array.isArray(match && match.wasteland) ? match.wasteland.slice() : [];
+}
+
 function otherOf(side) {
   return side === "blue" ? "red" : "blue";
 }
@@ -306,6 +315,8 @@ export function forSeat(match, side, now = Date.now(), chat = null, showCommon =
       seat: null,
       notes: [],
       unscreened: [],
+      // PB-376: the burned ground, public like the site table beside it.
+      wasteland: wastelandList(match),
       // Territory is public: both sides see the same ground and the same owners. It is a view of
       // the site table, so nothing here is a second source of truth (T-018).
       ownership: ownershipOf(match),
@@ -409,6 +420,9 @@ export function forSeat(match, side, now = Date.now(), chat = null, showCommon =
   // keeps its own copy of the round length is a second source of truth for a tunable.
   return {
     pieces, routes, sites, capitals, capitalList, seat, opponent, notes, alarm, over, winner, result, unscreened,
+    // PB-376: the ground a nuke turned to wasteland, so the page paints what the attrition rule
+    // reads. Empty for a room no strike has touched.
+    wasteland: wastelandList(match),
     // PB-273: the two-human chat line, seat branch only (see the signature note above).
     chat: chat || null,
     // PB-245: the peace state, identical for both seats - `over` and `winner` above are untouched
