@@ -2381,7 +2381,15 @@ export function paintSatelliteInset(ctx, sats, view, opts = {}) {
     for (const sat of list) {
       ctx.fillStyle = SAT_INK[sat.side === "red" ? "red" : "blue"];
       const where = Number(sat.x) + "," + Number(sat.y);
-      ctx.fillText(sat.side + " " + where + " fuel " + (Number(sat.fuel) || 0) + "/" + (Number(sat.fuelCapacity) || 0),
+      // PB-377: a killer has no booster fuel to report - it has a DESTINATION, and the point it will
+      // go off at is the one fact the player needs while it is in flight.
+      const killer = String(sat.kind) === "killerSat";
+      const to = sat.target && Number.isFinite(Number(sat.target.x))
+        ? Number(sat.target.x) + "," + Number(sat.target.y)
+        : "?";
+      ctx.fillText(killer
+        ? sat.side + " " + where + " killer -> " + to
+        : sat.side + " " + where + " fuel " + (Number(sat.fuel) || 0) + "/" + (Number(sat.fuelCapacity) || 0),
         x + pad, y + pad + line * row);
       row += 1;
     }

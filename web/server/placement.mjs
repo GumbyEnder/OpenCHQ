@@ -449,7 +449,11 @@ export function placementMask(match, side, kind, board) {
     return {
       ok: true, width: w, height: h, mask, count: w * h, ready: w * h, unready: 0,
       domain: "sat", layer: "orbit",
-      rule: "A satellite goes anywhere: click the point you want it over.",
+      // PB-377: the killer is aimed the same way and at the same map, but the point it is given is
+      // where it EXPLODES, not where it sits - so the sentence names the effect the pick has.
+      rule: String(kind) === "killerSat"
+        ? "A satellite killer goes anywhere: click the point in space where it should explode."
+        : "A satellite goes anywhere: click the point you want it over.",
       radius: 0,
       snap: { px: 0, cells: 0 },
       box: { px: 0 },

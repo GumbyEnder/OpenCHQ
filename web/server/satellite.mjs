@@ -20,10 +20,25 @@
 // Every number is a named STAND-IN in config `satellite` (see its `note`). Nothing here invents a
 // radius, a speed or a fuel count of its own.
 
+// PB-377: the SATELLITE KILLER rides this same roster. The manual (p.29 L1138-1147) sells it
+// "as any other unit", places it by picking a destination on the satellite map, starts it over the
+// buyer's home capital, flies it there, and only on arrival explodes and destroys every satellite
+// within its kill radius - the firer's own included (p.12 L470-478). So it is a record in
+// `match.satellites` with kind `killerSat`: one list, one writer (this module), one flight tick, and
+// Show Satellites already draws whatever is in the list.
+//
+// The two kinds differ in exactly three places, and each one is a branch below, not a second module:
+//   * it never scans (revealFrom is reconSat only);
+//   * it spends no booster fuel and never falls for fuel (it is one-shot);
+//   * on arrival it detonates instead of staying in orbit (blast.mjs owns the geometry).
+// Its destination is `target`, and a new destination replaces the old one (p.12 L484, p.29 L1146).
+
 import { CELL_H, CELL_W } from "./board.mjs";
+import { blastHits, blastRadius, STAND_IN } from "./blast.mjs";
 import { priceOf, rosterFor, rules } from "./rules.mjs";
 
 const KIND = "reconSat";
+const KILLER = "killerSat";
 const DOMAIN = "sat";
 
 // Config, with a fallback that is still a labelled stand-in rather than a silent zero. A missing or
@@ -72,6 +87,10 @@ export function satelliteRules() {
     startPerSide: perSide,
     startCells: { blue: cell("blue", 116, 38), red: cell("red", 158, 31) },
     killRadius: Math.max(1, Math.floor(pick("killRadius", 6))),
+    // PB-377: the killer's own speed. Manual p.12 L480 / p.29 L1142 only says it "moves quickly";
+    // the archive never printed a rate and Q53 is still open, so this is a PORT DECISION in config
+    // (`satellite.killerSpeedCells`) and every event it produces is labelled with that provenance.
+    killerSpeedCells: Math.max(1, Math.floor(pick("killerSpeedCells", 12))),
   };
   cachedRules = out;
   cachedConfig = cfg;
@@ -230,6 +249,127 @@ export function buySatellite(match, side, x, y) {
   return { ok: true, satellite: sat, piece: sat, price };
 }
 
+// --- buy a killer ------------------------------------------------------------------------------
+//
+// PB-377 AC1/AC2/AC3: "Satellite killers are purchased as any other unit; to place a satellite
+// killer, select a destination on the satellite map... The satellite killer begins over your home
+// capital and moves quickly to the selected destination" (manual p.29 L1138-1142). The pick IS the
+// destination, so the purchase charges the price, puts the record over the home capital and gives it
+// a flight line to the picked point.
+//
+// THE LAUNCH POINT IS THE SIDE'S HOME CAPITAL (PM 11006, manual p.29 L1139-1141, tutorial L342-345:
+// the killer "begins over your home capital", and the tutorial's blue player sees it appear "over the
+// central U.S." - not over an ally). An era's capital SET is not the same list: 1986 blue holds four
+// declared capitals (London 10, Tokyo 35, Washington 62 blue; Moscow 63 red) and only the two the
+// asset list calls `kind: "capital"` - Washington and Moscow - are a side's own home. So the launch
+// cell is that row, joined to the live site for its coordinates, and never the file's list order.
+// Rolled years (2023, 9999) draw exactly one capital per side and carry no `kind: "capital"` site, so
+// there the side's only declared row IS its home capital; that fallback is taken only when no row of
+// the side joins to a capital-kind site.
+// A match whose capital set did not resolve refuses the purchase: a killer with no launch point
+// would have to invent one.
+export function killerLaunchCell(match, side) {
+  const set = match && match.capitalSet;
+  const sites = match && Array.isArray(match.sites) ? match.sites : [];
+  if (!set || !Array.isArray(set.list) || !sites.length) return null;
+  const siteOf = (row) => sites.find((place) => place && Number(place.id) === Number(row.siteId)) || null;
+  const mine = set.list.filter((row) => row && row.owner === side && siteOf(row));
+  if (!mine.length) return null;
+  // THE SEAT'S OWN CAPITAL WINS. `match.capitals[side]` is the cell the page labels as this side's
+  // capital (match.eraSeats), and the manual's one printed frame puts blue's killer "over the central
+  // U.S." (p.12 L480) - the side's own seat, not its first colonial capital. A rolled year whose seat
+  // cell matches no declared row falls through to the capital-kind row, then to the first declared.
+  const seat = match && match.capitals ? match.capitals[side] : null;
+  const onSeat = seat && Number.isFinite(Number(seat.x)) && Number.isFinite(Number(seat.y))
+    ? mine.find((row) => {
+      const site = siteOf(row);
+      return site && Number(site.x) === Number(seat.x) && Number(site.y) === Number(seat.y);
+    })
+    : null;
+  const home = onSeat || mine.find((row) => String((siteOf(row) || {}).kind) === "capital") || mine[0];
+  const site = siteOf(home);
+  const x = Number(site.x);
+  const y = Number(site.y);
+  if (!Number.isInteger(x) || !Number.isInteger(y)) return null;
+  return { x, y, siteId: Number(site.id), name: site.name || null, home: String(site.kind) === "capital" };
+}
+
+export const KILLER_NO_LAUNCH = "This match's home capital did not resolve, so a killer satellite has nowhere to start.";
+export const KILLER_NEEDS_CELL = "A satellite killer needs a destination: pick the point in space you want it to explode at.";
+export const KILLER_OFF_MAP = "That destination is off the map.";
+export const KILLER_AT_LAUNCH = "That point is where the killer starts; pick a destination away from your home capital.";
+export const KILLER_NO_RADIUS = "This build's killer satellite has no kill radius configured, so it is refused.";
+
+export function buyKiller(match, side, x, y) {
+  if (!match) return { error: "There is no match to buy into." };
+  if (match.over) return { error: "The match is over." };
+  if (side !== "blue" && side !== "red") return { error: `Unknown side: ${side}.` };
+  // The roster is the era's own: 1986 and 2023 sell it, 1918/1942 do not (manual p.29 L1139).
+  if (!rosterFor(match.era).includes(KILLER)) return { error: "There are no satellite killers in this era." };
+  const seat = match.sides && match.sides[side];
+  if (!seat) return { error: `Unknown side: ${side}.` };
+  const cfg = satelliteRules();
+  // The kill radius is blast.mjs's one number (`blast.radius`, STAND-IN "about six"). A config that
+  // lost it refuses ABOVE the charge, the same fail-closed shape the nuke's radius uses.
+  const radius = blastRadius();
+  if (!Number.isInteger(radius)) return { error: KILLER_NO_RADIUS };
+
+  const px = Number(x);
+  const py = Number(y);
+  if (!Number.isInteger(px) || !Number.isInteger(py)) return { error: KILLER_NEEDS_CELL };
+  if (py < 0 || py >= CELL_H) return { error: KILLER_OFF_MAP };
+  const wx = ((px % CELL_W) + CELL_W) % CELL_W;
+
+  const from = killerLaunchCell(match, side);
+  if (!from) return { error: KILLER_NO_LAUNCH };
+  if (from.x === wx && from.y === py) return { error: KILLER_AT_LAUNCH };
+
+  const price = priceOf(KILLER);
+  if (!Number.isFinite(price)) return { error: "There is no price for a satellite killer." };
+  if (!Number.isFinite(Number(seat.cash)) || Number(seat.cash) < price) {
+    return { error: `Not enough in ${side}'s pool for a satellite killer.` };
+  }
+  seat.cash = Number(seat.cash) - price;
+
+  const list = listOf(match);
+  seat.bought = Number(seat.bought || 0) + 1;
+  let serial = seat.bought;
+  let id = `${side}:${KILLER}:${serial}`;
+  while (list.some((sat) => sat.id === id) || (match.pieces || []).some((unit) => unit.id === id)) {
+    serial += 1;
+    seat.bought = serial;
+    id = `${side}:${KILLER}:${serial}`;
+  }
+
+  const record = {
+    id,
+    side,
+    domain: DOMAIN,
+    kind: KILLER,
+    x: from.x,
+    y: from.y,
+    // Where it was launched from, so a later reader (and the log) can say what moved.
+    launch: { x: from.x, y: from.y },
+    path: flightLine(from, { x: wx, y: py }),
+    pace: 1,
+    facing: null,
+    fighting: null,
+    shots: 0,
+    // One shot, no booster fuel: the fuel keys are present because every orbital record has them,
+    // and they are zero so nothing can read a fuel count that does not exist.
+    fuel: 0,
+    fuelCapacity: 0,
+    // The ring the Show Satellites layer paints for a killer is its KILL radius - the number a player
+    // aiming it actually needs, and the same number blast.mjs will use on arrival.
+    radius,
+    orbit: true,
+    target: { x: wx, y: py },
+    boughtRound: Number(match.round) || 0,
+  };
+  list.push(record);
+  return { ok: true, satellite: record, piece: record, price, radius, launch: from, rounds: Math.max(1, Math.ceil(record.path.length / cfg.killerSpeedCells)) };
+}
+
 // --- order -------------------------------------------------------------------------------------
 //
 // AC2: select plus destination moves it, faster than land or sea (the rate is satellite.speedCells,
@@ -244,7 +384,8 @@ export function planSatellite(match, side, id, toX, toY) {
   if (!sat) return { error: "No such satellite: " + String(id ?? "") + "." };
   if (sat.side !== side) return { error: `That satellite belongs to ${sat.side}.` };
   const cfg = satelliteRules();
-  if (Number(sat.fuel) < cfg.fuelPerMove) return { error: "That satellite has no booster fuel left." };
+  // A killer is one-shot and carries no booster fuel: the fuel rule is the recon satellite's.
+  if (sat.kind !== KILLER && Number(sat.fuel) < cfg.fuelPerMove) return { error: "That satellite has no booster fuel left." };
   const px = Number(toX);
   const py = Number(toY);
   if (!Number.isInteger(px) || !Number.isInteger(py)) return { error: "An order needs whole cells." };
@@ -252,7 +393,8 @@ export function planSatellite(match, side, id, toX, toY) {
   const wx = ((px % CELL_W) + CELL_W) % CELL_W;
   if (Number(sat.x) === wx && Number(sat.y) === py) return { error: "That satellite is already over that cell." };
   const path = flightLine(sat, { x: wx, y: py });
-  return { ok: true, path, rounds: Math.max(1, Math.ceil(path.length / cfg.speedCells)) };
+  const speed = sat.kind === KILLER ? cfg.killerSpeedCells : cfg.speedCells;
+  return { ok: true, path, rounds: Math.max(1, Math.ceil(path.length / speed)) };
 }
 
 export function orderSatellite(match, side, id, toX, toY) {
@@ -263,7 +405,8 @@ export function orderSatellite(match, side, id, toX, toY) {
   if (sat.side !== side) return { error: `That satellite belongs to ${sat.side}.` };
   if (sat.orbit !== true) return { error: "That satellite is no longer in orbit." };
   const cfg = satelliteRules();
-  if (Number(sat.fuel) < cfg.fuelPerMove) return { error: "That satellite has no booster fuel left." };
+  // A killer is one-shot and carries no booster fuel: the fuel rule is the recon satellite's.
+  if (sat.kind !== KILLER && Number(sat.fuel) < cfg.fuelPerMove) return { error: "That satellite has no booster fuel left." };
 
   const px = Number(toX);
   const py = Number(toY);
@@ -276,6 +419,21 @@ export function orderSatellite(match, side, id, toX, toY) {
   if (!path.length) return { error: "That satellite is already over that cell." };
   sat.path = path;
   sat.pace = 1;
+  // PB-377 AC4: a new destination REPLACES the old one (manual p.12 L484, p.29 L1146 - "If your
+  // opponent moves his satellite, you'll have to give your killer a new destination"). A killer
+  // spends nothing to re-aim: it has no fuel, and re-aiming is the manual's own remedy, not a second
+  // purchase.
+  if (sat.kind === KILLER) {
+    sat.target = { x: wx, y: py };
+    sat.expiring = false;
+    return {
+      ok: true,
+      retarget: true,
+      path: path.map((step) => ({ ...step })),
+      rounds: Math.max(1, Math.ceil(path.length / cfg.killerSpeedCells)),
+      fuel: 0,
+    };
+  }
   sat.fuel = Number(sat.fuel) - cfg.fuelPerMove;
   // The last boost is a boost: the piece finishes the move it paid for and falls after it.
   sat.expiring = Number(sat.fuel) <= 0;
@@ -330,6 +488,11 @@ function revealFrom(match, sat, cfg, events) {
 
 // One running round for every satellite in orbit: fly, look, and fall if the last boost is spent.
 // Tick order is inside tickMatch, so a held clock or a finished match never reaches here.
+//
+// PB-377: a killer flies the same tick at its own rate and, the moment its path empties, detonates.
+// It never bursts early (the manual's "it will go off only when it reaches the designated
+// destination", p.12 L481-483): the burst happens in the same round the last step is taken, and only
+// after the whole step budget for that round has been flown.
 export function tickSatellites(match) {
   const events = [];
   if (!match || match.over) return events;
@@ -337,9 +500,10 @@ export function tickSatellites(match) {
   if (!list.length) return events;
   const cfg = satelliteRules();
   const down = [];
+  const bursting = [];
   for (const sat of list) {
     if (!sat || sat.orbit !== true) continue;
-    const speed = cfg.speedCells;
+    const speed = sat.kind === KILLER ? cfg.killerSpeedCells : cfg.speedCells;
     let stepped = 0;
     while (Array.isArray(sat.path) && sat.path.length > 0 && stepped < speed) {
       const next = sat.path.shift();
@@ -349,6 +513,11 @@ export function tickSatellites(match) {
     }
     sat.movedRound = stepped > 0 ? Number(match.round) || 0 : sat.movedRound;
     if (Array.isArray(sat.path) && sat.path.length === 0) sat.arrivedRound = Number(match.round) || 0;
+    if (sat.kind === KILLER) {
+      // No scan, no fuel rule: one job, and it is over when it arrives.
+      if (!Array.isArray(sat.path) || sat.path.length === 0) bursting.push(sat);
+      continue;
+    }
     // The radius is carried per piece and re-read from config each round, so a config edit moves the
     // runtime and a satellite bought under an older number does not keep a stale one forever.
     sat.radius = cfg.scanRadius;
@@ -370,6 +539,46 @@ export function tickSatellites(match) {
       reason: "fuel",
     });
   }
+  // PB-377 AC5: on arrival it destroys EVERY recon satellite within the radius, both sides' - the
+  // firer's own included (p.12 L476-478), which is why the blast is asked for both sides by default
+  // and only `kinds: ["reconSat"]` narrows it. blast.mjs owns the geometry, so this and the nuke's
+  // damage arm cannot drift; the splice is here because this module owns `match.satellites`.
+  for (const killer of bursting) {
+    const round = Number(match.round) || 0;
+    const at = { x: Number(killer.x), y: Number(killer.y) };
+    const hits = blastHits(listOf(match), at, { kinds: [KIND], radius: Number(killer.radius) });
+    const killed = hits.ok ? hits.killed : [];
+    const gone = new Set(killed.map((sat) => sat.id));
+    gone.add(killer.id);
+    match.satellites = listOf(match).filter((sat) => sat && !gone.has(sat.id));
+    killer.orbit = false;
+    events.push({
+      type: "killer_exploded",
+      side: killer.side,
+      pieceId: killer.id,
+      x: at.x,
+      y: at.y,
+      round,
+      radius: hits.ok ? hits.radius : Number(killer.radius),
+      // What went down, named per satellite so each seat can read its own loss (AC6).
+      killed: killed.map((sat) => ({ id: sat.id, side: sat.side, kind: sat.kind, x: sat.x, y: sat.y })),
+      note: "Killer satellite exploded.",
+      radiusSource: STAND_IN,
+    });
+    for (const dead of killed) {
+      events.push({
+        type: "satellite_down",
+        side: dead.side,
+        pieceId: dead.id,
+        x: dead.x,
+        y: dead.y,
+        round,
+        reason: "killer",
+        by: killer.side,
+        pieceIdBy: killer.id,
+      });
+    }
+  }
   return events;
 }
 
@@ -380,7 +589,9 @@ export function satelliteView(match) {
     id: sat.id,
     side: sat.side,
     domain: DOMAIN,
-    kind: KIND,
+    // PB-377: the kind is the record's own. A killer used to be flattened to "reconSat" here, which
+    // would have painted a kill radius as a scan circle and named it a satellite.
+    kind: sat.kind || KIND,
     x: sat.x,
     y: sat.y,
     path: Array.isArray(sat.path) ? sat.path.map((step) => ({ ...step })) : [],
@@ -389,5 +600,9 @@ export function satelliteView(match) {
     fuel: sat.fuel,
     fuelCapacity: sat.fuelCapacity,
     orbit: sat.orbit !== false,
+    // The point a killer is flying to, so Show Satellites can say where it will go off.
+    target: sat.target && Number.isFinite(Number(sat.target.x))
+      ? { x: Number(sat.target.x), y: Number(sat.target.y) }
+      : null,
   }));
 }

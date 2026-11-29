@@ -7,12 +7,18 @@
 // goes last):
 //   1. the Buy panel's satellite row counts the satellite the seat actually holds (Yours = 1 on 2023),
 //      and a second seat's row would count zero - the count comes from `room.satellites`, not `pieces`;
-//   2. the Killer satellite row's refusal is a player's sentence: no UNVERIFIED / STAND-IN / UNMEASURED
-//      and no "archive's note" anywhere in the panel's text or titles;
-//   3. a satellite order's ACK, read off the wire, carries the piece's domain ("sat") and kind, and
+//   2. the Killer satellite row is a row like any other: present and ENABLED on the satellite aim
+//      door, its title naming the point it explodes at (PB-377 built the killer; the stub this leg
+//      once graded as a refusal is gone, so the row's new contract is what is graded here);
+//   3. a row that really refuses still says so in a player's sentence: no UNVERIFIED / STAND-IN /
+//      UNMEASURED and no "archive's note" anywhere in the panel's rows, titles or refusals. This
+//      leg's own server is started with the nuke block forced off (OPENCHQ_CONFIG), because the
+//      shipped build arms the nuke and then no row refuses at all - the same forcing
+//      web/test/nodes/_nuke_default.mjs does in-process;
+//   4. a satellite order's ACK, read off the wire, carries the piece's domain ("sat") and kind, and
 //      the page's own ackText() turns that frame into "to fly" - the sentence the toast shows.
 // Artifacts: screenshot of the panel, the raw ack frame, and the sentences derived from it.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
 import { spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
@@ -32,6 +38,7 @@ mkdirSync(OUT, { recursive: true });
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const evidence = [];
+let OWN_CONFIG = "";   // the forced config path, when this leg started the server itself
 let failed = 0;
 function mark(label, ok, detail) {
   if (!ok) failed += 1;
@@ -59,9 +66,25 @@ async function main() {
   if (!BASE) {
     const port = await freePort();
     const dataDir = mkdtempSync(path.join(tmpdir(), "openchq-pb240-"));
+    // The refusal arm needs a row that really refuses, and the shipped config arms the nuke, so this
+    // leg's own server reads a copy of config with nukes.enabled=false (OPENCHQ_CONFIG, the hook
+    // web/server/rules.mjs exposes). Nothing else in the panel changes: the killer row, the counts
+    // and the satellite order are config-neutral.
+    const configDir = mkdtempSync(path.join(tmpdir(), "openchq-pb240-config-"));
+    const forced = JSON.parse(readFileSync(path.join(root, "config", "game.json"), "utf8"));
+    forced.nukes = { ...(forced.nukes || {}), enabled: false };
+    const configPath = path.join(configDir, "game.json");
+    writeFileSync(configPath, JSON.stringify(forced, null, 2) + "\n");
+    OWN_CONFIG = configPath;
     child = spawn(process.execPath, ["web/server/main.mjs"], {
       cwd: root,
-      env: { ...process.env, OPENCHQ_WEB_HOST: "127.0.0.1", OPENCHQ_WEB_PORT: String(port), OPENCHQ_WEB_DATA: dataDir },
+      env: {
+        ...process.env,
+        OPENCHQ_WEB_HOST: "127.0.0.1",
+        OPENCHQ_WEB_PORT: String(port),
+        OPENCHQ_WEB_DATA: dataDir,
+        OPENCHQ_CONFIG: configPath,
+      },
       stdio: ["ignore", "pipe", "pipe"],
     });
     BASE = "http://127.0.0.1:" + port;
@@ -121,7 +144,11 @@ async function main() {
       disabled: row.disabled === true,
     }));
     const box = document.querySelector(".buytable");
-    return { rows, text: box ? box.textContent || "" : "", titles: rows.map((r) => r.title).filter(Boolean) };
+    // A refused row is off AND says why in the panel body (app.js: .buyrefusals), a sentence the
+    // server's shop row owns - not a hover title, which a screenshot cannot show.
+    const refusals = Array.from(document.querySelectorAll(".buyrefusals li"))
+      .map((item) => (item.textContent || "").replace(/\s+/g, " ").trim()).filter(Boolean);
+    return { rows, text: box ? box.textContent || "" : "", titles: rows.map((r) => r.title).filter(Boolean), refusals };
   });
   const satRow = panel.rows.find((row) => /satellit|recon/i.test(row.text || ""));
   mark("the Buy panel draws a satellite row", Boolean(satRow), satRow ? satRow.cells.join(" | ") : "no row");
@@ -131,15 +158,21 @@ async function main() {
       "cells=" + satRow.cells.join(" | ") + " (held " + held.count + ")");
   }
   const killerRow = panel.rows.find((row) => /killer/i.test(row.text || "") || /killer/i.test(row.title || ""));
-  mark("the Killer satellite row is present and refused", Boolean(killerRow && killerRow.disabled),
+  // PB-377 built the killer and deleted the stub: the row is no longer a refusal, it is the aim door.
+  // Its contract is presence, an enabled row, and a title that names the point the pick explodes at.
+  mark("the Killer satellite row is present and enabled on the aim door",
+    Boolean(killerRow) && killerRow.disabled === false &&
+      /point in space where the killer should explode/i.test(String(killerRow.title || "")),
     killerRow ? "disabled=" + killerRow.disabled + " title=" + killerRow.title : "no killer row");
-  const leaks = [panel.text, ...panel.titles].filter((text) => TAG.test(String(text)));
+  // The sentence arm rides a row that really refuses: the nuke, with this leg's own server forced to
+  // nukes.enabled=false. On a given host (--url) the config is not ours to force, so the arm grades
+  // whatever refusal that host draws and says so when it draws none.
+  const refusal = panel.refusals.find((text) => /nuke/i.test(text)) || panel.refusals[0] || "";
+  mark("a refused row's sentence is a player's sentence, not a tag",
+    refusal ? (!TAG.test(refusal) && /\.$/.test(refusal.trim())) : !OWN_CONFIG,
+    refusal || "no row refuses on the given host (config not forced)");
+  const leaks = [panel.text, ...panel.titles, ...panel.refusals].filter((text) => TAG.test(String(text)));
   mark("no developer tag anywhere in the Buy panel", leaks.length === 0, leaks.slice(0, 2).join(" | ") || "clean");
-  if (killerRow) {
-    mark("the killer refusal is a sentence, not a tag",
-      /not in this build/i.test(String(killerRow.title || "")) && !TAG.test(String(killerRow.title || "")),
-      String(killerRow.title || "(no title)"));
-  }
   const shot = path.join(OUT, "pb240-buy-panel-1280x800.png");
   await page.screenshot({ path: shot });
   mark("captured the Buy panel", true, shot);

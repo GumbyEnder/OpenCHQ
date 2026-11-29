@@ -528,14 +528,17 @@ async function main() {
   const purse = purseText(empty2023.room.seat);
   if (!purse.includes("pool ")) fail("the wallet does not name the pool: " + purse);
   if (purse.includes("$")) fail("the wallet is written as money: " + purse);
-  // PB-233 (f): the nuke row is ARMED under the shipped config now, so the refused-row half moves
-  // to killerSat -- the row that is refused by design because its effect is not recovered (the
-  // same row era_roster pins). The armed half is asserted rather than skipped, so a regression that
-  // puts the refusal back still reds here.
+  // PB-233 (f): the nuke row is ARMED under the shipped config now. The armed half is asserted
+  // rather than skipped, so a regression that puts the refusal back still reds here.
   const nukeRow = shop.find((entry) => entry.kind === "nuke");
   if (!nukeRow || nukeRow.refused) fail("the shop still refuses a nuke under the shipped armed config: " + JSON.stringify(nukeRow));
-  const refusedRow = shop.find((entry) => entry.kind === "killerSat");
-  if (!refusedRow || !refusedRow.refused) fail("the shop does not refuse a satellite killer: " + JSON.stringify(refusedRow));
+  // PB-377: the satellite killer was the last row refused by design and it is a unit now, so the
+  // panel's REFUSED-ROW contract is graded on a fixture row instead of borrowing another ticket's
+  // refusal. The page's own helpers are what this block is about.
+  const killerRow = shop.find((entry) => entry.kind === "killerSat");
+  if (!killerRow || killerRow.refused) fail("the shop still refuses a satellite killer: " + JSON.stringify(killerRow));
+  if (killerRow.domain !== "sat") fail("the satellite killer is not on the satellite aim door: " + JSON.stringify(killerRow));
+  const refusedRow = { ...infantry, kind: "infantry", tool: undefined, domain: "land", refused: "A refusal sentence." };
   if (!shopLabel(refusedRow).includes(refusedRow.refused)) fail("a refused row does not say why: " + shopLabel(refusedRow));
   if (shopLabel(infantry) !== "Infantry " + (Number(infantry.price) / 1000) + "b") fail("a shop row does not name its price: " + shopLabel(infantry));
   if (!shopDisabled(infantry, Number(infantry.price) - 1)) fail("a row the seat cannot pay for is enabled");

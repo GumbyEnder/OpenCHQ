@@ -44,9 +44,9 @@ export async function run(ctx) {
   eq(shopFor("1986").map((row) => row.kind), LATE, "the 1986 buy list");
   eq(shopFor("2023").map((row) => row.kind), LATE, "the 2023 buy list");
 
-  // PB-233 (f): the nuke is ARMED by default now. The shop's refusal path keeps its own pin: a
-  // forced-off config must put the refusal back on the row, and killerSat stays the row that is
-  // refused by design (its effect is not recovered).
+  // PB-233 (f): the nuke is ARMED by default now, and its refusal path keeps its own pin - a
+  // forced-off config must put the refusal back on the row. PB-377 leaves no row that refuses by
+  // design (the killer was the last one), so the second half of this block now pins THAT instead.
   const late = Object.fromEntries(shopFor("1986").map((row) => [row.kind, row]));
   ok(late.nuke && !late.nuke.refused, "the 1986 shop still refuses a nuke under the shipped armed config");
   {
@@ -55,8 +55,10 @@ export async function run(ctx) {
       const off = Object.fromEntries(shopFor("1986").map((row) => [row.kind, row]));
       ok(off.nuke && off.nuke.refused, "an enabled:false config does not put the refusal back on the nuke row");
       ok(String(off.nuke.refused).length > 0, "the refused nuke row states no reason");
-      ok(Object.fromEntries(shopFor("1986").map((row) => [row.kind, row])).killerSat.refused,
-        "killerSat stopped being refused under the forced-off config");
+      // PB-377: there is NO row refused by design any more - the killer is a unit now. What the
+      // forced-off config must still do is leave every other row's routing alone.
+      ok(!Object.fromEntries(shopFor("1986").map((row) => [row.kind, row])).killerSat.refused,
+        "the forced-off config refused the killer, whose door is the satellite aim");
     } finally {
       restoreOff();
     }
@@ -72,7 +74,11 @@ export async function run(ctx) {
   ok(late.reconSat && !late.reconSat.refused, "reconSat is not buyable in 1986: " + JSON.stringify(late.reconSat));
   ok(late.reconSat.domain === "sat", "reconSat is not routed as a satellite unit: " + JSON.stringify(late.reconSat));
   ok(late.reconSat.tool === undefined, "reconSat still carries a tool door: " + JSON.stringify(late.reconSat));
-  ok(late.killerSat && late.killerSat.refused, "killerSat must say its effect is not recovered");
+  // PB-377 (manual p.29 L1138-1142): the killer is bought like a unit and aimed on the satellite
+  // map, so its row is the shop's "sat" door - the same one the recon satellite uses.
+  ok(late.killerSat && !late.killerSat.refused, "killerSat is not buyable in 1986: " + JSON.stringify(late.killerSat));
+  ok(late.killerSat.domain === "sat", "killerSat is not routed as a satellite unit: " + JSON.stringify(late.killerSat));
+  ok(late.killerSat.tool === undefined, "killerSat still carries a tool door: " + JSON.stringify(late.killerSat));
 
   // 1918 has no late kit and no tanks/aircraft/carriers; 1942 has them but no satellites.
   const early = new Set(shopFor("1918").map((row) => row.kind));

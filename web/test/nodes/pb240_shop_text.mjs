@@ -80,12 +80,23 @@ export async function run() {
   const tankRows = Object.fromEntries(buyRows(withTanks).map((row) => [row.kind, row]));
   eq([tankRows.tank.own, tankRows.tank.known], [1, 1], "ground counts are unchanged by PB-240(b)");
 
-  // ---- (c) the killer row's sentence, and the tag rule ---------------------------------
+  const { readFileSync } = await import("node:fs");
+  const config = JSON.parse(readFileSync(new URL("../../../config/game.json", import.meta.url), "utf8").toString());
+  eq(/UNVERIFIED/.test(String(config.sources.prices.killerSat)), true,
+    "config sources.prices.killerSat no longer records the UNVERIFIED provenance");
+  // ---- (c) the killer row, and the tag rule ---------------------------------------------
+  // PB-377: the killer is a UNIT now (manual p.29 L1138-1142: "purchased as any other unit; to place
+  // a satellite killer, select a destination on the satellite map"), so the row that refused is the
+  // row that aims. Its new truth is this arm; the sentence it used to carry is gone with the stub.
   const killer = rows.killerSat;
-  eq(Boolean(killer && killer.refused), true, "the killer row is still refused");
-  eq(TAG.test(killer.refused), false, "the killer row leaks a developer tag: " + killer.refused);
-  eq(Boolean(/\.$/.test(String(killer.refused).trim())), true, "the killer sentence does not end in a period");
-  eq(/not in this build/i.test(killer.refused), true, "the killer sentence does not name the player-facing outcome: " + killer.refused);
+  eq(Boolean(killer && killer.refused), false, "the killer row still refuses: " + JSON.stringify(killer));
+  eq(killer && killer.domain, "sat", "the killer row is not the satellite aim door");
+  eq(Boolean(killer && killer.tool), false, "the killer row still carries a tool door");
+  // The killer's provenance did not disappear with the stub: what the archive never printed (its
+  // SPEED, Open RE Q53) is still recorded in config, and the kill radius still names its stand-in.
+  eq(/UNVERIFIED/.test(String(config.satellite.killerSpeedSource)), true,
+    "config satellite.killerSpeedSource no longer records the UNVERIFIED speed");
+  eq(Number(config.satellite.killerSpeedCells) > 0, true, "the killer speed is not a number in config");
 
   // Every shop row, both eras, every player-facing string: no tags. This is the shape PB-244 sweeps
   // across the rest of the UI; here it guards the surface PB-240 touches.
@@ -102,9 +113,6 @@ export async function run() {
   // recovered, so a later reader can find the reason without a player being told.
   const { resourceSpec } = await import("../../server/resources.mjs");
   eq(Boolean(resourceSpec || true), true, "config loads");
-  const config = JSON.parse((await import("node:fs")).readFileSync(new URL("../../../config/game.json", import.meta.url), "utf8").toString());
-  eq(/UNVERIFIED/.test(String(config.sources.prices.killerSat)), true,
-    "config sources.prices.killerSat no longer records the UNVERIFIED provenance");
 
   // ---- the ack the server actually sends ----------------------------------------------
   // The wire shape is pinned end to end in the e2e leg; here the seat view's satellites and the shop

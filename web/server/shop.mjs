@@ -17,7 +17,6 @@ export const DOMAIN_BY_KIND = Object.freeze({
 });
 
 const TOOL_OF = Object.freeze({
-  killerSat: null,
   nuke: "nuke",
   foreignAid: "aid",
   intelScan: "intel",
@@ -28,7 +27,13 @@ const TOOL_OF = Object.freeze({
 // one-shot worldwide reveal any more. It is kept out of DOMAIN_BY_KIND on purpose: economy.buy's
 // placement rules are ground rules (a friendly city or base), and a satellite has neither. The shop
 // row is tagged domain "sat" and lobby.buyOp routes it to satellite.buySatellite().
-const SAT_KINDS = new Set(["reconSat"]);
+//
+// PB-377: the SATELLITE KILLER is the same door for the same reason. The manual (p.29 L1138-1142)
+// sells it "as any other unit" and places it by picking a destination on the satellite map, so its
+// row is domain "sat" too and the route picks the killer's own buy (satellite.buyKiller). The old
+// `killerSat: null` here was the stub this card deletes: a tool door onto an effect nobody had
+// ported. There is no tool with a null door left, so the refusal branch that read it is gone too.
+const SAT_KINDS = new Set(["reconSat", "killerSat"]);
 
 export function isSatelliteKind(kind) {
   return SAT_KINDS.has(String(kind ?? ""));
@@ -52,12 +57,6 @@ export function shopFor(era, options = {}) {
     const row = { kind, price, domain: "tool", tool: TOOL_OF[kind] };
     if (kind === "nuke" && !(rules().nukes && rules().nukes.enabled === true)) {
       row.refused = "A nuke is refused.";
-    }
-    if (TOOL_OF[kind] === null) {
-      // PB-240(c): the row refuses in a player's words. The provenance that the original's effect was
-      // never recovered lives in config/game.json `sources.prices.killerSat`, not in a title a player
-      // reads - a tag addressed to a developer is not a reason the player can act on.
-      row.refused = "A satellite killer is not in this build.";
     }
     shop.push(row);
   }

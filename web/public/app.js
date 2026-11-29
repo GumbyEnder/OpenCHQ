@@ -3133,8 +3133,13 @@ const DIALOG_PAINTERS = {
         // land unit goes on a city or a base, so the prompt names the cells the mask actually paints.
         // PB-224: a satellite is aimed anywhere on the map, not at a friendly site. The mask the
         // server returns is the whole board, so the whole board is what the row promises.
+        // PB-377: a killer is armed the same way and aimed at the same map, but the point it is
+        // given is where it explodes - the row says so instead of promising an orbit.
+        const satAim = row.kind === "killerSat";
         line.title = row.domain === "sat"
-          ? "Arm this, then click any point on the map to put the satellite over it."
+          ? (satAim
+            ? "Arm this, then click the point in space where the killer should explode."
+            : "Arm this, then click any point on the map to put the satellite over it.")
           : "Arm this, then click one of your " + (row.domain === "sea"
             ? "highlighted docks, or a coastal city or base"
             : "highlighted cities or bases") + ".";
@@ -3153,7 +3158,9 @@ const DIALOG_PAINTERS = {
           // not a radius and not coastal water (D-019).
           // PB-046: the prompt says what is highlighted, not one outdated word for it.
           say(row.domain === "sat"
-            ? "Buy " + row.kind + ": click the point on the map you want the satellite over."
+            ? (satAim
+              ? "Buy " + row.kind + ": click the point in space where it should explode."
+              : "Buy " + row.kind + ": click the point on the map you want the satellite over.")
             : "Buy " + row.kind + ": " + (row.domain === "sea"
               ? "click one of the highlighted docks, or a coastal city or base, to place it."
               : "click one of the highlighted cities or bases you hold to place it."));

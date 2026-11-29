@@ -467,12 +467,38 @@ export function logLines(match, side, events, round) {
       case "satellite":
         if (mine) push("a satellite pass revealed " + (Number(event.reveals) || 0) + " enemy unit(s)");
         break;
-      // PB-224 AC4: the satellite that spent its last booster fuel falls out of orbit, and the log
-      // says so - a unit that disappears with no line is the kind of absence a player cannot read.
       case "satellite_down":
+        // PB-224 AC4: the satellite that spent its last booster fuel falls out of orbit, and the log
+        // says so - a unit that disappears with no line is the kind of absence a player cannot read.
+        // PB-377: a killer takes satellites down, and the two causes are not the same news. The
+        // manual's own string is "Recon satellite killed" (docs/re/SYSTEMS.md), so the burst reads as
+        // a kill and the fuel fall keeps its old sentence.
+        if (String(event.reason) === "killer") {
+          if (mine) push("your recon satellite was destroyed by a killer satellite");
+          else push("an enemy recon satellite was destroyed by a killer satellite");
+          break;
+        }
         if (mine) push("a recon satellite has burned its last booster fuel and fallen out of orbit");
         else if (legible(match, side, event)) push("an enemy satellite fell out of orbit");
         break;
+      // PB-377: the burst itself. Both sides watch the orbital picture (p.12 shows both satellites),
+      // so the explosion is public news; what each seat reads about its own losses comes from the
+      // per-satellite `satellite_down` events the same tick wrote.
+      case "killer_exploded": {
+        const killed = Array.isArray(event.killed) ? event.killed : [];
+        const who = mine ? "your killer satellite exploded" : "an enemy killer satellite exploded";
+        if (!killed.length) {
+          push(who + "; nothing was in range");
+          break;
+        }
+        const own = killed.filter((sat) => sat && sat.side === side).length;
+        // The firer reads its own losses too: p.12 L476-478 warns that its own satellite dies if it
+        // is too close to the kill point.
+        push(who + (mine
+          ? "; you lost " + own + " of your recon satellites, the enemy lost " + (killed.length - own)
+          : "; " + killed.length + " recon satellites destroyed"));
+        break;
+      }
       case "ceasefire": // an event written before PB-200: the old tool accepted on the spot
         if (mine) push("cease fire accepted; the war is over");
         break;

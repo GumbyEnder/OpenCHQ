@@ -19,7 +19,7 @@ import { appendFrame, armRestoredFilm, closeFilm, filmFor, forkPackedMatch, fram
 import { scanActiveFor, scanAnyActive } from "./scan.mjs";
 import { handicapDefault, handicapSpec, roundSeconds, speedSeconds, speedDue, clampSpeed, SPEED_MIN, SPEED_MAX, defaultOpponentLevel, noOpponentSeatName, isNoOpponent, opponentLevelOf, opponentName, startPool } from "./rules.mjs";
 import { isSatelliteKind, shopFor } from "./shop.mjs";
-import { buySatellite, orderSatellite, planSatellite, satelliteById } from "./satellite.mjs";
+import { buyKiller, buySatellite, orderSatellite, planSatellite, satelliteById } from "./satellite.mjs";
 import { compatUnitKind } from "./migrate.mjs";
 import { TAKEOVER_CLOSE_CODE as TAKEOVER_CODE } from "./ws.mjs";
 import { displayNames, localName } from "./names.mjs";
@@ -2256,9 +2256,13 @@ export function createLobby() {
     try {
       // PB-224 (PM 8905 §2): a recon satellite is bought at the point the player picks, not placed
       // on a friendly city. Its own module owns the rule; everything else still goes through buy().
-      result = isSatelliteKind(message.kind)
-        ? buySatellite(room.match, mine, at.x, at.y)
-        : buy(room.match, mine, message.kind, at.x, at.y, boardPayload());
+      // PB-377: the killer takes the same door with its own buy - the pick is its destination and it
+      // launches from the home capital (satellite.buyKiller), never from the picked cell.
+      result = String(message.kind) === "killerSat"
+        ? buyKiller(room.match, mine, at.x, at.y)
+        : isSatelliteKind(message.kind)
+          ? buySatellite(room.match, mine, at.x, at.y)
+          : buy(room.match, mine, message.kind, at.x, at.y, boardPayload());
     } catch (err) {
       return { error: err && err.message ? err.message : String(err) };
     }
@@ -2276,6 +2280,9 @@ export function createLobby() {
         // PB-044: the line names the site ("Bought an infantry at Kharkov"), never the cell.
         // A satellite has no site; the page falls back to its point.
         site: result.label || null,
+        // PB-377: a killer launches from the home capital and flies to the point that was picked, so
+        // the ack carries BOTH points - `at` is where the piece now is, `to` is where it will go off.
+        to: result.satellite && result.satellite.target ? { ...result.satellite.target } : null,
         cash: room.match.sides && room.match.sides[mine] ? room.match.sides[mine].cash : null,
       };
       peer.send(reply);
