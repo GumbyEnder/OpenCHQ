@@ -56,9 +56,13 @@ export async function run(ctx) {
 
   // The dialog model copies the payday counts and adds no field of its own.
   const model = economyModel({ you: "blue", sites: blue.sites, seat: blue.seat, pieces: blue.pieces, opponent: blue.opponent });
-  eq("the model carries the opponent payday", model.opponent, {
-    income: { cities: blue.opponent.income.cities, amount: blue.opponent.income.amount },
-  });
+  // PB-372 extended this SAME block with the foe's site holdings, so the shape assertion moves to
+  // the income half it was written about; the holdings are graded by pb372_resource_comparison.
+  eq("the model carries the opponent payday", model.opponent.income, {
+    cities: blue.opponent.income.cities, amount: blue.opponent.income.amount });
+  must(model.opponent && model.opponent.held && typeof model.opponent.held === "object",
+    "PB-372: the opponent block carries no site holdings");
+  eq("PB-372: the foe's holdings are the model's", model.opponent.held.city >= 0, true);
   must(!JSON.stringify(model.opponent).includes("cash"), "the dialog model invented an opponent purse");
 
   // A view with no opponent block (an older save, a spectator) yields no toggle rather than a
