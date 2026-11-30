@@ -552,11 +552,23 @@ export function sendMission(match, side, pieceId, mode, target) {
     const seat = match.sides && match.sides[owner];
     let cash = 0;
     let oil = 0;
-    if (String(bombTarget.kind) === "facility") {
+    const facility = String(bombTarget.kind) === "facility";
+    if (facility) {
       // A type-5 site is an oil field (PB-153): the loss is oil, NOT cash - FUN_1ac5_0dbe
       // 8768-8782 branches on the site type - and it lands on the owner's next settlement.
-      const queued = queueOilLoss(match, owner, bomb.oilLoss);
-      oil = queued && queued.ok ? bomb.oilLoss : 0;
+      //
+      // PB-194 (PM 11260): a field is cut ONCE for the settlement a strike lands in. The queue
+      // accumulates (resources.queueOilLoss adds to the meter), so without this a second plane
+      // bombing the same field in the same round charged the owner a second 1000 for the one
+      // round of output that was already cut. The marker is the round it was cut in, so the next
+      // round - after the settlement consumed the queue - strikes for a fresh 1000.
+      const round = Number(match.round) || 0;
+      const alreadyCut = Number(bombTarget.oilCutRound) === round;
+      if (!alreadyCut) {
+        const queued = queueOilLoss(match, owner, bomb.oilLoss);
+        oil = queued && queued.ok ? bomb.oilLoss : 0;
+        if (oil > 0) bombTarget.oilCutRound = round;
+      }
     } else {
       if (seat) {
         const held = Math.max(0, Number(seat.cash) || 0);
@@ -564,7 +576,7 @@ export function sendMission(match, side, pieceId, mode, target) {
         seat.cash = held - cash;
       }
     }
-    if (String(bombTarget.kind) !== "facility" && bomb.unreadyRounds > 0) {
+    if (!facility && bomb.unreadyRounds > 0) {
       const round = Number(match.round) || 0;
       const base = Math.max(round, readyRoundOf(bombTarget));
       bombTarget.readyRound = base + bomb.unreadyRounds;
@@ -581,7 +593,7 @@ export function sendMission(match, side, pieceId, mode, target) {
       y: bombTarget.y,
       cash,
       oil,
-      unready: oil > 0 ? 0 : bomb.unreadyRounds,
+      unready: facility ? 0 : bomb.unreadyRounds,
       round: Number(match.round) || 0,
       note: BOMB_NOTE,
     });

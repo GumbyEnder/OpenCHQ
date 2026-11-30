@@ -8,7 +8,7 @@
 // own seat earned, not a warning, and no level hides it. So a log line carries a tag only when it is
 // a warning:
 //
-//   "spotted"  - an enemy unit is in sight (level 3 only)
+//   "spotted"  - an enemy unit is seen: by sight, an Intel scan or a satellite pass (level 3 only)
 //   "threat"   - enemy land troops closing on a friendly city (levels 3 and 2)
 //   "serious"  - a threat to a capital, or an enemy on/next to a friendly city (all levels above 0)
 //

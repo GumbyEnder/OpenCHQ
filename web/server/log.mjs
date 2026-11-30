@@ -686,12 +686,15 @@ export function logLines(match, side, events, round) {
           if (Number(event.cash) > 0) bits.push(billionsText(event.cash) + " taken");
           if (Number(event.unready) > 0) bits.push("unready " + Number(event.unready) + " rounds");
           if (Number(event.oil) > 0) bits.push("oil loss queued");
+          // PB-194: a second strike on a field already cut for this settlement queues nothing.
+          else if (event.kind === "facility") bits.push("already cut this round");
           push("a bombing run hit" + where + (bits.length ? ": " + bits.join(", ") : ""));
         } else if (event.owner === side) {
           const bits = [];
           if (Number(event.cash) > 0) bits.push("lost " + billionsText(event.cash));
           if (Number(event.unready) > 0) bits.push("unready " + Number(event.unready) + " rounds");
           if (Number(event.oil) > 0) bits.push("oil cut next round");
+          else if (event.kind === "facility") bits.push("already cut this round");
           push("bombed" + where + (bits.length ? ": " + bits.join(", ") : ""));
         } else if (legible(match, side, event)) {
           push("a bombing run hit" + where);
