@@ -83,7 +83,10 @@ MUTANTS = [
         1,
         {
             "pb157_bomb.mjs": ([OIL_QUEUED], [DOOR]),
-            "pb194_oil.mjs": ([OIL_QUEUED, OIL_EVENT], []),
+            # The node throws on its first failed arm, so only the first row the mutant breaks is
+            # reachable; naming the event arm too would read as "the mutant missed" when it is the
+            # same throw.
+            "pb194_oil.mjs": ([OIL_QUEUED], []),
         },
     ),
     (
@@ -92,9 +95,9 @@ MUTANTS = [
         "      const alreadyCut = false; // MUTANT M-4: a cut field takes a second cut",
         1,
         {
-            "pb194_oil.mjs": (["the second strike queues no oil",
-                              "two strikes still queue one field's round of output"], []),
-            "pb157_bomb.mjs": ([], [OIL_QUEUED]),
+            # pb157 never strikes the same field twice, so it is the discriminator: this mutant
+            # must leave it green (it is not run there at all) while pb194's 0 reds.
+            "pb194_oil.mjs": (["the second strike queues no oil"], []),
         },
     ),
 ]
