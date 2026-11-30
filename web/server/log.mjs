@@ -745,38 +745,57 @@ export function logLines(match, side, events, round) {
   // repeated here — the seat view already decided what this side can see, concealing era
   // included, so a hidden enemy cannot leak through the log.
   //
-  // One line per held CELL, not per piece: two enemy units on one cell are one sighting, and the
-  // line says how many. The key is the cell, so the page says it once while the enemy stays
-  // there instead of repeating the same line every round.
+  // PB-393: the sighting is about a PIECE entering sight, not about a cell being stepped on.
+  // PB-196 stopped the per-round heartbeat for a piece that held still, but the memory was keyed
+  // by CELL, so every cell an enemy walked onto inside sight raised a fresh "spotted" crisis: a
+  // live 1942 seat read 101 such lines in 20 rounds, which is about one per moving enemy per
+  // round. The manual (L351) raises this crisis "whenever … you spot an enemy" - an ENTRY, not a
+  // step. So the memory is the previous round's visible enemy PIECE IDS, and a line is raised only
+  // for a piece that was not visible in the round before.
   //
-  // PB-196: a sighting is news, not a heartbeat. The same cell is reported once, and again only
-  // when the enemy MOVES to another cell or is LOST from sight and seen again. The memory is the
-  // previous round's visible enemy cells per seat, kept ON THE MATCH: room.match is replaced by
-  // tickMatch's copy every round, so a module-level Set would be discarded. It is refreshed on
-  // every round, including a round with no events (the caller runs this builder for the clock,
-  // not only for events), so "absent last round" really does mean "out of sight last round".
+  // Two enemies on one cell are still ONE line that says how many (PB-123 / T-021 AC8), so the
+  // entries are grouped by the cell they entered on. The key names the pieces whose entry raised
+  // the line and the round it was raised in: the page dedupes keyed rows on the key across the
+  // whole buffer (logview.mjs appendLog), so a bare "sight:<id>" - or the old "sight:<x>,<y>" -
+  // would be swallowed on a SECOND entry, which is exactly the r6-out/r8-back case (AC b).
+  //
+  // The memory is kept ON THE MATCH: room.match is replaced by tickMatch's copy every round, so a
+  // module-level Set would be discarded. It is refreshed on every round, including a round with no
+  // events (the caller runs this builder for the clock, not only for events), so "absent last
+  // round" really does mean "out of sight last round". A plain array of ids, never a Set: a Set
+  // serialises to {} through the room save (PB-378's stamp died that way).
   if (!match.sightSeen || typeof match.sightSeen !== "object") match.sightSeen = {};
   const reported = Array.isArray(match.sightSeen[side]) ? match.sightSeen[side] : [];
-  const reportedCells = new Set(reported);
-  const seenCells = new Set();
+  const reportedIds = new Set(reported.map(String));
+  const seenIds = new Set();
   const visible = forSeat(match, side).pieces || [];
+  // Grouping key only, never player text: the cell is where the entry happened, and the line a
+  // player reads comes from sightText(), which resolves a place through placeOf. Classified here
+  // so it is not an unclassified coordinate producer (PB-123 / frodo 6969 item 4).
+  const entries = new Map(); // "x,y" -> { cell, ids } for the pieces that entered this round
   for (const unit of visible) {
     if (unit.side === side) continue;
     const cell = { x: wrapX(unit.x), y: Number(unit.y) };
-    // Deliberately a coordinate-shaped string: this is the SIGHT-DEDUPE KEY (one line per held
-    // cell), never player text, and it is not folded into placeOf. Classified here so it is not an
-    // unclassified coordinate producer (PB-123 / frodo 6969 item 4); the line a player reads comes
-    // from sightText(), which resolves a place through placeOf.
-    const id = cell.x + "," + cell.y;
-    if (seenCells.has(id)) continue;
-    seenCells.add(id);
-    if (reportedCells.has(id)) continue;
+    // The piece id is the sighting's identity. An object with no id - a probe, not a board piece -
+    // falls back to its cell, which is PB-196's reading for the only case that can produce one.
+    const fallback = "cell:" + cell.x + "," + cell.y;
+    const id = unit.id === undefined || unit.id === null || unit.id === "" ? fallback : String(unit.id);
+    seenIds.add(id);
+    if (reportedIds.has(id)) continue;
+    const cellKey = cell.x + "," + cell.y;
+    const slot = entries.get(cellKey) || { cell, ids: [] };
+    slot.ids.push(id);
+    entries.set(cellKey, slot);
+  }
+  for (const { cell, ids } of entries.values()) {
+    // Sorted so a rebuilt round composes the same key it printed the first time (PB-346).
+    ids.sort();
     const count = visible.filter(
       (other) => other.side !== side && wrapX(other.x) === cell.x && Number(other.y) === cell.y
     ).length;
     lines.push({
       round: turn,
-      key: "sight:" + id,
+      key: "sight:" + ids.join("+") + ":" + turn,
       text: sightText(match, side, cell, count),
       tag: "spotted",
       // PB-378: an enemy spotted is a crisis class. The cell carried here is the sighting cell -
@@ -786,7 +805,7 @@ export function logLines(match, side, events, round) {
       y: cell.y,
     });
   }
-  match.sightSeen[side] = [...seenCells];
+  match.sightSeen[side] = [...seenIds];
 
   return lines;
 }

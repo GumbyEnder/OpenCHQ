@@ -133,24 +133,32 @@ export async function run() {
   match.sites.push({ id: "dock", name: "Dock " + redPiece.x + "," + redPiece.y, kind: "dock",
     x: redPiece.x, y: redPiece.y, owner: "red" });
   const sighted = logLines(match, "blue", [], 37).filter((line) => /in sight/.test(line.text));
-  const onPair = sighted.filter((line) => line.key === "sight:" + redPiece.x + "," + redPiece.y);
+  const onPair = sighted.filter((line) => String(line.key || "").includes(String(pair.id)));
   must(onPair.length === 1, "two enemies on one cell must be one sighting line: " + JSON.stringify(sighted.map((line) => line.text)));
+  must(/\b2 enemy units\b/.test(onPair[0].text), "the sighting on a shared cell must say how many stand there: " + onPair[0].text);
+  // PB-393: the key names the PIECES whose entry raised the line and the round it was raised in,
+  // never the cell it happened on - a cell key is swallowed by the page's key dedupe on the next
+  // entry onto that cell.
+  must(String(onPair[0].key).startsWith("sight:red:pair") && String(onPair[0].key).endsWith(":37"),
+    "a sighting's key must name the piece and its round: " + String(onPair[0].key));
+  must(!/^sight:-?\d+,/.test(String(onPair[0].key)), "a sighting's key must not be a cell: " + String(onPair[0].key));
   must(onPair[0].text.includes("Port Alpha"), "a sighting must name the nearest own city: " + onPair[0].text);
   must(/\beast\b/.test(onPair[0].text), "a sighting east of the city must say east: " + onPair[0].text);
   must(!/\d+\s*,\s*\d+/.test(onPair[0].text), "a sighting line must carry no map coordinates: " + onPair[0].text);
   // PB-196: a sighting is NEWS, not a heartbeat. The same two units on the same cell, next round,
   // must be silent - that repeat is what buried every other line.
-  const again = logLines(match, "blue", [], 38).filter((line) => line.key === onPair[0].key);
+  const again = logLines(match, "blue", [], 38).filter((line) => /in sight/.test(line.text));
   must(again.length === 0,
     "a stationary enemy must not re-report the same sighting every round: " + JSON.stringify(again.map((line) => line.text)));
-  // It MOVES one cell: reported again, on the new cell, and the vacated cell goes quiet.
+  // PB-393 (supersedes PB-196's move arm): it MOVES one cell inside sight. An enemy the seat can
+  // still see has not been spotted again, so a step is silent - the cell keyed memory re-reported
+  // it every round, which is the 101-lines-in-20-rounds defect.
   const movedTo = (Number(redPiece.x) + 1) % 320;
   redPiece.x = movedTo;
   pair.x = movedTo;
   const moved = logLines(match, "blue", [], 39).filter((line) => /in sight/.test(line.text));
-  must(moved.length === 1 && moved[0].key === "sight:" + movedTo + "," + redPiece.y,
-    "a move must re-report the sighting on its new cell: " + JSON.stringify(moved.map((line) => line.text)));
-  must(!moved.some((line) => line.key === onPair[0].key), "the vacated cell must not be re-reported");
+  must(moved.length === 0,
+    "a move inside sight must not re-report the sighting: " + JSON.stringify(moved.map((line) => line.text)));
   // Held again: silent again.
   const held = logLines(match, "blue", [], 40).filter((line) => /in sight/.test(line.text));
   must(held.length === 0, "a held cell stays quiet after the move line: " + JSON.stringify(held.map((line) => line.text)));
@@ -164,7 +172,7 @@ export async function run() {
   redPiece.x = movedTo;
   pair.x = movedTo;
   const redetected = logLines(match, "blue", [], 42).filter((line) => /in sight/.test(line.text));
-  must(redetected.length === 1 && redetected[0].key === "sight:" + movedTo + "," + redPiece.y,
+  must(redetected.length === 1 && String(redetected[0].key).endsWith(":42") && String(redetected[0].key).includes(String(redPiece.id)),
     "a sighting that was lost must be reported again when it returns: " + JSON.stringify(redetected.map((line) => line.text)));
 
   // The concealed era withholds the enemy until its capital is seen: contact must not leak it.
