@@ -322,6 +322,32 @@ function seatStatus(match, side) {
 // room, not on the match) and carried by the SEAT branch only. The non-seat branch below builds its
 // own object and never reads the argument, so a spectator or the harness cannot receive a word of it
 // — the filter is the branch, not a caller's care.
+// PB-411: what a SITE looks like on the wire to a seat.
+//
+// The seat's site table used to ship as `{ ...site }`, which means every field the server ever
+// writes on a site record rode along: PB-194's `oilCutRound` (the round a bomb last cut a field's
+// oil, server bookkeeping the page never reads) reached both seats' payloads the moment it was set.
+// A spread is not a contract - it is "whatever the server happens to hold this round" - so the seat
+// view now names the fields instead.
+//
+// The list is the union of what the page and the seat legs read off a site (id, name, x, y,
+// country_id, country, kind, type, siteKind, region, port, owner, readyRound) and nothing else.
+// A new server-side marker is therefore invisible to seats until someone adds it here on purpose.
+// The spectator/harness branch above keeps the full record on purpose: a harness reads bookkeeping
+// (`oilCutRound` probes) off a non-seat view, and no seat ever takes that path.
+const SITE_WIRE_FIELDS = [
+  "id", "name", "x", "y", "country_id", "country", "kind", "type", "siteKind", "region", "port",
+  "owner", "readyRound",
+];
+
+function siteOnTheWire(site) {
+  const out = {};
+  for (const field of SITE_WIRE_FIELDS) {
+    if (site[field] !== undefined) out[field] = site[field];
+  }
+  return out;
+}
+
 export function forSeat(match, side, now = Date.now(), chat = null, showCommon = false) {
   if (!match || !Array.isArray(match.pieces)) {
     return { pieces: [], routes: {}, sites: [], capitals: {}, notes: [], countries: countries() };
@@ -400,9 +426,11 @@ export function forSeat(match, side, now = Date.now(), chat = null, showCommon =
     if (steps.length) routes[unit.id] = cloneSteps(steps);
   }
 
+  // PB-411: an explicit field list, not a spread. The filter is unchanged; only what rides the
+  // wire changes, so a server-side marker (oilCutRound) cannot reach a seat by being written.
   const sites = (match.sites || [])
     .filter((site) => !(hidden && site.owner === enemySide))
-    .map((site) => ({ ...site }));
+    .map((site) => siteOnTheWire(site));
 
   const capitals = {};
   for (const name of SIDES) {
