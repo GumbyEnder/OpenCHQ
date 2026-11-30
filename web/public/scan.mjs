@@ -85,6 +85,17 @@ export function scanKeepsAcrossRound(scan, round, now, boardW) {
   return !scanState(scan.startedAt, now, width).done;
 }
 
+// PB-400: a pass lives in a room, so the page keeps one only while that room still exists. A quit is
+// answered with `room: null` (lobby endRoom), and there is then no board to finish the sweep on: the
+// round compare dereferenced `null.round`, and the snapshot merge one line below would have thrown on
+// `null.pieces` had the first been patched alone. One predicate answers both, so a caller cannot fix
+// the first throw and walk into the second.
+export function scanKeepsItself(scan, room, now) {
+  if (!scan) return false;
+  if (!room) return false;
+  return scanKeepsAcrossRound(scan, room.round, now, scan.boardW);
+}
+
 // The server's intel reveal is per round and the measured pass is 15.85 s, so the room can stop
 // carrying the scanned enemy before the bar has crossed the map. The pass keeps its own snapshot of
 // what the reveal put on the board: merged at the ack and on every room message while it runs, and

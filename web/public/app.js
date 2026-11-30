@@ -59,7 +59,7 @@ import { actKey } from "./acts.mjs";
 // print the same mission name and the same away-rounds figure.
 import { missionButtonLabel } from "./airlabels.mjs";
 import { chromeGeometry, roundFraction, timeLeftText } from "./chrome.mjs";
-import { drawnEnemyIds, scanAddPieces, scanKeepsAcrossRound, scanRoundTrace, scanSpec, scanState } from "./scan.mjs";
+import { drawnEnemyIds, scanAddPieces, scanKeepsItself, scanRoundTrace, scanSpec, scanState } from "./scan.mjs";
 import { fitScale, textBitmap, validateAtlas } from "./font.mjs";
 // The shell: the strip a match collapses the navigation into, and the box the map may fill.
 import { BOARD_H, BOARD_W, debugRows, fitCells, stripInfo, stripInfoParts, STRIP_TIER_MAX } from "./shell.mjs";
@@ -4860,8 +4860,14 @@ function connect() {
       // A new round normally drops the previous scan -- the server's reveal is a per-round mark.
       // But the original is continuous real time: a pass that has STARTED must finish even if a
       // remake round ticks under it, so only a finished pass is cleared here (T-022, room 7630).
-      if (scan && !scanKeepsAcrossRound(scan, room.round, Date.now(), scan.boardW)) {
-        stopIntelScan();
+      // PB-400: a quit answers with `room: null` (lobby endRoom sends one), and a pass has no board
+      // to finish on there. `scanKeepsItself` is the whole question -- it refuses to keep a pass
+      // without a room, so this branch covers both the round compare below and the merge after it.
+      // Patching the compare alone just moved the throw to `scanAddPieces(scan, room.pieces, ...)`,
+      // and any throw here is inside applyMessage: the `say(message.reason)` below never ran, so the
+      // quit that ended the match also swallowed the sentence that said so.
+      if (!scanKeepsItself(scan, room, Date.now())) {
+        if (scan) stopIntelScan();
         scan = null;
       }
       // The reveal usually lands in the room message AFTER the ack, so the pass learns its ids and
