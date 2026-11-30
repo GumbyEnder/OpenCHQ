@@ -11,7 +11,13 @@ measured on this node:
                                  though a spread puts oilCutRound off-contract and would red (c) on
                                  its own; (d) stays GREEN, a spread loses no value.
   M-2 a-field-falls-off-wire  siteKind is dropped from the field list
-                              -> (d) red on "reads siteKind="; (b) stays GREEN, nothing leaked.
+                              -> (d) red on the node's whole sentence,
+                                 `(d) blue's site 0 reads siteKind=undefined, the match holds "base"`;
+                                 (b) stays GREEN, nothing leaked.
+
+M-2's declared arm IS that failure sentence end to end (the sentence the node raises for the first
+mismatching field, so the substring test below is equality for this row); a fragment like "reads
+siteKind=" would credit the arm off any line that happened to carry it.
 
 That pair is what tells "a marker escaped" (M-1: (b) red, (d) green) from "the page lost a field"
 (M-2: (b) green, (d) red). It is NOT (c)-green under M-1: (c) never runs in that run, and the
@@ -67,7 +73,7 @@ MUTANTS = [
         "M-2-a-field-falls-off-the-wire", "web/server/view.mjs",
         '  "id", "name", "x", "y", "country_id", "country", "kind", "type", "siteKind", "region", "port",',
         '  "id", "name", "x", "y", "country_id", "country", "kind", "type", "region", "port",  // MUTANT M-2: siteKind off the wire',
-        "reads siteKind=",
+        '(d) blue\'s site 0 reads siteKind=undefined, the match holds "base"',
     ),
 ]
 
@@ -136,7 +142,7 @@ def main():
             elif len(fails) != 1:
                 reasons.append("%d failure line(s)" % len(fails))
             elif arm not in fails[0]:
-                reasons.append("no failure line carrying " + repr(arm) + ": " + fails[0][:120])
+                reasons.append("no failure line carrying " + arm + ": " + fails[0][:120])
             if not restored:
                 reasons.append("the file was not restored")
             if drift:
