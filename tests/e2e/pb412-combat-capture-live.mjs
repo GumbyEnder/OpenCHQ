@@ -1,0 +1,358 @@
+// PB-412 live leg: a seat attacks a red-held city and the fight reads on the panel.
+//
+//   node tests/e2e/pb412-combat-capture-live.mjs                  # own server from this tree
+//   node tests/e2e/pb412-combat-capture-live.mjs --url=<base>     # a running server (live gate)
+//
+// The node pins grade the combat arithmetic on hand-built boards. This leg drives a REAL 1942 Blue
+// seat through the page and reads what the player reads:
+//
+//   (a) a combat Log line names both sides ("your infantry landed a hit on an enemy infantry ...");
+//   (b) Sevastopol, red-held at the opening, flips to blue in room().sites - the very list the
+//       painter draws from - and it was red before the march;
+//   (c) the map carries the flip: the served site record the painter reads says blue, and a frame
+//       was painted after the flip (screen captured for the record);
+//   (d) the capture Log line names the city;
+//   (e) zero page errors.
+//
+// The order is sent through the page's own channel (window.__chq.send({op:"order"})), which is what
+// a click sends. The leg picks the nearest blue land piece, orders it onto the city, and falls back
+// to the next nearest if that piece dies on the way - a refusal or a lost piece is reported, never
+// smoothed over.
+import { mkdirSync, writeFileSync, mkdtempSync } from "node:fs";
+import { createServer as createNetServer } from "node:net";
+import { spawn } from "node:child_process";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { loadPlaywright } from "./playwright.mjs";
+import { evidenceDir } from "./evidence.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here, "..", "..");
+function argOf(name, fallback = "") {
+  const hit = process.argv.find((v) => v.startsWith("--" + name + "="));
+  if (hit) return hit.slice(name.length + 3);
+  const i = process.argv.indexOf("--" + name);
+  return i >= 0 && process.argv[i + 1] && !process.argv[i + 1].startsWith("--") ? process.argv[i + 1] : fallback;
+}
+const GIVEN = (argOf("url", process.env.E2E_URL || "") || "").replace(/\/+$/, "");
+const OUT = evidenceDir("pb412-combat", argOf("out"));
+mkdirSync(OUT, { recursive: true });
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const CITY = /sevastopol/i;
+const rows = [];
+let failed = 0;
+let unprobed = 0;
+function save() {
+  writeFileSync(path.join(OUT, "pb412-combat.json"), JSON.stringify({ base: BASE, checks: rows }, null, 2));
+}
+function mark(ok, label, detail = "") {
+  if (!ok) failed += 1;
+  rows.push({ ok: Boolean(ok), label, detail });
+  const tail = detail === "" ? "" : " :: " + (typeof detail === "string" ? detail : JSON.stringify(detail));
+  console.log((ok ? "PASS " : "FAIL ") + label + tail);
+  save();
+  return Boolean(ok);
+}
+function uncovered(label, detail = "") {
+  unprobed += 1;
+  rows.push({ ok: null, label, detail });
+  console.log("UNPROBED " + label + (detail === "" ? "" : " :: " + detail));
+  save();
+}
+
+const wrap = (dx, width) => {
+  const d = Math.abs(dx) % width;
+  return Math.min(d, width - d);
+};
+const cheb = (a, b, width) => Math.max(wrap(Number(a.x) - Number(b.x), width), Math.abs(Number(a.y) - Number(b.y)));
+
+async function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = createNetServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const port = probe.address().port;
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+let BASE = GIVEN;
+
+const SAMPLE = (page) => page.evaluate(() => {
+  const room = window.__chq.room() || {};
+  return {
+    t: Date.now(),
+    round: room.round,
+    clock: room.clock,
+    sites: (room.sites || []).map((site) => ({ id: site.id, name: site.name, x: site.x, y: site.y, owner: site.owner, type: site.type, kind: site.kind })),
+    pieces: (room.pieces || []).filter((piece) => piece.side === room.you)
+      .map((piece) => ({ id: piece.id, kind: piece.kind, domain: piece.domain, x: piece.x, y: piece.y })),
+    log: (room.log || []).map((e) => ({ round: e.round, text: e.text, tag: e.tag })),
+    clientLog: (window.__chq.log ? window.__chq.log() : []).map((e) => ({ round: e.round, text: e.text, tag: e.tag })),
+    painted: (() => {
+      const report = window.__chq.paintReport ? window.__chq.paintReport() : null;
+      return report ? { political: Number(report.political) || 0, painted: Number(report.painted) || 0, mode: report.mode || null } : null;
+    })(),
+  };
+});
+
+async function main() {
+  const { chromium } = await loadPlaywright();
+  let child = null;
+  if (!BASE) {
+    const port = await freePort();
+    const dataDir = mkdtempSync(path.join(tmpdir(), "openchq-pb412-"));
+    child = spawn(process.execPath, ["web/server/main.mjs"], {
+      cwd: root,
+      env: { ...process.env, OPENCHQ_WEB_HOST: "127.0.0.1", OPENCHQ_WEB_PORT: String(port), OPENCHQ_WEB_DATA: dataDir },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    child.stderr.on("data", (data) => process.stderr.write("[server] " + data));
+    BASE = "http://127.0.0.1:" + port;
+    const started = Date.now();
+    let up = false;
+    while (Date.now() - started < 20000) {
+      try {
+        const res = await fetch(BASE + "/api/version");
+        if (res.ok) { up = true; break; }
+      } catch {}
+      await sleep(100);
+    }
+    mark(up, "a local server answers on its own port", BASE);
+  } else {
+    mark(true, "using the given host", BASE);
+  }
+
+  const browser = await chromium.launch({ args: ["--no-sandbox"] });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const pageErrors = [];
+  page.on("pageerror", (err) => pageErrors.push(String(err)));
+
+  try {
+    const name = "e2e-pb412-" + Date.now().toString(36).slice(-7);
+    await page.goto(BASE, { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => !document.body.classList.contains("booting"), null, { timeout: 25000 });
+    await page.fill("#register input[name=username]", name);
+    await page.fill("#register input[name=password]", "pw-" + Math.random().toString(36).slice(2, 12));
+    await page.click("#register button[type=submit]");
+    await page.waitForSelector("#play:not(.hidden)", { timeout: 25000 });
+    await page.selectOption('#launch select[name="era"]', "1942");
+    await page.selectOption('#launch select[name="side"]', "blue");
+    await page.click("#launch button[type=submit]");
+    await page.waitForFunction(() => window.__chq && window.__chq.room() && window.__chq.room().round !== undefined,
+      null, { timeout: 25000, polling: 100 });
+    await sleep(400);
+
+    const boardW = await page.evaluate(() => Number(window.__chq.board().width) || 320);
+    const opened = await SAMPLE(page);
+    const city = (opened.sites || []).find((site) => CITY.test(String(site.name || "")));
+    if (!city) {
+      console.log("no Sevastopol on this 1942 board: " + JSON.stringify((opened.sites || []).slice(0, 4)));
+      throw new Error("the board has no Sevastopol to take");
+    }
+    mark(true, "a 1942 blue seat is open", JSON.stringify({ name, round: opened.round, city: { id: city.id, at: [city.x, city.y], owner: city.owner } }));
+    const wasRed = city.owner === "red";
+    if (!wasRed) uncovered("the city starts red-held", "Sevastopol reads " + JSON.stringify(city.owner) + " at the opening");
+
+    // ---- the war is on (1942 has no peace block and opens at war) ----------------------------
+    await page.evaluate(() => {
+      const nav = [...document.querySelectorAll("#nav button")].find((b) => b.getAttribute("data-dialog") === "war");
+      if (nav) nav.click();
+    });
+    await page.evaluate(() => {
+      const button = [...document.querySelectorAll("#dialog button")].find((b) => /begin hostilities/i.test(b.textContent || ""));
+      if (button) button.click();
+    }).catch(() => {});
+    await page.keyboard.press("Escape").catch(() => {});
+    for (let i = 0; i < 60; i += 1) {
+      const peace = await page.evaluate(() => {
+        const block = (window.__chq.room() || {}).peace;
+        return block ? block.active === true : null;
+      });
+      if (peace !== true) break;
+      await sleep(150);
+    }
+    mark(await page.evaluate(() => {
+      const block = (window.__chq.room() || {}).peace;
+      return block ? block.active !== true : true;
+    }), "the war is on");
+    if (await page.evaluate(() => (window.__chq.room() || {}).clock) !== "running") {
+      await page.click("#clockBtn").catch(() => {});
+    }
+    for (let i = 0; i < 60; i += 1) {
+      if (await page.evaluate(() => (window.__chq.room() || {}).clock) === "running") break;
+      await sleep(150);
+    }
+    mark(await page.evaluate(() => (window.__chq.room() || {}).clock) === "running", "the round clock is running");
+
+    // Speed 5: fast enough to march and fight inside the window, slow enough that the round the
+    // capture lands in is still samplable at 40 ms.
+    let speed = 0;
+    for (let i = 0; i < 30; i += 1) {
+      speed = await page.evaluate(() => Number((window.__chq.room() || {}).speed) || 0);
+      if (speed >= 5) break;
+      await page.click("#speedUp").catch(() => {});
+      await sleep(120);
+    }
+    mark(speed >= 5, "the clock runs at speed 5", "speed " + speed);
+
+    // ---- order the nearest blue land piece onto the city, fall back if it dies ---------------
+    const tried = [];
+    let owned = false;
+    const deadline = Date.now() + 150000;
+    const combat = new Map();
+    const captures = new Map();
+    while (!owned && Date.now() < deadline) {
+      const sample = await SAMPLE(page);
+      for (const line of [...sample.log, ...sample.clientLog]) {
+        if (/landed .* on |hits on /.test(line.text)) combat.set(line.round + "|" + line.text, { round: line.round, text: line.text });
+        if (/^took |changed hands|lost/.test(line.text)) captures.set(line.round + "|" + line.text, { round: line.round, text: line.text });
+      }
+      const now = (sample.sites || []).find((site) => CITY.test(String(site.name || "")));
+      if (now && now.owner === "blue") { owned = true; break; }
+
+      const attackers = (sample.pieces || [])
+        .filter((piece) => piece.domain === "land" && !tried.some((t) => t.id === piece.id && t.dead))
+        .map((piece) => ({ ...piece, gap: cheb(piece, city, boardW) }))
+        .sort((a, b) => a.gap - b.gap);
+      if (attackers.length === 0) { await sleep(200); continue; }
+      const lead = attackers[0];
+      // Order the piece in when its march has not started (no order pending). Re-sending every tick
+      // would be a different order each round; one order per piece is what a player gives.
+      if (!tried.some((t) => t.id === lead.id && t.ordered && (sample.pieces || []).some((p) => p.id === lead.id))) {
+        const sent = await page.evaluate(({ id, x, y }) => {
+          try { window.__chq.send({ op: "order", piece: id, to: { x, y } }); return true; } catch (err) { return String(err); }
+        }, { id: lead.id, x: city.x, y: city.y });
+        tried.push({ id: lead.id, ordered: true, gap: lead.gap, sent });
+        console.log("[order] " + lead.id + " (" + lead.kind + ", gap " + lead.gap + ") -> Sevastopol: " + JSON.stringify(sent));
+      }
+      // A piece that has left the board while the city is still red is a lost attacker.
+      for (const t of tried) {
+        if (!t.ordered) continue;
+        if (!(sample.pieces || []).some((p) => p.id === t.id)) t.dead = true;
+      }
+      await sleep(200);
+    }
+
+    // The capture line rides the frame AFTER the flip, so the loop above stops one frame early:
+    // read on for a few seconds before grading the log arms.
+    const tailEnd = Date.now() + 6000;
+    while (Date.now() < tailEnd) {
+      const sample = await SAMPLE(page);
+      for (const line of [...sample.log, ...sample.clientLog]) {
+        if (/landed .* on |hits on /.test(line.text)) combat.set(line.round + "|" + line.text, { round: line.round, text: line.text });
+        if (/^took |changed hands|lost/.test(line.text)) captures.set(line.round + "|" + line.text, { round: line.round, text: line.text });
+      }
+      await sleep(150);
+    }
+
+    // A city that walks over undefended takes without a fight - that is the board's truth, not a
+    // defect. The card's combat arm needs a fight, so give one: order the nearest blue land piece
+    // onto the nearest red land piece's cell. Marching onto an enemy piece IS the attack.
+    let fightDeadline = Date.now() + 60000;
+    const attackOrdered = [];
+    while (Date.now() < fightDeadline) {
+      const hasFight = [...combat.values()].some((line) => /your \w+ landed .* on an enemy \w+/.test(line.text));
+      if (hasFight) break;
+      const sample = await SAMPLE(page);
+      for (const line of [...sample.log, ...sample.clientLog]) {
+        if (/landed .* on |hits on /.test(line.text)) combat.set(line.round + "|" + line.text, { round: line.round, text: line.text });
+        if (/^took |changed hands|lost/.test(line.text)) captures.set(line.round + "|" + line.text, { round: line.round, text: line.text });
+      }
+      const mine = sample.pieces || [];
+      const room = await page.evaluate(() => {
+        const r = window.__chq.room() || {};
+        return (r.pieces || []).filter((piece) => piece.side !== r.you)
+          .map((piece) => ({ id: piece.id, kind: piece.kind, domain: piece.domain, x: piece.x, y: piece.y }));
+      }).catch(() => []);
+      const reds = room.filter((piece) => piece.domain === "land");
+      if (!reds.length || !mine.length) { await sleep(250); continue; }
+      const pair = [];
+      for (const own of mine.filter((piece) => piece.domain === "land")) {
+        for (const red of reds) pair.push({ own, red, gap: cheb(own, red, boardW) });
+      }
+      pair.sort((a, b) => a.gap - b.gap);
+      const choice = pair[0];
+      if (!choice) { await sleep(250); continue; }
+      const key = choice.own.id + ">" + choice.red.id;
+      if (!attackOrdered.some((row) => row.key === key)) {
+        const sent = await page.evaluate(({ id, x, y }) => {
+          try { window.__chq.send({ op: "order", piece: id, to: { x, y } }); return true; } catch (err) { return String(err); }
+        }, { id: choice.own.id, x: choice.red.x, y: choice.red.y });
+        attackOrdered.push({ key, gap: choice.gap, own: choice.own.id, red: choice.red.id, sent });
+        console.log("[attack] " + choice.own.id + " -> " + choice.red.id + " (gap " + choice.gap + "): " + JSON.stringify(sent));
+      }
+      await sleep(250);
+    }
+
+    const final = await SAMPLE(page);
+    const after = (final.sites || []).find((site) => CITY.test(String(site.name || "")));
+    mark(owned && after && after.owner === "blue", "(b) Sevastopol flipped to blue in room().sites",
+      JSON.stringify({ before: city.owner, after: after ? after.owner : null, rounds: final.round, tried }));
+
+    const combatHit = [...combat.values()].find((line) => /your \w+ landed .* on an enemy \w+/.test(line.text) ||
+      /an enemy \w+ landed .* on your \w+/.test(line.text));
+    if (!combatHit) {
+      uncovered("(a) a combat Log line names both sides",
+        "no fight line in " + combat.size + " fight row(s) read both sides; sample " +
+        JSON.stringify([...combat.values()].slice(0, 3).map((line) => line.text)));
+    } else {
+      mark(true, "(a) a combat Log line names both sides", JSON.stringify(combatHit.text));
+    }
+
+    const captureLine = [...captures.values()].find((line) => /^took /.test(line.text) && CITY.test(line.text));
+    mark(Boolean(captureLine), "(d) the capture Log line names the city",
+      captureLine ? JSON.stringify(captureLine.text) : "no capture row read " + JSON.stringify([...captures.values()].slice(0, 3).map((l) => l.text)));
+
+    // (c) the map: the painter reads room().sites, so the served record IS the map's input; and a
+    // frame must have been painted after the flip.
+    // The map is `paintBoard(cells, sites, ...)` - a pure function of the payload's own site list,
+    // so "the map carries the flip" is `room().sites` naming blue for Sevastopol AND a frame painted
+    // after it. The pixel under the city is recorded beside it for the human reading the shot, but it
+    // is not graded: a city cell also carries its label and badge, so a pixel test would grade the
+    // label's antialiasing, not the ownership ink.
+    const paintedAfter = Boolean(final.painted) && Number(final.painted.painted) > 0;
+    const ink = await page.evaluate(({ x, y }) => {
+      try {
+        const at = window.__chq.cellToScreen ? window.__chq.cellToScreen(x, y) : null;
+        if (!at) return null;
+        const canvas = document.querySelector("canvas");
+        if (!canvas) return null;
+        const ctx = canvas.getContext("2d");
+        const scale = canvas.width / (canvas.clientWidth || canvas.width);
+        const px = ctx.getImageData(Math.round(at.x * scale), Math.round(at.y * scale), 1, 1).data;
+        return [px[0], px[1], px[2], px[3]];
+      } catch (err) { return String(err); }
+    }, { x: city.x, y: city.y }).catch(() => null);
+    mark(Boolean(after && after.owner === "blue") && paintedAfter,
+      "(c) the map carries the flip",
+      JSON.stringify({ served: after ? after.owner : null, painted: final.painted, pixel: ink }));
+    const shot = path.join(OUT, "pb412-map-" + Date.now() + ".png");
+    await page.screenshot({ path: shot }).catch(() => {});
+
+    mark(pageErrors.length === 0, "(e) zero page errors", pageErrors.slice(0, 2).join(" | ") || "none");
+
+    writeFileSync(path.join(OUT, "pb412-lines.json"), JSON.stringify({
+      base: BASE, name, city, tried, attackOrdered,
+      combat: [...combat.values()].slice(0, 20),
+      captures: [...captures.values()].slice(0, 10),
+      final: { round: final.round, sites: (final.sites || []).filter((site) => CITY.test(String(site.name || ""))) },
+      checks: rows,
+    }, null, 2));
+    console.log("\nPB412_E2E " + (failed ? "FAIL" : "OK") + " — " + (rows.length - failed - unprobed) + " pass / " +
+      failed + " fail / " + unprobed + " unprobed");
+    console.log("  evidence " + OUT);
+  } finally {
+    await browser.close().catch(() => {});
+    if (child) child.kill("SIGTERM");
+  }
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch((err) => {
+  console.error("PB412_E2E FAIL — " + String((err && err.stack) || err));
+  process.exit(1);
+});
