@@ -57,6 +57,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const rows = [];
 let failed = 0;
+let unprobed = 0;
 function mark(ok, label, detail = "") {
   if (!ok) failed += 1;
   rows.push({ ok: Boolean(ok), label, detail });
@@ -64,6 +65,17 @@ function mark(ok, label, detail = "") {
   console.log((ok ? "PASS " : "FAIL ") + label + tail);
   writeFileSync(path.join(OUT, "handcheck.json"), JSON.stringify({ base: BASE, era: ERA, checks: rows }, null, 2));
   return Boolean(ok);
+}
+
+// PB-401: an arm whose fixture the shipped product no longer puts on the board is recorded, never
+// turned green. `unprobed` is its own row and its own count: it does not red the run (the arm was
+// not measured wrong), and it never reads as a pass (the rule it names is NOT covered).
+function uncovered(label, detail = "") {
+  unprobed += 1;
+  rows.push({ ok: null, label, detail });
+  const tail = detail === "" ? "" : " :: " + (typeof detail === "string" ? detail : JSON.stringify(detail));
+  console.log("UNPROBED " + label + tail);
+  writeFileSync(path.join(OUT, "handcheck.json"), JSON.stringify({ base: BASE, era: ERA, checks: rows }, null, 2));
 }
 
 const roomOf = (page) => page.evaluate(() => window.__chq.room());
@@ -183,202 +195,15 @@ try {
     await sleep(400);
   }
 
-  // ---- buy two aircraft, on ring cells so the plane has a clean click target -------------
-  const bought = [];
-  for (let n = 0; n < 2; n += 1) {
-    const before = await roomOf(blue);
-    await openDialog(blue, "buy");
-    await blue.click('button.buyrow[data-kind="aircraft"]');
-    await waitFor(async () => (await stateOf(blue)).placement === true, "the aircraft placement mask");
-    const cells = await blue.evaluate(() => window.__chq.legalCells(600));
-    const live = await roomOf(blue);
-    const mine = (live.pieces || []).filter((p) => p.side === "blue");
-    const siteCells = new Set((live.sites || []).map((s) => s.x + "," + s.y));
-    const capital = (before.capitals && before.capitals[before.you]) || { x: 0, y: 0 };
-    const near = (c) => Math.abs(c.x - capital.x) + Math.abs(c.y - capital.y);
-    // A ready ring cell of a friendly city: legal, not a site cell, and at least two cells from
-    // every other own piece so the click resolves to the aircraft's own icon and not a neighbour's
-    // badge box (the badge has a minimum pixel size when the camera is fitted to the world).
-    const clear = (c) => mine.every((p) => Math.max(Math.abs(p.x - c.x), Math.abs(p.y - c.y)) >= 2);
-    const ring = cells.filter((c) => c.ready !== false && !siteCells.has(c.x + "," + c.y) && clear(c));
-    const target = ring.sort((a, b) => near(a) - near(b))[0]
-      || cells.filter((c) => c.ready !== false).sort((a, b) => near(a) - near(b))[0];
-    mark(Boolean(target), "the server offered a ready cell for aircraft " + (n + 1), JSON.stringify(target));
-    await clickCell(blue, target);
-    const got = await waitFor(async () => {
-      const room = await roomOf(blue);
-      return (room.pieces || []).filter((p) => p.side === "blue" && p.kind === "aircraft").length > n;
-    }, "the bought aircraft", 20000);
-    const room = await roomOf(blue);
-    const planes = (room.pieces || []).filter((p) => p.side === "blue" && p.kind === "aircraft");
-    mark(got && planes.length === n + 1, "aircraft " + (n + 1) + " is on the board",
-      JSON.stringify(planes.map((p) => p.id + "@" + p.x + "," + p.y)));
-    mark(Number(room.seat.cash) === Number(before.seat.cash) - 20000,
-      "the aircraft was charged at the roster price (20b)", before.seat.cash + " -> " + room.seat.cash);
-    bought.push(planes[planes.length - 1]);
-    await blue.evaluate(() => {
-      const close = document.querySelector("#dialog .close, #dialogClose");
-      if (close) close.click();
-    });
-    await sleep(200);
-  }
-
-  const planes = async () => (await roomOf(blue)).pieces.filter((p) => p.side === "blue" && p.kind === "aircraft");
-  const briefing = async () => (await roomOf(blue)).seat.air || [];
-
-  // Order one bombing run through the page, the way a player does: select the plane on the map,
-  // open Kit, press the Bomb row (which arms the target), then click the target cell.
-  async function bomb(planeId, target, label) {
-    const b0 = (await briefing()).find((p) => p.id === planeId);
-    mark(Boolean(b0 && (b0.missions || []).some((m) => m.mode === "bomb")),
-      label + ": the seat's own briefing offers a bombing run",
-      JSON.stringify((b0 && b0.missions) || []));
-
-    await blue.evaluate(() => {
-      const close = document.querySelector("#dialog .close, #dialogClose");
-      if (close) close.click();
-    });
-    await sleep(150);
-    const piece = (await roomOf(blue)).pieces.find((p) => p.id === planeId);
-    await clickCell(blue, { x: piece.x, y: piece.y });
-    const selected = await stateOf(blue);
-    mark(selected.selected === planeId, label + ": clicking the aircraft selects it", String(selected.selected));
-
-    await openDialog(blue, "kit");
-    const armed = await blue.evaluate(() => {
-      const buttons = [...document.querySelectorAll("#dialogBody .shop.tools button")];
-      const button = buttons.find((b) => /^bomb\b/i.test(b.textContent.trim()));
-      if (!button) return { ok: false, seen: buttons.map((b) => b.textContent.trim()) };
-      if (button.disabled) return { ok: false, disabled: true, title: button.title };
-      button.click();
-      return { ok: true, label: button.textContent.trim(), title: button.title };
-    });
-    mark(armed.ok, label + ": the Kit panel arms a bombing run", JSON.stringify(armed));
-    if (!armed.ok) return { ok: false, stage: "arm" };
-    await sleep(150);
-    const said = await toast(blue);
-    mark(/bomb/i.test(said), label + ": the page asks for an empty enemy city, base or oil field", said);
-
-    const redBefore = await roomOf(red);
-    const roundOfBomb = (await roomOf(blue)).round;
-    await clickCell(blue, target);
-
-    const landed = await waitFor(async () => {
-      const room = await roomOf(blue);
-      const plane = (room.pieces || []).find((p) => p.id === planeId);
-      return Boolean(plane && Number(plane.inactive) > 0);
-    }, label + ": the accepted mission", 15000);
-    const planeNow = (await roomOf(blue)).pieces.find((p) => p.id === planeId);
-    const saidAfter = await toast(blue);
-    return { ok: landed, round: roundOfBomb, redBefore, saidAfter, away: planeNow && Number(planeNow.inactive) };
-  }
-
-  // Tools are refused while the clock is held ("Start the clock first."): the pass and the round
-  // tick are the same clock in the original. Mission orders do not need it, which is why the bombs
-  // above were ordered with the board held.
-  async function runRound(pages, label) {
-    const round0 = (await roomOf(blue)).round;
-    const clock = (await roomOf(blue)).clock;
-    if (clock !== "running") await blue.click("#clockBtn").catch(() => {});
-    const moved = await waitFor(async () => (await roomOf(blue)).round > round0, label, 30000);
-    if ((await roomOf(blue)).clock === "running") await blue.click("#clockBtn").catch(() => {});
-    await sleep(600);
-    void pages;
-    return moved;
-  }
-
-  // ---- check 1: an empty red city -------------------------------------------------------
+  // ---- the 1986 cold war (T-035, edab4ae) ------------------------------------------------
+  // A 1986 match opens at peace, and while the peace holds NO round runs (T-035: the cold war pays
+  // a flat money tick and never advances the round counter). The enemy is also invisible except to
+  // an Intel Scan, which is why the intel arm below is graded HERE, at peace, before the war.
   {
-    const room = await roomOf(blue);
-    const redSites = (room.sites || []).filter((s) => s.owner === "red" && (s.kind === "city" || s.kind === "base"));
-    // The enemy fleet is not in this seat's view; a defended target is refused by the server and
-    // says so, so the check walks the list until one is accepted.
-    const plane = (await planes())[0];
-    let hit = null;
-    for (const site of redSites.slice(0, 8)) {
-      const res = await bomb(plane.id, { x: site.x, y: site.y }, "city");
-      if (res.ok) { hit = { site, res }; break; }
-      console.log("  refused at " + site.name + ": " + res.saidAfter);
-    }
-    mark(Boolean(hit), "a red city accepted the bombing run", hit ? (hit.site.name || "#" + hit.site.id) : "none accepted");
-    if (hit) {
-      const cashAfter = (await roomOf(red)).seat.cash;
-      mark(Number(hit.res.redBefore.seat.cash) - Number(cashAfter) === 125,
-        "red's own purse fell by exactly 125 M",
-        hit.res.redBefore.seat.cash + " -> " + cashAfter);
-      const redRoom = await roomOf(red);
-      const site = (redRoom.sites || []).find((s) => s.id === hit.site.id);
-      mark(Boolean(site) && Number(site.readyRound) === Number(hit.res.round) + 5,
-        "red's own site record is unready for exactly 5 rounds",
-        JSON.stringify({ readyRound: site && site.readyRound, round: hit.res.round }));
-      // The round log is written when the round closes, not when the order lands.
-      const ticked = await runRound([blue, red], "the round that writes the bombing into the logs");
-      mark(ticked, "the clock closed the round the bombing landed in", "");
-      const redLog = ((await roomOf(red)).log || []).map((line) => line.text || line);
-      const ownerLine = redLog.find((text) => /bombed/i.test(text));
-      mark(Boolean(ownerLine) && /lost 0\.125b/.test(ownerLine) && /unready 5 rounds/.test(ownerLine),
-        "red's own round log reads the loss and the readiness", ownerLine || JSON.stringify(redLog.slice(-3)));
-      const blueLog = ((await roomOf(blue)).log || []).map((line) => line.text || line);
-      const raiderLine = blueLog.find((text) => /bombing run hit/i.test(text));
-      mark(Boolean(raiderLine) && /0\.125b taken/.test(raiderLine) && /unready 5 rounds/.test(raiderLine),
-        "blue's own round log reads what it took", raiderLine || JSON.stringify(blueLog.slice(-3)));
-      const firstPlane = (await planes())[0];
-      void firstPlane;
-      mark(Number(hit.res.away) === 8, "the aircraft is away for the strike's 8 rounds at the moment it flies", String(hit.res.away));
-      evidence.city = { site: hit.site, round: hit.res.round, redCash: cashAfter, readyRound: site && site.readyRound };
-    }
-  }
-
-  // ---- check 2: an oil field takes oil, not cash -----------------------------------------
-  {
-    const room = await roomOf(blue);
-    const fields = (room.sites || []).filter((s) => s.owner === "red" && s.kind === "facility" && Number(s.type) === 5);
-    mark(fields.length > 0, "red owns a type-5 oil field on this board", String(fields.length));
-    const plane = (await planes())[1];
-    let hit = null;
-    for (const site of fields.slice(0, 6)) {
-      const res = await bomb(plane.id, { x: site.x, y: site.y }, "field");
-      if (res.ok) { hit = { site, res }; break; }
-      console.log("  refused at field #" + site.id + ": " + res.saidAfter);
-    }
-    mark(Boolean(hit), "a red oil field accepted the bombing run", hit ? "#" + hit.site.id + "@" + hit.site.x + "," + hit.site.y : "none accepted");
-    if (hit) {
-      const cashAfter = (await roomOf(red)).seat.cash;
-      mark(Number(cashAfter) === Number(hit.res.redBefore.seat.cash),
-        "the oil field took no cash (the facility branch is oil, not money)",
-        hit.res.redBefore.seat.cash + " -> " + cashAfter);
-      // The queued loss lands on red's next settlement: one round of the clock, and red's own oil
-      // readout must fall by exactly 1000 raw units relative to what its own flow says it should be.
-      // The round log is written when that round closes, so both log lines are read here too.
-      const oilBefore = (await roomOf(red)).seat.oil;
-      const roundBefore = (await roomOf(red)).round;
-      await blue.click("#clockBtn").catch(() => {});
-      await waitFor(async () => (await roomOf(red)).round > roundBefore, "the round after the bombing", 30000);
-      await blue.click("#clockBtn").catch(() => {});
-      await sleep(400);
-      const redRoom = await roomOf(red);
-      const oilAfter = redRoom.seat.oil;
-      if (oilBefore && oilAfter) {
-        const flowIn = Number(oilAfter.in);
-        const flowOut = Number(oilAfter.out);
-        const cap = Number(oilAfter.cap);
-        const expected = Math.min(cap, Number(oilBefore.held) + flowIn - flowOut);
-        const expectedWithBomb = Math.max(0, expected - 1000);
-        const clamped = expected - 1000 < 0;
-        mark(clamped || Number(oilAfter.held) === expectedWithBomb,
-          "red's own reserve fell by exactly 1000 on the settlement",
-          JSON.stringify({ heldBefore: oilBefore.held, heldAfter: oilAfter.held, in: flowIn, out: flowOut, cap, expected, expectedWithBomb }));
-        evidence.field = { site: hit.site, oilBefore: oilBefore.held, oilAfter: oilAfter.held, flowIn, flowOut, cap };
-        const redLog = ((await roomOf(red)).log || []).map((line) => line.text || line);
-        const ownerLine = redLog.find((text) => /bombed/i.test(text) && /oil cut next round/i.test(text));
-        mark(Boolean(ownerLine), "red's own round log says the oil was cut", ownerLine || JSON.stringify(redLog.slice(-3)));
-        const blueLog = ((await roomOf(blue)).log || []).map((line) => line.text || line);
-        const raiderLine = blueLog.find((text) => /bombing run hit/i.test(text) && /oil loss queued/i.test(text));
-        mark(Boolean(raiderLine), "blue's own round log says the oil loss was queued", raiderLine || JSON.stringify(blueLog.slice(-3)));
-      } else {
-        mark(false, "red's own oil readout was available to compare", JSON.stringify({ oilBefore, oilAfter }));
-      }
-    }
+    const cold = await roomOf(blue);
+    const peace = cold.peace || {};
+    mark(peace.active === true && Number(cold.round) === 0,
+      "the 1986 room opens in the cold war at round 0", JSON.stringify(peace));
   }
 
   // ---- check 3: an Intel pass reveals nothing outside the bar ------------------------------
@@ -399,10 +224,42 @@ try {
       }, 25);
     });
 
-    // The pass needs the clock running: the tool is refused on a held board.
-    const clocked = await runRound([blue, red], "a round of the clock before the pass");
-    mark(clocked, "the clock ran, so the Kit rows are live", "");
-    if ((await roomOf(blue)).clock !== "running") await blue.click("#clockBtn").catch(() => {});
+    // The 1986 cold war arm, in two parts. The tool gate is the CLOCK, not a round count
+    // (lobby.mjs refuses a tool while room.clock !== "running"). At peace the clock can run and no
+    // round follows (T-035), which is exactly the state this arm grades; the round-running rule is
+    // graded at war by the bombing arm's own clock closure. The old arm awaited a round here, which
+    // no 1986 room can produce before the war starts, so it could never pass again.
+    {
+      const held = await roomOf(red);
+      if (held.clock === "running") {
+        await red.click("#clockBtn").catch(() => {});
+        await sleep(400);
+      }
+      await openDialog(red, "kit");
+      const refused = await red.evaluate(() => {
+        const buttons = [...document.querySelectorAll("#dialogBody .shop.tools button")];
+        const button = buttons.find((b) => /^intel$/i.test(b.textContent.trim()));
+        if (!button) return { ok: false, seen: buttons.map((b) => b.textContent.trim()) };
+        const cashBefore = (window.__chq.room() || {}).seat.cash;
+        button.click();
+        return { ok: true, cashBefore };
+      });
+      await sleep(700);
+      const said = await toast(red);
+      mark(refused.ok && /start the clock/i.test(said), "the Intel row is refused while the clock is held", said);
+      mark(Number((await roomOf(red)).seat.cash) === Number(refused.cashBefore),
+        "the refused pass was not charged", refused.cashBefore + " -> " + (await roomOf(red)).seat.cash);
+      await red.evaluate(() => {
+        const close = document.querySelector("#dialog .close, #dialogClose");
+        if (close) close.click();
+      });
+      await sleep(200);
+    }
+    await blue.click("#clockBtn").catch(() => {});
+    await sleep(3200);
+    mark((await roomOf(blue)).clock === "running" && Number((await roomOf(blue)).round) === 0,
+      "the clock runs at peace and no round follows it (T-035)",
+      JSON.stringify({ clock: (await roomOf(blue)).clock, round: (await roomOf(blue)).round }));
 
     // Red buys the pass from the Kit panel, the way a player does.
     await openDialog(red, "kit");
@@ -478,11 +335,269 @@ try {
     };
   }
 
+  // ---- leave the cold war the way a player does ------------------------------------------
+  // Begin Hostilities is the product's own control (PB-245b): the server owns the counter and the
+  // refusal, the page only sends the order. Every bombing arm below needs the war - T-035 runs no
+  // round at peace, and a mission's round cost and its log line are war facts.
+  {
+    await openDialog(blue, "war");
+    const began = await blue.evaluate(() => {
+      const button = [...document.querySelectorAll("#dialog button")].find((b) => /begin hostilities/i.test(b.textContent));
+      if (!button) return { ok: false, seen: [...document.querySelectorAll("#dialog button")].map((b) => b.textContent.trim()) };
+      if (button.disabled) return { ok: false, disabled: true, title: button.title };
+      button.click();
+      return { ok: true };
+    });
+    mark(began.ok, "the War panel offers Begin Hostilities and takes it", JSON.stringify(began));
+    await sleep(700);
+    await blue.evaluate(() => {
+      const close = document.querySelector("#dialog .close, #dialogClose");
+      if (close) close.click();
+    });
+    const away = await roomOf(blue);
+    mark(!(away.peace && away.peace.active), "leaving the cold war clears the peace on the seat's own frame",
+      JSON.stringify((away.peace && { active: away.peace.active, brokenBy: away.peace.brokenBy }) || null));
+  }
+
+  // ---- buy two aircraft, each on the legal cell nearest the target it will bomb ------------
+  // PB-178b (8492a57): a mission's target must lie inside the RESTRICTED air radius (6 cells), so
+  // "any red city is a bombing target" stopped being true the day that radius shipped. The berth is
+  // therefore chosen FROM the target, not from the seat's own capital: a ready ring cell of a
+  // friendly city, not a site cell, two cells clear of every own piece (so the click resolves to
+  // the aircraft's icon rather than a neighbour's badge box), nearest the red site this raider will
+  // bomb. Before PB-178b the leg walked red's first eight sites from a berth beside its capital and
+  // every one of them answered, which is the drift PB-401 bisected.
+  const spacing = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+  const redSites = (await roomOf(blue)).sites.filter((s) => s.owner === "red");
+  const citySites = redSites.filter((s) => s.kind === "city" || s.kind === "base");
+  const fieldSites = redSites.filter((s) => s.kind === "facility" && Number(s.type) === 5);
+  const nearestBerth = (cells, targets, mine) => {
+    let best = null;
+    for (const site of targets) {
+      for (const cell of cells) {
+        if (!cell.ready) continue;
+        if (mine.some((p) => spacing(p, cell) < 2)) continue;
+        const gap = spacing(cell, site);
+        if (!best || gap < best.gap) best = { site, cell, gap };
+      }
+    }
+    return best;
+  };
+
+  const bought = [];
+  let cityTarget = null;
+  let fieldTarget = null;
+  for (let n = 0; n < 2; n += 1) {
+    const before = await roomOf(blue);
+    await openDialog(blue, "buy");
+    await blue.click('button.buyrow[data-kind="aircraft"]');
+    await waitFor(async () => (await stateOf(blue)).placement === true, "the aircraft placement mask");
+    const cells = await blue.evaluate(() => window.__chq.legalCells(4000));
+    const live = await roomOf(blue);
+    const mine = (live.pieces || []).filter((p) => p.side === "blue");
+    const siteCells = new Set((live.sites || []).map((s) => s.x + "," + s.y));
+    const legal = cells.filter((c) => !siteCells.has(c.x + "," + c.y));
+    const targets = n === 0 ? citySites : (fieldSites.length ? fieldSites : citySites);
+    const pick = nearestBerth(legal, targets, mine);
+    if (!pick) throw new Error("the server offered no legal berth for aircraft " + (n + 1));
+    const kind = n === 0 ? "city or base" : "oil field";
+    if (pick.gap <= 6) {
+      mark(true, "a ready cell inside the 6-cell restricted air radius of a red " + kind,
+        JSON.stringify({ target: pick.site.name || "#" + pick.site.id, berth: pick.cell.x + "," + pick.cell.y, gap: pick.gap }));
+    } else {
+      // Nothing this seat can legally stand on reaches the target. Record the measurement; do not
+      // bomb a far cell and call the product's refusal a drift.
+      uncovered("a red " + kind + " inside the 6-cell restricted air radius of a legal berth",
+        JSON.stringify({ target: pick.site.name || "#" + pick.site.id, nearestBerth: pick.cell.x + "," + pick.cell.y, gap: pick.gap, fieldsOnBoard: fieldSites.length }));
+    }
+    await clickCell(blue, pick.cell);
+    const got = await waitFor(async () => {
+      const room = await roomOf(blue);
+      return (room.pieces || []).filter((p) => p.side === "blue" && p.kind === "aircraft").length > n;
+    }, "the bought aircraft", 20000);
+    const room = await roomOf(blue);
+    const planes = (room.pieces || []).filter((p) => p.side === "blue" && p.kind === "aircraft");
+    mark(got && planes.length === n + 1, "aircraft " + (n + 1) + " is on the board",
+      JSON.stringify(planes.map((p) => p.id + "@" + p.x + "," + p.y)));
+    mark(Number(room.seat.cash) === Number(before.seat.cash) - 20000,
+      "the aircraft was charged at the roster price (20b)", before.seat.cash + " -> " + room.seat.cash);
+    bought.push(planes[planes.length - 1]);
+    if (n === 0) cityTarget = pick; else fieldTarget = pick;
+    await blue.evaluate(() => {
+      const close = document.querySelector("#dialog .close, #dialogClose");
+      if (close) close.click();
+    });
+    await sleep(200);
+  }
+
+  const planes = async () => (await roomOf(blue)).pieces.filter((p) => p.side === "blue" && p.kind === "aircraft");
+  const briefing = async () => (await roomOf(blue)).seat.air || [];
+
+  // Order one bombing run through the page, the way a player does: select the plane on the map,
+  // open Kit, press the Bomb row (which arms the target), then click the target cell.
+  async function bomb(planeId, target, label) {
+    const b0 = (await briefing()).find((p) => p.id === planeId);
+    mark(Boolean(b0 && (b0.missions || []).some((m) => m.mode === "bomb")),
+      label + ": the seat's own briefing offers a bombing run",
+      JSON.stringify((b0 && b0.missions) || []));
+
+    await blue.evaluate(() => {
+      const close = document.querySelector("#dialog .close, #dialogClose");
+      if (close) close.click();
+    });
+    await sleep(150);
+    const piece = (await roomOf(blue)).pieces.find((p) => p.id === planeId);
+    await clickCell(blue, { x: piece.x, y: piece.y });
+    const selected = await stateOf(blue);
+    mark(selected.selected === planeId, label + ": clicking the aircraft selects it", String(selected.selected));
+
+    await openDialog(blue, "kit");
+    const armed = await blue.evaluate(() => {
+      const buttons = [...document.querySelectorAll("#dialogBody .shop.tools button")];
+      const button = buttons.find((b) => /^bomb\b/i.test(b.textContent.trim()));
+      if (!button) return { ok: false, seen: buttons.map((b) => b.textContent.trim()) };
+      if (button.disabled) return { ok: false, disabled: true, title: button.title };
+      button.click();
+      return { ok: true, label: button.textContent.trim(), title: button.title };
+    });
+    mark(armed.ok, label + ": the Kit panel arms a bombing run", JSON.stringify(armed));
+    if (!armed.ok) return { ok: false, stage: "arm" };
+    await sleep(150);
+    const said = await toast(blue);
+    mark(/bomb/i.test(said), label + ": the page asks for an empty enemy city, base or oil field", said);
+
+    const redBefore = await roomOf(red);
+    const roundOfBomb = (await roomOf(blue)).round;
+    await clickCell(blue, target);
+
+    const landed = await waitFor(async () => {
+      const room = await roomOf(blue);
+      const plane = (room.pieces || []).find((p) => p.id === planeId);
+      return Boolean(plane && Number(plane.inactive) > 0);
+    }, label + ": the accepted mission", 15000);
+    const planeNow = (await roomOf(blue)).pieces.find((p) => p.id === planeId);
+    const saidAfter = await toast(blue);
+    return { ok: landed, round: roundOfBomb, redBefore, saidAfter, away: planeNow && Number(planeNow.inactive) };
+  }
+
+  // Tools are refused while the clock is held ("Start the clock first."): the pass and the round
+  // tick are the same clock in the original. Mission orders do not need it, which is why the bombs
+  // above were ordered with the board held.
+  async function runRound(pages, label) {
+    const round0 = (await roomOf(blue)).round;
+    const clock = (await roomOf(blue)).clock;
+    if (clock !== "running") await blue.click("#clockBtn").catch(() => {});
+    const moved = await waitFor(async () => (await roomOf(blue)).round > round0, label, 30000);
+    if ((await roomOf(blue)).clock === "running") await blue.click("#clockBtn").catch(() => {});
+    await sleep(600);
+    void pages;
+    return moved;
+  }
+
+  // ---- check 1: an empty red city -------------------------------------------------------
+  {
+    // PB-178b (8492a57): the target is the red city the berth was chosen for, inside the 6-cell
+    // restricted radius. A defended target is still refused by the server and says so, so the arm
+    // reports the refusal instead of walking red's site list from an out-of-range berth.
+    const plane = (await planes())[0];
+    const res = cityTarget
+      ? await bomb(plane.id, { x: cityTarget.site.x, y: cityTarget.site.y }, "city")
+      : { ok: false, saidAfter: "no red city inside the restricted radius" };
+    const hit = res.ok ? { site: cityTarget.site, res } : null;
+    mark(Boolean(hit), "a red city accepted the bombing run",
+      hit ? (hit.site.name || "#" + hit.site.id) + " at d=" + cityTarget.gap : "none accepted :: " + res.saidAfter);
+    if (hit) {
+      const cashAfter = (await roomOf(red)).seat.cash;
+      mark(Number(hit.res.redBefore.seat.cash) - Number(cashAfter) === 125,
+        "red's own purse fell by exactly 125 M",
+        hit.res.redBefore.seat.cash + " -> " + cashAfter);
+      const redRoom = await roomOf(red);
+      const site = (redRoom.sites || []).find((s) => s.id === hit.site.id);
+      mark(Boolean(site) && Number(site.readyRound) === Number(hit.res.round) + 5,
+        "red's own site record is unready for exactly 5 rounds",
+        JSON.stringify({ readyRound: site && site.readyRound, round: hit.res.round }));
+      // The round log is written when the round closes, not when the order lands.
+      const ticked = await runRound([blue, red], "the round that writes the bombing into the logs");
+      mark(ticked, "the clock closed the round the bombing landed in", "");
+      const redLog = ((await roomOf(red)).log || []).map((line) => line.text || line);
+      const ownerLine = redLog.find((text) => /bombed/i.test(text));
+      mark(Boolean(ownerLine) && /lost 0\.125b/.test(ownerLine) && /unready 5 rounds/.test(ownerLine),
+        "red's own round log reads the loss and the readiness", ownerLine || JSON.stringify(redLog.slice(-3)));
+      const blueLog = ((await roomOf(blue)).log || []).map((line) => line.text || line);
+      const raiderLine = blueLog.find((text) => /bombing run hit/i.test(text));
+      mark(Boolean(raiderLine) && /0\.125b taken/.test(raiderLine) && /unready 5 rounds/.test(raiderLine),
+        "blue's own round log reads what it took", raiderLine || JSON.stringify(blueLog.slice(-3)));
+      const firstPlane = (await planes())[0];
+      void firstPlane;
+      mark(Number(hit.res.away) === 8, "the aircraft is away for the strike's 8 rounds at the moment it flies", String(hit.res.away));
+      evidence.city = { site: hit.site, round: hit.res.round, redCash: cashAfter, readyRound: site && site.readyRound };
+    }
+  }
+
+  // ---- check 2: an oil field takes oil, not cash -----------------------------------------
+  {
+    mark(fieldSites.length > 0, "red owns a type-5 oil field on this board", String(fieldSites.length));
+    const plane = (await planes())[1];
+    // Only attempt the run when a legal berth reaches the field: an out-of-range click is refused
+    // by the product (PB-178b) and would be a red on the product for a fixture the board lacks.
+    let res = { ok: false, saidAfter: "no red oil field inside the restricted radius" };
+    if (fieldTarget && fieldTarget.gap <= 6) res = await bomb(plane.id, { x: fieldTarget.site.x, y: fieldTarget.site.y }, "field");
+    const hit = res.ok ? { site: fieldTarget.site, res } : null;
+    if (fieldTarget && fieldTarget.gap > 6) {
+      // PB-178b's 6-cell circle and the 1986 board: no legal berth reaches a red type-5 field, so a
+      // bombing run at one cannot be ordered at all. Record the measurement; the oil branch of
+      // PB-158 is NOT covered by this run and must not be cited as green. It is proved under PB-194
+      // instead (PM 11211 §3), on a seeded fixture that puts a red oil field inside the circle.
+      uncovered("PB-158's oil branch is measured, not graded: no legal berth reaches a red type-5 oil field inside 6 cells (proof owed under PB-194: a seeded fixture with a red oil field inside the circle, one 1000-oil loss)",
+        JSON.stringify({ fieldsOnBoard: fieldSites.length, nearest: { id: fieldTarget.site.id, x: fieldTarget.site.x, y: fieldTarget.site.y }, berth: fieldTarget.cell.x + "," + fieldTarget.cell.y, gap: fieldTarget.gap }));
+    } else {
+      mark(Boolean(hit), "a red oil field accepted the bombing run",
+        hit ? "#" + hit.site.id + "@" + hit.site.x + "," + hit.site.y : "none accepted :: " + res.saidAfter);
+    }
+    if (hit && fieldTarget && fieldTarget.gap <= 6) {
+      const cashAfter = (await roomOf(red)).seat.cash;
+      mark(Number(cashAfter) === Number(hit.res.redBefore.seat.cash),
+        "the oil field took no cash (the facility branch is oil, not money)",
+        hit.res.redBefore.seat.cash + " -> " + cashAfter);
+      // The queued loss lands on red's next settlement: one round of the clock, and red's own oil
+      // readout must fall by exactly 1000 raw units relative to what its own flow says it should be.
+      // The round log is written when that round closes, so both log lines are read here too.
+      const oilBefore = (await roomOf(red)).seat.oil;
+      const roundBefore = (await roomOf(red)).round;
+      await blue.click("#clockBtn").catch(() => {});
+      await waitFor(async () => (await roomOf(red)).round > roundBefore, "the round after the bombing", 30000);
+      await blue.click("#clockBtn").catch(() => {});
+      await sleep(400);
+      const redRoom = await roomOf(red);
+      const oilAfter = redRoom.seat.oil;
+      if (oilBefore && oilAfter) {
+        const flowIn = Number(oilAfter.in);
+        const flowOut = Number(oilAfter.out);
+        const cap = Number(oilAfter.cap);
+        const expected = Math.min(cap, Number(oilBefore.held) + flowIn - flowOut);
+        const expectedWithBomb = Math.max(0, expected - 1000);
+        const clamped = expected - 1000 < 0;
+        mark(clamped || Number(oilAfter.held) === expectedWithBomb,
+          "red's own reserve fell by exactly 1000 on the settlement",
+          JSON.stringify({ heldBefore: oilBefore.held, heldAfter: oilAfter.held, in: flowIn, out: flowOut, cap, expected, expectedWithBomb }));
+        evidence.field = { site: hit.site, oilBefore: oilBefore.held, oilAfter: oilAfter.held, flowIn, flowOut, cap };
+        const redLog = ((await roomOf(red)).log || []).map((line) => line.text || line);
+        const ownerLine = redLog.find((text) => /bombed/i.test(text) && /oil cut next round/i.test(text));
+        mark(Boolean(ownerLine), "red's own round log says the oil was cut", ownerLine || JSON.stringify(redLog.slice(-3)));
+        const blueLog = ((await roomOf(blue)).log || []).map((line) => line.text || line);
+        const raiderLine = blueLog.find((text) => /bombing run hit/i.test(text) && /oil loss queued/i.test(text));
+        mark(Boolean(raiderLine), "blue's own round log says the oil loss was queued", raiderLine || JSON.stringify(blueLog.slice(-3)));
+      } else {
+        mark(false, "red's own oil readout was available to compare", JSON.stringify({ oilBefore, oilAfter }));
+      }
+    }
+  }
+
   const shot = path.join(OUT, "pb157-158-two-seats.png");
   await blue.screenshot({ path: shot }).catch(() => {});
   writeFileSync(path.join(OUT, "handcheck.json"), JSON.stringify({ base: BASE, era: ERA, checks: rows, evidence }, null, 2));
   console.log("\nhandcheck (" + BASE + ", era " + ERA + ")");
-  console.log("  " + (rows.length - failed) + " passed, " + failed + " failed, " + rows.length + " checks");
+  console.log("  " + (rows.length - failed - unprobed) + " passed, " + failed + " failed, " + unprobed + " unprobed, " + rows.length + " checks");
   console.log("  evidence " + OUT + "/handcheck.json");
 } finally {
   await browser.close().catch(() => {});
