@@ -95,15 +95,26 @@ function closeFilmNow(room, events = []) {
   } catch (err) {
     console.warn(`[history] film not closed for room ${room && room.id}: ${err && err.message ? err.message : err}`);
   }
-  // T-031 step 4 (PM 11373 §4a): the leaderboard row is written at the SAME transition to `over`, and
-  // it does not depend on a film existing - a room whose film never opened still owes its result. The
-  // write is idempotent on (match_id, user_key), so every path that lands here may call it.
+  recordFinishedResult(room);
+  return closed;
+}
+
+// T-031 step 4 (PM 11373 §4a): the leaderboard row is written at the SAME transition to `over`, and
+// it does not depend on a film existing - a room whose film never opened still owes its result. The
+// write is idempotent on (match_id, user_key), so every path that lands here may call it.
+//
+// TWO callers, one writer. `closeFilmNow` reaches this for resign, the tool end and the tick's
+// capital end when a film exists; the tick's over block calls it DIRECTLY, because a filmless room
+// (`recordFilm` returns at the `!room.film` guard) would otherwise write nothing at all - the exact
+// hole frodo measured at eea096f (11400 required 1). Exported so a pin can drive this transition
+// with a filmless room: the tick's own rooms map is private, and a room whose film never opened is
+// not reachable through any op the lobby offers.
+export function recordFinishedResult(room) {
   try {
     if (room && room.match && room.match.over === true) recordResults(room);
   } catch (err) {
     console.warn(`[results] row not written for room ${room && room.id}: ${err && err.message ? err.message : err}`);
   }
-  return closed;
 }
 
 function openFilm(room) {
@@ -2204,6 +2215,12 @@ export function createLobby() {
       if (room.match.over) {
         room.clock = "held";
         room.note = resultNote(room.match);
+        // T-031 (frodo 11400 required 1): the tick's own end is the ONE transition that never went
+        // through closeFilmNow on the capital path, so a room whose film never opened (recordFilm
+        // returns at its `!room.film` guard, so the close on :79 never runs) wrote NO leaderboard row.
+        // The write is idempotent on (match_id, user_key), so a filmed room that already wrote at the
+        // close seam no-ops here and the filmless room writes exactly one row per human seat.
+        recordFinishedResult(room);
         saveRoom(room);
         room.dirty = false;
         tellRoom(room);

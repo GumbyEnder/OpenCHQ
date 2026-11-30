@@ -322,11 +322,19 @@ export function armRestoredFilm(room, handle = sharedDb) {
     // the match the store just handed us.
     try {
       closeFilm(room, [], handle);
-      // T-031 step 4: a room restored after its war ended also owes its leaderboard row. Same
-      // idempotent write, so this repairs a crash between `over` and the close-time record.
-      recordResults(room, handle);
     } catch (err) {
       console.warn(`[history] stranded film not closed for room ${room.id}: ${err && err.message ? err.message : err}`);
+    }
+    // T-031 step 4: a room restored after its war ended also owes its leaderboard row. Same
+    // idempotent write, so this repairs a crash between `over` and the close-time record.
+    //
+    // Its OWN try and its OWN prefix (frodo 11400 required 2): inside the film's try above, a film
+    // failure skipped the row entirely, and a result failure was logged as a film sentence - on the
+    // one path that runs after a crash, which is the worst place to lose a row silently.
+    try {
+      recordResults(room, handle);
+    } catch (err) {
+      console.warn(`[results] row not written for room ${room.id}: ${err && err.message ? err.message : err}`);
     }
     room.film = false;
     return false;

@@ -10,12 +10,70 @@
 //
 // The store arms run on an in-memory SQLite database; the HTTP arm reads the runner's own server.
 
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { CELL_W, matchSites } from "../../server/board.mjs";
+import { openMatch } from "../../server/match.mjs";
+import { issueOrder } from "../../server/move.mjs";
+import { tickMatch } from "../../server/tick.mjs";
+
 export const name = "t031_leaderboard";
+
+// A REAL capital end, built and driven by the engine's own order -> walk -> occupy path: three blue
+// tanks beside 1942's three red capitals, re-ordered every round they are still enemy-held. This is
+// capital_win.mjs's measured fixture, reused so the arm below is not a hand-set `over` flag.
+function drivenCapitalMatch() {
+  const match = openMatch("1942", matchSites("1942"));
+  match.clock = "running";
+  match.pieces = [];
+  const siteOf = (id) => (match.sites || []).find((place) => place && Number(place.id) === Number(id));
+  const tanks = [];
+  for (const [n, id] of [[0, 11], [1, 17], [2, 35]]) {
+    const capital = siteOf(id);
+    const piece = {
+      id: "blue:tank:" + n, side: "blue", domain: "land", kind: "tank",
+      x: (capital.x + 1) % CELL_W, y: capital.y, path: [],
+    };
+    match.pieces.push(piece);
+    tanks.push({ piece, capital });
+  }
+  for (let round = 1; round <= 60 && !match.over; round++) {
+    for (const tank of tanks) {
+      if ((siteOf(Number(tank.capital.id)) || {}).owner === "blue") continue;
+      issueOrder(match, "blue", tank.piece.id, tank.capital.x, tank.capital.y);
+    }
+    tickMatch(match);
+  }
+  return match;
+}
+
+// A store whose FILM tables are down: every `matches` / `match_frames` statement throws, so
+// closeFilm/finishFilm fail exactly the way a crash between `over` and the close leaves them. The
+// account store and the result table still work, which is what lets the arm tell "the row survived the
+// film's failure" from "the row was never written".
+function storeWithFilmDown({ resultsDown = false } = {}) {
+  const handle = new DatabaseSync(":memory:");
+  handle.exec(`
+    CREATE TABLE users (
+      id INTEGER PRIMARY KEY, username TEXT NOT NULL, username_key TEXT UNIQUE NOT NULL,
+      pass_salt TEXT NOT NULL DEFAULT '', pass_hash TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT ''
+    );
+  `);
+  const add = handle.prepare("INSERT INTO users (id, username, username_key) VALUES (?, ?, ?)");
+  add.run(201, "Alice", "alice");
+  add.run(202, "Bob", "bob");
+  const real = handle.prepare.bind(handle);
+  handle.prepare = (sql) => {
+    const text = String(sql);
+    if (/(^|\s)(matches|match_frames)\b/i.test(text)) throw new Error("stub: the film store is down");
+    if (resultsDown && /match_results/i.test(text)) throw new Error("stub: the result store is down");
+    return real(sql);
+  };
+  return handle;
+}
 
 const KEYS = ["losses", "played", "rank", "resigns", "username", "wins"];
 
@@ -63,8 +121,16 @@ export async function run({ fail, base }) {
   const dir = mkdtempSync(path.join(tmpdir(), "openchq-t031lb-"));
   process.env.OPENCHQ_WEB_DATA = dir;
   let results;
+  let lobbyMod;
+  let historyMod;
+  let storeMod;
   try {
     results = await import("../../server/results.mjs");
+    // The lobby and the repair path are imported under the same throwaway data root: the filmless
+    // capital arm and the repair arm both write through db.mjs's shared handle.
+    lobbyMod = await import("../../server/lobby.mjs");
+    historyMod = await import("../../server/history.mjs");
+    storeMod = await import("../../server/db.mjs");
   } finally {
     if (saved === undefined) delete process.env.OPENCHQ_WEB_DATA;
     else process.env.OPENCHQ_WEB_DATA = saved;
@@ -221,5 +287,130 @@ export async function run({ fail, base }) {
   // A guest's seat in a two-human room is the one case that could rank a bot: state the rule once.
   if (outcomeFor({ winner: null, winReason: { kind: "capitals" } }, "blue") !== null) {
     fail("(a): a match with no winner and no winter reason has no outcome");
+  }
+
+  // ---- (a) THE TICK'S OWN CAPITAL END, WITH NO FILM (frodo 11400 required 1) --------------
+  //
+  // The hole 11400 measured: `recordFilm` returns at its `!room.film` guard, so on the tick path
+  // closeFilmNow (and the result write inside it) never ran, and a war decided by CAPITALS in a room
+  // whose film never opened wrote NOTHING. The match below is not a hand-set `over`: it is a 1942
+  // board driven to a capital end by the engine's own order -> walk -> occupy path, then handed to
+  // the lobby's write seam with `film === false`, which is the state a failed open leaves behind.
+  const { recordFinishedResult } = lobbyMod;
+  if (typeof recordFinishedResult !== "function") fail("(a): lobby.mjs exports no recordFinishedResult seam");
+  const { armRestoredFilm } = historyMod;
+
+  const shared = storeMod.db;
+  const putUser = shared.prepare(
+    "INSERT OR IGNORE INTO users (id, username, username_key, pass_salt, pass_hash, created_at) VALUES (?, ?, ?, '', '', '')");
+  putUser.run(101, "Alice", "alice");
+  putUser.run(102, "Bob", "bob");
+
+  const capitalMatch = drivenCapitalMatch();
+  if (!capitalMatch.over || !capitalMatch.winReason || capitalMatch.winReason.kind !== "capitals") {
+    fail("(a): fixture - the driven 1942 war must end by capitals: " +
+      JSON.stringify({ over: capitalMatch.over, reason: capitalMatch.winReason }));
+  }
+  const filmless = {
+    id: "m-filmless-capital",
+    era: "1942",
+    film: false,
+    seats: { blue: human("Alice"), red: human("Bob") },
+    match: capitalMatch,
+  };
+  // A read that a mutant can make impossible (no table at all) must still FAIL on the arm it grades,
+  // never as a harness throw: an unexpected exception is reported as `(harness)` and the arm this
+  // battery declares would read as "no FAIL line on the rule".
+  const readRows = (handle, sql) => {
+    try { return handle.prepare(sql).all(); } catch { return []; }
+  };
+  const filmlessRows = () => readRows(shared,
+    "SELECT match_id, user_key, outcome FROM match_results WHERE match_id = 'm-filmless-capital' ORDER BY user_key");
+
+  recordFinishedResult(filmless);
+  const filmlessWrote = filmlessRows();
+  if (filmlessWrote.length !== 2) {
+    fail("(a): a filmless room over by capitals must write exactly one row per human seat (2), got " +
+      filmlessWrote.length + ": " + JSON.stringify(filmlessWrote));
+  }
+  const wonBy = filmlessWrote.find((row) => row.user_key === "alice");
+  const lostBy = filmlessWrote.find((row) => row.user_key === "bob");
+  if (!wonBy || wonBy.outcome !== "win" || !lostBy || lostBy.outcome !== "loss") {
+    fail("(a): the filmless capital end records the winner's win and the other seat's loss: " + JSON.stringify(filmlessWrote));
+  }
+  // The write is idempotent, so the filmed path (closeFilmNow first) and this one cannot double-count.
+  recordFinishedResult(filmless);
+  if (filmlessRows().length !== 2) fail("(a): the filmless end wrote a second row on a second call");
+
+  // The tick's over block must still call that seam: the behaviour above pins the writer, this pins
+  // the only call site a filmless capital end can reach (a source shape, like bot_activity.mjs's own
+  // read of lobby.mjs). Two calls in the module and no more - one in closeFilmNow, one in the tick.
+  const lobbySource = readFileSync(new URL("../../server/lobby.mjs", import.meta.url), "utf8");
+  const seamCalls = [...lobbySource.matchAll(/recordFinishedResult\(room\);/g)].map((match) => match.index);
+  const inTickBlock = seamCalls.filter((at) => {
+    const before = lobbySource.slice(Math.max(0, at - 1200), at);
+    // The tick's over block sets the clock and the note, then writes the row; nothing else in the
+    // module has that pair in front of this call.
+    return before.includes("room.note = resultNote(room.match);") && before.includes('room.clock = "held";');
+  });
+  if (seamCalls.length !== 2 || inTickBlock.length !== 1) {
+    fail("(a): the tick's over block no longer writes the result row - recordFinishedResult call sites: " +
+      seamCalls.length + ", of which in the tick's over block: " + inTickBlock.length);
+  }
+
+  // ---- (a) THE REPAIR PATH: a film that cannot close must not swallow the row (required 2) --
+  //
+  // history.mjs's restore arm used to put recordResults INSIDE the film's try, so a film failure
+  // skipped the row and a result failure was logged as a film sentence. Both halves are graded here
+  // on a store where the film tables throw: the row must still land, and the two failures must each
+  // carry their own prefix.
+  const restoredRoom = () => ({
+    id: "m-restored-repair",
+    era: "1942",
+    film: true,
+    seats: { blue: human("Alice"), red: human("Bob") },
+    match: JSON.parse(JSON.stringify({ ...capitalMatch, pendingEvents: [] })),
+  });
+
+  const filmDown = storeWithFilmDown();
+  const warns = [];
+  const realWarn = console.warn;
+  console.warn = (...args) => { warns.push(args.map((part) => String(part)).join(" ")); };
+  let restored;
+  try {
+    restored = armRestoredFilm(restoredRoom(), filmDown);
+  } finally {
+    console.warn = realWarn;
+  }
+  if (restored !== false) fail("(a): a restored finished room must report no re-armed film: " + JSON.stringify(restored));
+  const repairedRows = readRows(filmDown,
+    "SELECT user_key, outcome FROM match_results WHERE match_id = 'm-restored-repair' ORDER BY user_key");
+  if (repairedRows.length !== 2) {
+    fail("(a): a film that cannot close must not swallow the row - the repair path wrote " +
+      repairedRows.length + " rows: " + JSON.stringify(repairedRows));
+  }
+  const filmSentences = warns.filter((line) => line.startsWith("[history]"));
+  const resultSentences = warns.filter((line) => line.startsWith("[results]"));
+  if (filmSentences.length !== 1 || !/stranded film not closed/.test(filmSentences[0])) {
+    fail("(a): the film's own failure must still read as a film sentence: " + JSON.stringify(warns));
+  }
+  if (resultSentences.length !== 0) {
+    fail("(a): a repair that WROTE its row must not log a result failure: " + JSON.stringify(resultSentences));
+  }
+
+  const bothDown = storeWithFilmDown({ resultsDown: true });
+  const warns2 = [];
+  console.warn = (...args) => { warns2.push(args.map((part) => String(part)).join(" ")); };
+  try {
+    armRestoredFilm(restoredRoom(), bothDown);
+  } finally {
+    console.warn = realWarn;
+  }
+  const resultLines = warns2.filter((line) => line.startsWith("[results]"));
+  if (resultLines.length !== 1 || !/row not written for room m-restored-repair/.test(resultLines[0])) {
+    fail("(a): a result failure on the repair path must be logged as a result sentence: " + JSON.stringify(warns2));
+  }
+  if (warns2.some((line) => line.startsWith("[history]") && /results/.test(line))) {
+    fail("(a): a result failure is still being logged as a film sentence: " + JSON.stringify(warns2));
   }
 }

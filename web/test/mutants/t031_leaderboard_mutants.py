@@ -13,6 +13,13 @@ Rows (the declared red set is the arm letters the node's own FAIL lines name):
   M-2-sort-backwards        rankRows() sorts wins ascending   -> (b) only
   M-3-resign-is-a-loss      outcomeFor() stops naming the     -> (a) the resign outcome, and (b) the
                             resigning side 'resign'              per-era counter built from it
+  M-5-tick-end-not-wired    the tick's over block stops       -> (a) the filmless capital arm's wiring
+                            calling the result seam              pin (the behaviour arm stays green)
+  M-6-repair-row-in-film-try recordResults is put back inside -> (a) the repair arm: a film failure
+                            the film's try (11400 required 2)    skips the row, and a result failure
+                                                                 reads as a film sentence
+  M-7-write-depends-on-film  the seam goes back behind a      -> (a) the filmless capital end writes
+                            `room.film` check                    nothing at all (11400 required 1)
 
 Usage:  python3 web/test/mutants/t031_leaderboard_mutants.py [--worktree <path>] [--log <path>]
 The tree must be clean before and after; every mutant is restored byte-for-byte. The server this
@@ -54,6 +61,7 @@ NODE_FILE = "t031_leaderboard.mjs"
 PROBE = "web/test/probes/t031_one_node.mjs"
 RESULTS = "web/server/results.mjs"
 LOBBY = "web/server/lobby.mjs"
+HISTORY = "web/server/history.mjs"
 LEG = "tests/e2e/t031-leaderboard-live.mjs"
 
 MUTANTS = [
@@ -75,6 +83,48 @@ MUTANTS = [
         "  // MUTANT M-3: the resigning side is no longer named\n",
         ["(a)", "(b)"],
     ),
+    # M-5-M-7 grade frodo's two required fixes (room 11400) on the node's own (a) arms.
+    (
+        "M-5-tick-end-not-wired", LOBBY,
+        "        recordFinishedResult(room);\n        saveRoom(room);\n",
+        "        // MUTANT M-5: the tick's over block no longer records the result\n        saveRoom(room);\n",
+        ["(a)"],
+    ),
+    (
+        "M-6-repair-row-inside-film-try", HISTORY,
+        """    try {
+      closeFilm(room, [], handle);
+    } catch (err) {
+      console.warn(`[history] stranded film not closed for room ${room.id}: ${err && err.message ? err.message : err}`);
+    }
+    // T-031 step 4: a room restored after its war ended also owes its leaderboard row. Same
+    // idempotent write, so this repairs a crash between `over` and the close-time record.
+    //
+    // Its OWN try and its OWN prefix (frodo 11400 required 2): inside the film's try above, a film
+    // failure skipped the row entirely, and a result failure was logged as a film sentence - on the
+    // one path that runs after a crash, which is the worst place to lose a row silently.
+    try {
+      recordResults(room, handle);
+    } catch (err) {
+      console.warn(`[results] row not written for room ${room.id}: ${err && err.message ? err.message : err}`);
+    }
+""",
+        """    // MUTANT M-6: the row is back inside the film's try, so a film failure skips it
+    try {
+      closeFilm(room, [], handle);
+      recordResults(room, handle);
+    } catch (err) {
+      console.warn(`[history] stranded film not closed for room ${room.id}: ${err && err.message ? err.message : err}`);
+    }
+""",
+        ["(a)"],
+    ),
+    (
+        "M-7-write-depends-on-a-film", LOBBY,
+        "    if (room && room.match && room.match.over === true) recordResults(room);\n",
+        "    if (room && room.film && room.match && room.match.over === true) recordResults(room); // MUTANT M-7: the row depends on a film again\n",
+        ["(a)"],
+    ),
 ]
 
 # The wiring mutant: the node pin drives the module directly, so only the live leg can see that the
@@ -82,8 +132,8 @@ MUTANTS = [
 LEG_MUTANTS = [
     (
         "M-4-close-seam-not-wired", LOBBY,
-        "    if (room && room.match && room.match.over === true) recordResults(room);\n",
-        "    // MUTANT M-4: the close seam no longer records the result\n",
+        "  recordFinishedResult(room);\n  return closed;\n",
+        "  // MUTANT M-4: the close seam no longer records the result\n  return closed;\n",
         [
             "(a) the resigning seat's result row appears on the board with exactly one resign",
             "(b) the same account appears in the overall table",
