@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 """PB-404 mutant battery - take away one half of the attribution, and the pin must notice.
 
-The card's subject is the reason an enemy piece is on the wire: `seen` on every enemy piece
+The card's subject is the reason an enemy piece is on the wire: `source` on every enemy piece
 `forSeat` sends, the producer stamp (`revealedBy`) that tells the intel bar from a satellite pass,
-and the hover word the page prints from it. web/test/nodes/pb404_reveal_attribution.mjs owns the
-arms. Three mutants, one per half:
+the hover word the page prints from it, and (PB-404b) the sighting line the crisis strip reads from
+it. web/test/nodes/pb404_reveal_attribution.mjs owns the arms. Five mutants, one per half:
 
-  M-1  drop-the-marker      viewPiece ships no `source` at all                 -> (a)/(b)/(c) red
-  M-2  sight-is-the-only-word  the reveal branch answers "sight"               -> (b)/(c) red, (a) GREEN
-  M-3  drop-the-satellite-stamp  satellite.mjs no longer stamps revealedBy      -> (c) red, (a)/(b) GREEN
+  M-1  drop-the-marker          viewPiece ships no `source` at all                 -> (a)/(b)/(c) red
+  M-2  sight-is-the-only-word   the reveal branch answers "sight"                  -> (b)/(c) red, (a) GREEN
+  M-3  drop-the-satellite-stamp satellite.mjs no longer stamps revealedBy          -> (c) red, (a)/(b) GREEN
+  M-4  crisis-ignores-the-door  the sighting line stops passing `source`           -> (f)/(g) red, (h) GREEN
+  M-5  precedence-flipped       a covered piece answers intel before sight         -> (h) red, (a)/(f)/(g) GREEN
 
-M-2 and M-3 have to leave (a) green: a battery where every mutant reds every arm cannot tell
-"the attribution is wrong" from "the pin is red whatever happens". "red as required" means rc != 0
-AND the output carries the arm's own sentence. The clean tree is graded first.
+M-2, M-3, M-4 and M-5 have to leave the arms they do not own green: a battery where every mutant
+reds every arm cannot tell "the attribution is wrong" from "the pin is red whatever happens".
+"red as required" means rc != 0 AND the output carries the arm's own sentence. The clean tree is
+graded first.
 
 Usage:  python3 web/test/mutants/pb404_reveal_attribution_mutants.py [--worktree <path>] [--log <path>]
 The tree must be clean before and after; each mutant is restored byte-for-byte.
@@ -63,6 +66,18 @@ MUTANTS = [
         "    unit.revealedRound = round;\n    // PB-404: this stamp came from a pass, not from the intel bar. Both producers write\n    // `revealedRound`, so the source travels beside it for the view to attribute.\n    unit.revealedBy = \"satellite\";",
         "    unit.revealedRound = round;  // MUTANT M-3: the producer no longer says which door this was",
         "(c) a satellite-revealed piece read source=\"intel\", not \"satellite\"",
+    ),
+    (
+        "M-4-crisis-ignores-the-door", "web/server/log.mjs",
+        "      text: sightText(match, side, cell, count, count === 1 ? group[0].source : null),",
+        "      text: sightText(match, side, cell, count),  // MUTANT M-4: the sighting line ignores the reason",
+        "(f) the crisis line for an intel-only reveal said",
+    ),
+    (
+        "M-5-precedence-flipped", "web/server/view.mjs",
+        "    if (sighted) return \"sight\";",
+        "    if (sighted && scanGate(match, side, unit, now) !== true) return \"sight\";  // MUTANT M-5: the bar outranks the seat's own eyes",
+        "(h) a red piece one cell from a blue unit read source=",
     ),
 ]
 

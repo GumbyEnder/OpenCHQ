@@ -126,23 +126,58 @@ function seatPieces(match, side) {
 
 // PB-404: WHY an enemy piece is on the wire, not only that it is. Until this card the page could
 // not tell a unit found by its own pieces from one an intel bar or a satellite pass handed it, so a
-// paid reveal read exactly like ordinary sight. The reason travels with the piece as `seen`; the two
-// reveal producers stamp `revealedBy` on the unit, because both write the same `revealedRound` and
-// only the producer knows which door it came through.
+// paid reveal read exactly like ordinary sight. The reason travels with the piece as `source`; the
+// two reveal producers stamp `revealedBy` on the unit, because both write the same `revealedRound`
+// and only the producer knows which door it came through.
+//
+// PB-404b, precedence: sight > intel > satellite. The first cut asked the intel bar before it asked
+// the seat's own eyes, so a live 1986 seat read a red infantry one cell from a blue unit as
+// source="intel" the moment the bar's column crossed it. A paid reveal may add a piece to the wire;
+// it may never relabel a piece the seat can already see. Ordinary sight answers first, and only a
+// piece this seat cannot see falls through to the two paid doors.
 //
 // A reveal is the tool's own contract and crosses the concealed era's gate. Manual p.31: the bar
 // reveals every unit beneath it "including your opponents'", and p.31 does not make that wait for
 // a capital to be found. PB-223: with the gate in front of the whole enemy loop, era 9999 charged
 // a scan, stamped three enemy pieces and sent none of them, so a paid tool did nothing visible.
 function seenReason(unit, ownPieces, match, side, now, hidden) {
+  // PB-245, manual printed p.31: "during peacetime, the opposing player's troops are 'invisible'."
+  // A scan (or a satellite) still crosses this - the two reveal paths below answer after this
+  // block - so the scan plus its disclosure to the opponent is the whole of what peace allows
+  // (p.31 Intel Scan).
+  const peace = peaceActive(match);
+  // Ordinary sight is what the concealed era withholds: the enemy is the secret until its capital
+  // has been seen from one of this seat's own pieces.
+  // A submarine that has not moved this round and is not fighting is not on the surface to be
+  // seen; the reveal doors below still reach it.
+  const subHidden = unit.kind === "submarine" && !movedThisRound(unit, match) && !unit.fighting;
+  if (!peace && !hidden && !subHidden) {
+    // PB-295 (PM 9855 section 3; manual printed p.24 and p.18): reconnaissance belongs to the
+    // WITNESS, not the target. An aircraft reveals only while it is ready - "inactive aircraft do not
+    // perform reconnaissance flights" - and it never reveals a submarine, which p.18 keeps "always
+    // hidden from air and satellite scanning". Surface sight keeps the sub rule directly above
+    // unchanged: the exception is the aircraft's, not a blanket one, so a cruiser still sees a
+    // moving submarine (pb295 arm (d3), the control that keeps this from passing by hiding every sub
+    // from everyone). The radius is untouched: air.sightCells stays the one shipped sight radius and
+    // its value is UNVERIFIED (pb295's radius note).
+    const sighted = ownPieces.some((own) => {
+      if (!withinSight(own, unit)) return false;
+      if (isAircraft(own)) {
+        if (inactiveRounds(own, match.round) > 0) return false;
+        if (unit.kind === "submarine") return false;
+      }
+      return true;
+    });
+    if (sighted) return "sight";
+  }
   // PB-223 (1986 arm, measured live 2026-11-24): the pass's lifetime is the BAR's, not the round's.
   // The reveal used to be gated on `revealedRound >= match.round`, which is true only while the
   // match is still on the round the scan was bought in - 0.6 s at speed 6, 5 s at speed 1 - while
   // the bar takes 15.85 s to cross (Q51). On a live 1986 board the bar was still off the left edge
   // at the end of that round, so a stamp of "round 4" expired before it reached any enemy near
   // column 79 (~4.9 s in), and a paid scan that counted 6 pieces sent none of them by scan. So the
-  // running pass is consulted FIRST and owns the reveal for as long as it lasts; the round rule
-  // below is only what is left for a stamp with no pass behind it (a satellite, or an old stamp).
+  // running pass is consulted before the round rule; the round rule below is only what is left for
+  // a stamp with no pass behind it (a satellite, or an old stamp).
   const gated = scanGate(match, side, unit, now);
   if (gated === true) return "intel";
   if (gated === null && Number(unit.revealedRound) >= Number(match.round) && Number(unit.revealedRound) >= 0) {
@@ -152,31 +187,7 @@ function seenReason(unit, ownPieces, match, side, now, hidden) {
     // existed, and reads as intel rather than inventing a fourth word.
     return unit.revealedBy === "satellite" ? "satellite" : "intel";
   }
-  // PB-245, manual printed p.31: "during peacetime, the opposing player's troops are 'invisible'."
-  // A scan (or a satellite) still crosses this - the two reveal paths above return first - so the
-  // scan plus its disclosure to the opponent is the whole of what peace allows (p.31 Intel Scan).
-  if (peaceActive(match)) return null;
-  // Ordinary sight is what the concealed era withholds: the enemy is the secret until its capital
-  // has been seen from one of this seat's own pieces.
-  if (hidden) return null;
-  if (unit.kind === "submarine" && !movedThisRound(unit, match) && !unit.fighting) return null;
-  // PB-295 (PM 9855 section 3; manual printed p.24 and p.18): reconnaissance belongs to the
-  // WITNESS, not the target. An aircraft reveals only while it is ready - "inactive aircraft do not
-  // perform reconnaissance flights" - and it never reveals a submarine, which p.18 keeps "always
-  // hidden from air and satellite scanning". Surface sight keeps the sub rule directly above
-  // unchanged: the exception is the aircraft's, not a blanket one, so a cruiser still sees a
-  // moving submarine (pb295 arm (d3), the control that keeps this from passing by hiding every sub
-  // from everyone). The radius is untouched: air.sightCells stays the one shipped sight radius and
-  // its value is UNVERIFIED (pb295's radius note).
-  const sighted = ownPieces.some((own) => {
-    if (!withinSight(own, unit)) return false;
-    if (isAircraft(own)) {
-      if (inactiveRounds(own, match.round) > 0) return false;
-      if (unit.kind === "submarine") return false;
-    }
-    return true;
-  });
-  return sighted ? "sight" : null;
+  return null;
 }
 
 function visibleEnemy(unit, ownPieces, match, side, now, hidden) {

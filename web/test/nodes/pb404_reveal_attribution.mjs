@@ -31,6 +31,7 @@ import { useTool } from "../../server/late.mjs";
 import { scanSpec } from "../../public/scan.mjs";
 import { buySatellite, tickSatellites } from "../../server/satellite.mjs";
 import { badgeHoverText } from "../../public/badges.mjs";
+import { logLines } from "../../server/log.mjs";
 
 export const name = "pb404_reveal_attribution";
 
@@ -145,6 +146,75 @@ export async function run(ctx = {}) {
     if (satellite.source !== "satellite") failHard("(c) a satellite-revealed piece read source=" + JSON.stringify(satellite.source) + ", not \"satellite\"");
     const hover = hoverFor(satellite);
     if (!hover.includes("seen by satellite")) failHard("(c) the hover line does not name the satellite reveal: " + hover);
+  }
+
+  // (f) INTEL-ONLY CRISIS LINE — PB-404b: the sighting line (and the crisis strip built from it)
+  // must name the door. Live 1986 r30 raised "an enemy is in sight 10 cells east of Reykjavik" for
+  // a piece 66 cells from any blue unit, because the producer ignored the reason the wire carried.
+  {
+    const match = concealedBoard();
+    const bought = useTool(match, "blue", "intel");
+    if (!bought || bought.ok !== true) failHard("(f) the intel purchase was refused: " + JSON.stringify(bought));
+    // logLines asks forSeat with Date.now(); put the bar's column over x=260 now instead of
+    // sleeping five seconds inside a pin.
+    const spec = scanSpec(320);
+    match.scan.startedAt = Date.now() - Math.round((260 / spec.cellsPerSecond) * 1000);
+    const spotted = logLines(match, "blue", [], match.round).filter((line) => line.tag === "spotted");
+    const line = spotted.find((entry) => /revealed by Intel/.test(entry.text)) || spotted[0] || null;
+    if (!line) failHard("(f) no spotted line was raised for the intel-only piece");
+    if (!/revealed by Intel/.test(line.text)) {
+      failHard("(f) the crisis line for an intel-only reveal said " + JSON.stringify(line.text) + ", not \"revealed by Intel\"");
+    }
+    if (/\bin sight\b/.test(line.text)) {
+      failHard("(f) the crisis line still says \"in sight\" for an intel-only reveal: " + line.text);
+    }
+  }
+
+  // (g) SATELLITE-ONLY CRISIS LINE — the other paid door says "satellite", not Intel and not sight.
+  {
+    const match = board("1986");
+    match.peace = null;
+    match.pieces = [
+      piece("blue:home", "blue", "tank", 40, 44),
+      piece("red:orbit", "red", "tank", 200, 100),
+    ];
+    const bought = buySatellite(match, "blue", 200, 100);
+    if (!bought || bought.ok !== true) failHard("(g) the satellite purchase was refused: " + JSON.stringify(bought));
+    tickSatellites(match);
+    const spotted = logLines(match, "blue", [], match.round).filter((line) => line.tag === "spotted");
+    const line = spotted.find((entry) => /revealed by satellite/.test(entry.text)) || spotted[0] || null;
+    if (!line) failHard("(g) no spotted line was raised for the satellite-only piece");
+    if (!/revealed by satellite/.test(line.text)) {
+      failHard("(g) the crisis line for a satellite reveal said " + JSON.stringify(line.text) + ", not \"revealed by satellite\"");
+    }
+    if (/\bin sight\b/.test(line.text)) {
+      failHard("(g) the crisis line still says \"in sight\" for a satellite reveal: " + line.text);
+    }
+  }
+
+  // (h) PRECEDENCE — sight > intel > satellite. A red piece one cell from a blue unit, with the
+  // intel bar's column crossing it, is a PLAIN SIGHTING; a paid reveal may add a piece to the wire
+  // but may never relabel one the seat can already see (live 1986 r24 read source=intel).
+  {
+    const match = board("1986");
+    match.peace = null;
+    match.pieces = [
+      piece("blue:near", "blue", "tank", 155, 32),
+      piece("red:seen", "red", "tank", 158, 33),
+    ];
+    const bought = useTool(match, "blue", "intel");
+    if (!bought || bought.ok !== true) failHard("(h) the intel purchase was refused: " + JSON.stringify(bought));
+    const spec = scanSpec(320);
+    match.scan.startedAt = Date.now() - Math.round((158 / spec.cellsPerSecond) * 1000);
+    const view = forSeat(match, "blue", Date.now());
+    const enemy = findRef(view, "red:seen");
+    if (!enemy) failHard("(h) the sighted-and-covered red piece was absent from the seat payload");
+    if (enemy.source !== "sight") {
+      failHard("(h) a red piece one cell from a blue unit read source=" + JSON.stringify(enemy.source) + " under the bar, not \"sight\"");
+    }
+    const spotted = logLines(match, "blue", [], match.round).filter((line) => line.tag === "spotted");
+    const line = spotted.find((entry) => /\bin sight\b/.test(entry.text)) || null;
+    if (!line) failHard("(h) the crisis line for a sighted-and-covered piece did not say \"in sight\": " + JSON.stringify(spotted.map((entry) => entry.text)));
   }
 
   // (d) SPECTATOR — no seat, so no attribution to make.

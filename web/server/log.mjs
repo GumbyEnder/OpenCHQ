@@ -790,13 +790,17 @@ export function logLines(match, side, events, round) {
   for (const { cell, ids } of entries.values()) {
     // Sorted so a rebuilt round composes the same key it printed the first time (PB-346).
     ids.sort();
-    const count = visible.filter(
+    const group = visible.filter(
       (other) => other.side !== side && wrapX(other.x) === cell.x && Number(other.y) === cell.y
-    ).length;
+    );
+    const count = group.length;
     lines.push({
       round: turn,
       key: "sight:" + ids.join("+") + ":" + turn,
-      text: sightText(match, side, cell, count),
+      // PB-404b: the line names the door the piece came through, the same `source` the badge hover
+      // reads, so an intel-only sighting stops saying "in sight". A stacked group (count > 1) mixes
+      // doors and keeps the old wording; that is out of this card's scope.
+      text: sightText(match, side, cell, count, count === 1 ? group[0].source : null),
       tag: "spotted",
       // PB-378: an enemy spotted is a crisis class. The cell carried here is the sighting cell -
       // the last cell the message itself already tells the seat about - never where the unit might
@@ -866,9 +870,18 @@ function landmarks(match, side) {
   return out;
 }
 
-function sightText(match, side, cell, count) {
-  const subject = count === 1 ? "an enemy is" : count + " enemy units are";
+function sightText(match, side, cell, count, source = null) {
   const place = placeOf(match, cell, side);
+  // PB-404b: a single enemy the seat can only see because a paid tool looked says which door.
+  // The words match the badge hover ("seen by intel scan" / "seen by satellite") in intent but
+  // stay a log sentence: "an enemy is revealed by Intel 10 cells east of Reykjavik".
+  if (count === 1 && source === "intel") {
+    return "an enemy is revealed by Intel" + (place ? " " + place : "");
+  }
+  if (count === 1 && source === "satellite") {
+    return "an enemy is revealed by satellite" + (place ? " " + place : "");
+  }
+  const subject = count === 1 ? "an enemy is" : count + " enemy units are";
   return place ? subject + " in sight " + place : subject + " in sight";
 }
 
