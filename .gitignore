@@ -47,3 +47,6 @@ tests/e2e/pb309-switch-sides-*/
 
 # PB-338 Air-button away-rounds page-leg runs: screenshots + evidence JSON per run, same rule.
 tests/e2e/pb338-air-rounds-*/
+
+# PB-416 cease-fire offer page-leg runs: screenshots + evidence JSON per run, same rule.
+tests/e2e/pb416-ceasefire-*/
