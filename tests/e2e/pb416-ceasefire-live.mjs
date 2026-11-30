@@ -19,6 +19,14 @@
 //   (b) red accepts:  peace.active true and the peace counter starts
 //   (c) the offer and each answer get exactly ONE Log line on BOTH seats
 //
+// PB-418 (PM 11373 §3) rides on the same leg: every COUNTED order attempt (the close orders and
+// their re-issues, the count the failure row prints) records the frame that actually crossed the
+// page's socket and the answer the server gave for that id - ok, or refused with the server's own
+// sentence - and the records print on green runs too ("PB418_RECORD ..."). The wire is wrapped by
+// this leg's own init script; nothing in web/ changes.
+//   PB-418 (a) one record per counted attempt, each with its frame and its answer
+//   PB-418 (b) a dropped record reds (a): the arm compares the record count to the attempt count
+//
 //   node tests/e2e/pb416-ceasefire-live.mjs                 # starts its own server from this tree
 //   node tests/e2e/pb416-ceasefire-live.mjs --url=<base>    # a running server (the LIVE leg)
 import { spawn } from "node:child_process";
@@ -118,6 +126,74 @@ async function main() {
   const pageErrors = [];
   blue.on("pageerror", (err) => pageErrors.push("blue: " + String(err)));
   red.on("pageerror", (err) => pageErrors.push("red: " + String(err)));
+
+  // PB-418: the page's own socket, recorded. Installed BEFORE the page's first script runs, so the
+  // frames the leg reads back are the bytes the browser wrote and the bytes the server answered -
+  // not a copy of the leg's own literals. Tests only: this wrapper lives in the leg.
+  await blue.addInitScript(() => {
+    const log = { out: [], in: [] };
+    window.__wire418 = log;
+    const Native = window.WebSocket;
+    function Wrapped(url, protocols) {
+      const ws = protocols === undefined ? new Native(url) : new Native(url, protocols);
+      const nativeSend = ws.send.bind(ws);
+      const note = (dir, data) => {
+        let body = null;
+        // A room frame is the whole board and runs to megabytes; the answers this leg grades are
+        // small. Parse the small ones and keep a clipped text for the rest.
+        if (typeof data === "string" && data.length <= 4096) {
+          try { body = JSON.parse(data); } catch { body = null; }
+        }
+        const list = dir === "out" ? log.out : log.in;
+        list.push(body
+          ? { at: Date.now(), op: body.op ?? null, id: body.id ?? null, body }
+          : { at: Date.now(), op: null, id: null, text: String(data).slice(0, 120) });
+        while (list.length > 400) list.shift();
+      };
+      ws.send = function (data) {
+        try { note("out", data); } catch {}
+        return nativeSend(data);
+      };
+      ws.addEventListener("message", (event) => { try { note("in", event.data); } catch {} });
+      return ws;
+    }
+    Wrapped.prototype = Native.prototype;
+    for (const key of ["CONNECTING", "OPEN", "CLOSING", "CLOSED"]) Wrapped[key] = Native[key];
+    window.WebSocket = Wrapped;
+  });
+  // The frame the page actually sent for an id, read off the wrapped socket.
+  const sentFrameFor = (page, id) => page.evaluate((want) => {
+    const log = window.__wire418;
+    if (!log) return null;
+    const rows = log.out.filter((e) => e.id === want && e.body);
+    return rows.length ? rows[rows.length - 1].body : null;
+  }, id);
+  // The server's answer for an id: `ordered`/`bought`/`missioned`/... is ok, `error` is a refusal
+  // and its sentence is the text. An order is answered on the dispatch, so this is a short poll.
+  const answerOps = ["ordered", "bought", "missioned", "transferred", "destination", "ack", "error"];
+  const answerFor = async (page, id, ms = 12000) => {
+    const started = Date.now();
+    let seen = null;
+    while (Date.now() - started < ms) {
+      seen = await page.evaluate(([want, ops]) => {
+        const log = window.__wire418;
+        if (!log) return null;
+        const rows = log.in.filter((e) => e.id === want && ops.includes(e.op) && e.body);
+        return rows.length ? { op: rows[rows.length - 1].op, body: rows[rows.length - 1].body } : null;
+      }, [id, answerOps]);
+      if (seen) break;
+      await sleep(120);
+    }
+    if (!seen) return null;
+    if (seen.op === "error") {
+      const body = seen.body || {};
+      const text = [body.error, body.reason, body.terrain].filter(Boolean).join(" | ");
+      return { op: "error", ok: false, text };
+    }
+    const notes = ((seen.body && seen.body.events) || []).map((e) => e && e.note).filter(Boolean);
+    // An ack with no note still says ok; the frame's own op is the text in that case.
+    return { op: seen.op, ok: true, text: notes.join(" | ") || seen.op };
+  };
 
   const room = (page) => page.evaluate(() => window.__chq.room());
   const ceasefire = (page) => page.evaluate(() => (window.__chq.room().seat && window.__chq.room().seat.ceasefire) || null);
@@ -298,11 +374,25 @@ async function main() {
   });
   const markLen = (afterDecline.blue.lines || []).length;
   let orderAttempts = 0;
+  // PB-418: the record of every COUNTED order attempt - the count the failure row prints. Each row
+  // is the frame that crossed the page's socket and the server's answer for that id.
+  const attempts = [];
+  const recordAttempt = (n, frame, answer) => {
+    const row = { n, frame, answer };
+    attempts.push(row);
+    // Printed on green runs too: the record is the leg's subject, not a failure detail.
+    console.log("PB418_RECORD " + JSON.stringify(row));
+    return row;
+  };
   const sendClose = async () => {
+    if (!blueInf) return null;
     orderAttempts += 1;
-    if (!blueInf) return;
     // (160,29) is one cell from Berlin: d^2 = 2, inside the 2-cell reach.
-    await blue.evaluate(([id, n]) => window.__chq.send({ op: "order", piece: id, to: { x: 160, y: 29 }, id: "pb416-close-" + n }), [blueInf.id, orderAttempts]);
+    const id = "pb416-close-" + orderAttempts;
+    await blue.evaluate((message) => window.__chq.send(message), { op: "order", piece: blueInf.id, to: { x: 160, y: 29 }, id });
+    const frame = await sentFrameFor(blue, id);
+    const answer = await answerFor(blue, id);
+    return recordAttempt(orderAttempts, frame, answer);
   };
   await sendClose();
   await setClock(blue, "running");
@@ -357,6 +447,19 @@ async function main() {
     const shot = path.join(OUT, "declined-war-goes-on-1280x800.png");
     await blue.screenshot({ path: shot, fullPage: false }).catch(() => {});
   }
+
+  // (a) PB-418: every counted attempt has ONE record, and each record carries the frame that crossed
+  // the wire (op/id/to as sent) plus the server's answer for that id. The count comparison is what a
+  // dropped record reds: fewer records than attempts, or an attempt with no answer, fails here.
+  const recordShape = attempts.every((row, index) =>
+    row.n === index + 1 &&
+    row.frame && row.frame.op === "order" && row.frame.id === "pb416-close-" + row.n &&
+    row.frame.to && row.frame.to.x === 160 && row.frame.to.y === 29 &&
+    row.answer && answerOps.includes(row.answer.op) && typeof row.answer.ok === "boolean" &&
+    (row.answer.ok === true || Boolean(row.answer.text)));
+  mark("(a) every counted order attempt records the frame it sent and the server's answer",
+    orderAttempts >= 1 && attempts.length === orderAttempts && recordShape,
+    "attempts=" + orderAttempts + " records=" + attempts.length + " " + JSON.stringify(attempts));
 
   // (c) exactly one Log line per seat for the offer, and one for the decline answer. QueueEvents
   // flushes at the round boundary, so this is read after the exchange above has advanced a round.
@@ -464,11 +567,15 @@ async function main() {
     seats: { blue: blueName, red: redName },
     declineRound,
     exchange: exchange && { round: exchange.round, hit: exchange.hit, blue: exchange.blue, red: exchange.red, peace: exchange.peace },
+    attempts,
     evidence,
     failed,
     finishedAt: new Date().toISOString(),
   };
   writeFileSync(path.join(OUT, "pb416-ceasefire.json"), JSON.stringify(summary, null, 2));
+  // PB-418: the records in one line at the tail as well, so a green run's log carries the whole set
+  // even when the per-attempt lines have scrolled away.
+  console.log("PB418_ATTEMPTS " + attempts.length + " " + JSON.stringify(attempts));
   // The prefix is PB416_E2E, never bare FAIL: the battery reads every "FAIL " line as an arm, and a
   // summary that starts with it would be counted as one more red arm.
   console.log("PB416_E2E " + (failed ? "FAIL" : "PASS") + " " + failed + " failed / " + evidence.length + " checks");
