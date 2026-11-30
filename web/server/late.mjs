@@ -597,8 +597,8 @@ export function ceasefireOf(match, side) {
 }
 
 // PB-200 AC1-AC3: the opponent's answer. Only the side that did NOT offer can answer, and only
-// while the offer is pending. Accept ends the match with `winReason.kind === "ceasefire"` (no
-// winner: a truce is not a victory); decline leaves the board exactly as it was and the war runs on.
+// while the offer is pending. An accept is NOT an end - the manual (p.31) makes a cease fire a
+// condition the war can leave again ("either player can start the war"); a decline runs the war on.
 // The caller owns the clock, the note and the sockets - this function only writes the match.
 export function answerCeasefire(match, side, accept) {
   if (!match) return { error: "There is no match." };
