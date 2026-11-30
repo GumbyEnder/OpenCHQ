@@ -50,6 +50,23 @@ export async function run() {
   must(inSquare(at, { x: 50 + radius, y: 50 + radius }, radius), "the square counts both axes");
   must(!inSquare(at, { x: NaN, y: 50 }, radius), "a non-finite cell is not inside");
 
+  // PB-391: the square is on the port's cylinder in X (board.mjs: "X wraps, Y does not"), so the
+  // seam is the SHORT way round and only the seam is. Controls at the archived radius 6: a burst at
+  // x=2 catches x=318 (4 cells the short way) and x=316 (6, the edge), not x=315 (7) or x=310 (8);
+  // Y stays linear, so y=2 never reaches y=134.
+  const seam = { x: 2, y: 60 };
+  must(inSquare(seam, { x: 318, y: 60 }, 6), "(seam) x=2 vs 318 is 4 cells the short way, so inside");
+  must(inSquare(seam, { x: 316, y: 60 }, 6), "(seam) x=2 vs 316 is 6 cells, the edge of the square");
+  must(!inSquare(seam, { x: 315, y: 60 }, 6), "(seam) x=2 vs 315 is 7 cells, one past the edge");
+  must(!inSquare(seam, { x: 310, y: 60 }, 6), "(seam) x=2 vs 310 is 8 cells: the seam is not a blanket");
+  must(inSquare({ x: 318, y: 60 }, seam, 6), "(seam) the delta is the same measured from either end");
+  must(!inSquare({ x: 2, y: 2 }, { x: 2, y: 134 }, 6), "(seam) Y is not a cylinder: y=2 vs 134 is out");
+  // Both callers go through blastHits, so the primitive is pinned across the seam, not just inSquare.
+  const across = blastHits([piece(7, "red", "sat", 318, 60)], seam, { radius: 6, kinds: ["sat"] });
+  must(across.ok && across.killed.length === 1, "(seam) blastHits misses a satellite 4 cells across the seam");
+  const beyond = blastHits([piece(8, "red", "sat", 310, 60)], seam, { radius: 6, kinds: ["sat"] });
+  must(beyond.ok && beyond.killed.length === 0, "(seam) blastHits catches a satellite 8 cells across the seam");
+
   // AC: both sides are caught, the firer's own pieces included, and only what is inside.
   const board = [
     piece(1, "red", "sat", 50, 50),

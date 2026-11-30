@@ -230,6 +230,25 @@ export async function run(ctx) {
   eq("(p5-burst) the event names what it killed", killedIds, [insideEnemy.id, ownInside.id].sort());
   eq("(p5-burst) every killed row is a recon satellite", [...new Set((burst.killed || []).map((sat) => sat.kind))], ["reconSat"]);
 
+  // ---- (seam) PB-391: the burst square is on the same cylinder the flight line uses --------------
+  // A killer aimed at x=2 kills a recon satellite at x=318 (4 cells the short way, inside the
+  // about-six radius) and spares one at x=310 (8). board.mjs: "Cell grid. X wraps, Y does not."
+  {
+    const seam = realMatch("1986");
+    const aim = { x: 2, y: 60 };
+    const seamKiller = buyKiller(seam, "blue", aim.x, aim.y);
+    must(!seamKiller.error, "(seam) the seam killer was refused: " + seamKiller.error);
+    const acrossSeam = recon("red", 318, 60, "red:reconSat:seam-in");
+    const pastSeam = recon("red", 310, 60, "red:reconSat:seam-out");
+    seam.satellites.push(acrossSeam, pastSeam);
+    const seen = runTicks(seam, 60);
+    must(seen.some((event) => event.type === "killer_exploded"), "(seam) the seam killer never burst");
+    must(!satelliteById(seam, acrossSeam.id),
+      "(seam) a satellite 4 cells across the seam survived the burst");
+    must(satelliteById(seam, pastSeam.id),
+      "(seam) a satellite 8 cells across the seam was destroyed");
+  }
+
   // ---- (p6-log): each seat reads its own news ------------------------------------------------------
   const downKiller = events.filter((event) => event.type === "satellite_down" && event.reason === "killer");
   eq("(p6-log) one per-satellite loss event for each kill", downKiller.length, 2);
