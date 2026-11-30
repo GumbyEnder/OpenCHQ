@@ -11,12 +11,27 @@
 // geometry plus removal, so one primitive serves a satellite detonation and any later radius damage
 // without a second copy of the same loop.
 
+import { CELL_W } from "./board.mjs";
 import { rules } from "./rules.mjs";
 
 export const STAND_IN = "STAND-IN";
 
 // The map's own vertical limit, as the nuke path already enforces it.
 const MAX_Y = 135;
+
+// PB-391: the board is a cylinder in X. board.mjs header: "Cell grid. X wraps, Y does not." A
+// radius is therefore a square ON the cylinder: the horizontal delta is the shorter way round the
+// seam, the vertical one stays linear. Without this, a burst at x=2 called a unit at x=318 sixteen
+// cells away while movement calls it four, so the two halves of the port disagreed about distance.
+// The dx maths is move.mjs's wrapDelta, inlined: blast.mjs must stay import-light (move imports
+// nukestrike, which imports this module), and CELL_W is imported rather than re-typed.
+const wrapX = (x) => ((Number(x) % CELL_W) + CELL_W) % CELL_W;
+function wrapDx(from, to) {
+  let d = wrapX(to) - wrapX(from);
+  if (d > CELL_W / 2) d -= CELL_W;
+  else if (d < -CELL_W / 2) d += CELL_W;
+  return d;
+}
 
 // The archived radius, or null when config does not set a usable one. A caller that cannot read a
 // radius refuses rather than inventing one.
@@ -28,7 +43,8 @@ export function blastRadius() {
 }
 
 // A square radius: the archive's own blast art is drawn around a cell, and every tool that reads a
-// radius in this build (capital exclusion, satellite pass) counts cells in both axes.
+// radius in this build (capital exclusion, satellite pass) counts cells in both axes. The X axis
+// follows the port's cylinder (PB-391), the Y axis does not.
 export function inSquare(at, cell, radius) {
   if (!at || !cell) return false;
   const ax = Number(at.x);
@@ -36,7 +52,7 @@ export function inSquare(at, cell, radius) {
   const cx = Number(cell.x);
   const cy = Number(cell.y);
   if (![ax, ay, cx, cy].every(Number.isFinite)) return false;
-  return Math.abs(cx - ax) <= radius && Math.abs(cy - ay) <= radius;
+  return Math.abs(wrapDx(ax, cx)) <= radius && Math.abs(cy - ay) <= radius;
 }
 
 function cellOf(at) {
