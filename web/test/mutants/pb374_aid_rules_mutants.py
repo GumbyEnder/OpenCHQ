@@ -40,14 +40,15 @@ import re
 import subprocess
 import sys
 
-args = [a for a in sys.argv[1:] if not a.startswith("--")]
-WT = pathlib.Path(args[0] if args else os.environ.get("PB374_WT", ".")).resolve()
+from _harness import battery
+
+WT, LOG = battery("pb374_aid_rules_mutants", env_prefix="PB374")
 LATE = WT / "web/server/late.mjs"
 ECON = WT / "web/server/economy.mjs"
 ROOMS = WT / "web/server/rooms.mjs"
 AFTER = WT / "web/server/aftermath.mjs"
 PROV = WT / "web/server/provenance.mjs"
-LOG = WT / "web/server/log.mjs"
+LOG_SRC = WT / "web/server/log.mjs"
 PIN = "web/test/nodes/_only.mjs"
 
 # (name, file, old, new, the arm text the red must carry)
@@ -64,7 +65,7 @@ MUTANTS = [
      "  return cfg.counterAid !== false;",
      "  return false; // MUTANT M-c: the other side's gift cancels nothing",
      "(c)"),
-    ("M-d-announce-everyone", LOG,
+    ("M-d-announce-everyone", LOG_SRC,
      "  const cut = announceFromCities();",
      "  const cut = 1; // MUTANT M-d: every nation announces",
      "(d)"),

@@ -22,10 +22,11 @@ import subprocess
 import sys
 import tempfile
 
-args = [a for a in sys.argv[1:] if not a.startswith("--")]
-WT = pathlib.Path(args[0] if args else os.environ.get("PB386_WT", ".")).resolve()
+from _harness import battery
+
+WT, LOG = battery("pb386_peace_names_mutants", env_prefix="PB386")
 PEACE = WT / "web/server/peace.mjs"
-LOG = WT / "web/server/log.mjs"
+LOG_SRC = WT / "web/server/log.mjs"
 PIN = "web/test/nodes/_only.mjs"
 PIN_CASE = "pb245_peace_control.mjs"
 
@@ -44,7 +45,7 @@ EVENT_SIDE_MUT = ('    events: [{ type: "peace_broken", side: side === "blue" ? 
 # The arm each red must carry: the pin's own message for the direction the mutant breaks.
 MUTANTS = [
     ("M-1-note-swapped", PEACE, NOTE_WHO, NOTE_WHO_MUT, r"the other seat's line"),
-    ("M-2-voice-flipped", LOG, VOICE, VOICE_MUT, r"the acting seat's line"),
+    ("M-2-voice-flipped", LOG_SRC, VOICE, VOICE_MUT, r"the acting seat's line"),
     ("M-3-event-side-flipped", PEACE, EVENT_SIDE, EVENT_SIDE_MUT, r"the acting seat's line"),
 ]
 

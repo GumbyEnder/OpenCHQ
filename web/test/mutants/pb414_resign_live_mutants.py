@@ -33,23 +33,9 @@ WT = None
 LOG = os.environ.get("PB414_LOG", "")
 OUTDIR = None
 rest = []
-argv = sys.argv[1:]
-i = 0
-while i < len(argv):
-    if argv[i] in ("--worktree", "--log", "--out") and i + 1 < len(argv):
-        val = argv[i + 1]
-        if argv[i] == "--worktree":
-            WT = pathlib.Path(val).resolve()
-        elif argv[i] == "--log":
-            LOG = val
-        else:
-            OUTDIR = pathlib.Path(val).resolve()
-        i += 2
-        continue
-    rest.append(argv[i])
-    i += 1
-if WT is None:
-    WT = pathlib.Path(rest[0] if rest else os.environ.get("PB414_WT", ".")).resolve()
+from _harness import battery
+
+WT, LOG = battery("pb414_resign_live_mutants", env_prefix="PB414")
 assert WT is not None
 if OUTDIR is None:
     OUTDIR = WT / "tests" / "e2e" / "pb414-mutants"

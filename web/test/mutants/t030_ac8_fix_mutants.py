@@ -15,6 +15,8 @@ import re
 import subprocess
 import sys
 
+from _harness import head_line, install_fail_line
+
 # name, file, [(old, new), ...], pin prefixes
 MUTANTS = [
     ("M1 item1 reselect radius", "web/public/command.mjs",
@@ -112,12 +114,20 @@ def run_node(tree):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    class Parser(argparse.ArgumentParser):
+        def error(self, message):
+            sys.stderr.write("FAIL t030_ac8_fix_mutants :: bad invocation: %s\n" % message)
+            self.print_usage(sys.stderr)
+            sys.exit(64)
+
+    ap = Parser()
     ap.add_argument("--url", default="http://127.0.0.1:8097")
     ap.add_argument("--tree", default="/home/gumbyender/agents/game/worktrees/t030")
     ap.add_argument("--shots", default="/mnt/nas/projects/OpenCHQ/local/t030-fix-mutants")
     a = ap.parse_args()
-    tree = pathlib.Path(a.tree)
+    tree = pathlib.Path(a.tree).resolve()
+    install_fail_line("t030_ac8_fix_mutants")
+    print(head_line(tree), flush=True)
     bad = 0
 
     control, summary = run(a.url, tree, a.shots + "/control")

@@ -37,6 +37,8 @@ import re
 import subprocess
 import sys
 
+from _harness import battery
+
 USAGE = ("usage: pb413_sub_doors_mutants.py [--worktree <path>] [--log <path>] "
          "[repo-root]  (both --x v and --x=v are accepted)")
 
@@ -72,36 +74,8 @@ MUTANTS = [
 
 
 def parse_argv(argv):
-    opts = {"worktree": None, "log": os.environ.get("PB413_LOG", "")}
-    rest = []
-    i = 0
-    while i < len(argv):
-        arg = argv[i]
-        key = None
-        for name in ("worktree", "log"):
-            if arg == "--" + name:
-                if i + 1 >= len(argv):
-                    print("--%s needs a value\n%s" % (name, USAGE))
-                    return None
-                opts[name] = argv[i + 1]
-                i += 2
-                key = name
-                break
-            if arg.startswith("--" + name + "="):
-                opts[name] = arg.split("=", 1)[1]
-                i += 1
-                key = name
-                break
-        if key:
-            continue
-        if arg.startswith("--"):
-            print("unknown option %s\n%s" % (arg, USAGE))
-            return None
-        rest.append(arg)
-        i += 1
-    if opts["worktree"] is None:
-        opts["worktree"] = rest[0] if rest else os.environ.get("PB413_WT", ".")
-    return opts
+    wt, log = battery("pb413_sub_doors_mutants", argv=argv, env_prefix="PB413")
+    return {"worktree": str(wt), "log": log}
 
 
 def run_node(wt):

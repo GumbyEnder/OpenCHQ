@@ -33,37 +33,11 @@ import pathlib
 import subprocess
 import sys
 
+from _harness import battery
+
 
 def parse(argv):
-    wt = None
-    log = os.environ.get("PB417_LOG", "")
-    rest = []
-    i = 0
-    while i < len(argv):
-        arg = argv[i]
-        if arg.startswith("--worktree="):
-            wt = pathlib.Path(arg.split("=", 1)[1]).resolve()
-            i += 1
-            continue
-        if arg == "--worktree" and i + 1 < len(argv):
-            wt = pathlib.Path(argv[i + 1]).resolve()
-            i += 2
-            continue
-        if arg.startswith("--log="):
-            log = arg.split("=", 1)[1]
-            i += 1
-            continue
-        if arg == "--log" and i + 1 < len(argv):
-            log = argv[i + 1]
-            i += 2
-            continue
-        rest.append(arg)
-        i += 1
-    if wt is None:
-        wt = pathlib.Path(rest[0] if rest else os.environ.get("PB417_WT", ".")).resolve()
-    if not (wt / "web").is_dir():
-        print("not a worktree: " + str(wt))
-        sys.exit(64)
+    wt, log = battery("pb417_one_ctx_mutants", argv=argv, env_prefix="PB417")
     return wt, log
 
 

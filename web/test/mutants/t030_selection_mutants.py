@@ -31,8 +31,9 @@ import subprocess
 import sys
 import pathlib
 
-args = [a for a in sys.argv[1:] if not a.startswith("--")]
-WT = pathlib.Path(args[0] if args else ".").resolve()
+from _harness import battery
+
+WT, LOG = battery("t030_selection_mutants", env_prefix="T030")
 COMMAND = WT / "web/public/command.mjs"
 RENDER = WT / "web/public/render.mjs"
 

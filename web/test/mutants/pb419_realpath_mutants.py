@@ -24,29 +24,9 @@ import pathlib
 import subprocess
 import sys
 
-argv = sys.argv[1:]
-WT = None
-LOG = os.environ.get("PB419_LOG", "")
-EXPECT = os.environ.get("PB419_EXPECT_PASSED", "")
-rest = []
-i = 0
-while i < len(argv):
-    if argv[i] == "--worktree" and i + 1 < len(argv):
-        WT = pathlib.Path(argv[i + 1]).resolve()
-        i += 2
-        continue
-    if argv[i] == "--log" and i + 1 < len(argv):
-        LOG = argv[i + 1]
-        i += 2
-        continue
-    if argv[i] == "--expect-passed" and i + 1 < len(argv):
-        EXPECT = argv[i + 1]
-        i += 2
-        continue
-    rest.append(argv[i])
-    i += 1
-if WT is None:
-    WT = pathlib.Path(rest[0] if rest else os.environ.get("PB419_WT", ".")).resolve()
+from _harness import battery
+
+WT, LOG = battery("pb419_realpath_mutants", env_prefix="PB419")
 ROOT_DIR = WT
 if not (ROOT_DIR / "web").is_dir():
     print("not a worktree: " + str(ROOT_DIR))

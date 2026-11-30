@@ -21,9 +21,10 @@ import subprocess
 import sys
 import tempfile
 
-pos = [a for a in sys.argv[1:] if not a.startswith("--")]
-WT = pathlib.Path(pos[0] if pos else os.environ.get("PB389_WT", ".")).resolve()
-LOG = WT / "web/server/log.mjs"
+from _harness import battery
+
+WT, LOG = battery("pb389_strike_names_mutants", env_prefix="PB389")
+LOG_SRC = WT / "web/server/log.mjs"
 PIN = "web/test/nodes/_only.mjs"
 PIN_CASE = "pb389_strike_names_firer.mjs"
 
@@ -58,16 +59,16 @@ def main():
     if rc != 0:
         print("the clean tree is already red - mutants prove nothing")
     for name, old, new, arm in MUTANTS:
-        original = LOG.read_bytes()
+        original = LOG_SRC.read_bytes()
         text = original.decode("utf-8")
         if text.count(old) != 1:
             rows.append((name, "FAIL(NOT FOUND x%d)" % text.count(old), None, ""))
             continue
-        LOG.write_bytes(text.replace(old, new).encode("utf-8"))
+        LOG_SRC.write_bytes(text.replace(old, new).encode("utf-8"))
         try:
             rc, out = run_pin()
         finally:
-            LOG.write_bytes(original)
+            LOG_SRC.write_bytes(original)
         hit = bool(re.search(arm, out))
         verdict = "PASS(red)" if (rc != 0 and hit) else "FAIL(%s)" % ("green" if rc == 0 else "red, wrong arm")
         rows.append((name, verdict, rc, out))

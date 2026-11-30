@@ -17,8 +17,9 @@ import re
 import subprocess
 import sys
 
-args = [a for a in sys.argv[1:] if not a.startswith("--")]
-WT = pathlib.Path(args[0] if args else os.environ.get("PB375_WT", ".")).resolve()
+from _harness import battery
+
+WT, LOG = battery("pb375_hover_nations_mutants", env_prefix="PB375")
 VIEW = WT / "web/server/view.mjs"
 CMD = WT / "web/public/command.mjs"
 RENDER = WT / "web/public/render.mjs"
