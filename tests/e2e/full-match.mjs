@@ -21,6 +21,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
+import { registerLegAccount } from "./testaccount.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const arg = (name, fallback = "") => {
@@ -305,12 +306,13 @@ try {
   if (!(await page.evaluate(() => Boolean(window.__chq && window.__chq.me())))) {
     const name = "fm" + Date.now().toString(36).slice(-8);
     const password = "pw-" + Math.random().toString(36).slice(2, 12);
-    await page.fill("#register input[name=username]", name);
-    await page.fill("#register input[name=password]", password);
-    await page.click("#register button[type=submit]");
+    // PB-424: a live leg registers through the token (server marks is_test); a loopback leg may use
+    // the form. No token on a live base throws - it never mints a ranked account.
+    const reg = await registerLegAccount(page, { username: name, password, base: BASE });
     await page.waitForSelector("#play:not(.hidden)", { timeout: 30000 });
     summary.user = name;
-    mark(true, "registered a throwaway user", name);
+    summary.userTest = Boolean(reg.test);
+    mark(true, (reg.test ? "registered a live TEST account " : "registered a throwaway user ") + name);
   } else {
     mark(true, "signed in with the browser's session");
   }

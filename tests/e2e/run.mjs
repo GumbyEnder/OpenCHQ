@@ -20,6 +20,7 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
+import { registerLegAccount } from "./testaccount.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -170,11 +171,11 @@ async function signIn(page, context) {
   const prefix = process.env.E2E_PREFIX || "e2e";
   const name = prefix + Date.now().toString(36).slice(-8);
   const password = process.env.E2E_PASSWORD || "pw-" + Math.random().toString(36).slice(2, 12);
-  await page.fill("#register input[name=username]", name);
-  await page.fill("#register input[name=password]", password);
-  await page.click("#register button[type=submit]");
+  // PB-424: live runs register a server-marked TEST account (token); only a loopback run may use the
+  // page form. A live run with no OPENCHQ_TEST_TOKEN throws here instead of minting a ranked account.
+  const reg = await registerLegAccount(page, { username: name, password, base: BASE });
   await page.waitForSelector("#play:not(.hidden)", { timeout: 20000 });
-  check(true, "registered a throwaway user (" + name + ")");
+  check(true, (reg.test ? "registered a live TEST account (" : "registered a throwaway user (") + name + ")");
   context.__e2eUser = name;
 }
 

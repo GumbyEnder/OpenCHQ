@@ -27,6 +27,33 @@ export function localServerEnv(extra = {}) {
   return { ...extra, OPENCHQ_TEST_TOKEN: LOCAL_TEST_TOKEN };
 }
 
+// PB-424: the ONE way a leg registers an account. A leg that points at a live host must go through
+// the token path above; a leg that points at a loopback server (its own throwaway data dir) may use
+// the page's form, because that row can never reach a ranked board. There is deliberately no third
+// branch: a live base with no token throws here, before the page is touched.
+export function isLoopback(base) {
+  return /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(\/|$)/i.test(String(base || ""));
+}
+
+export async function registerLegAccount(page, { username, password, base }) {
+  if (isLoopback(base)) {
+    await page.fill("#register input[name=username]", username);
+    await page.fill("#register input[name=password]", password);
+    await page.click("#register button[type=submit]");
+    return { test: false, local: true };
+  }
+  const token = liveTestToken();
+  if (!token) {
+    // AC (c): FAIL the leg loudly. Registering through the form here would mint an ordinary,
+    // ranked account on a live host - the exact debt PB-422's cleanup had to remove by hand.
+    throw new Error(
+      "registerLegAccount: live leg " + base + " has no OPENCHQ_TEST_TOKEN, so it refuses to register an unmarked account (run it through live-with-token.sh)"
+    );
+  }
+  const body = await registerTestAccount(page, { username, password, token });
+  return { test: true, local: false, body };
+}
+
 export async function registerTestAccount(page, { username, password, token }) {
   if (!token) throw new Error("registerTestAccount: no test token (set OPENCHQ_TEST_TOKEN for a live host)");
   const result = await page.evaluate(async ({ username, password, token }) => {
