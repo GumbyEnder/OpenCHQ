@@ -10,7 +10,13 @@ import { buyMessage, purseText, shopDisabled, shopLabel } from "../public/comman
 import { priceOf } from "../server/rules.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const dataDir = mkdtempSync(path.join(tmpdir(), "openchq-web-"));
+// PB-417: lazy, because run-one-node.mjs imports this module for makeContext and must not leave a
+// throwaway suite dir behind just to hand one node a config.
+let suiteDataDir = null;
+function dataDir() {
+  if (!suiteDataDir) suiteDataDir = mkdtempSync(path.join(tmpdir(), "openchq-web-"));
+  return suiteDataDir;
+}
 let child = null;
 
 function fail(message) {
@@ -20,7 +26,7 @@ function fail(message) {
 // A module that needs the reference tree on a host that has none is not a pass. It throws
 // SkipError, the runner counts it, and the summary names the reason. A silent `return` used to
 // turn "I checked nothing" into a green line.
-class SkipError extends Error {
+export class SkipError extends Error {
   constructor(reason) {
     super(reason);
     this.name = "SkipError";
@@ -87,7 +93,7 @@ function startServer(port) {
         ...process.env,
         OPENCHQ_WEB_HOST: "127.0.0.1",
         OPENCHQ_WEB_PORT: String(port),
-        OPENCHQ_WEB_DATA: dataDir,
+        OPENCHQ_WEB_DATA: dataDir(),
         // Short pings in the suite: three ping intervals still fit inside a test, while the
         // production default (15 s) is asserted separately.
         OPENCHQ_WS_PING_MS: "300",
@@ -252,13 +258,14 @@ async function runNodeTests(ctx) {
   }
 }
 
-function makeContext(base, port) {
+export function makeContext(base, port, options = {}) {
   const config = JSON.parse(readFileSync(path.join(root, "config", "game.json"), "utf8"));
+  const dir = options.dataDir || dataDir();
   let serial = 0;
   return {
     base,
     port,
-    dataDir,
+    dataDir: dir,
     config,
     fail,
     skip(reason) {
@@ -266,7 +273,7 @@ function makeContext(base, port) {
     },
     waitFor,
     waitUntil,
-    sqlite: () => new DatabaseSync(path.join(dataDir, "openchq.sqlite")),
+    sqlite: () => new DatabaseSync(path.join(dir, "openchq.sqlite")),
     async register(name) {
       const user = name || "NodeTest" + (++serial) + Math.floor(Math.random() * 1000);
       const res = await post(base, "/api/register", { username: user, password: "node-test-pass" });
@@ -290,7 +297,7 @@ function makeContext(base, port) {
 async function main() {
   const port = await choosePort();
   if (port === 8787) fail("refusing port 8787");
-  if (dataDir.includes(".local/share/openchq")) fail("test data dir is the real account database");
+  if (dataDir().includes(".local/share/openchq")) fail("test data dir is the real account database");
   await startServer(port);
   const base = "http://127.0.0.1:" + port;
 
@@ -643,7 +650,7 @@ async function main() {
     fail("the dropped seat was not kept: " + JSON.stringify(paused.room.red));
   }
 
-  const store = new DatabaseSync(path.join(dataDir, "openchq.sqlite"));
+  const store = new DatabaseSync(path.join(dataDir(), "openchq.sqlite"));
   const kept = store.prepare("SELECT clock, state FROM rooms WHERE id = ?").get(survivedId);
   if (!kept) fail("a dropped client deleted the stored game");
   if (kept.clock !== "held") fail("stored clock after a drop is " + kept.clock);
@@ -769,17 +776,28 @@ async function main() {
   await runNodeTests(makeContext(base, port));
 }
 
-try {
-  await main();
-  await stopServer();
-  rmSync(dataDir, { recursive: true, force: true });
-  printSummary();
-  if (results.failed > 0) process.exit(1);
-  console.log("WEB_OK");
-} catch (err) {
-  console.error(err && err.stack ? err.stack : err);
-  await stopServer();
-  rmSync(dataDir, { recursive: true, force: true });
-  printSummary();
-  process.exit(1);
+function cleanSuiteDir() {
+  if (suiteDataDir) rmSync(suiteDataDir, { recursive: true, force: true });
+}
+
+// PB-417: only the entry point runs the suite. run-one-node.mjs imports makeContext from here, and
+// an unguarded top-level main() would start a whole suite to hand one node a ctx.
+const invokedDirectly =
+  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (invokedDirectly) {
+  try {
+    await main();
+    await stopServer();
+    cleanSuiteDir();
+    printSummary();
+    if (results.failed > 0) process.exit(1);
+    console.log("WEB_OK");
+  } catch (err) {
+    console.error(err && err.stack ? err.stack : err);
+    await stopServer();
+    cleanSuiteDir();
+    printSummary();
+    process.exit(1);
+  }
 }
