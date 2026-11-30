@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { connect, createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -782,8 +782,13 @@ function cleanSuiteDir() {
 
 // PB-417: only the entry point runs the suite. run-one-node.mjs imports makeContext from here, and
 // an unguarded top-level main() would start a whole suite to hand one node a ctx.
+// PB-419: realpath both sides. Node resolves the entry module to its real path (import.meta.url)
+// while process.argv[1] keeps the path the caller typed, so a symlink to this file made the old
+// path.resolve comparison false: `node <symlink-to-run.mjs>` exited 0 having run and printed
+// nothing, a green that never ran.
 const invokedDirectly =
-  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  Boolean(process.argv[1]) &&
+  realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
 
 if (invokedDirectly) {
   try {
