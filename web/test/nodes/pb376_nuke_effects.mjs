@@ -43,7 +43,7 @@ import { forSeat } from "../../server/view.mjs";
 import { siteProvenance, SITE_TAKEN_BY_FORCE } from "../../server/provenance.mjs";
 import { eraGround } from "../../public/render.mjs";
 import {
-  blastCountries, homeCountriesOf, killRadius, nukeTarget, wastelandTerrain,
+  blastCountries, homeCountriesOf, killRadius, nukeStrike, nukeTarget, wastelandTerrain,
 } from "../../server/nukestrike.mjs";
 import { assertShippedNukesArmed } from "./_nuke_default.mjs";
 
@@ -144,6 +144,30 @@ export async function run(ctx) {
 
   const restore = withNukes(true);
   try {
+    // ---- (seam) PB-391: the kill square follows the port's cylinder in X ------------------------
+    // A strike at x=2 reaches a unit and a city at x=319 (3 cells the short way at nukes.killRadius)
+    // and spares ones at x=316 (6). board.mjs header: "Cell grid. X wraps, Y does not." Before the
+    // fix, the site arm and the damage arm both used a plain |cx-ax|, so the seam was 317 cells.
+    {
+      const match = fixture();
+      match.pieces = [piece("seam-in", "red", 319, 60), piece("seam-out", "red", 316, 60)];
+      match.sites.push(
+        { id: 99101, name: "Seam city", x: 319, y: 61, kind: "city", country_id: 1, owner: "red" },
+        { id: 99102, name: "Past the seam", x: 316, y: 61, kind: "city", country_id: 1, owner: "red" },
+      );
+      const strike = nukeStrike(match, "blue", { x: 2, y: 60 });
+      must(!strike.error, "(seam) the seam strike was refused: " + strike.error);
+      must(!match.pieces.some((unit) => unit.id === "seam-in"),
+        "(seam) a unit 3 cells across the seam survived the nuke");
+      must(match.pieces.some((unit) => unit.id === "seam-out"),
+        "(seam) a unit 6 cells across the seam was destroyed");
+      const doomed = strike.sites.map((site) => String(site.id));
+      must(doomed.includes("99101"),
+        "(seam) a city 3 cells across the seam survived the nuke: " + JSON.stringify(doomed));
+      must(!doomed.includes("99102"),
+        "(seam) a city 6 cells across the seam was destroyed: " + JSON.stringify(doomed));
+    }
+
     // ---- (a-blast): one launch levels the sites in the square and burns their ground ----------
     {
       const match = fixture();
