@@ -120,12 +120,12 @@ LEG_MUTANTS = [
         "  recordFinishedResult(room);\n  return closed;\n",
         "  // MUTANT M-4: the close seam no longer records the result\n  return closed;\n",
         [
-            "(a) the resigning seat's result row appears on the board with exactly one resign",
-            "(b) the same account appears in the overall table",
+            "(a) the resigning test account's war is recorded and reads 0/0/1 through `you`",
+            "(b) the test account is absent from the overall table and the ranked count",
             "(b) the signed-in caller's own row is resolved server-side",
-            "(c) a fresh page reads the same row from the server",
-            "(c) the lobby's Leaderboard panel lists the row and marks it as yours",
+            "(c) the lobby's Leaderboard panel shows the test account's own row, unranked",
             "(c) the panel offers the era tabs and the W/L/Resigned header",
+            "(c) a fresh page reads the same unranked row from the server",
         ],
     ),
 ]

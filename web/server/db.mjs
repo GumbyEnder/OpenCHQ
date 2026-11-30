@@ -1,4 +1,4 @@
-import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -27,7 +27,12 @@ db.exec(`
     username_key TEXT UNIQUE NOT NULL,
     pass_salt TEXT NOT NULL,
     pass_hash TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    -- PB-422: an account a live leg registered. The column, not the handle, is what the leaderboard
+    -- filters on: a test account is a real account (it can sign in, play and read its own row), it is
+    -- just not ranked. Written only by the registration path, and only for a caller that proves it
+    -- holds OPENCHQ_TEST_TOKEN (see testTokenAccepted below).
+    is_test INTEGER NOT NULL DEFAULT 0
   );
   CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY,
@@ -44,6 +49,15 @@ try {
   if (!cols.includes("expires_at")) db.exec("ALTER TABLE sessions ADD COLUMN expires_at TEXT");
 } catch {
   // A read-only or missing table is not a reason to refuse to boot; userForToken copes.
+}
+
+// PB-422: an account store that predates the marker gets the column, never a guess about which
+// existing rows are test rows. Which rows are flagged is the reviewed data step's decision.
+try {
+  const cols = db.prepare("PRAGMA table_info(users)").all().map((col) => col.name);
+  if (cols.length && !cols.includes("is_test")) db.exec("ALTER TABLE users ADD COLUMN is_test INTEGER NOT NULL DEFAULT 0");
+} catch {
+  // Same rule as above: a host without a users table has nothing to rank yet.
 }
 
 const SESSION_DAYS = 30;
@@ -65,20 +79,45 @@ export function checkUsername(username) {
   return { name, key: name.toLowerCase() };
 }
 
-export function register(username, password) {
+// ---- PB-422: telling a live leg's account from a player's ------------------------------------
+//
+// A live leg registers an account the same way a player does, so the server is the only side that
+// can tell them apart. The leg presents a token in the register request; the server compares it with
+// the secret it holds and writes `is_test`. Two rules make that a marker rather than a claim:
+//
+//   * the secret lives on the server (OPENCHQ_TEST_TOKEN), and a host that has none refuses the
+//     token instead of accepting it - a misconfigured deploy must fail loudly, not quietly rank the
+//     leg's throwaway accounts;
+//   * a short secret is not a secret, so anything under 16 characters is refused.
+//
+// The comparison is constant-time over digests, so a wrong token cannot be ground down by timing.
+export const TEST_TOKEN_ENV = "OPENCHQ_TEST_TOKEN";
+export const TEST_TOKEN_MIN = 16;
+
+export function testTokenAccepted(given, secret = process.env[TEST_TOKEN_ENV]) {
+  if (typeof given !== "string" || !given) return false;
+  if (typeof secret !== "string" || secret.length < TEST_TOKEN_MIN) return false;
+  const a = createHash("sha256").update(given).digest();
+  const b = createHash("sha256").update(secret).digest();
+  return timingSafeEqual(a, b);
+}
+
+export function register(username, password, options = {}, handle = db) {
   const checked = checkUsername(username);
   if (checked.error) return { error: checked.error };
   if (String(password ?? "").length < 8) return { error: "Use at least 8 characters." };
-  const taken = db.prepare("SELECT id FROM users WHERE username_key = ?").get(checked.key);
+  const taken = handle.prepare("SELECT id FROM users WHERE username_key = ?").get(checked.key);
   if (taken) return { error: "That name is taken." };
   const salt = randomBytes(16);
   const hash = scryptSync(String(password), salt, 32);
   const created = new Date().toISOString();
-  db.prepare(
-    "INSERT INTO users (username, username_key, pass_salt, pass_hash, created_at) VALUES (?, ?, ?, ?, ?)"
-  ).run(checked.name, checked.key, salt.toString("hex"), hash.toString("hex"), created);
-  const row = db.prepare("SELECT id, username FROM users WHERE username_key = ?").get(checked.key);
-  return { user: { id: row.id, username: row.username } };
+  // `test` is decided by main.mjs from the verified token; nothing a caller puts in the body can set
+  // it. A test account is otherwise a normal account.
+  handle.prepare(
+    "INSERT INTO users (username, username_key, pass_salt, pass_hash, created_at, is_test) VALUES (?, ?, ?, ?, ?, ?)"
+  ).run(checked.name, checked.key, salt.toString("hex"), hash.toString("hex"), created, options.test === true ? 1 : 0);
+  const row = handle.prepare("SELECT id, username, is_test FROM users WHERE username_key = ?").get(checked.key);
+  return { user: { id: row.id, username: row.username }, test: Number(row.is_test) === 1 };
 }
 
 export function login(username, password) {

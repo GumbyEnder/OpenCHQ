@@ -28,6 +28,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
+import { LOCAL_TEST_TOKEN, liveTestToken, localServerEnv, registerTestAccount } from "./testaccount.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -91,21 +92,31 @@ let child = null;
 async function main() {
   const { chromium } = await loadPlaywright();
   const name = "lb" + Date.now().toString(36).slice(-6);
+  // PB-422: this leg's account is a TEST account. The token is the one the host it talks to holds:
+  // a host this leg spawns uses the fixture, a deployed host must hand its own in the environment.
+  const token = GIVEN ? liveTestToken() : LOCAL_TEST_TOKEN;
 
   if (GIVEN) {
     BASE = GIVEN;
     mark("host", "using the given host", true, BASE);
+    mark("token", "the live host's test-account token is in this environment", Boolean(token),
+      token ? "OPENCHQ_TEST_TOKEN is set" : "OPENCHQ_TEST_TOKEN is not set");
+    if (!token) {
+      writeFileSync(path.join(OUT, "t031-leaderboard-live.json"), JSON.stringify({ base: BASE, rows }, null, 2));
+      console.log("T031_LB RED " + (rows.length - failed) + "/" + failed + "/" + rows.length);
+      process.exit(1);
+    }
   } else {
     const port = await freePort();
     const dataDir = mkdtempSync(path.join(tmpdir(), "openchq-t031-lb-"));
     child = spawn(process.execPath, ["web/server/main.mjs"], {
       cwd: root,
-      env: {
+      env: localServerEnv({
         ...process.env,
         OPENCHQ_WEB_HOST: "127.0.0.1",
         OPENCHQ_WEB_PORT: String(port),
         OPENCHQ_WEB_DATA: dataDir,
-      },
+      }),
       stdio: ["ignore", "pipe", "pipe"],
     });
     child.stderr.on("data", (data) => process.stderr.write("[server] " + data));
@@ -132,9 +143,9 @@ async function main() {
 
     await page.goto(BASE, { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => !document.body.classList.contains("booting"), null, { timeout: 25000 });
-    await page.fill("#register input[name=username]", name);
-    await page.fill("#register input[name=password]", "pw-t031-" + name);
-    await page.click("#register button[type=submit]");
+    // The account is registered as a TEST account: the server marks it, the board leaves it out, and
+    // the leg still reads its own row through `you`. That is the whole point of this leg after PB-422.
+    await registerTestAccount(page, { username: name, password: "pw-t031-" + name, token });
     await page.waitForSelector("#play:not(.hidden)", { timeout: 25000 });
 
     // ---- (a) the account has no row before it finishes a war -------------------------------
@@ -171,18 +182,26 @@ async function main() {
         && afterRoom.result && afterRoom.result.reason === "resignation" && afterRoom.result.by === "blue",
       afterRoom);
 
-    // ---- (a) one row per account, and it says resign ------------------------------------
-    const moved = await waitFor(() => readBoard(page, "1942").then((read) => findRow(read.body, name)), 10000);
+    // ---- (a) the war is recorded, and a test account is not ranked ----------------------
+    // PB-422: the account this leg registered carries the server's test marker, so its finished war
+    // must be absent from every ranked table - and still readable by the account that played it.
+    const moved = await waitFor(() => readBoard(page, "1942").then((read) => Boolean(read.body && read.body.you && read.body.you.resigns === 1)), 10000);
     const board = await readBoard(page, "1942");
-    const mine = findRow(board.body, name);
-    mark("(a) the resigning seat's result row appears on the board with exactly one resign",
+    const mine = board.body ? board.body.you : null;
+    mark("(a) the resigning test account's war is recorded and reads 0/0/1 through `you`",
       Boolean(moved) && Boolean(mine) && mine.resigns === 1 && mine.wins === 0 && mine.losses === 0 && mine.played === 1,
       mine);
+    mark("(a) the test account is not in the ranked table it just wrote to",
+      findRow(board.body, name) === null && ((board.body && board.body.rows) || []).every((row) => row.username !== name)
+        && Number(board.body && board.body.total) === ((board.body && board.body.rows) || []).length,
+      { name, ranked: findRow(board.body, name), total: board.body && board.body.total });
     const overall = await readBoard(page);
-    const overallMine = findRow(overall.body, name);
-    mark("(b) the same account appears in the overall table",
-      Boolean(overallMine) && overallMine.resigns >= 1,
-      { overall: overallMine, era: overall.body && overall.body.era });
+    const overallMine = overall.body ? overall.body.you : null;
+    mark("(b) the test account is absent from the overall table and the ranked count",
+      findRow(overall.body, name) === null && Boolean(overallMine) && overallMine.resigns >= 1
+        && overallMine.rank === null
+        && Number(overall.body && overall.body.total) === ((overall.body && overall.body.rows) || []).length,
+      { overall: overallMine, total: overall.body && overall.body.total, rows: overall.body && (overall.body.rows || []).length });
 
     // ---- (d) guests are not ranked ------------------------------------------------------
     const named = [...(board.body.rows || []), ...(overall.body.rows || [])].map((row) => String(row.username));
@@ -192,9 +211,9 @@ async function main() {
 
     // ---- (b) the signed-in caller is told which row is theirs ---------------------------
     mark("(b) the signed-in caller's own row is resolved server-side",
-      Boolean(mine) && Boolean(board.body && board.body.you) && board.body.you.username === name
-        && board.body.you.rank === mine.rank,
-      { you: board.body && board.body.you });
+      Boolean(mine) && mine.rank === null && mine.username === name
+        && ((board.body && board.body.rows) || []).every((row) => row.username !== name),
+      { you: mine });
 
     // ---- (c) the lobby view at 1280x800 -------------------------------------------------
     // A finished war keeps its room up, and the strip hides the lobby buttons in a match, so the
@@ -233,9 +252,10 @@ async function main() {
         box: table ? { w: Math.round(table.getBoundingClientRect().width), h: Math.round(table.getBoundingClientRect().height) } : null,
       };
     }, name);
-    mark("(c) the lobby's Leaderboard panel lists the row and marks it as yours",
-      panelShown && view.own && view.own.you === true && view.own.cells[1] === name,
-      view.own);
+    mark("(c) the lobby's Leaderboard panel shows the test account's own row, unranked",
+      panelShown && view.own && view.own.you === true && view.own.cells[1] === name
+        && view.own.cells[0] === "—" && /not ranked/i.test(view.note),
+      { own: view.own, note: view.note });
     mark("(c) the panel offers the era tabs and the W/L/Resigned header",
       view.tabs.includes("Overall") && view.tabs.includes("1942") && view.head.join(",") === "Rank,Player,W,L,Resigned",
       { tabs: view.tabs, head: view.head });
@@ -250,7 +270,7 @@ async function main() {
     await page2.click("#leaderboardBtn");
     const secondView = await page2.waitForSelector('#dialogBody .lbrow[data-player="' + name + '"]', { timeout: 15000 })
       .then(() => true).catch(() => false);
-    mark("(c) a fresh page reads the same row from the server",
+    mark("(c) a fresh page reads the same unranked row from the server",
       secondView && (await page2.evaluate((who) => {
         const row = document.querySelector('#dialogBody .lbrow[data-player="' + who + '"]');
         return Boolean(row && row.classList.contains("you"));

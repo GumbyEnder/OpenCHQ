@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { colorForTerrain, PALETTE, paintBoard, SCHEMATIC } from "../public/paint.mjs";
 import { buyMessage, purseText, shopDisabled, shopLabel } from "../public/command.mjs";
 import { priceOf } from "../server/rules.mjs";
+import { LOCAL_TEST_TOKEN } from "./localtoken.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 // PB-417: lazy, because run-one-node.mjs imports this module for makeContext and must not leave a
@@ -16,6 +17,14 @@ let suiteDataDir = null;
 function dataDir() {
   if (!suiteDataDir) suiteDataDir = mkdtempSync(path.join(tmpdir(), "openchq-web-"));
   return suiteDataDir;
+}
+// PB-422: a node pin that grades the registration route has to read the account row the route wrote,
+// and the server it talks to holds this dir. Published in the environment when the suite starts its
+// server (a probe that starts its own server publishes its own), so the pin can open the store
+// without importing this module and guessing at a second temp dir.
+function publishSuiteDataDir() {
+  if (process.env.OPENCHQ_SUITE_DATA) return;
+  process.env.OPENCHQ_SUITE_DATA = dataDir();
 }
 let child = null;
 
@@ -86,6 +95,7 @@ async function choosePort() {
 }
 
 function startServer(port) {
+  publishSuiteDataDir();
   return new Promise((resolve, reject) => {
     child = spawn(process.execPath, ["web/server/main.mjs"], {
       cwd: root,
@@ -94,6 +104,9 @@ function startServer(port) {
         OPENCHQ_WEB_HOST: "127.0.0.1",
         OPENCHQ_WEB_PORT: String(port),
         OPENCHQ_WEB_DATA: dataDir(),
+        // PB-422: the suite's server holds a fixture token so a node pin can prove the registration
+        // route writes the test-account marker (and refuses a token it does not hold). Local only.
+        OPENCHQ_TEST_TOKEN: LOCAL_TEST_TOKEN,
         // Short pings in the suite: three ping intervals still fit inside a test, while the
         // production default (15 s) is asserted separately.
         OPENCHQ_WS_PING_MS: "300",

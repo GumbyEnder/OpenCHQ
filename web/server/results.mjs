@@ -46,6 +46,18 @@ export function ensureResultsSchema(handle = sharedDb) {
     -- index serves the filter, the grouping key and the outcome column without a table scan.
     CREATE INDEX IF NOT EXISTS match_results_era ON match_results(era, user_key, outcome);
   `);
+  // PB-422: the marker lives on the account store, and the board's filter reads it. A store that
+  // predates the column gets it here as well as at boot, so a handle built by a test (or a host that
+  // started before the migration) cannot turn every board read into a 500. No row is guessed: the
+  // default ranks an existing account exactly as it ranked before.
+  try {
+    const cols = handle.prepare("PRAGMA table_info(users)").all().map((col) => col.name);
+    if (cols.length && !cols.includes("is_test")) {
+      handle.exec("ALTER TABLE users ADD COLUMN is_test INTEGER NOT NULL DEFAULT 0");
+    }
+  } catch {
+    // No account store on this handle: there is no marker to read and nothing to filter.
+  }
   return SCHEMA;
 }
 
@@ -178,16 +190,28 @@ export function rankRows(rows) {
   }));
 }
 
+// The ranked board: test accounts are out of it, in SQL, on the same read that builds the counters
+// and the "N ranked account(s)" count. The marker is read at query time, so flagging an account that
+// already has rows (the reviewed data step) removes it from every table without deleting its history.
+//
+// LEFT JOIN, not JOIN: a result row whose account no longer resolves is still a row the player
+// earned, and an account store that predates the column reads as 0 from the COALESCE.
 function aggregate(handle, era) {
-  const where = era ? "WHERE era = ?" : "";
-  const args = era ? [era] : [];
+  const where = ["COALESCE(u.is_test, 0) = 0"];
+  const args = [];
+  if (era) {
+    where.push("r.era = ?");
+    args.push(era);
+  }
   const rows = handle.prepare(
-    `SELECT user_key, MAX(username) AS username,
-            SUM(CASE WHEN outcome = 'win'    THEN 1 ELSE 0 END) AS wins,
-            SUM(CASE WHEN outcome = 'loss'   THEN 1 ELSE 0 END) AS losses,
-            SUM(CASE WHEN outcome = 'resign' THEN 1 ELSE 0 END) AS resigns
-     FROM match_results ${where}
-     GROUP BY user_key`
+    `SELECT r.user_key, MAX(r.username) AS username,
+            SUM(CASE WHEN r.outcome = 'win'    THEN 1 ELSE 0 END) AS wins,
+            SUM(CASE WHEN r.outcome = 'loss'   THEN 1 ELSE 0 END) AS losses,
+            SUM(CASE WHEN r.outcome = 'resign' THEN 1 ELSE 0 END) AS resigns
+     FROM match_results r
+     LEFT JOIN users u ON u.username_key = r.user_key
+     WHERE ${where.join(" AND ")}
+     GROUP BY r.user_key`
   ).all(...args);
   return rankRows(rows.map((row) => ({
     userKey: row.user_key,
@@ -196,6 +220,44 @@ function aggregate(handle, era) {
     losses: Number(row.losses) || 0,
     resigns: Number(row.resigns) || 0,
   })));
+}
+
+// The caller's own counters, read BEFORE the ranking filter and in one query: an account that is not
+// ranked must still be able to see what it did (a live leg's own leg of the gate reads exactly this).
+// Keyed by era, with `total` summed across them.
+function ownRecord(handle, userKey) {
+  const rows = handle.prepare(
+    `SELECT era, MAX(username) AS username,
+            SUM(CASE WHEN outcome = 'win'    THEN 1 ELSE 0 END) AS wins,
+            SUM(CASE WHEN outcome = 'loss'   THEN 1 ELSE 0 END) AS losses,
+            SUM(CASE WHEN outcome = 'resign' THEN 1 ELSE 0 END) AS resigns
+     FROM match_results WHERE user_key = ? GROUP BY era`
+  ).all(userKey);
+  if (!rows.length) return null;
+  const total = { username: localName(rows[0].username), wins: 0, losses: 0, resigns: 0 };
+  const byEra = {};
+  for (const row of rows) {
+    const counters = {
+      username: localName(row.username),
+      wins: Number(row.wins) || 0,
+      losses: Number(row.losses) || 0,
+      resigns: Number(row.resigns) || 0,
+    };
+    byEra[String(row.era)] = counters;
+    total.wins += counters.wins;
+    total.losses += counters.losses;
+    total.resigns += counters.resigns;
+  }
+  return { total, byEra };
+}
+
+// A row that is not on the board has no rank. `rank: null` is the only signal the page needs, and the
+// public shape stays the same six keys (a caller can tell "not ranked" from "rank 1" without a new
+// field, and the T-031 comment about the public shape still holds).
+function unrankedRow(row) {
+  if (!row) return null;
+  const played = row.wins + row.losses + row.resigns;
+  return { rank: null, username: row.username, wins: row.wins, losses: row.losses, resigns: row.resigns, played };
 }
 
 // The public shape, an explicit whitelist: a column added to the table later cannot leak by default.
@@ -215,7 +277,18 @@ export function leaderboard({ era = null, you = null } = {}, handle = sharedDb) 
   for (const value of eras) byEra[value] = aggregate(handle, value);
   const wantsEra = era && eras.includes(String(era)) ? String(era) : "";
   const list = wantsEra ? byEra[wantsEra] : overall;
-  const own = you ? list.find((row) => row.userKey === you) || null : null;
+  // Resolved from the caller's own account key, never from the board: an account the filter removed is
+  // still the caller's account, and its own row comes back with `rank: null` instead of vanishing.
+  const own = you ? ownRecord(handle, you) : null;
+  const ownFor = (rows, eraValue) => {
+    if (!you) return null;
+    const hit = rows.find((row) => row.userKey === you);
+    if (hit) return publicRow(hit);
+    const raw = own ? (eraValue ? own.byEra[eraValue] || null : own.total) : null;
+    return unrankedRow(raw);
+  };
+  const youByEra = {};
+  for (const value of eras) youByEra[value] = ownFor(byEra[value], value);
   // One read carries the whole board: the overall table, one table per era, and the selected table
   // (`rows`) so a caller that only wants one war does not have to find it again. `you` is the same
   // public shape - the page highlights a row, it never learns a key.
@@ -226,6 +299,7 @@ export function leaderboard({ era = null, you = null } = {}, handle = sharedDb) 
     byEra: Object.fromEntries(eras.map((value) => [value, byEra[value].map(publicRow)])),
     rows: list.map(publicRow),
     total: list.length,
-    you: own ? publicRow(own) : null,
+    you: ownFor(list, wantsEra || null),
+    youByEra,
   };
 }

@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { changePassword, closeSession, db, login, openSession, pruneSessions, register, userForToken } from "./db.mjs";
+import { changePassword, closeSession, db, login, openSession, pruneSessions, register, TEST_TOKEN_ENV, testTokenAccepted, userForToken } from "./db.mjs";
 import { ensureHistorySchema, ensureIncrementalAutoVacuum, historyBudget, incrementalVacuum, logPrune, pruneHistory } from "./history.mjs";
 // T-031 step 2: the film readers. They take a username, never an id a caller supplies.
 import { filmFor, framesFor, listFor } from "./history.mjs";
@@ -67,6 +67,24 @@ function send(res, status, body, extra = {}) {
     ...extra,
   });
   res.end(raw);
+}
+
+// PB-422: does this registration come from a live leg? Three answers, and only one of them writes a
+// marker: no header at all is an ordinary player; a header that matches the host's secret is a test
+// account; a header on a host with no secret, or a header that does not match, is a refusal. The
+// refusal is the point - a leg that lost its token must not fall through to "ranked anyway".
+const TEST_ACCOUNT_HEADER = "x-openchq-test-account";
+
+function testAccountRequested(req) {
+  const given = req.headers[TEST_ACCOUNT_HEADER];
+  if (given === undefined) return { test: false };
+  if (!String(process.env[TEST_TOKEN_ENV] || "")) {
+    return { refusal: "This host has no test-account secret; refusing a test registration.", status: 400 };
+  }
+  if (!testTokenAccepted(String(given))) {
+    return { refusal: "That is not this host's test-account token.", status: 403 };
+  }
+  return { test: true };
 }
 
 function isSecure(req) {
@@ -426,8 +444,20 @@ const server = createServer(async (req, res) => {
       send(res, 429, { error: "Too many attempts. Try again in " + gate.retryAfter + " s." });
       return;
     }
+    // PB-422: a live leg says so. The token is checked against the secret THIS host holds before
+    // anything is written; a host with no secret refuses the token rather than quietly ranking the
+    // leg's throwaway account. Nothing in the body can set the marker.
+    let test = false;
+    if (url.pathname === "/api/register") {
+      const verdict = testAccountRequested(req);
+      if (verdict.refusal) {
+        send(res, verdict.status, { error: verdict.refusal });
+        return;
+      }
+      test = verdict.test;
+    }
     const result = url.pathname === "/api/register"
-      ? register(body.username, body.password)
+      ? register(body.username, body.password, { test })
       : login(body.username, body.password);
     if (result.error) {
       noteFailure(key);
@@ -439,7 +469,10 @@ const server = createServer(async (req, res) => {
     }
     noteSuccess(key);
     const token = openSession(result.user.id);
-    send(res, 200, { user: result.user }, { "set-cookie": cookie(req, token, 60 * 60 * 24 * 14) });
+    // PB-422: a registering leg is told whether its account was marked, so a misconfigured leg fails at
+    // registration instead of finding out from a board it polluted. Additive: `user` is unchanged.
+    const payload = url.pathname === "/api/register" ? { user: result.user, test: result.test === true } : { user: result.user };
+    send(res, 200, payload, { "set-cookie": cookie(req, token, 60 * 60 * 24 * 14) });
     return;
   }
   if (req.method === "POST" && url.pathname === "/api/password") {

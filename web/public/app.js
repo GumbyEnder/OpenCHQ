@@ -3786,7 +3786,14 @@ const DIALOG_PAINTERS = {
     }
     body.append(tabs);
     const rows = leaderboardEra ? (data.byEra && data.byEra[leaderboardEra]) || [] : data.overall || [];
-    if (!rows.length) {
+    // PB-422: the caller's own row comes from the server, not from the table it is looking at. A test
+    // account is out of every table and out of the count, so a search of `rows` would lose it; `you`
+    // (and `youByEra`, so a tab switch does not show the overall row under an era header) is resolved
+    // from the caller's account before the ranking filter and says `rank: null` when it is unranked.
+    const own = leaderboardEra
+      ? (data.youByEra && data.youByEra[leaderboardEra]) || null
+      : data.you || null;
+    if (!rows.length && !own) {
       body.append(note("No ranked matches yet. A war is counted when it ends; a live war is not."));
       return;
     }
@@ -3800,23 +3807,30 @@ const DIALOG_PAINTERS = {
       const el = document.createElement("div");
       el.className = "lbrow" + (row.username === me ? " you" : "");
       el.dataset.player = row.username;
-      el.append(cell(String(row.rank)), cell(row.username), cell(String(row.wins)),
-        cell(String(row.losses)), cell(String(row.resigns)));
+      // An unranked row has no position; a dash says so instead of inventing a rank.
+      el.append(cell(row.rank === null || row.rank === undefined ? "—" : String(row.rank)),
+        cell(row.username), cell(String(row.wins)), cell(String(row.losses)), cell(String(row.resigns)));
       return el;
     };
     const top = rows.slice(0, 20);
     for (const row of top) table.append(line(row));
-    const own = rows.find((row) => row.username === me) || null;
-    if (own && !top.includes(own)) {
-      const gap = document.createElement("div");
-      gap.className = "lbgap";
-      gap.textContent = "…";
-      table.append(gap, line(own));
+    const listed = own ? rows.some((row) => row.username === own.username) : false;
+    if (own && !listed) {
+      if (rows.length) {
+        const gap = document.createElement("div");
+        gap.className = "lbgap";
+        gap.textContent = "…";
+        table.append(gap);
+      }
+      table.append(line(own));
     }
     body.append(table);
     const where = leaderboardEra ? (leaderboardEra === "9999" ? "the concealed war" : leaderboardEra) : "all wars";
     body.append(note("Ranked by wins, then fewer losses, then fewer resignations. A resignation is its own column, not a loss; guests and bot seats are not ranked. " +
-      rows.length + " ranked account(s) in " + where + "."));
+      rows.length + " ranked account(s) in " + where + "." +
+      (own && (own.rank === null || own.rank === undefined)
+        ? " Your account is a live test account, so it is shown here but not ranked."
+        : "")));
   },
 };
 
