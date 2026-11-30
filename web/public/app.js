@@ -59,7 +59,7 @@ import { actKey } from "./acts.mjs";
 // print the same mission name and the same away-rounds figure.
 import { missionButtonLabel } from "./airlabels.mjs";
 import { chromeGeometry, roundFraction, timeLeftText } from "./chrome.mjs";
-import { scanAddPieces, scanKeepsAcrossRound, scanSpec, scanState } from "./scan.mjs";
+import { drawnEnemyIds, scanAddPieces, scanKeepsAcrossRound, scanRoundTrace, scanSpec, scanState } from "./scan.mjs";
 import { fitScale, textBitmap, validateAtlas } from "./font.mjs";
 // The shell: the strip a match collapses the navigation into, and the box the map may fill.
 import { BOARD_H, BOARD_W, debugRows, fitCells, stripInfo, stripInfoParts, STRIP_TIER_MAX } from "./shell.mjs";
@@ -303,6 +303,9 @@ function startIntelScan() {
     startedAt: Date.now(),
     boardW,
     round: Number(room.round) || 0,
+    // PB-394: the room's own round length, so the per-round trace can say where the bar is at each
+    // round edge instead of the leg re-deriving it from a constant.
+    roundSeconds: Number(room.roundSeconds) > 0 ? Number(room.roundSeconds) : 5,
     side: room.you,
     intelIds,
     // The server's intel reveal lasts one round, but the pass lasts 15.85 s and spans rounds.
@@ -321,7 +324,13 @@ function startIntelScan() {
     if (!scan) return stopIntelScan();
     const state = scanState(scan.startedAt, Date.now(), scan.boardW);
     drawMatch();
-    if (state.done && Date.now() - scan.startedAt >= durationMs) stopIntelScan();
+    if (state.done && Date.now() - scan.startedAt >= durationMs) {
+      stopIntelScan();
+      // PB-394: a finished pass stops being armed. It used to be left in `scan`, which kept
+      // window.__chq.scan() reporting a live bar after the trailing edge had cleared and made every
+      // room frame merge `intelOnlyIds()` into a pass that could no longer draw them.
+      scan = null;
+    }
   }, 50);
 }
 let hoverKey = "";
@@ -1104,6 +1113,14 @@ function tickChrome() {
 
 setInterval(tickChrome, 100);
 
+// PB-394: the armed intel pass as one frame paints it. The painter reads this, and the E2E hook
+// reads the same object, so a leg grades what the board actually drew rather than a re-derivation.
+function scanOpts(now = Date.now()) {
+  if (!scan) return null;
+  const state = scanState(scan.startedAt, now, scan.boardW);
+  return { state, active: !state.done, intelIds: scan.intelIds, pieces: scan.intelPieces };
+}
+
 function drawMatch() {
   // T-031 step 3: a film is painted instead of the room. The live room, the socket and the clock are
   // untouched while a film is open - the film's own frames are the whole truth on screen.
@@ -1152,10 +1169,8 @@ function drawMatch() {
     atlas: fontAtlas,
     // The intel sweep (T-022): the bar and the shade live while the pass runs; the ids that the
     // scan put on the board stay gated by the bar for as long as this scan state is armed.
-    scan: scan ? (() => {
-      const state = scanState(scan.startedAt, Date.now(), scan.boardW);
-      return { state, active: !state.done, intelIds: scan.intelIds, pieces: scan.intelPieces };
-    })() : null,
+    // PB-394: one producer for the painter and the E2E hook (scanOpts).
+    scan: scanOpts(),
   });
   lastPaint = {
     mode: result.mode,
@@ -5435,6 +5450,43 @@ window.__chq = {
   film: () => film,
   socketState: () => socketState,
   toast: () => flash.textContent || "",
+  // PB-394: the armed intel pass, with the bar's x at each round edge. `room()` carries no bar
+  // field and gains none -- the geometry belongs to the pass the page is running, not to the room
+  // the server sent. `rounds` is scanRoundTrace's rows (one per round the pass lives in, plus its
+  // end instant), `sweep` is the same pass in rounds, and `drawn` is the enemy ids the painter is
+  // putting on the board right now, read through the painter's own gate. PB-394 re-cut: the gate is
+  // ONE producer in scan.mjs (drawnPieces) and `drawn` is its enemy projection (drawnEnemyIds), the
+  // same functions render.mjs paints from - so the hook cannot report a different set than the
+  // board, and `drawn` is a strict subset of the payload's enemies while a pass covers them. Null
+  // when no pass is armed.
+  scan: () => {
+    if (!scan) return null;
+    const now = Date.now();
+    const opts = scanOpts(now);
+    const trace = scanRoundTrace(scan.startedAt, scan.round, scan.roundSeconds, scan.boardW);
+    const own = room && room.you;
+    const ground = room && Array.isArray(room.pieces) ? room.pieces : [];
+    return {
+      side: scan.side,
+      round: scan.round,
+      roundNow: room ? Number(room.round) : null,
+      roundSeconds: scan.roundSeconds,
+      boardW: scan.boardW,
+      barCells: trace.sweep.barCells,
+      cellsPerSecond: trace.sweep.cellsPerSecond,
+      startedAt: scan.startedAt,
+      now,
+      elapsed: opts.state.elapsed,
+      lead: opts.state.lead,
+      trail: opts.state.trail,
+      done: opts.state.done,
+      sweep: trace.sweep,
+      rounds: trace.rows,
+      intelIds: [...scan.intelIds],
+      pieces: ground.filter((piece) => piece && piece.side !== own).map((piece) => ({ id: piece.id, x: piece.x })),
+      drawn: drawnEnemyIds(ground, opts, own),
+    };
+  },
   // PB-137: the match-over line, which is not a flash and must outlive the flash timer.
   result: () => (resultLine && resultLine.textContent) || "",
   // The board's own one-liner. It sits under the canvas and used to disagree with the toast

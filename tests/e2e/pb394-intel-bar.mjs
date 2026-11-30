@@ -1,0 +1,407 @@
+// PB-394 live leg: a real 1986 page, the intel bar's own x, and the far red pieces it reveals.
+//
+//   node tests/e2e/pb394-intel-bar.mjs                       # starts its own server from this tree
+//   node tests/e2e/pb394-intel-bar.mjs --url=<base>          # a running server
+//
+// The node pin (web/test/nodes/pb394_intel_bar.mjs) proves the rule on a hand-built board. This leg
+// proves the instrument and the rule on a real page: it reads the bar's position from
+// `window.__chq.scan()` -- the pass the page is actually drawing, with its x at each round edge --
+// and grades every enemy piece that reaches the seat against THAT x, never against a clock the leg
+// re-derives from 320 / 15.85 / 20.
+//
+// The leg plays the manual's own intel case, at war:
+//   1. 1986 blue vs the bot, the cold war ended with Begin Hostilities (manual p.32), so sight is
+//      live and rounds tick;
+//   2. a control pass before the scan: every enemy piece on the board is inside blue's sight, and
+//      nothing far is visible;
+//   3. blue buys "Intel scan" from the Kit panel (p.31), the charge is read off the seat's purse;
+//   4. for the whole 16.8 s pass, every enemy id that reaches the seat sits under the bar at that
+//      sample's own lead/trail (plus one lobby cadence of slack), the painter's `drawn` set obeys
+//      the same gate, at least three distinct columns are revealed, and at least one revealed
+//      piece is 40+ cells from blue's nearest unit -- a far reveal, not a sight leak;
+//   5. when the trailing edge leaves the board the far pieces are gone again, and the seat is
+//      left with sight only;
+//   6. zero page errors, one screenshot with a red piece under the bar.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { createServer as createNetServer } from "node:net";
+import { spawn } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { loadPlaywright } from "./playwright.mjs";
+import { evidenceDir } from "./evidence.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here, "..", "..");
+const GIVEN = (process.argv.find((v) => v.startsWith("--url=")) || "").slice(6).replace(/\/+$/, "") ||
+  (process.env.E2E_URL || "").replace(/\/+$/, "");
+const OUT = evidenceDir("pb394-intel", (process.argv.find((v) => v.startsWith("--out=")) || "").slice(6));
+mkdirSync(OUT, { recursive: true });
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const rows = [];
+let failed = 0;
+function mark(label, ok, detail = "") {
+  if (!ok) failed += 1;
+  rows.push({ label, ok: Boolean(ok), detail });
+  const tail = detail === "" ? "" : " — " + (typeof detail === "string" ? detail : JSON.stringify(detail));
+  console.log((ok ? "PASS " : "FAIL ") + label + tail);
+  return Boolean(ok);
+}
+
+async function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = createNetServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const port = probe.address().port;
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+const wrap = (dx, width) => {
+  const d = Math.abs(dx) % width;
+  return Math.min(d, width - d);
+};
+const cheb = (a, b, width) => Math.max(wrap(Number(a.x) - Number(b.x), width), Math.abs(Number(a.y) - Number(b.y)));
+
+async function main() {
+  const { chromium } = await loadPlaywright();
+  let child = null;
+  let BASE = GIVEN;
+  if (!BASE) {
+    const port = await freePort();
+    const dataDir = mkdtempSync(path.join(tmpdir(), "openchq-pb394-"));
+    child = spawn(process.execPath, ["web/server/main.mjs"], {
+      cwd: root,
+      env: {
+        ...process.env,
+        OPENCHQ_WEB_HOST: "127.0.0.1",
+        OPENCHQ_WEB_PORT: String(port),
+        OPENCHQ_WEB_DATA: dataDir,
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    child.stderr.on("data", (data) => process.stderr.write("[server] " + data));
+    BASE = "http://127.0.0.1:" + port;
+    const started = Date.now();
+    let up = false;
+    while (Date.now() - started < 20000) {
+      try {
+        const res = await fetch(BASE + "/api/version");
+        if (res.ok) { up = true; break; }
+      } catch {}
+      await sleep(100);
+    }
+    mark("a local server answers on its own port", up, BASE);
+  } else {
+    mark("using the given host", true, BASE);
+  }
+
+  const browser = await chromium.launch({ args: ["--no-sandbox"] });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const pageErrors = [];
+  page.on("pageerror", (err) => pageErrors.push(String(err)));
+
+  try {
+    const name = "e2e-pb394-" + Date.now().toString(36).slice(-7);
+    await page.goto(BASE, { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => !document.body.classList.contains("booting"), null, { timeout: 25000 });
+    await page.fill("#register input[name=username]", name);
+    await page.fill("#register input[name=password]", "pw-" + Math.random().toString(36).slice(2, 12));
+    await page.click("#register button[type=submit]");
+    await page.waitForSelector("#play:not(.hidden)", { timeout: 25000 });
+    await page.selectOption('#launch select[name="era"]', "1986");
+    await page.selectOption('#launch select[name="side"]', "blue");
+    await page.click("#launch button[type=submit]");
+    await page.waitForFunction(() => window.__chq && window.__chq.room() && window.__chq.room().round !== undefined,
+      null, { timeout: 25000, polling: 100 });
+    await sleep(400);
+
+    const opened = await page.evaluate(() => {
+      const room = window.__chq.room();
+      return {
+        era: room.era, you: room.you, round: room.round, clock: room.clock,
+        peace: room.peace && room.peace.active, canResume: room.peace && room.peace.canResume,
+        roundSeconds: room.roundSeconds, sight: window.__chq.board().sightCells,
+        own: (room.pieces || []).filter((p) => p.side === room.you).map((p) => ({ id: p.id, x: p.x, y: p.y })),
+        scan: window.__chq.scan(),
+      };
+    });
+    mark("the seat opens a 1986 cold war with the bar hook idle",
+      opened.era === "1986" && opened.you === "blue" && opened.peace === true && opened.scan === null,
+      JSON.stringify({ era: opened.era, peace: opened.peace, scan: opened.scan }));
+    const boardW = await page.evaluate(() => Number(window.__chq.board().width) || 320);
+
+    // ---- the cold war ends, so sight is live and rounds tick ------------------------------
+    await page.evaluate(() => {
+      const nav = [...document.querySelectorAll("#nav button")].find((b) => b.getAttribute("data-dialog") === "war");
+      if (nav) nav.click();
+    });
+    await page.waitForSelector("#dialog:not(.hidden)", { timeout: 10000 });
+    const began = await page.evaluate(() => {
+      const button = [...document.querySelectorAll("#dialog button")].find((b) => /begin hostilities/i.test(b.textContent || ""));
+      if (!button) return { ok: false, seen: [...document.querySelectorAll("#dialog button")].map((b) => (b.textContent || "").trim()) };
+      button.click();
+      return { ok: true };
+    });
+    mark("War Status offers Begin Hostilities and the seat presses it", began.ok, JSON.stringify(began));
+    await page.keyboard.press("Escape").catch(() => {});
+    const atWar = await (async () => {
+      const t0 = Date.now();
+      while (Date.now() - t0 < 15000) {
+        const state = await page.evaluate(() => {
+          const room = window.__chq.room();
+          return { peace: room.peace && room.peace.active, round: room.round, clock: room.clock };
+        });
+        if (state.peace === false) return state;
+        await sleep(150);
+      }
+      return null;
+    })();
+    mark("the war is on", Boolean(atWar && atWar.peace === false), JSON.stringify(atWar));
+    // The clock is HELD when the war starts (PB-245b: a seat that pressed Begin Hostilities still has
+    // to run the clock), and every Kit row is refused on a held board, so play it.
+    const running = await page.evaluate(() => (window.__chq.room() || {}).clock);
+    if (running !== "running") await page.click("#clockBtn").catch(() => {});
+    const clockRun = await (async () => {
+      const t0 = Date.now();
+      while (Date.now() - t0 < 10000) {
+        const clock = await page.evaluate(() => (window.__chq.room() || {}).clock);
+        if (clock === "running") return clock;
+        await sleep(150);
+      }
+      return null;
+    })();
+    mark("the round clock is running", clockRun === "running", String(clockRun));
+    // One round of the clock, so a real round boundary lands inside the pass below.
+    const roundBefore = await page.evaluate(() => window.__chq.room().round);
+    let ticked = false;
+    for (let i = 0; i < 120 && !ticked; i += 1) {
+      const round = await page.evaluate(() => window.__chq.room().round);
+      if (round > roundBefore) ticked = true;
+      else await sleep(100);
+    }
+    mark("the round clock advances", ticked, "round " + roundBefore + " -> " + (await page.evaluate(() => window.__chq.room().round)));
+
+    // ---- control: before the scan, only sight is on the board ------------------------------
+    const sight = Number(opened.sight) || 8;
+    const pre = [];
+    for (let i = 0; i < 6; i += 1) {
+      pre.push(await page.evaluate(() => {
+        const room = window.__chq.room();
+        return {
+          own: (room.pieces || []).filter((p) => p.side === room.you).map((p) => ({ x: p.x, y: p.y })),
+          enemies: (room.pieces || []).filter((p) => p.side !== room.you).map((p) => ({ id: p.id, x: p.x, y: p.y })),
+        };
+      }));
+      await sleep(200);
+    }
+    const farVisibleBefore = pre.flatMap((sample) =>
+      sample.enemies.filter((enemy) => !sample.own.some((own) => cheb(own, enemy, boardW) <= sight)));
+    mark("control: before the pass no enemy piece outside blue's sight is on the board",
+      farVisibleBefore.length === 0,
+      farVisibleBefore.length + " far piece(s) visible before the scan; sight " + sight);
+
+    // ---- buy the pass from the Kit panel, and sample it from the hook ----------------------
+    await page.evaluate(() => {
+      const nav = [...document.querySelectorAll("#nav button")].find((b) => b.getAttribute("data-dialog") === "kit");
+      if (nav) nav.click();
+    });
+    await page.waitForSelector("#dialog:not(.hidden)", { timeout: 10000 });
+    const used = await page.evaluate(() => {
+      const buttons = [...document.querySelectorAll("#dialogBody .shop.tools button, #dialog .shop.tools button")];
+      const button = buttons.find((b) => /^intel$/i.test((b.textContent || "").trim()));
+      if (!button) return { ok: false, seen: buttons.map((b) => (b.textContent || "").trim()) };
+      if (button.disabled) return { ok: false, disabled: true, title: button.title };
+      const cashBefore = (window.__chq.room() || {}).seat.cash;
+      const tArm = Date.now();
+      button.click();
+      return { ok: true, cashBefore, tArm };
+    });
+    mark("the Kit panel offers and takes the Intel scan row", used.ok, JSON.stringify({ ok: used.ok, seen: used.seen || null }));
+    if (!used.ok) throw new Error("the Intel scan row was not taken: " + JSON.stringify(used));
+    await page.keyboard.press("Escape").catch(() => {});
+    await sleep(500);
+    const cashAfter = await page.evaluate(() => (window.__chq.room() || {}).seat.cash);
+    mark("the pass was charged at the roster price (10b)",
+      Number(cashAfter) === Number(used.cashBefore) - 10000, used.cashBefore + " -> " + cashAfter);
+
+    // The sampler reads the bar and the payload in ONE evaluate, so the x a piece is graded against
+    // is the x the page was drawing at the instant that payload was in `room.pieces`.
+    const samples = [];
+    let shot = "";
+    let frameShot = "";
+    let frameMeta = null;
+    const tEnd = Date.now() + 19000;
+    while (Date.now() < tEnd) {
+      const sample = await page.evaluate((wantFrame) => {
+        const scan = window.__chq.scan();
+        const room = window.__chq.room();
+        const enemies = (room && room.pieces || []).filter((p) => p.side !== room.you).map((p) => ({ id: p.id, x: p.x, y: p.y }));
+        // The canvas is encoded INSIDE this evaluate, so the PNG is the very frame this sample
+        // describes: the bar's x below and the pixels above are the same paint, not two reads a
+        // screenshot apart.
+        const frame = wantFrame && scan && enemies.length
+          ? document.getElementById("board").toDataURL("image/png")
+          : null;
+        return {
+          t: Date.now(),
+          round: room ? room.round : null,
+          scan,
+          enemies,
+          own: (room && room.pieces || []).filter((p) => p.side === room.you).map((p) => ({ x: p.x, y: p.y })),
+          frame,
+        };
+      }, !frameShot);
+      samples.push({ ...sample, frame: undefined });
+      if (sample.frame && !frameShot) {
+        frameShot = path.join(OUT, "pb394-bar-frame.png");
+        writeFileSync(frameShot, Buffer.from(String(sample.frame).split(",")[1], "base64"));
+        frameMeta = { t: sample.t - used.tArm, round: sample.round, lead: sample.scan.lead, trail: sample.scan.trail, enemies: sample.enemies };
+      }
+      if (!shot && sample.scan) {
+        shot = path.join(OUT, "pb394-bar-page-1280x800.png");
+        await page.screenshot({ path: shot }).catch(() => { shot = ""; });
+      }
+      await sleep(40);
+    }
+    mark("captured the exact canvas frame with a red piece under the bar", Boolean(frameShot), JSON.stringify(frameMeta));
+
+    const trace = samples.filter((sample) => sample.scan).map((sample) => sample.scan);
+    mark("the hook reports the armed pass", trace.length > 0, trace.length + " samples with a scan");
+    if (!trace.length) throw new Error("window.__chq.scan() never reported a pass");
+    const sweep = trace[0].sweep;
+    mark("the hook reports the sweep in rounds (3.17 to cross, 3.37 for the whole pass)",
+      Math.abs(sweep.leadRounds - 3.17) < 0.01 && Math.abs(sweep.passRounds - 3.37) < 0.01,
+      JSON.stringify({ leadRounds: Number(sweep.leadRounds.toFixed(3)), passRounds: Number(sweep.passRounds.toFixed(3)), roundSeconds: sweep.roundSeconds }));
+    const perRound = trace[0].rounds;
+    mark("the hook reports the bar's x at each round edge plus the end instant",
+      perRound.length === 5 && perRound.slice(0, -1).every((row, i) => i === 0 || row.lead > perRound[i - 1].lead),
+      perRound.map((row) => "r" + row.round + "@" + row.lead.toFixed(1)).join(" "));
+    const roundsSeen = [...new Set(trace.map((scan) => scan.roundNow))];
+    mark("real rounds ticked under the pass", roundsSeen.length >= 2, "rounds " + JSON.stringify(roundsSeen));
+
+    // ---- grade every revealed piece against the bar's own x -------------------------------
+    const cadenceCells = (300 / 1000) * sweep.cellsPerSecond; // the lobby's 250 ms sampler + slack
+    const revealed = new Map();
+    const violations = [];
+    const drawnViolations = [];
+    const drawnSeen = new Set();
+    let drawnSamples = 0;
+    for (const sample of samples) {
+      if (!sample.scan) continue;
+      const { lead, trail } = sample.scan;
+      const low = trail - cadenceCells - 1;
+      const high = lead + 1;
+      for (const enemy of sample.enemies) {
+        revealed.set(enemy.id, enemy.x);
+        if (enemy.x < low || enemy.x >= high) {
+          violations.push({ t: sample.t - used.tArm, id: enemy.id, x: enemy.x, low: Number(low.toFixed(2)), high: Number(high.toFixed(2)), round: sample.round });
+        }
+      }
+      if (sample.scan.drawn.length) drawnSamples += 1;
+      // PB-394 re-cut: only the pass's OWN enemies are the bar's business. A piece the seat can see
+      // by sight is drawn at every instant and has no column to obey, so grading it against the span
+      // would be a false arm (it is what made this pair of arms possible to pass without gating
+      // anything). `intelIds` is the pass's set; `drawn` is what the painter put on the board.
+      const intel = new Set(Array.isArray(sample.scan.intelIds) ? sample.scan.intelIds : []);
+      const drawnSet = new Set(sample.scan.drawn);
+      const known = new Map();
+      for (const enemy of sample.enemies) known.set(enemy.id, enemy.x);
+      for (const piece of Array.isArray(sample.scan.pieces) ? sample.scan.pieces : []) {
+        if (!known.has(piece.id)) known.set(piece.id, piece.x);
+      }
+      for (const id of drawnSet) {
+        drawnSeen.add(id);
+        if (!intel.has(id)) continue;
+        const x = known.get(id);
+        if (x === undefined) {
+          drawnViolations.push({ t: sample.t - used.tArm, id, reason: "drawn with no x the leg can place", round: sample.round });
+          continue;
+        }
+        if (x < low || x >= high) {
+          drawnViolations.push({ t: sample.t - used.tArm, id, x, low: Number(low.toFixed(2)), high: Number(high.toFixed(2)), round: sample.round });
+        }
+      }
+      // The other direction: a scanned enemy UNDER the bar that the painter did not draw. Without
+      // this the arm passes for a painter that draws nothing at all.
+      // The interior, not the slack edges: a piece the bar has just reached may legitimately be a
+      // frame short of the painter, so this arm only demands a draw once the piece has been under
+      // the bar for one whole cadence and has not yet reached the leading edge.
+      // Two cadences: the server reveals on its own cadence, so the page can be one delivery behind
+      // the bar without the painter being wrong. Anything under the bar for two cadences must draw.
+      const deepLow = low + cadenceCells * 2;
+      const deepHigh = high - cadenceCells;
+      for (const [id, x] of known) {
+        if (!intel.has(id) || drawnSet.has(id)) continue;
+        if (x < deepLow || x >= deepHigh) continue;
+        drawnViolations.push({ t: sample.t - used.tArm, id, x, reason: "well under the bar but not drawn", round: sample.round });
+      }
+    }
+    mark("the pass revealed enemy pieces at all", revealed.size >= 1, revealed.size + " piece(id@column)");
+    mark("no enemy piece reached blue's seat unless the bar covered it",
+      violations.length === 0,
+      violations.length + " violation(s); first " + JSON.stringify(violations.slice(0, 3)));
+    // PB-394 re-cut (frodo 11162 / 11165 item 4): the sampled ids are printed, so the 0-violations
+    // line is checkable from the log instead of being asserted. A run whose drawn set is the payload
+    // lists far more ids than the bar can cover, which is the defect this leg now has to see.
+    const drawnList = JSON.stringify([...drawnSeen].sort());
+    mark("the page drew a scanned enemy (the painter is not the payload's passenger)", drawnSamples > 0,
+      drawnSamples + " samples with a drawn reveal; ids " + drawnList);
+    mark("the painter drew nothing outside the bar's own span", drawnViolations.length === 0,
+      drawnViolations.length + " violation(s) over " + samples.length + " samples; ids " + drawnList +
+      (drawnViolations.length ? "; first " + JSON.stringify(drawnViolations.slice(0, 3)) : ""));
+    const columns = [...new Set([...revealed.values()].map((x) => Number(x)))].sort((a, b) => a - b);
+    mark("the reveal moved with the bar, not one column", columns.length >= 3, JSON.stringify(columns));
+
+    // "far": measured from the seat's own units, wrap included, at the moment of the sample.
+    const farReveals = samples
+      .filter((sample) => sample.scan)
+      .flatMap((sample) => sample.enemies.map((enemy) => ({
+        id: enemy.id, x: enemy.x,
+        distance: sample.own.length ? Math.min(...sample.own.map((own) => cheb(own, enemy, boardW))) : Infinity,
+      })))
+      .filter((hit) => hit.distance >= 40);
+    mark("at least one revealed piece was 40+ cells from every blue unit (a far reveal, not sight)",
+      farReveals.length >= 1,
+      farReveals.length + " far observation(s); nearest " + (farReveals.length ? Math.min(...farReveals.map((hit) => hit.distance)) : "n/a"));
+
+    // ---- after the pass: the far pieces are gone again ------------------------------------
+    await sleep(1200);
+    const after = await page.evaluate(() => {
+      const room = window.__chq.room();
+      const own = (room.pieces || []).filter((p) => p.side === room.you).map((p) => ({ x: p.x, y: p.y }));
+      const enemies = (room.pieces || []).filter((p) => p.side !== room.you).map((p) => ({ id: p.id, x: p.x, y: p.y }));
+      return { scan: window.__chq.scan(), own, enemies };
+    });
+    const farVisibleAfter = after.enemies.filter((enemy) => !after.own.some((own) => cheb(own, enemy, boardW) <= sight));
+    mark("the pass is over: the hook is idle again", after.scan === null, JSON.stringify(after.scan));
+    mark("no far enemy piece lingers after the trailing edge (Q51: no persistence)",
+      farVisibleAfter.length === 0, farVisibleAfter.length + " far piece(s) still visible");
+
+    mark("zero page errors", pageErrors.length === 0, pageErrors.slice(0, 2).join(" | ") || "none");
+    if (!shot) shot = path.join(OUT, "pb394-end.png");
+    await page.screenshot({ path: shot }).catch(() => {});
+    writeFileSync(path.join(OUT, "pb394.json"), JSON.stringify({
+      base: BASE, name, tArm: used.tArm, sweep, perRound, roundsSeen,
+      revealed: [...revealed].map(([id, x]) => ({ id, x })),
+      columns, violations: violations.slice(0, 20), drawnViolations: drawnViolations.slice(0, 20),
+      farReveals: farReveals.slice(0, 20), checks: rows,
+    }, null, 2) + "\\n");
+    console.log("\\nPB394_E2E " + (failed ? "FAIL" : "OK") + " — " + (rows.length - failed) + "/" + rows.length +
+      " checks, 0/" + pageErrors.length + " page errors");
+    console.log("  evidence " + OUT);
+  } finally {
+    await browser.close().catch(() => {});
+    if (child) child.kill("SIGTERM");
+  }
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch((err) => {
+  console.error("PB394_E2E FAIL — " + String(err && err.stack || err));
+  process.exit(1);
+});
