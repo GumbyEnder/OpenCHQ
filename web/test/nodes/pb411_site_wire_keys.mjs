@@ -8,24 +8,33 @@
 //   (a) a struck field: the match's own record carries `oilCutRound`, so the arm cannot pass by the
 //       marker simply being absent from the board;
 //   (b) neither seat's view carries `oilCutRound` on any site - blue and red, not just the one;
-//   (c) every site in both views carries exactly SITE_WIRE_FIELDS, the key set the seat's UI and the
-//       seat legs read (the same keys as before PB-194, with no marker added and none dropped);
-//   (d) dropping the spread did not drop a value: for every site and every wire field, the seat's
-//       value equals the match's own value (including `readyRound` on a captured site).
+//   (c) no site in either view carries a key off SITE_WIRE_FIELDS, the key set a seat's site record
+//       carried before PB-194 (no marker added, none dropped);
+//   (d) dropping the spread did not drop a value: for every site, every wire field the record holds
+//       arrives value for value - including `readyRound` on a city captured this round.
 //
-// The mutant that must red this file re-adds the spread (web/test/mutants/pb411_site_wire_mutants.py)
-// and then (b) reds immediately, while (c)/(d) stay green - which is what tells "a marker leaked"
-// apart from "the table is broken".
+// What reds what, as measured: M-1 (the spread returns) reds (b) FIRST and the node throws there, so
+// (c) is unreached in that run even though a spread does put `oilCutRound` off-contract and would
+// red (c) on its own; (d) stays green, because a spread loses no value. M-2 (siteKind falls off the
+// list) reds (d) and leaves (b) green. The split that matters is (b)-red/(d)-green for M-1 against
+// (b)-green/(d)-red for M-2: a marker escaping and a field being dropped are different failures.
+//
+// (d) is driven through the round's own capture path: a blue ground unit on a city its side does not
+// own, then economy.occupy(). economy.capture is the oil-field door and returns nothing for a city,
+// so before this the arm's `readyRound` half was described and never exercised.
 import { matchSites } from "../../server/board.mjs";
 import { openMatch } from "../../server/match.mjs";
-import { seedOwners, capture } from "../../server/economy.mjs";
+import { seedOwners, occupy } from "../../server/economy.mjs";
 import { forSeat } from "../../server/view.mjs";
 import { siteKindOf, siteTypeOf } from "../../server/sitetype.mjs";
 
 export const name = "pb411_site_wire_keys";
 
 // The seat's contract. Kept here as a literal on purpose: if someone widens the wire, this pin is
-// the place the widening is argued for, not a helper that grows with the server.
+// the place the widening is argued for, not a helper that grows with the server. Twelve of the
+// thirteen are written by some server path (`readyRound` only once a capture or a bomb stamps it,
+// `port` only on a dock); `country` is named as a ceiling and no path writes a country name onto a
+// site today, so it never rides. A field the record does not hold is never padding on the wire.
 const WIRE = [
   "id", "name", "x", "y", "country_id", "country", "kind", "type", "siteKind", "region", "port",
   "owner", "readyRound",
@@ -60,17 +69,18 @@ export async function run(ctx) {
     fail("(a) the struck field carries no oilCutRound on the match's own record");
   }
 
-  // A captured site carries `readyRound`, the other server-written key the seat DOES read. Capture
-  // through the economy's own path so the pin grades a real second marker and not a hand-set field.
+  // A captured city carries `readyRound`, the other server-written key the seat DOES read. Take it
+  // through the round's own path - a ground unit standing on the city - so the pin grades a real
+  // second marker and not a hand-set field.
   const target = (match.sites || []).find((site) => site && siteTypeOf(site) === 4 && site.owner !== "blue");
-  if (target) {
-    const before = Number(target.readyRound);
-    capture(match, "blue", target.x, target.y);
-    if (before === Number(target.readyRound)) {
-      // Not fatal: the capture rule may leave a site ready immediately in this era. The wire arm
-      // below grades whatever the record actually holds.
-      console.log(name + ": note - the capture did not move readyRound on site " + target.id);
-    }
+  if (!target) fail("1986 has no city for blue to take");
+  const beforeReady = target.readyRound;
+  match.pieces = [{ id: "blue:infantry:pb411", side: "blue", kind: "infantry", domain: "land", x: target.x, y: target.y, path: [] }];
+  occupy(match);
+  match.pieces = [];
+  if (target.owner !== "blue") fail("the occupy pass did not take city " + target.id + ": " + JSON.stringify(target.owner));
+  if (target.readyRound === undefined || Number(beforeReady) === Number(target.readyRound)) {
+    fail("the capture did not stamp readyRound on city " + target.id + ": " + JSON.stringify(target.readyRound));
   }
 
   const views = { blue: forSeat(match, "blue"), red: forSeat(match, "red") };
@@ -89,13 +99,9 @@ export async function run(ctx) {
   for (const side of ["blue", "red"]) {
     for (const site of views[side].sites || []) {
       const keys = keysOf(site);
-      const missing = expected.filter((key) => !keys.includes(key) && site[key] !== undefined);
       const extra = keys.filter((key) => !expected.includes(key));
       if (extra.length !== 0) {
         fail("(c) " + side + "'s site " + site.id + " carries key(s) off the contract: " + JSON.stringify(extra));
-      }
-      if (missing.length !== 0) {
-        fail("(c) " + side + "'s site " + site.id + " is missing " + JSON.stringify(missing));
       }
     }
   }
@@ -128,5 +134,6 @@ export async function run(ctx) {
   }
 
   console.log(name + ": " + views.blue.sites.length + " blue / " + views.red.sites.length +
-    " red site(s), " + WIRE.length + " wire field(s), marker held server-side only");
+    " red site(s), " + WIRE.length + " wire field(s), marker held server-side only, readyRound stamped on " +
+    target.id);
 }

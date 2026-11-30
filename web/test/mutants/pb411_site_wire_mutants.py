@@ -3,25 +3,31 @@
 
 PB-411's subject is the seat's site table: an explicit field list instead of `{ ...site }`, so a
 server-side bookkeeping marker (PB-194's `oilCutRound`) cannot reach either seat by being written.
-web/test/nodes/pb411_site_wire_keys.mjs owns the arms. Two mutants, each owning a different arm:
+web/test/nodes/pb411_site_wire_keys.mjs owns the arms. Two mutants, and what each one reds, as
+measured on this node:
 
-  M-1 the-spread-returns      the seat view goes back to `{ ...site }`           -> (b) red,
-                              while the key set and the values are untouched, so (c)/(d) stay GREEN
-  M-2 a-field-falls-off-wire  siteKind is dropped from the field list            -> (d) red,
-                              the marker arm (b) stays GREEN because nothing leaked
+  M-1 the-spread-returns      the seat view goes back to `{ ...site }`
+                              -> (b) red FIRST; the node throws there, so (c) is unreached even
+                                 though a spread puts oilCutRound off-contract and would red (c) on
+                                 its own; (d) stays GREEN, a spread loses no value.
+  M-2 a-field-falls-off-wire  siteKind is dropped from the field list
+                              -> (d) red on "reads siteKind="; (b) stays GREEN, nothing leaked.
 
-That split is the point: (b) is "a marker escaped", (d) is "the page lost a field". A battery where
-both mutants red both arms could not tell those two apart.
+That pair is what tells "a marker escaped" (M-1: (b) red, (d) green) from "the page lost a field"
+(M-2: (b) green, (d) red). It is NOT (c)-green under M-1: (c) never runs in that run, and the
+docstring above now says so instead of claiming a split the node cannot reach.
 
-"red as required" means rc != 0 AND the output carries the arm's own sentence. The clean tree is
+"red as required" means rc != 0 AND the named arm's own sentence appears on the node's FAIL line -
+one FAIL line, matched by sentence, not a short token anywhere in the output. The clean tree is
 graded first.
 
 Usage:  python3 web/test/mutants/pb411_site_wire_mutants.py [--worktree <path>] [--log <path>]
-The tree must be clean before and after; each mutant is restored byte-for-byte. OPENCHQ_DATA (the
-extracted board) is inherited.
+The tree's dirty set is snapshotted before the first plant and must be identical after every
+restore. OPENCHQ_DATA (the extracted board) is inherited.
 """
 import os
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -61,7 +67,7 @@ MUTANTS = [
         "M-2-a-field-falls-off-the-wire", "web/server/view.mjs",
         '  "id", "name", "x", "y", "country_id", "country", "kind", "type", "siteKind", "region", "port",',
         '  "id", "name", "x", "y", "country_id", "country", "kind", "type", "region", "port",  // MUTANT M-2: siteKind off the wire',
-        "(d) ",
+        "reads siteKind=",
     ),
 ]
 
@@ -72,13 +78,36 @@ def run_node():
     return proc.returncode, proc.stdout
 
 
+def dirty_set():
+    proc = subprocess.run(["git", "status", "--porcelain"], cwd=str(WT), stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True)
+    return sorted(line for line in proc.stdout.splitlines() if line.strip())
+
+
+def failure_messages(out):
+    """The node's own failure sentence(s), as the single-node runner raises them.
+
+    run-one-node.mjs throws, so a red run prints `Error: <node>: <message>`; the arm's sentence is
+    the <message> half. Matching there (not anywhere in the output) is what stops a stack trace or a
+    log line from crediting an arm the node never reached."""
+    pattern = re.compile(r"^Error: " + re.escape(NODE.rsplit(".mjs", 1)[0]) + r": (.*)$")
+    found = []
+    for line in out.splitlines():
+        hit = pattern.match(line)
+        if hit:
+            found.append(hit.group(1))
+    return found
+
+
 def main():
+    baseline = dirty_set()
     rows = []
     logs = []
 
     rc, out = run_node()
-    rows.append((NODE + "-clean", "PASS" if rc == 0 else "FAIL(GREEN REQUIRED)", rc))
-    if rc != 0:
+    clean_ok = rc == 0 and not failure_messages(out)
+    rows.append((NODE + "-clean", "PASS" if clean_ok else "FAIL(GREEN REQUIRED)", rc))
+    if not clean_ok:
         print("the clean tree is already red for %s - the mutant proves nothing" % NODE)
     logs.append("===== " + NODE + " clean (rc=" + str(rc) + ")\n" + out)
 
@@ -94,9 +123,25 @@ def main():
             rc, out = run_node()
         finally:
             target.write_bytes(original)
-        found = arm in out
-        verdict = "PASS(red %s)" % arm if (rc != 0 and found) else "FAIL(%s)" % (
-            "green" if rc == 0 else "red without the arm: " + arm)
+            restored = target.read_bytes() == original
+            drift = dirty_set() != baseline
+        fails = failure_messages(out)
+        red_ok = rc != 0 and len(fails) == 1 and arm in fails[0]
+        if red_ok and restored and not drift:
+            verdict = "PASS(red %s)" % arm
+        else:
+            reasons = []
+            if rc == 0:
+                reasons.append("green")
+            elif len(fails) != 1:
+                reasons.append("%d failure line(s)" % len(fails))
+            elif arm not in fails[0]:
+                reasons.append("no failure line carrying " + repr(arm) + ": " + fails[0][:120])
+            if not restored:
+                reasons.append("the file was not restored")
+            if drift:
+                reasons.append("the worktree's dirty set moved")
+            verdict = "FAIL(" + "; ".join(reasons) + ")"
         rows.append((name + " -> node", verdict, rc))
         logs.append("===== " + name + " (node, rc=" + str(rc) + ")\n" + out)
 
