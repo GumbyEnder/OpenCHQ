@@ -221,12 +221,14 @@ const server = createServer(async (req, res) => {
   // T-031 step 4 (PM 11373 §4b): the leaderboard. Aggregate counters per account only - wins,
   // losses, resigns, played, per era and overall - never a match id, a seat, a board or a film. A
   // signed-in caller also gets its own row back; an unknown `era` falls back to the overall table
-  // rather than 500ing, because a stale bookmark is not a server fault.
+  // rather than 500ing, because a stale bookmark is not a server fault. PB-421 adds `opponent`, the
+  // same whitelist over the stored opponent kind: `human`, `computer`, or one bot level (`bot:N`).
   if (req.method === "GET" && url.pathname === "/api/leaderboard") {
     const user = userForToken(tokenFrom(req));
     try {
       send(res, 200, leaderboard({
         era: url.searchParams.get("era"),
+        opponent: url.searchParams.get("opponent"),
         you: user ? String(user.username).trim().toLowerCase() : null,
       }));
     } catch (err) {

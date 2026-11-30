@@ -3188,7 +3188,7 @@ function openDialog(id) {
 // title and hint live here beside the painters.
 const LOBBY_PANELS = {
   films: { title: "War films", hint: "Watch a finished war, round by round." },
-  leaderboard: { title: "Leaderboards", hint: "Wins, losses and resignations per player, in each war and overall." },
+  leaderboard: { title: "Leaderboards", hint: "Wins, losses and resignations per player, in each war, overall, and split between wars against a human and wars against the computer." },
 };
 
 const DIALOG_PAINTERS = {
@@ -3785,6 +3785,32 @@ const DIALOG_PAINTERS = {
       tab(String(era), String(era) === "9999" ? "Concealed" : String(era));
     }
     body.append(tabs);
+    // PB-421: the opponent split, the second tab row. Two sides - a war against a human and a war
+    // against the computer - read from the stored opponent column by the server. A computer war keeps
+    // the bot's level as its key; this view shows the whole computer side, and T-034 will select one
+    // level with the same filter. The page never filters rows itself: changing a side re-reads.
+    const versus = document.createElement("div");
+    versus.className = "lbtabs lbvs";
+    const side = (key, label) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "lbtab" + (leaderboardOpponent === key ? " on" : "");
+      button.textContent = label;
+      button.dataset.opponent = key || "all";
+      button.addEventListener("click", () => {
+        if (leaderboardOpponent === key) return;
+        leaderboardOpponent = key;
+        leaderboardData = null;
+        paintDialog();
+      });
+      versus.append(button);
+    };
+    side("", "All wars");
+    side("human", "vs a human");
+    side("computer", "vs the computer");
+    body.append(versus);
+    const splitLabel = leaderboardOpponent === "human" ? " against a human"
+      : leaderboardOpponent === "computer" ? " against the computer" : "";
     const rows = leaderboardEra ? (data.byEra && data.byEra[leaderboardEra]) || [] : data.overall || [];
     // PB-422: the caller's own row comes from the server, not from the table it is looking at. A test
     // account is out of every table and out of the count, so a search of `rows` would lose it; `you`
@@ -3794,7 +3820,7 @@ const DIALOG_PAINTERS = {
       ? (data.youByEra && data.youByEra[leaderboardEra]) || null
       : data.you || null;
     if (!rows.length && !own) {
-      body.append(note("No ranked matches yet. A war is counted when it ends; a live war is not."));
+      body.append(note("No ranked matches" + splitLabel + " yet. A war is counted when it ends; a live war is not."));
       return;
     }
     const table = document.createElement("div");
@@ -3826,10 +3852,12 @@ const DIALOG_PAINTERS = {
     }
     body.append(table);
     const where = leaderboardEra ? (leaderboardEra === "9999" ? "the concealed war" : leaderboardEra) : "all wars";
-    body.append(note("Ranked by wins, then fewer losses, then fewer resignations. A resignation is its own column, not a loss; guests and bot seats are not ranked. " +
-      rows.length + " ranked account(s) in " + where + "." +
+    body.append(note("Ranked by wins, then fewer losses, then fewer resignations. A resignation is its own column, not a loss; guests and bot seats are not ranked. The split reads the opponent stored on each finished war - a computer war keeps the bot's level as its key. " +
+      rows.length + " ranked account(s) in " + where + splitLabel + "." +
       (own && (own.rank === null || own.rank === undefined)
-        ? " Your account is a live test account, so it is shown here but not ranked."
+        ? (own.played > 0
+            ? " Your account is a live test account, so it is shown here but not ranked."
+            : " Your account has no finished war on this side yet, so it is shown at zero.")
         : "")));
   },
 };
@@ -3876,12 +3904,17 @@ function openFilms() {
 let leaderboardData = null;
 let leaderboardError = "";
 let leaderboardEra = "";
+// PB-421: the opponent split the board is showing. "" is the whole board; "human" and "computer" are
+// the two sides. The split is a SERVER filter (the stored opponent column), so changing it re-reads
+// the board instead of filtering the rows the page already has.
+let leaderboardOpponent = "";
 
-async function loadLeaderboard(force = false) {
+async function loadLeaderboard(force = false, opponent = leaderboardOpponent) {
   if (leaderboardData && !force) return leaderboardData;
   leaderboardError = "";
   try {
-    const response = await fetch("/api/leaderboard", { headers: { accept: "application/json" } });
+    const query = opponent ? "?opponent=" + encodeURIComponent(opponent) : "";
+    const response = await fetch("/api/leaderboard" + query, { headers: { accept: "application/json" } });
     if (!response.ok) throw new Error("/api/leaderboard answered " + response.status);
     leaderboardData = await response.json();
     return leaderboardData;
@@ -3894,8 +3927,10 @@ async function loadLeaderboard(force = false) {
 
 function openLeaderboard() {
   // Re-read on every open: the board is a count of finished wars, and the last war may have ended a
-  // second before the click.
+  // second before the click. PB-421: a fresh open starts on the whole board, not the last split.
   leaderboardData = null;
+  leaderboardOpponent = "";
+  leaderboardEra = "";
   openDialogId = "leaderboard";
   paintDialog();
 }

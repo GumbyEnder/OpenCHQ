@@ -1267,6 +1267,9 @@ body.in-match .speedctl { display: flex; }
 }
 .lbtab:hover { background: #14243a; }
 .lbtab.on { border-color: var(--accent); background: #12263a; color: #d9fbf7; }
+/* PB-421: the opponent split row sits under the era tabs; the negative top margin keeps the two rows
+   reading as one control group without a second table-level gap. */
+.lbtabs.lbvs { margin-top: -4px; }
 /* Opaque: the dialogue panel is 97% opaque and the board behind it can ghost through a header
    row that has no fill of its own. The table is the panel's content; it composites with nothing. */
 .lbtable { display: flex; flex-direction: column; gap: 2px; background: #0a111d; border-radius: 8px; padding: 2px; }
