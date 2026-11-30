@@ -8,6 +8,8 @@ import { changePassword, closeSession, db, login, openSession, pruneSessions, re
 import { ensureHistorySchema, ensureIncrementalAutoVacuum, historyBudget, incrementalVacuum, logPrune, pruneHistory } from "./history.mjs";
 // T-031 step 2: the film readers. They take a username, never an id a caller supplies.
 import { filmFor, framesFor, listFor } from "./history.mjs";
+// T-031 step 4: the leaderboard read. Aggregates only; one call, per era and overall.
+import { leaderboard } from "./results.mjs";
 import { attemptKey, blocked, noteFailure, noteSuccess } from "./auth.mjs";
 import { boardPayload, fontPayload } from "./board.mjs";
 import { territoryGeometry } from "./territory.mjs";
@@ -196,6 +198,23 @@ const server = createServer(async (req, res) => {
     // not fall off the end of Max-Age mid-match. The value never changes.
     const extra = user ? { "set-cookie": cookie(req, tokenFrom(req), 60 * 60 * 24 * 14) } : {};
     send(res, 200, { user: shown }, extra);
+    return;
+  }
+  // T-031 step 4 (PM 11373 §4b): the leaderboard. Aggregate counters per account only - wins,
+  // losses, resigns, played, per era and overall - never a match id, a seat, a board or a film. A
+  // signed-in caller also gets its own row back; an unknown `era` falls back to the overall table
+  // rather than 500ing, because a stale bookmark is not a server fault.
+  if (req.method === "GET" && url.pathname === "/api/leaderboard") {
+    const user = userForToken(tokenFrom(req));
+    try {
+      send(res, 200, leaderboard({
+        era: url.searchParams.get("era"),
+        you: user ? String(user.username).trim().toLowerCase() : null,
+      }));
+    } catch (err) {
+      console.warn(`[results] leaderboard read failed: ${err && err.message ? err.message : err}`);
+      send(res, 500, { error: "The leaderboard could not be read." });
+    }
     return;
   }
   // The font atlas is the original's art, so it follows the board's rule: served where the

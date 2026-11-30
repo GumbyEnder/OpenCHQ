@@ -1,0 +1,231 @@
+// T-031: the leaderboard's raw record and its one read (PM 11373 §4).
+//
+// One row per ACCOUNT per FINISHED match: the era, the opponent's kind (a bot's level or a human),
+// what the match did to that account, the round count, and when it ended. Nothing here is a new rule
+// about the war: the rows are read off the match the lobby already closed, and the board is a SUM
+// over them. A match that never finished (a leave, a discard, a layout sandbox) writes nothing.
+//
+// Identity is the ACCOUNT, resolved through `users.username_key`. A seat that is not an account (the
+// bot, the "no opponent" seat, an unresolved handle) is a guest and gets no row - the leaderboard
+// ranks accounts, and inventing an account for the bot would put it on the board.
+//
+// Idempotency is the primary key `(match_id, user_key)` plus ON CONFLICT DO NOTHING: every path that
+// lands on `match.over` may call this, and a restore or a replay cannot double-count a war.
+//
+// Nothing match-level ever leaves this module towards the API: leaderboard() returns aggregate
+// counters per account (wins/losses/resigns), never a match id, a seat, a board, or an opponent.
+
+import { db as sharedDb } from "./db.mjs";
+import { localName } from "./names.mjs";
+
+const SCHEMA = 1;
+
+// The four decades the game ships plus the concealed scenario, in the lobby's own order. An era the
+// record happens to hold but this list does not is still returned (see leaderboard), so a new
+// scenario is not silently unranked.
+export const ERAS = Object.freeze(["1918", "1942", "1986", "2023", "9999"]);
+
+export const OUTCOMES = Object.freeze(["win", "loss", "resign"]);
+
+export function ensureResultsSchema(handle = sharedDb) {
+  handle.exec(`
+    CREATE TABLE IF NOT EXISTS match_results (
+      match_id  TEXT NOT NULL,
+      user_key  TEXT NOT NULL,
+      username  TEXT NOT NULL,
+      side      TEXT NOT NULL CHECK (side IN ('blue', 'red')),
+      era       TEXT NOT NULL,
+      opponent  TEXT NOT NULL,
+      outcome   TEXT NOT NULL CHECK (outcome IN ('win', 'loss', 'resign')),
+      rounds    INTEGER NOT NULL DEFAULT 0,
+      ended_at  TEXT NOT NULL,
+      schema    INTEGER NOT NULL DEFAULT ${SCHEMA},
+      PRIMARY KEY (match_id, user_key)
+    );
+    -- The per-era table is WHERE era = ? GROUP BY user_key with the three counters summed; this
+    -- index serves the filter, the grouping key and the outcome column without a table scan.
+    CREATE INDEX IF NOT EXISTS match_results_era ON match_results(era, user_key, outcome);
+  `);
+  return SCHEMA;
+}
+
+// ---- the rows a finished match writes -------------------------------------
+//
+// `resolve(username)` answers the account key for a seat's handle, or null for a guest. It is a
+// parameter so a test can hand in its own table without a users table.
+export function accountResolver(handle = sharedDb) {
+  const stmt = handle.prepare("SELECT username_key, username FROM users WHERE username_key = ?");
+  return (username) => {
+    const key = String(username ?? "").trim().toLowerCase();
+    if (!key) return null;
+    const row = stmt.get(key);
+    return row ? { key: row.username_key, username: row.username } : null;
+  };
+}
+
+// The opponent's kind, as the brief names it: a bot's level or a human. A seat with no opponent at
+// all (PB-312's "no opponent") is neither, and says so rather than borrowing a bot level it never
+// had. `none` is still only ever a GUEST's seat, so it can never be ranked.
+export function opponentOf(room, side) {
+  const other = side === "blue" ? "red" : "blue";
+  const seat = room && room.seats ? room.seats[other] : null;
+  const kind = seat && typeof seat.kind === "string" ? seat.kind : "";
+  if (kind === "human") return "human";
+  if (kind === "bot") {
+    const raw = room && room.match ? room.match.opponentLevel ?? (room.match.bot && room.match.bot.level) : null;
+    const level = Number(raw);
+    return Number.isInteger(level) && level > 0 ? "bot:" + level : "bot";
+  }
+  return "none";
+}
+
+// What the end did to `side`. A resignation names its author and is its own outcome, so it is not
+// also counted as a loss; a nuclear winter has no winner and is a loss for both seats; a capital win
+// is a win for the winner and a loss for the other.
+//
+// There is no "peace" outcome: PB-245 made an accepted cease fire a condition the war can leave
+// again, so it does not set `over` and there is no end to record.
+export function outcomeFor(match, side) {
+  if (!match) return null;
+  const winner = match.winner === "blue" || match.winner === "red" ? match.winner : null;
+  const reason = match.winReason && typeof match.winReason === "object" ? match.winReason : null;
+  if (reason && reason.kind === "resignation" && reason.side === side) return "resign";
+  if (winner) return winner === side ? "win" : "loss";
+  // No winner and no reason to credit anyone: nuclear winter is the only end the game records that
+  // way today, and neither seat goes on. A match with no winner for any other reason is not a
+  // finished result at all.
+  if (reason && reason.kind === "nuclear_winter") return "loss";
+  return null;
+}
+
+// Every row a room's finished match owes, before the database sees them. Pure: the test drives this
+// without a store.
+export function resultRowsFor(room, resolve, now = new Date()) {
+  if (!room || !room.match || room.match.over !== true) return [];
+  const at = now instanceof Date ? now : new Date(now);
+  const endedAt = Number.isFinite(at.getTime()) ? at.toISOString() : new Date().toISOString();
+  const rounds = Number.isInteger(room.match.round) ? Math.max(0, room.match.round) : 0;
+  const era = String(room.era ?? room.match.era ?? "");
+  const rows = [];
+  for (const side of ["blue", "red"]) {
+    const outcome = outcomeFor(room.match, side);
+    if (!outcome) continue;
+    const seat = room.seats ? room.seats[side] : null;
+    // A guest is a seat with no account: the bot, the no-opponent seat, an unresolved handle.
+    if (!seat || seat.kind !== "human") continue;
+    const account = resolve(seat.username);
+    if (!account) continue;
+    rows.push({
+      matchId: String(room.id),
+      userKey: account.key,
+      username: localName(account.username),
+      side,
+      era,
+      opponent: opponentOf(room, side),
+      outcome,
+      rounds,
+      endedAt,
+    });
+  }
+  return rows;
+}
+
+// Write the rows, once. Returns how many were inserted so a caller (and a test) can tell a first end
+// from a replay. A storage error is the caller's to log: this module never swallows one.
+//
+// No explicit BEGIN: closeFilmNow can be reached from a context that already holds a transaction,
+// and a nested BEGIN IMMEDIATE would throw. Each INSERT is idempotent on its own, so a partial
+// write is repaired by the next call (the restore path calls this again on purpose).
+export function recordResults(room, handle = sharedDb, now = new Date()) {
+  ensureResultsSchema(handle);
+  const rows = resultRowsFor(room, accountResolver(handle), now);
+  if (!rows.length) return { rows: 0, inserted: 0 };
+  const insert = handle.prepare(
+    `INSERT INTO match_results (match_id, user_key, username, side, era, opponent, outcome, rounds, ended_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(match_id, user_key) DO NOTHING`
+  );
+  let inserted = 0;
+  for (const row of rows) {
+    const done = insert.run(row.matchId, row.userKey, row.username, row.side, row.era,
+      row.opponent, row.outcome, row.rounds, row.endedAt);
+    inserted += Number(done.changes || 0);
+  }
+  return { rows: rows.length, inserted, at: rows[0].endedAt };
+}
+
+// ---- the board --------------------------------------------------------------
+//
+// Sorted by wins, then fewer losses, then fewer resignations, then the handle - the last three only so
+// the same data sorts the same way twice (a leaderboard that reorders between two reads is a bug a
+// player sees).
+export function rankRows(rows) {
+  const sorted = rows.slice().sort((a, b) =>
+    b.wins - a.wins ||
+    a.losses - b.losses ||
+    a.resigns - b.resigns ||
+    String(a.username).localeCompare(String(b.username)));
+  return sorted.map((row, index) => ({
+    rank: index + 1,
+    // The key is internal: it is how `you` finds your row. publicRow() is the only shape that
+    // leaves the server, and it drops this field.
+    userKey: row.userKey,
+    username: row.username,
+    wins: row.wins,
+    losses: row.losses,
+    resigns: row.resigns,
+    played: row.wins + row.losses + row.resigns,
+  }));
+}
+
+function aggregate(handle, era) {
+  const where = era ? "WHERE era = ?" : "";
+  const args = era ? [era] : [];
+  const rows = handle.prepare(
+    `SELECT user_key, MAX(username) AS username,
+            SUM(CASE WHEN outcome = 'win'    THEN 1 ELSE 0 END) AS wins,
+            SUM(CASE WHEN outcome = 'loss'   THEN 1 ELSE 0 END) AS losses,
+            SUM(CASE WHEN outcome = 'resign' THEN 1 ELSE 0 END) AS resigns
+     FROM match_results ${where}
+     GROUP BY user_key`
+  ).all(...args);
+  return rankRows(rows.map((row) => ({
+    userKey: row.user_key,
+    username: localName(row.username),
+    wins: Number(row.wins) || 0,
+    losses: Number(row.losses) || 0,
+    resigns: Number(row.resigns) || 0,
+  })));
+}
+
+// The public shape, an explicit whitelist: a column added to the table later cannot leak by default.
+function publicRow({ rank, username, wins, losses, resigns, played }) {
+  return { rank, username, wins, losses, resigns, played };
+}
+
+// The whole board in one read: overall, one table per era that has a row, and the caller's own row in
+// each. `you` is the account key of the signed-in seat, or null for a visitor (a guest is not ranked).
+export function leaderboard({ era = null, you = null } = {}, handle = sharedDb) {
+  ensureResultsSchema(handle);
+  const seen = handle.prepare("SELECT DISTINCT era FROM match_results").all().map((row) => String(row.era));
+  const eras = ERAS.slice();
+  for (const value of seen) if (value && !eras.includes(value)) eras.push(value);
+  const overall = aggregate(handle, null);
+  const byEra = {};
+  for (const value of eras) byEra[value] = aggregate(handle, value);
+  const wantsEra = era && eras.includes(String(era)) ? String(era) : "";
+  const list = wantsEra ? byEra[wantsEra] : overall;
+  const own = you ? list.find((row) => row.userKey === you) || null : null;
+  // One read carries the whole board: the overall table, one table per era, and the selected table
+  // (`rows`) so a caller that only wants one war does not have to find it again. `you` is the same
+  // public shape - the page highlights a row, it never learns a key.
+  return {
+    era: wantsEra || null,
+    eras,
+    overall: overall.map(publicRow),
+    byEra: Object.fromEntries(eras.map((value) => [value, byEra[value].map(publicRow)])),
+    rows: list.map(publicRow),
+    total: list.length,
+    you: own ? publicRow(own) : null,
+  };
+}

@@ -3171,7 +3171,8 @@ function closeDialog() {
 function openDialog(id) {
   // T-031: the film list is a LOBBY dialogue - it is where a player goes between wars, so it opens
   // without a room. Every other panel is a view of a live match and still refuses without one.
-  if (!room && id !== "films") {
+  // T-031 step 4: the leaderboard is the second lobby panel, for the same reason.
+  if (!room && id !== "films" && id !== "leaderboard") {
     say("Start a match first.");
     return;
   }
@@ -3182,6 +3183,13 @@ function openDialog(id) {
   openDialogId = dialogAfter(openDialogId, { type: "open", id });
   paintDialog();
 }
+
+// The two lobby panels are not in NAV (a live match's strip has no business offering them), so their
+// title and hint live here beside the painters.
+const LOBBY_PANELS = {
+  films: { title: "War films", hint: "Watch a finished war, round by round." },
+  leaderboard: { title: "Leaderboards", hint: "Wins, losses and resignations per player, in each war and overall." },
+};
 
 const DIALOG_PAINTERS = {
   // The purchase menu, with the original's own columns: what it is, how many you hold, how many you
@@ -3730,6 +3738,86 @@ const DIALOG_PAINTERS = {
     }
     body.append(list, note("A film is the war as it was recorded: every round, both sides. Show Red / Show Blue / Show Common / Show Both are the original's own view toggles (manual p.35, p.38)."));
   },
+
+  // T-031 step 4 (PM 11373 §4c): the board. Top 20 plus your own row, per war and overall. The rows
+  // are the server's aggregates verbatim - the page adds no counter of its own, so the view cannot
+  // disagree with /api/leaderboard.
+  leaderboard(body) {
+    // A failed read is a stated failure with a retry, never a repaint loop that re-fetches on every
+    // frame: the error is sticky until the player asks again.
+    if (leaderboardError) {
+      body.append(note(leaderboardError));
+      const again = document.createElement("button");
+      again.type = "button";
+      again.textContent = "Try again";
+      again.addEventListener("click", () => {
+        leaderboardError = "";
+        leaderboardData = null;
+        paintDialog();
+      });
+      body.append(again);
+      return;
+    }
+    if (!leaderboardData) {
+      body.append(note("Reading the board…"));
+      loadLeaderboard().then(() => {
+        if (openDialogId === "leaderboard") paintDialog();
+      });
+      return;
+    }
+    const data = leaderboardData;
+    const tabs = document.createElement("div");
+    tabs.className = "lbtabs";
+    const tab = (era, label) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "lbtab" + (leaderboardEra === era ? " on" : "");
+      button.textContent = label;
+      button.dataset.era = era || "all";
+      button.addEventListener("click", () => {
+        leaderboardEra = era;
+        paintDialog();
+      });
+      tabs.append(button);
+    };
+    tab("", "Overall");
+    for (const era of data.eras || []) {
+      tab(String(era), String(era) === "9999" ? "Concealed" : String(era));
+    }
+    body.append(tabs);
+    const rows = leaderboardEra ? (data.byEra && data.byEra[leaderboardEra]) || [] : data.overall || [];
+    if (!rows.length) {
+      body.append(note("No ranked matches yet. A war is counted when it ends; a live war is not."));
+      return;
+    }
+    const table = document.createElement("div");
+    table.className = "lbtable";
+    const head = document.createElement("div");
+    head.className = "lbrow head";
+    head.append(cell("Rank"), cell("Player"), cell("W"), cell("L"), cell("Resigned"));
+    table.append(head);
+    const line = (row) => {
+      const el = document.createElement("div");
+      el.className = "lbrow" + (row.username === me ? " you" : "");
+      el.dataset.player = row.username;
+      el.append(cell(String(row.rank)), cell(row.username), cell(String(row.wins)),
+        cell(String(row.losses)), cell(String(row.resigns)));
+      return el;
+    };
+    const top = rows.slice(0, 20);
+    for (const row of top) table.append(line(row));
+    const own = rows.find((row) => row.username === me) || null;
+    if (own && !top.includes(own)) {
+      const gap = document.createElement("div");
+      gap.className = "lbgap";
+      gap.textContent = "…";
+      table.append(gap, line(own));
+    }
+    body.append(table);
+    const where = leaderboardEra ? (leaderboardEra === "9999" ? "the concealed war" : leaderboardEra) : "all wars";
+    body.append(note("Ranked by wins, then fewer losses, then fewer resignations. A resignation is its own column, not a loss; guests and bot seats are not ranked. " +
+      rows.length + " ranked account(s) in " + where + "."));
+  },
 };
 
 // ---- War Films: the replay state, the transport and the four toggles (T-031 step 3) ----------
@@ -3766,6 +3854,35 @@ async function loadFilmList(force = false) {
 
 function openFilms() {
   openDialogId = "films";
+  paintDialog();
+}
+
+// T-031 step 4: the board's data, read once per open (a war that just ended must show up). The page
+// never tallies anything itself: /api/leaderboard is the count, and the view prints it.
+let leaderboardData = null;
+let leaderboardError = "";
+let leaderboardEra = "";
+
+async function loadLeaderboard(force = false) {
+  if (leaderboardData && !force) return leaderboardData;
+  leaderboardError = "";
+  try {
+    const response = await fetch("/api/leaderboard", { headers: { accept: "application/json" } });
+    if (!response.ok) throw new Error("/api/leaderboard answered " + response.status);
+    leaderboardData = await response.json();
+    return leaderboardData;
+  } catch (err) {
+    leaderboardError = "Could not read the board: " + (err && err.message ? err.message : String(err));
+    leaderboardData = null;
+    return null;
+  }
+}
+
+function openLeaderboard() {
+  // Re-read on every open: the board is a count of finished wars, and the last war may have ended a
+  // second before the click.
+  leaderboardData = null;
+  openDialogId = "leaderboard";
   paintDialog();
 }
 
@@ -4130,6 +4247,7 @@ function drawFilmFrame() {
 }
 
 document.getElementById("filmsBtn")?.addEventListener("click", openFilms);
+document.getElementById("leaderboardBtn")?.addEventListener("click", openLeaderboard);
 
 function paintDialog() {
   const panel = document.getElementById("dialog");
@@ -4144,16 +4262,19 @@ function paintDialog() {
   // A state refresh closes a panel that is a view of a match the page no longer has. The film list is
   // a lobby panel, so it survives having no room (T-031); it is closed by the player, like every other
   // panel (dialogstate's own rule).
-  if (!room && openDialogId !== "films") openDialogId = dialogAfter(openDialogId, { type: "refresh", room: false });
+  if (!room && openDialogId !== "films" && openDialogId !== "leaderboard") openDialogId = dialogAfter(openDialogId, { type: "refresh", room: false });
   if (!openDialogId) {
     panel.classList.add("hidden");
     return;
   }
   const item = navFor(openDialogId);
   const painter = DIALOG_PAINTERS[openDialogId];
-  document.getElementById("dialogTitle").textContent = item ? item.title : openDialogId;
+  // The two lobby panels are not in NAV (a match strip has no business offering them), so they carry
+  // their own title and hint here.
+  const lobbyPanel = LOBBY_PANELS[openDialogId] || null;
+  document.getElementById("dialogTitle").textContent = item ? item.title : lobbyPanel ? lobbyPanel.title : openDialogId;
   // PB-308: the War hint must not promise "the clock, and the way out" inside a layout sandbox.
-  document.getElementById("dialogHint").textContent = navHint(item, inLayout());
+  document.getElementById("dialogHint").textContent = item ? navHint(item, inLayout()) : lobbyPanel ? lobbyPanel.hint : "";
   // A state refresh redraws the body, so put back what the player was looking at: the scroll
   // position and the focused control. Closing is the player's decision, not the clock's.
   const view = keepView(body.scrollTop, document.activeElement && body.contains(document.activeElement)

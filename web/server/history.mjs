@@ -29,6 +29,8 @@ import { statSync, statfsSync } from "node:fs";
 import path from "node:path";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { db as sharedDb, dataRoot } from "./db.mjs";
+// T-031 step 4: the same transition that closes a film also writes the leaderboard rows.
+import { recordResults } from "./results.mjs";
 
 const SCHEMA = 1;
 // PB-249: frodo 9149 §5 accepted CAP_GB=10 for production; the code default follows the ruling so a
@@ -320,6 +322,9 @@ export function armRestoredFilm(room, handle = sharedDb) {
     // the match the store just handed us.
     try {
       closeFilm(room, [], handle);
+      // T-031 step 4: a room restored after its war ended also owes its leaderboard row. Same
+      // idempotent write, so this repairs a crash between `over` and the close-time record.
+      recordResults(room, handle);
     } catch (err) {
       console.warn(`[history] stranded film not closed for room ${room.id}: ${err && err.message ? err.message : err}`);
     }

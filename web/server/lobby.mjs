@@ -16,6 +16,8 @@ import { logLines } from "./log.mjs";
 // T-031 step 1: the War Films recorder. A film is a recording of a finished match; nothing here is
 // read by a live page, and every call is wrapped so a storage fault can never stop a match.
 import { appendFrame, armRestoredFilm, closeFilm, filmFor, forkPackedMatch, framesOf, startFilm } from "./history.mjs";
+// T-031 step 4: the leaderboard's raw record, written at the same transition to `over`.
+import { recordResults } from "./results.mjs";
 import { scanActiveFor, scanAnyActive } from "./scan.mjs";
 import { handicapDefault, handicapSpec, roundSeconds, speedSeconds, speedDue, clampSpeed, SPEED_MIN, SPEED_MAX, defaultOpponentLevel, noOpponentSeatName, isNoOpponent, opponentLevelOf, opponentName, startPool } from "./rules.mjs";
 import { isSatelliteKind, shopFor } from "./shop.mjs";
@@ -86,14 +88,22 @@ function recordFilm(room, events) {
 // `closeFilm` appends the closing frame (with any events still queued) and writes the digest; the
 // flag goes down here because the room is the recorder's own state, not the store's.
 function closeFilmNow(room, events = []) {
+  let closed = null;
   try {
-    const closed = closeFilm(room, events);
+    closed = closeFilm(room, events);
     if (closed) room.film = false;
-    return closed;
   } catch (err) {
     console.warn(`[history] film not closed for room ${room && room.id}: ${err && err.message ? err.message : err}`);
-    return null;
   }
+  // T-031 step 4 (PM 11373 §4a): the leaderboard row is written at the SAME transition to `over`, and
+  // it does not depend on a film existing - a room whose film never opened still owes its result. The
+  // write is idempotent on (match_id, user_key), so every path that lands here may call it.
+  try {
+    if (room && room.match && room.match.over === true) recordResults(room);
+  } catch (err) {
+    console.warn(`[results] row not written for room ${room && room.id}: ${err && err.message ? err.message : err}`);
+  }
+  return closed;
 }
 
 function openFilm(room) {
