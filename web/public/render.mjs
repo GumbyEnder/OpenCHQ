@@ -9,7 +9,7 @@
 import { colorForTerrain, paintBoard, PALETTE, SCHEMATIC, EXTRACT_MISSING } from "./paint.mjs";
 import { DEFAULT_THEME, terrainInk, themeById } from "./themes.mjs";
 import { textBitmap } from "./font.mjs";
-import { SCAN, scanReveals } from "./scan.mjs";
+import { SCAN, drawnPieces } from "./scan.mjs";
 import {
   BADGE_INTERIOR, BADGE_MIN_PX, BADGE_SIDE, BADGE_UNIT, badgeForPiece, badgeGroups,
   badgePx, badgeState, framePolygon, rimPolygon, selectedRing, showsEntrench, strengthBand,
@@ -2120,37 +2120,10 @@ export function paintScanBar(ctx, state, view) {
   return 1;
 }
 
-// Which pieces the board draws while a scan is armed. Own pieces and anything the seat can see by
-// sight always pass; a unit that is on the board only because of the scan passes while the bar
-// covers its column and is gone again once the bar has left it.
-export function scanVisiblePieces(pieces, opts = {}) {
-  const list = Array.isArray(pieces) ? pieces : [];
-  const scan = opts.scan;
-  if (!scan || !scan.state || !scan.intelIds) return list;
-  const own = opts.own;
-  const ids = scan.intelIds;
-  const has = typeof ids.has === "function" ? (id) => ids.has(id) : (id) => ids.includes(id);
-  const drawn = list.filter((piece) => {
-    if (!piece) return false;
-    if (own && piece.side === own) return true;
-    if (!has(piece.id)) return true;
-    if (scan.state.done) return false;
-    return scanReveals(piece, scan.state, scan.state.spec.boardW);
-  });
-  // The server's reveal is per round, but the measured pass is 15.85 s and a round is shorter
-  // than that, so the room stops carrying the scanned enemy before the bar has crossed the map.
-  // The pass holds its own snapshot of what the scan revealed (`scan.pieces`) and draws those,
-  // still bar-locally, until it is over (T-022, room 7650).
-  const snapshot = Array.isArray(scan.pieces) ? scan.pieces : [];
-  if (scan.state.done || !snapshot.length) return drawn;
-  const present = new Set(list.filter(Boolean).map((piece) => piece.id));
-  for (const piece of snapshot) {
-    if (!piece || present.has(piece.id)) continue;
-    if (own && piece.side === own) continue;
-    if (scanReveals(piece, scan.state, scan.state.spec.boardW)) drawn.push(piece);
-  }
-  return drawn;
-}
+// Which pieces the board draws while a scan is armed: the gate itself lives in scan.mjs (PB-394
+// re-cut) so the E2E hook and this painter read ONE producer. Re-exported here because the painter's
+// callers and T-022's pin import it from this module.
+export { scanVisiblePieces } from "./scan.mjs";
 
 // Draws the whole match onto a 2d context: grid (or schematic), capitals, then
 // the pieces the room view sent. Returns what it did so the page and the test
@@ -2277,7 +2250,7 @@ export function paintMatch(ctx, board, room, opts = {}) {
     satelliteRings = paintSatelliteRings(ctx, opts.satellites || (room && room.satellites) || [], view, opts);
     layers.push("satellites");
   }
-  const groups = paintPieces(ctx, scanVisiblePieces(room && room.pieces, opts), view, opts);
+  const groups = paintPieces(ctx, drawnPieces(room && room.pieces, opts.scan, opts.own), view, opts);
   const pieces = Array.isArray(room && room.pieces) ? room.pieces.length : 0;
   // A badge is never smaller than its floor, so one can cover the city square it stands on. The
   // sites under badges get their own cell tick back after the pieces are painted: the city has to
