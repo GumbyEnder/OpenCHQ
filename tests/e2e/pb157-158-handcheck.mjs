@@ -14,7 +14,11 @@
 //      "oil cut next round", blue's says "oil loss queued", and red's next settlement takes
 //      exactly 1000 raw units off the reserve (unless the reserve caps first, which is reported);
 //   3. an Intel pass: every enemy piece that reaches red's socket while the pass runs sits inside
-//      the moving bar's own span, sampled every 25 ms from the page's decoded state.
+//      the moving bar's own span, sampled every 25 ms from the page's decoded state. PB-405: the
+//      span is graded in two arms - "never ahead of the bar" with no tolerance (exact: the leading
+//      edge only moves forward, so a piece at or past it was never covered), and "never behind the
+//      trailing edge by more than the transport this run actually had", where the transport is
+//      measured from the pass's own armed clock on the page, not assumed from the click.
 //
 //   node tests/e2e/pb157-158-handcheck.mjs --url=http://127.0.0.1:8094 --out=/mnt/nas/host-ops/openchq/pb157-158/handcheck
 //
@@ -212,12 +216,22 @@ try {
     // decodes share one Date.now(): 25 ms is under a fiftieth of the bar's own dwell over one
     // column-group, and the origin is the click that buys the pass (local round trip, a few ms).
     await red.evaluate(() => {
-      window.__hc = { samples: [] };
+      window.__hc = { samples: [], passStart: null };
       window.__hc.timer = setInterval(() => {
         const room = window.__chq.room();
         if (!room) return;
+        // PB-405: the pass's own armed clock, read with the SAME Date.now() as the frame it grades.
+        // `scan()` is null outside a pass (and after PB-394 clears it at the end), so the armed
+        // instant is kept in `passStart` while each sample carries the live span when it exists.
+        const pass = window.__chq.scan ? window.__chq.scan() : null;
+        if (pass && window.__hc.passStart === null) window.__hc.passStart = pass.startedAt;
         window.__hc.samples.push({
           t: Date.now(),
+          startedAt: pass ? pass.startedAt : null,
+          lead: pass ? pass.lead : null,
+          trail: pass ? pass.trail : null,
+          cps: pass ? pass.cellsPerSecond : null,
+          barCells: pass ? pass.barCells : null,
           enemies: (room.pieces || []).filter((p) => p.side !== room.you).map((p) => ({ id: p.id, x: Number(p.x) })),
           round: room.round,
         });
@@ -283,22 +297,49 @@ try {
     await sleep(17500);
     const sampled = await red.evaluate(() => {
       clearInterval(window.__hc.timer);
-      return { samples: window.__hc.samples };
+      return { samples: window.__hc.samples, passStart: window.__hc.passStart };
     });
     if ((await roomOf(blue)).clock === "running") await blue.click("#clockBtn").catch(() => {});
 
     const boardW = 320;
     const barCells = 20;
-    const cellsPerSecond = boardW / 15.85;
+    const specCps = boardW / 15.85;
     // The frame that carries a reveal is built by the lobby's own 250 ms sampler, not on the instant
     // of the click: a unit whose trailing edge has just cleared can ride one broadcast interval
     // longer. So the rule the payload must satisfy is "the bar covered it at some instant in the
-    // last broadcast interval", not "at this millisecond". 300 ms is that cadence plus one 25 ms
-    // sample and the local hop - and a piece the bar never touched is still miles outside it.
-    const cadenceMs = 300;
+    // last broadcast interval", not "at this millisecond".
+    const cadenceMs = 250;
+    const sampleMs = 25;
+    const hopMs = 100;
     const tol = 1;
+    // PB-405: this arm used to grade every frame against one wall-clock model (click + 300 ms) and
+    // went red on live latency alone - 31/1 then 32/0 on one build and leg, base 71/4 at 00:38. The
+    // shape was right and the budget was wrong: the click is not when the server armed the bar
+    // (the order crosses the link first), and the frame crosses it again on the way back, so on a
+    // live hop the bar is measurably behind the click-derived model and a correct build reds.
+    //
+    // The grade is split by which side of the bar can be exact:
+    //   AHEAD keeps no tolerance. `lead = elapsed * cellsPerSecond` and the pass began no earlier
+    //     than the click, so a piece at or past `lead(now)` was NEVER under the bar at any instant
+    //     the server could have sampled. Transport cannot make that legal, so this arm cannot flap.
+    //   TRAIL is a transport measurement, so it is graded against the transport this run MEASURED:
+    //     the pass's own armed clock on the page (`__chq.scan().startedAt`, read with the same
+    //     Date.now() as the span) minus the click, plus the sampler cadence, one sample and a hop.
+    //     A build that sends outside the bar by more than the transport it actually had still reds.
+    const passStart = Number.isFinite(sampled.passStart) ? Number(sampled.passStart) : null;
+    const transportMs = passStart === null ? null : Math.max(0, passStart - tArm);
+    const budgetMs = (transportMs === null ? 0 : transportMs) + cadenceMs + sampleMs + hopMs;
+    // The pass's own geometry when the page reports it; the measured constants only for the
+    // pre-ack window. `specCps` and `specBarCells` are what pb158_intel_server pins the config to.
+    const specBarCells = barCells;
+    const barCellsFor = (s) => (Number.isFinite(s.barCells) && s.barCells > 0 ? Number(s.barCells) : specBarCells);
+    // For the AHEAD bound the server's speed is what matters: take the larger of the page's and the
+    // pinned constant so a config that outruns the page's spec still cannot hide a forward reveal.
+    const cpsFor = (s) => Math.max(specCps, Number.isFinite(s.cps) && s.cps > 0 ? Number(s.cps) : 0);
+    const budgetCells = (budgetMs / 1000) * specCps + tol;
     const revealed = new Set();
-    const violations = [];
+    const ahead = [];
+    const behind = [];
     const lateness = [];
     let before = 0;
     let beforeWithEnemies = 0;
@@ -308,30 +349,40 @@ try {
         if (s.enemies.length) beforeWithEnemies += 1;
         continue;
       }
-      const lead = ((s.t - tArm) / 1000) * cellsPerSecond;
-      const trailAt = (((s.t - cadenceMs - tArm) / 1000) * cellsPerSecond) - barCells;
-      const leadNow = Math.max(0, lead);
+      const cps = cpsFor(s);
+      const leadNow = Math.max(0, ((s.t - tArm) / 1000) * cps);
+      const trailAt = (((s.t - tArm - budgetMs) / 1000) * cps) - barCellsFor(s);
       for (const enemy of s.enemies) {
         revealed.add(enemy.id + "@" + enemy.x);
-        if (enemy.x < trailAt - tol || enemy.x >= leadNow + tol) {
-          const late = (leadNow - barCells - enemy.x) / cellsPerSecond * 1000;
+        const row = { t: s.t - tArm, id: enemy.id, x: enemy.x, trailAt: Number(trailAt.toFixed(2)), lead: Number(leadNow.toFixed(2)), round: s.round };
+        if (enemy.x >= leadNow + tol) {
+          ahead.push(row);
+        } else if (enemy.x < trailAt - tol) {
+          const late = (leadNow - barCells - enemy.x) / cps * 1000;
           lateness.push(Number(late.toFixed(0)));
-          violations.push({ t: s.t - tArm, id: enemy.id, x: enemy.x, trailAt: Number(trailAt.toFixed(2)), lead: Number(leadNow.toFixed(2)), lateMs: Number(late.toFixed(0)) });
+          behind.push({ ...row, lateMs: Number(late.toFixed(0)) });
         }
       }
     }
     mark(beforeWithEnemies === 0, "control: the enemy board was withheld before the pass",
       beforeWithEnemies + " of " + before + " pre-pass samples carried an enemy piece");
     mark(revealed.size >= 1, "the pass revealed enemy pieces at all", revealed.size + " id@column");
-    mark(violations.length === 0,
-      "no enemy piece reached red's socket unless the bar covered it in the last " + cadenceMs + " ms",
-      violations.length + " violations, latest " + (lateness.length ? Math.max(...lateness) : 0) + " ms; first " + JSON.stringify(violations.slice(0, 3)));
+    mark(ahead.length === 0,
+      "no enemy piece arrived ahead of the intel bar's leading edge",
+      ahead.length + " ahead of the bar; first " + JSON.stringify(ahead.slice(0, 3)));
+    mark(behind.length === 0,
+      "no enemy piece arrived behind the intel bar by more than this run's measured transport",
+      behind.length + " behind; transport " + (transportMs === null ? "not armed" : transportMs + " ms") +
+        ", budget " + Math.round(budgetMs) + " ms = " + budgetCells.toFixed(1) + " cells, latest " +
+        (lateness.length ? Math.max(...lateness) : 0) + " ms; first " + JSON.stringify(behind.slice(0, 3)));
     const columns = [...revealed].map((key) => Number(key.split("@")[1]));
     mark(new Set(columns).size >= 2, "the reveal moved with the bar, not a single column",
       JSON.stringify([...new Set(columns)].sort((a, b) => a - b)));
     evidence.intel = {
       tArm, samples: sampled.samples.length, revealed: [...revealed].sort(),
-      violations: violations.slice(0, 20), violationCount: violations.length,
+      passStartedAt: passStart, transportMs, budgetMs: Math.round(budgetMs), budgetCells: Number(budgetCells.toFixed(1)),
+      ahead: ahead.slice(0, 20), aheadCount: ahead.length,
+      behind: behind.slice(0, 20), behindCount: behind.length,
     };
   }
 
