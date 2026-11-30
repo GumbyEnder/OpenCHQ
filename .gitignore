@@ -47,3 +47,8 @@ tests/e2e/pb309-switch-sides-*/
 
 # PB-338 Air-button away-rounds page-leg runs: screenshots + evidence JSON per run, same rule.
 tests/e2e/pb338-air-rounds-*/
+
+# PB-414 resign page-leg runs: end-screen shots + evidence JSON per era, and the mutant battery
+# runs the leg per mutant, so its own output dirs stay on the machine too.
+tests/e2e/pb414-resign-*/
+tests/e2e/pb414-mutants/
