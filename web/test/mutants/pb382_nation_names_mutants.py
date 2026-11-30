@@ -19,24 +19,9 @@ import re
 import subprocess
 import sys
 
-argv = sys.argv[1:]
-WT = None
-LOG = os.environ.get("PB382_LOG", "")
-rest = []
-i = 0
-while i < len(argv):
-    if argv[i] == "--worktree" and i + 1 < len(argv):
-        WT = pathlib.Path(argv[i + 1]).resolve()
-        i += 2
-        continue
-    if argv[i] == "--log" and i + 1 < len(argv):
-        LOG = argv[i + 1]
-        i += 2
-        continue
-    rest.append(argv[i])
-    i += 1
-if WT is None:
-    WT = pathlib.Path(rest[0] if rest else os.environ.get("PB382_WT", ".")).resolve()
+from _harness import battery
+
+WT, LOG = battery("pb382_nation_names_mutants", env_prefix="PB382")
 
 COUNTRIES = WT / "web/server/countries.mjs"
 LATE = WT / "web/server/late.mjs"

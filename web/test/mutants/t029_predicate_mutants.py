@@ -31,8 +31,9 @@ import subprocess
 import sys
 import pathlib
 
-args = [a for a in sys.argv[1:] if not a.startswith("--")]
-WT = pathlib.Path(args[0] if args else ".").resolve()
+from _harness import battery
+
+WT, LOG = battery("t029_predicate_mutants", env_prefix="T029")
 
 AIR = WT / "web/server/air.mjs"
 COMBAT = WT / "web/server/combat.mjs"

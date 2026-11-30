@@ -24,9 +24,10 @@ import subprocess
 import sys
 import pathlib
 
-args = [a for a in sys.argv[1:] if not a.startswith("--")]
-WT = pathlib.Path(args[0] if args else ".").resolve()
-LOG = WT / "web/server/log.mjs"
+from _harness import battery
+
+WT, LOG = battery("pb378_crisis_mutants", env_prefix="PB378")
+LOG_SRC = WT / "web/server/log.mjs"
 TICK = WT / "web/server/tick.mjs"
 
 NODE = (
@@ -94,7 +95,7 @@ def main():
     rows = []
     for entry in MUTANTS:
         name, old, new, expect, why = entry[:5]
-        target = entry[5] if len(entry) > 5 else LOG
+        target = entry[5] if len(entry) > 5 else LOG_SRC
         want = entry[6] if len(entry) > 6 else ""
         src = target.read_text()
         if src.count(old) != 1:

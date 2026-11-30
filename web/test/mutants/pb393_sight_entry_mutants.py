@@ -21,9 +21,10 @@ import subprocess
 import sys
 import pathlib
 
-args = [a for a in sys.argv[1:] if not a.startswith("--")]
-WT = pathlib.Path(args[0] if args else ".").resolve()
-LOG = WT / "web/server/log.mjs"
+from _harness import battery
+
+WT, LOG = battery("pb393_sight_entry_mutants", env_prefix="PB393")
+LOG_SRC = WT / "web/server/log.mjs"
 
 NODE = (
     "import('./web/test/nodes/pb393_sight_entry.mjs')"
@@ -70,11 +71,11 @@ def main():
     print("worktree %s at %s" % (WT, head))
     rows = []
     for name, old, new, expect, want, why in MUTANTS:
-        src = LOG.read_text()
+        src = LOG_SRC.read_text()
         if src.count(old) != 1:
             print("ABORT: %s: anchor occurs %d times" % (name, src.count(old)))
             sys.exit(2)
-        LOG.write_text(src.replace(old, new))
+        LOG_SRC.write_text(src.replace(old, new))
         try:
             run = subprocess.run(["node", "-e", NODE], cwd=str(WT), capture_output=True, text=True,
                                  env=os.environ.copy())
@@ -86,7 +87,7 @@ def main():
             print("    %s" % detail[:300])
             rows.append((name, verdict, expect, ok))
         finally:
-            LOG.write_text(src)
+            LOG_SRC.write_text(src)
         clean_check("after mutant " + name)
 
     bad = [r for r in rows if not r[3]]

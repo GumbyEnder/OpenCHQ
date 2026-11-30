@@ -34,24 +34,9 @@ import subprocess
 import sys
 import tempfile
 
-argv = sys.argv[1:]
-WT = None
-LOG = os.environ.get("PB394_LOG", "")
-rest = []
-i = 0
-while i < len(argv):
-    if argv[i] == "--worktree" and i + 1 < len(argv):
-        WT = pathlib.Path(argv[i + 1]).resolve()
-        i += 2
-        continue
-    if argv[i] == "--log" and i + 1 < len(argv):
-        LOG = argv[i + 1]
-        i += 2
-        continue
-    rest.append(argv[i])
-    i += 1
-if WT is None:
-    WT = pathlib.Path(rest[0] if rest else os.environ.get("PB394_WT", ".")).resolve()
+from _harness import battery
+
+WT, LOG = battery("pb394_intel_bar_mutants", env_prefix="PB394")
 
 # (name, file, old text, mutant text, arm phrase the red must carry)
 MUTANTS = [

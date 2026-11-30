@@ -20,8 +20,9 @@ import subprocess
 import sys
 import tempfile
 
-args = [a for a in sys.argv[1:] if not a.startswith("--")]
-WT = pathlib.Path(args[0] if args else os.environ.get("PB381_WT", ".")).resolve()
+from _harness import battery
+
+WT, LOG = battery("pb381_seed_once_mutants", env_prefix="PB381")
 ECONOMY = WT / "web/server/economy.mjs"
 ROOMS = WT / "web/server/rooms.mjs"
 PIN = "web/test/nodes/_only.mjs"
