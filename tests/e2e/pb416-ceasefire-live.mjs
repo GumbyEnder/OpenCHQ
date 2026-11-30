@@ -27,6 +27,12 @@
 //   PB-418 (a) one record per counted attempt, each with its frame and its answer
 //   PB-418 (b) a dropped record reds (a): the arm compares the record count to the attempt count
 //
+// PB-420 (frodo 11394 §4): the count alone cannot tell a record read off the wire from one the leg
+// fabricated out of its own literal - a fabricated frame is byte-equal to what the page wrote. So
+// every wire row is stamped (at, id) when the wrapper notes it, the record carries that stamp, and
+// arm (a) resolves the stamp out of the page's own log at grading time (by (id, at), never by index:
+// the wrapper shifts its list past 400 rows) and JSON-equals the body to the record's frame.
+//
 //   node tests/e2e/pb416-ceasefire-live.mjs                 # starts its own server from this tree
 //   node tests/e2e/pb416-ceasefire-live.mjs --url=<base>    # a running server (the LIVE leg)
 import { spawn } from "node:child_process";
@@ -161,12 +167,15 @@ async function main() {
     for (const key of ["CONNECTING", "OPEN", "CLOSING", "CLOSED"]) Wrapped[key] = Native[key];
     window.WebSocket = Wrapped;
   });
-  // The frame the page actually sent for an id, read off the wrapped socket.
+  // The frame the page actually sent for an id, read off the wrapped socket: the body and the row's
+  // own `at` stamp come out of ONE read, so the record can be tied back to that exact wire row.
   const sentFrameFor = (page, id) => page.evaluate((want) => {
     const log = window.__wire418;
     if (!log) return null;
     const rows = log.out.filter((e) => e.id === want && e.body);
-    return rows.length ? rows[rows.length - 1].body : null;
+    if (!rows.length) return null;
+    const row = rows[rows.length - 1];
+    return { body: row.body, at: row.at, id: row.id };
   }, id);
   // The server's answer for an id: `ordered`/`bought`/`missioned`/... is ok, `error` is a refusal
   // and its sentence is the text. An order is answered on the dispatch, so this is a short poll.
@@ -377,8 +386,10 @@ async function main() {
   // PB-418: the record of every COUNTED order attempt - the count the failure row prints. Each row
   // is the frame that crossed the page's socket and the server's answer for that id.
   const attempts = [];
-  const recordAttempt = (n, frame, answer) => {
-    const row = { n, frame, answer };
+  const recordAttempt = (n, sent, answer) => {
+    // PB-420: the stamp is the row's own `at`, carried beside the frame from the same read. A record
+    // that never read the wire has no stamp, and arm (a) is what says so.
+    const row = { n, frame: sent && sent.body, answer, wire: sent ? { at: sent.at, id: sent.id } : null };
     attempts.push(row);
     // Printed on green runs too: the record is the leg's subject, not a failure detail.
     console.log("PB418_RECORD " + JSON.stringify(row));
@@ -390,9 +401,9 @@ async function main() {
     // (160,29) is one cell from Berlin: d^2 = 2, inside the 2-cell reach.
     const id = "pb416-close-" + orderAttempts;
     await blue.evaluate((message) => window.__chq.send(message), { op: "order", piece: blueInf.id, to: { x: 160, y: 29 }, id });
-    const frame = await sentFrameFor(blue, id);
+    const sent = await sentFrameFor(blue, id);
     const answer = await answerFor(blue, id);
-    return recordAttempt(orderAttempts, frame, answer);
+    return recordAttempt(orderAttempts, sent, answer);
   };
   await sendClose();
   await setClock(blue, "running");
@@ -451,15 +462,27 @@ async function main() {
   // (a) PB-418: every counted attempt has ONE record, and each record carries the frame that crossed
   // the wire (op/id/to as sent) plus the server's answer for that id. The count comparison is what a
   // dropped record reds: fewer records than attempts, or an attempt with no answer, fails here.
+  // PB-420: and each record's stamp resolves back to the page's own wire log by (id, at), with the
+  // body JSON-equal to the record's frame. A record fabricated from the leg's literal has no stamp,
+  // so it fails here even though its count and its values match.
   const recordShape = attempts.every((row, index) =>
     row.n === index + 1 &&
     row.frame && row.frame.op === "order" && row.frame.id === "pb416-close-" + row.n &&
     row.frame.to && row.frame.to.x === 160 && row.frame.to.y === 29 &&
     row.answer && answerOps.includes(row.answer.op) && typeof row.answer.ok === "boolean" &&
     (row.answer.ok === true || Boolean(row.answer.text)));
+  const wireTied = attempts.length > 0 && await blue.evaluate((rows) => {
+    const log = window.__wire418;
+    if (!log) return false;
+    return rows.every((row) => {
+      if (!row.wire || row.wire.at == null || !row.wire.id) return false;
+      const hit = log.out.find((e) => e.body && e.id === row.wire.id && e.at === row.wire.at);
+      return Boolean(hit) && JSON.stringify(hit.body) === JSON.stringify(row.frame);
+    });
+  }, attempts.map((row) => ({ frame: row.frame, wire: row.wire })));
   mark("(a) every counted order attempt records the frame it sent and the server's answer",
-    orderAttempts >= 1 && attempts.length === orderAttempts && recordShape,
-    "attempts=" + orderAttempts + " records=" + attempts.length + " " + JSON.stringify(attempts));
+    orderAttempts >= 1 && attempts.length === orderAttempts && recordShape && wireTied,
+    "attempts=" + orderAttempts + " records=" + attempts.length + " wire=" + wireTied + " " + JSON.stringify(attempts));
 
   // (c) exactly one Log line per seat for the offer, and one for the decline answer. QueueEvents
   // flushes at the round boundary, so this is read after the exchange above has advanced a round.
