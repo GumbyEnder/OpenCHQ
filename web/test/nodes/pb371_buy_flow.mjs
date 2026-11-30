@@ -39,7 +39,9 @@ export async function run(ctx) {
   const block = SRC.slice(arm, arm + 3000);
   const maskAt = block.indexOf('send({ op: "placement", kind: row.kind })');
   const closeAt = block.indexOf("closeDialog()");
-  const promptAt = block.indexOf('"Buy " + row.kind');
+  // PB-392 moved the sentence into command.mjs's armPrompt(row), so the arm handler's obligation is
+  // to call that producer - its text is pinned by value in pb240_shop_text.mjs.
+  const promptAt = block.indexOf("say(armPrompt(row))");
   if (maskAt < 0) fail("arming a buy row does not ask the server for the placement mask");
   if (closeAt < 0) fail("arming a buy row never closes the Buy panel (the production screen must vanish)");
   if (promptAt < 0) fail("arming a buy row does not print the placement prompt");

@@ -110,7 +110,7 @@ import {
 // The buy table's icon is the board's own badge, drawn by the same badgeSvg as the legend, so a
 // player picks a unit by the shape they will see on the map. (T-014 gate, room 4035.)
 import { dialogAfter, focusKeyOf, keepView } from "./dialogstate.mjs";
-import { formatBillions, formatWholeBillions, nextDoorMode, purchaseText } from "./command.mjs";
+import { armPrompt, formatBillions, formatWholeBillions, nextDoorMode, purchaseText, toolUseText } from "./command.mjs";
 import { createLateOrders, createOrderWatch, queuedText } from "./orderwatch.mjs";
 // PB-339: the refused-credentials sentence has one producer, shared with the server, so the inline
 // line under the password field and the answer body are the same words.
@@ -3215,7 +3215,7 @@ const DIALOG_PAINTERS = {
           // PB-226: the same picker the Kit row arms, so the Buy table cannot spend aid blind.
           if (row.tool === "aid") return armTool("aid");
           send({ op: "tool", tool: row.tool });
-          say("Use " + row.kind + ".");
+          say(toolUseText(row.kind));
           closeDialog();
         });
       } else {
@@ -3247,13 +3247,9 @@ const DIALOG_PAINTERS = {
           // The sentence names the rule the server just enforced: a site cell this side owns,
           // not a radius and not coastal water (D-019).
           // PB-046: the prompt says what is highlighted, not one outdated word for it.
-          say(row.domain === "sat"
-            ? (satAim
-              ? "Buy " + row.kind + ": click the point in space where it should explode."
-              : "Buy " + row.kind + ": click the point on the map you want the satellite over.")
-            : "Buy " + row.kind + ": " + (row.domain === "sea"
-              ? "click one of the highlighted docks, or a coastal city or base, to place it."
-              : "click one of the highlighted cities or bases you hold to place it."));
+          // PB-392: the sentence is command.mjs's, so the pb240 sweep can read it. It prints the
+          // row's own label (unitLabel), never the wire id ("Buy killerSat" was the defect).
+          say(armPrompt(row));
           closeDialog();
         });
       }
@@ -4944,7 +4940,9 @@ function connect() {
       noteLog(message.lines);
     } else if (message.op === "bought") {
       settleOrder(message.id);
-      say(purchaseText(message.kind, message.site ? { site: message.site } : message.at, message.cash));
+      // PB-392 (d): the killer's ack also carries `to`, the point the player picked; without it the
+      // line named the launch cell and threw the explosion point away.
+      say(purchaseText(message.kind, message.site ? { site: message.site } : message.at, message.cash, message.to));
       // One purchase lands, the cursor goes: the next click is a map click again (PB-047). A buy
       // that is REFUSED keeps the cursor armed - a mis-click must not cost the mode - but a landed
       // purchase is the end of the arming, exactly like closing the menu.

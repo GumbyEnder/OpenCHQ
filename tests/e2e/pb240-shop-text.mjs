@@ -177,6 +177,48 @@ async function main() {
   await page.screenshot({ path: shot });
   mark("captured the Buy panel", true, shot);
 
+  // ---- PB-392: the armed row's toast, and the killer's purchase line, on the real page --------
+  // The defect was two sentences: the toast under an armed row printed the wire id ("Buy killerSat:
+  // ..."), and the bought line named only the launch cell, throwing away the explosion point the ack
+  // carried. Both are read from the page's own #flash producer, never composed here.
+  const armed = await page.evaluate(async () => {
+    const button = Array.from(document.querySelectorAll(".buytable .buyrow"))
+      .find((row) => /killer/i.test(row.textContent || ""));
+    if (!button) return { error: "no killer row" };
+    button.click();
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    return { toast: window.__chq.toast(), buying: window.__chq.state().buying };
+  });
+  const KILLER_ARM = "Killer satellite: click the point in space where it should explode.";
+  mark("the armed killer row's toast prints the row's label, not the wire id",
+    armed.toast === KILLER_ARM && !/killerSat/.test(String(armed.toast)),
+    JSON.stringify(armed));
+  await page.screenshot({ path: path.join(OUT, "pb392-arm-toast-1280x800.png") });
+
+  // Pick a target off the launch capital, then buy through the page's own click path: the armed row
+  // is still the placement mode, so a map click is the order.
+  const launch = await page.evaluate(() => {
+    const room = window.__chq.room();
+    const cell = room && room.capitals ? room.capitals[room.you || "blue"] : null;
+    return cell ? { x: Number(cell.x), y: Number(cell.y) } : null;
+  });
+  const target = { x: (((launch ? launch.x : 0) + 60) % 320 + 320) % 320, y: (((launch ? launch.y : 0) + 40) % 136 + 136) % 136 };
+  const point = await page.evaluate((cell) => window.__chq.cellToScreen(cell.x, cell.y), target);
+  await page.mouse.click(point.x, point.y);
+  let boughtToast = "";
+  try {
+    await page.waitForFunction(() => /^Bought a killer satellite:/.test(window.__chq.toast()), null, { timeout: 15000 });
+    boughtToast = await page.evaluate(() => window.__chq.toast());
+  } catch {
+    boughtToast = await page.evaluate(() => window.__chq.toast());
+  }
+  const bothEnds = new RegExp("^Bought a killer satellite: launches from [^,]+, bursts at " +
+    target.x + "," + target.y + "\\. Pool [0-9]+b\\.$");
+  mark("the killer purchase line names the launch city and the burst cell",
+    bothEnds.test(boughtToast) && !/launches from [0-9]+,[0-9]+/.test(boughtToast),
+    "launch=" + JSON.stringify(launch) + " target=" + JSON.stringify(target) + " toast=" + JSON.stringify(boughtToast));
+  await page.screenshot({ path: path.join(OUT, "pb392-killer-buy-1280x800.png") });
+
   // ---- the ack's shape, off the wire, turned into the sentence ------------------------
   const frame = await page.evaluate(async (sat) => {
     if (!sat) return null;

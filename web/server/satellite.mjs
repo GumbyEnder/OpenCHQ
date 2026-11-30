@@ -367,7 +367,12 @@ export function buyKiller(match, side, x, y) {
     boughtRound: Number(match.round) || 0,
   };
   list.push(record);
-  return { ok: true, satellite: record, piece: record, price, radius, launch: from, rounds: Math.max(1, Math.ceil(record.path.length / cfg.killerSpeedCells)) };
+  // PB-392 (d), PM 11032: the ack names the launch capital next to `at` and the record's `target`.
+  // The page cannot print a city name the server did not send, and it cannot reach the capital set
+  // on its own; `killerLaunchCell` already resolved the site, so its name travels here. An unnamed
+  // capital leaves the label empty and the page falls back to the launch cell.
+  const label = from.name ? String(from.name).trim() : "";
+  return { ok: true, satellite: record, piece: record, price, radius, launch: from, label, rounds: Math.max(1, Math.ceil(record.path.length / cfg.killerSpeedCells)) };
 }
 
 // --- order -------------------------------------------------------------------------------------

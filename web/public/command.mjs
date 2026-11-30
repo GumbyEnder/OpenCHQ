@@ -49,16 +49,49 @@ export { articleFor } from "./units.mjs";
 // PB-044 (T-021 AC8): the line names the SITE the unit was bought into, not its coordinates.
 // The server sends the site's own name (or "a base near Kharkov" for an unnamed berth) as
 // `at.site`; the coordinate form survives only as the fallback for a reply that carries no site.
-export function purchaseText(kind, at, cash) {
+// PB-392 (d): a killer's line carries both ends of the flight. The ack already sends `at` - the
+// cell the piece was bought onto (the launch capital) - and `to`, the point the player picked. The
+// site name comes from the server (`label` on the buyKiller ack); when it sends none, the launch
+// cell prints. The page never invents a city name: this ticket exists because player text
+// disagreed with the wire.
+export function purchaseText(kind, at, cash, to = null) {
   const noun = unitPhrase(kind);
   const site = at && typeof at === "object" && typeof at.site === "string" ? at.site.trim() : "";
   const cellAt = site ? null : cell(at);
-  const where = site ? " at " + site : cellAt ? " at " + cellAt.x + "," + cellAt.y : "";
+  const cellTo = cell(to);
   const value = Number(cash);
   const pool = cash !== null && cash !== undefined && Number.isFinite(value)
     ? " Pool " + formatWholeBillions(value) + "b."
     : "";
+  if (cellTo) {
+    const launch = site ? "launches from " + site
+      : cellAt ? "launches from " + cellAt.x + "," + cellAt.y : "";
+    const burst = "bursts at " + cellTo.x + "," + cellTo.y;
+    return "Bought " + noun + ": " + (launch ? launch + ", " : "") + burst + "." + pool;
+  }
+  const where = site ? " at " + site : cellAt ? " at " + cellAt.x + "," + cellAt.y : "";
   return "Bought " + noun + where + "." + pool;
+}
+
+// PB-392 (a)(b): the sentence an armed Buy row shows, and the sentence a tool row shows. They live
+// here, not inline in app.js's click closures, because the pb240 developer-tag sweep has to be able
+// to call them - the e2e leg cannot reach a closure. The rule is the row's own label: the toast
+// prints `unitLabel(kind)`, the same string the row shows, so a player can map the sentence back to
+// the row they clicked. Never the wire id ("Buy killerSat" was the defect).
+export function armPrompt(row) {
+  const label = unitLabel(row && row.kind);
+  if (row && row.domain === "sat") {
+    return row.kind === "killerSat"
+      ? label + ": click the point in space where it should explode."
+      : label + ": click the point on the map you want the satellite over.";
+  }
+  return label + (row && row.domain === "sea"
+    ? ": click one of the highlighted docks, or a coastal city or base, to place it."
+    : ": click one of the highlighted cities or bases you hold to place it.");
+}
+
+export function toolUseText(kind) {
+  return "Use " + unitLabel(kind) + ".";
 }
 
 function cell(value) {

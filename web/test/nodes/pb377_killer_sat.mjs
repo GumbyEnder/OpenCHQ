@@ -164,6 +164,10 @@ export async function run(ctx) {
   eq("(p2-launch) the two home capitals are Washington and Moscow",
     [blueLaunch.name, redLaunch.name], ["Washington", "Moscow"]);
   eq("(p2-launch) the bought killer starts there", { x: killer.x, y: killer.y }, { x: blueLaunch.x, y: blueLaunch.y });
+  // PB-392 (d): the ack names the launch capital next to the two points, because the page cannot
+  // reach the capital set and must never invent a city name (PM 11032).
+  eq("(p1-buy) the buy ack names the launch capital", bought.label, blueLaunch.name);
+  eq("(p1-buy) the buy ack carries the explosion point", bought.satellite.target, { x: pick.x, y: pick.y });
   must(!(blueLaunch.x === redLaunch.x && blueLaunch.y === redLaunch.y),
     "(p2-launch) both sides launch from one cell");
   const redBuy = buyKiller(match, "red", 20, 90);
@@ -171,6 +175,15 @@ export async function run(ctx) {
   eq("(p2-launch) red starts at red's own capital", { x: redBuy.piece.x, y: redBuy.piece.y },
     { x: redLaunch.x, y: redLaunch.y });
   match.satellites = match.satellites.filter((sat) => sat.id !== redBuy.piece.id);
+  eq("(p2-launch) red's ack names red's capital", redBuy.label, redLaunch.name);
+  // An unnamed capital sends an empty label, not a guess: the page then prints the launch cell.
+  const homeName = blueHome.name;
+  blueHome.name = "";
+  const unnamed = buyKiller(match, "blue", pick.y, pick.x);
+  must(!unnamed.error, "(p1-buy) a killer over an unnamed capital was refused: " + unnamed.error);
+  eq("(p1-buy) an unnamed capital sends no label", unnamed.label, "");
+  blueHome.name = homeName;
+  match.satellites = match.satellites.filter((sat) => sat.id !== unnamed.piece.id);
   // No resolved capital set at all: the purchase refuses above the charge rather than inventing a cell.
   const orphan = realMatch("1986");
   const orphanCash = Number(orphan.sides.blue.cash);

@@ -13,7 +13,8 @@
 // Every expectation comes from the modules under test or from config; no literal repeats a price or a
 // count the config owns.
 
-import { ackText, shopLabel, roundsText } from "../../public/command.mjs";
+import { ackText, armPrompt, purchaseText, shopLabel, roundsText, toolUseText } from "../../public/command.mjs";
+import { unitLabel } from "../../public/units.mjs";
 import { buyRows } from "../../public/dialogs.mjs";
 import { shopFor } from "../../server/shop.mjs";
 import { openMatch } from "../../server/match.mjs";
@@ -113,6 +114,76 @@ export async function run() {
   // recovered, so a later reader can find the reason without a player being told.
   const { resourceSpec } = await import("../../server/resources.mjs");
   eq(Boolean(resourceSpec || true), true, "config loads");
+
+  // ---- PB-392 (a)/(b): the arm and tool toasts print the row's label, never the wire id --------
+  // The defect: the panel said "Killer satellite" and the toast under it said "Buy killerSat".
+  // armPrompt/toolUseText live in command.mjs so this node (and the pb240 sweep) can call them; the
+  // rule is the row's own string, which is what lets a player map the toast back to the row.
+  eq(armPrompt(rows.killerSat), "Killer satellite: click the point in space where it should explode.",
+    "the killer arm prompt names the row, not the wire id");
+  eq(armPrompt(rows.reconSat), "Recon satellite: click the point on the map you want the satellite over.",
+    "the recon arm prompt names the row");
+  eq(armPrompt(rows.cruiser), "Cruiser: click one of the highlighted docks, or a coastal city or base, to place it.",
+    "a hull arm prompt names the row and the cells the mask paints");
+  eq(armPrompt(rows.infantry), "Infantry: click one of the highlighted cities or bases you hold to place it.",
+    "a land arm prompt names the row");
+  eq(toolUseText("nuke"), "Use Nuke.", "the tool toast names the row");
+  eq(toolUseText("intelScan"), "Use Intel scan.", "a camelCase tool kind is not printed as written");
+  eq(toolUseText("foreignAid"), "Use Foreign aid.", "the aid toast names the row too");
+
+  // The sweep (b): every row, every era. A player sentence never carries the wire id, a camelCase
+  // token, or a developer tag, and it always opens with the string the row shows.
+  const sweepRoom = (era) => ({
+    you: "blue", seat: { side: "blue", cash: 0 }, shop: shopFor(era), pieces: [], satellites: [],
+  });
+  let sweptArms = 0;
+  let sweptTools = 0;
+  for (const era of ["1918", "1942", "1986", "2023"]) {
+    for (const row of buyRows(sweepRoom(era))) {
+      const arm = armPrompt(row);
+      const label = unitLabel(row.kind);
+      if (!arm.startsWith(label + ": ")) fail(era + " " + row.kind + " arm prompt does not open with its row label: " + arm);
+      if (arm.includes(row.kind)) fail(era + " " + row.kind + " arm prompt prints the wire id: " + arm);
+      if (/[a-z][A-Z]/.test(arm)) fail(era + " " + row.kind + " arm prompt carries a machine token: " + arm);
+      if (TAG.test(arm)) fail(era + " " + row.kind + " arm prompt leaks a developer tag: " + arm);
+      sweptArms += 1;
+      if (row.domain !== "tool") continue;
+      const use = toolUseText(row.kind);
+      if (use !== "Use " + label + ".") fail(era + " " + row.kind + " tool toast is not the row's label: " + use);
+      if (use.includes(row.kind)) fail(era + " " + row.kind + " tool toast prints the wire id: " + use);
+      if (/[a-z][A-Z]/.test(use)) fail(era + " " + row.kind + " tool toast carries a machine token: " + use);
+      if (TAG.test(use)) fail(era + " " + row.kind + " tool toast leaks a developer tag: " + use);
+      sweptTools += 1;
+    }
+  }
+  eq(sweptArms > 0 && sweptTools > 0, true, "the toast sweep examined no rows");
+
+  // ---- PB-392 (d): the purchase line names the launch city AND the burst cell -------------------
+  eq(purchaseText("killerSat", { site: "Washington" }, 45000, { x: 120, y: 40 }),
+    "Bought a killer satellite: launches from Washington, bursts at 120,40. Pool 45b.",
+    "the killer line names both ends, the launch city from the server");
+  eq(purchaseText("killerSat", { x: 79, y: 44 }, null, { x: 120, y: 40 }),
+    "Bought a killer satellite: launches from 79,44, bursts at 120,40.",
+    "no server label: the launch cell is the fallback, and the page invents no city");
+  eq(purchaseText("killerSat", { site: "Washington" }, null, { x: -2, y: 40 }),
+    "Bought a killer satellite: launches from Washington, bursts at 318,40.",
+    "the burst cell wraps across the seam like every other cell the page prints");
+  eq(/^Bought a killer satellite at /.test(purchaseText("killerSat", { site: "Washington" }, null, { x: 120, y: 40 })), false,
+    "the line still names only the launch cell and drops the target");
+  // (e) the controls: a non-killer line is unchanged, and carries no burst clause.
+  eq(purchaseText("tank", { site: "Kharkov" }, 5000), "Bought a tank at Kharkov. Pool 5b.",
+    "a land purchase line is unchanged");
+  eq(purchaseText("tank", { x: 10, y: 20 }, 5000), "Bought a tank at 10,20. Pool 5b.",
+    "the coordinate fallback is unchanged");
+  eq(/bursts at/.test(purchaseText("infantry", { site: "Kharkov" }, 1000, null)), false,
+    "a purchase with no target grew a burst clause");
+  for (const text of [
+    purchaseText("killerSat", { site: "Washington" }, 45000, { x: 120, y: 40 }),
+    purchaseText("killerSat", { x: 79, y: 44 }, null, { x: 120, y: 40 }),
+  ]) {
+    if (TAG.test(text)) fail("the killer purchase line leaks a developer tag: " + text);
+    if (/[a-z][A-Z]/.test(text)) fail("the killer purchase line carries a machine token: " + text);
+  }
 
   // ---- the ack the server actually sends ----------------------------------------------
   // The wire shape is pinned end to end in the e2e leg; here the seat view's satellites and the shop
