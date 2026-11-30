@@ -247,10 +247,29 @@ async function main() {
         const frame = wantFrame && scan && enemies.length
           ? document.getElementById("board").toDataURL("image/png")
           : null;
+        // PB-394 M-6: a second read of the SAME hook with the page's clock moved two seconds
+        // forward. The bar the hook reports jumps ~40 columns, so an intel id the payload carries
+        // at the real bar is outside the moved span. A producer that gates on the pass drops it; a
+        // hook blind to the pass returns the same ids it returned a moment ago. PB-158 keeps the
+        // server payload bar-tight, so this is the one way a live page can tell the two shapes
+        // apart without fabricating a payload: move the clock, not the data.
+        let shifted = null;
+        if (scan && Array.isArray(scan.drawn) && scan.drawn.length) {
+          const realNow = Date.now;
+          const base = realNow();
+          try {
+            Date.now = () => base + 2000;
+            const moved = window.__chq.scan();
+            if (moved) shifted = { lead: moved.lead, trail: moved.trail, done: moved.done, drawn: moved.drawn };
+          } finally {
+            Date.now = realNow;
+          }
+        }
         return {
           t: Date.now(),
           round: room ? room.round : null,
           scan,
+          shifted,
           enemies,
           own: (room && room.pieces || []).filter((p) => p.side === room.you).map((p) => ({ x: p.x, y: p.y })),
           frame,
@@ -290,12 +309,23 @@ async function main() {
     const violations = [];
     const drawnViolations = [];
     const drawnSeen = new Set();
+    const probes = [];
+    const probeViolations = [];
+    let probeDiscriminating = 0;
     let drawnSamples = 0;
     for (const sample of samples) {
       if (!sample.scan) continue;
       const { lead, trail } = sample.scan;
+      // The PAYLOAD arm keeps the transport's slack: a frame that left the server one cadence ago
+      // can name a column the bar has since moved past.
       const low = trail - cadenceCells - 1;
       const high = lead + 1;
+      // The DRAWN arm has no such excuse: `drawn` is computed by the page's own gate at the same
+      // instant it reports lead/trail, so a painter's enemy must sit in the exact span those two
+      // numbers describe (scanCovers: trail <= x <= trail + barCells == lead). One cell of slack here
+      // would hide a real gate error, so there is none.
+      const spanLow = trail - 1e-6;
+      const spanHigh = lead + 1e-6;
       for (const enemy of sample.enemies) {
         revealed.set(enemy.id, enemy.x);
         if (enemy.x < low || enemy.x >= high) {
@@ -322,23 +352,52 @@ async function main() {
           drawnViolations.push({ t: sample.t - used.tArm, id, reason: "drawn with no x the leg can place", round: sample.round });
           continue;
         }
-        if (x < low || x >= high) {
-          drawnViolations.push({ t: sample.t - used.tArm, id, x, low: Number(low.toFixed(2)), high: Number(high.toFixed(2)), round: sample.round });
+        if (x < spanLow || x > spanHigh) {
+          drawnViolations.push({ t: sample.t - used.tArm, id, x, low: Number(spanLow.toFixed(2)), high: Number(spanHigh.toFixed(2)), round: sample.round });
         }
       }
       // The other direction: a scanned enemy UNDER the bar that the painter did not draw. Without
       // this the arm passes for a painter that draws nothing at all.
-      // The interior, not the slack edges: a piece the bar has just reached may legitimately be a
-      // frame short of the painter, so this arm only demands a draw once the piece has been under
-      // the bar for one whole cadence and has not yet reached the leading edge.
-      // Two cadences: the server reveals on its own cadence, so the page can be one delivery behind
-      // the bar without the painter being wrong. Anything under the bar for two cadences must draw.
-      const deepLow = low + cadenceCells * 2;
-      const deepHigh = high - cadenceCells;
+      // The server reveals on its own delivery cadence, so a piece that has just entered the bar may
+      // legitimately be a frame short of the painter. Two cadences of dwell is the allowance; from
+      // then until the trailing edge reaches it, the piece must be drawn. "Under for two cadences" is
+      // measured off the leading edge, which is where the piece entered.
+      const entrySlack = cadenceCells * 2;
       for (const [id, x] of known) {
         if (!intel.has(id) || drawnSet.has(id)) continue;
-        if (x < deepLow || x >= deepHigh) continue;
+        if (x < spanLow || x > spanHigh) continue;
+        if (lead - x < entrySlack) continue;
         drawnViolations.push({ t: sample.t - used.tArm, id, x, reason: "well under the bar but not drawn", round: sample.round });
+      }
+      // ---- M-6: the hook answers the bar it reports -------------------------------------------
+      // `shifted` is the same hook read with the page's clock 2 s ahead. The moved span and the real
+      // span are disjoint (a bar is 20 columns and 2 s moves it 40), so EVERY intel id the payload
+      // carries at the real bar is outside the moved span. A hook that gates on the pass draws none
+      // of them; a hook blind to the pass draws the payload again. Graded on ids the leg can place at
+      // their payload column, so a snapshot copy cannot make this arm guess.
+      if (sample.shifted) {
+        const moved = sample.shifted;
+        const movedDrawn = new Set(moved.drawn);
+        const discriminating = [...drawnSet].some((id) => intel.has(id));
+        if (discriminating) probeDiscriminating += 1;
+        const kept = [];
+        for (const id of movedDrawn) {
+          if (!intel.has(id) || !known.has(id)) continue;
+          const x = known.get(id);
+          const inMoved = x >= moved.trail - 1 && x < moved.lead + 1;
+          if (inMoved) continue;
+          kept.push({ id, x });
+        }
+        probes.push({
+          t: sample.t - used.tArm,
+          real: { lead: Number(lead.toFixed(2)), trail: Number(trail.toFixed(2)) },
+          moved: { lead: Number(moved.lead.toFixed(2)), trail: Number(moved.trail.toFixed(2)), done: moved.done },
+          realIntel: [...drawnSet].filter((id) => intel.has(id)).length,
+          movedIntel: kept.length,
+        });
+        for (const hit of kept) {
+          probeViolations.push({ t: sample.t - used.tArm, id: hit.id, x: hit.x, movedTrail: Number(moved.trail.toFixed(2)), movedLead: Number(moved.lead.toFixed(2)), round: sample.round });
+        }
       }
     }
     mark("the pass revealed enemy pieces at all", revealed.size >= 1, revealed.size + " piece(id@column)");
@@ -354,6 +413,12 @@ async function main() {
     mark("the painter drew nothing outside the bar's own span", drawnViolations.length === 0,
       drawnViolations.length + " violation(s) over " + samples.length + " samples; ids " + drawnList +
       (drawnViolations.length ? "; first " + JSON.stringify(drawnViolations.slice(0, 3)) : ""));
+    mark("the hook's drawn follows the bar it reports (M-6: a pass-blind hook keeps the payload)",
+      probeViolations.length === 0 && probes.length >= 3 && probeDiscriminating > 0,
+      probes.length + " moved-clock probe(s), " + probeDiscriminating + " with a reveal to withhold, " +
+      probeViolations.length + " kept outside the moved span" +
+      (probeViolations.length ? "; first " + JSON.stringify(probeViolations.slice(0, 3)) : "") +
+      (probes.length ? "; sample " + JSON.stringify(probes[probes.length - 1]) : ""));
     const columns = [...new Set([...revealed.values()].map((x) => Number(x)))].sort((a, b) => a - b);
     mark("the reveal moved with the bar, not one column", columns.length >= 3, JSON.stringify(columns));
 
