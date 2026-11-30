@@ -801,9 +801,11 @@ export function logLines(match, side, events, round) {
       round: turn,
       key: "sight:" + ids.join("+") + ":" + turn,
       // PB-404b: the line names the door the piece came through, the same `source` the badge hover
-      // reads, so an intel-only sighting stops saying "in sight". A stacked group (count > 1) mixes
-      // doors and keeps the old wording; that is out of this card's scope.
-      text: sightText(match, side, cell, count, count === 1 ? group[0].source : null),
+      // reads, so an intel-only sighting stops saying "in sight".
+      // PB-408: a stacked group is named by the doors its pieces came through as well. A group sold
+      // entirely by a paid tool says so, and a mixed group splits the sentence so a revealed piece
+      // never hides behind a plain sighting's word while still counting the pieces actually seen.
+      text: sightText(match, side, cell, group),
       tag: "spotted",
       // PB-378: an enemy spotted is a crisis class. The cell carried here is the sighting cell -
       // the last cell the message itself already tells the seat about - never where the unit might
@@ -873,19 +875,63 @@ function landmarks(match, side) {
   return out;
 }
 
-function sightText(match, side, cell, count, source = null) {
+// PB-408: the doors of a stacked group, counted from the same `source` PB-404 stamped. A missing
+// source is a plain sighting: pre-PB-404 fixtures and hand-built groups carry no key, and for them
+// the old wording is the truthful one. Never a `Set` or a Map here - this is a sentence helper that
+// must stay serialisable-free and pure (PB-378).
+function doorCounts(group) {
+  const counts = { sight: 0, intel: 0, satellite: 0 };
+  for (const unit of group) {
+    const source = unit && unit.source;
+    if (source === "intel") counts.intel += 1;
+    else if (source === "satellite") counts.satellite += 1;
+    else counts.sight += 1;
+  }
+  return counts;
+}
+
+function mixedReveal(counts) {
+  const hidden = counts.intel + counts.satellite;
+  const verb = hidden === 1 ? "is" : "are";
+  if (counts.intel > 0 && counts.satellite > 0) {
+    return hidden + " " + verb + " revealed (" + counts.intel + " by Intel, " + counts.satellite + " by satellite)";
+  }
+  return hidden + " " + verb + " revealed by " + (counts.intel > 0 ? "Intel" : "satellite");
+}
+
+function sightText(match, side, cell, group) {
   const place = placeOf(match, cell, side);
-  // PB-404b: a single enemy the seat can only see because a paid tool looked says which door.
-  // The words match the badge hover ("seen by intel scan" / "seen by satellite") in intent but
-  // stay a log sentence: "an enemy is revealed by Intel 10 cells east of Reykjavik".
-  if (count === 1 && source === "intel") {
-    return "an enemy is revealed by Intel" + (place ? " " + place : "");
+  const count = group.length;
+  if (count === 1) {
+    // PB-404b: a single enemy the seat can only see because a paid tool looked says which door.
+    // The words match the badge hover ("seen by intel scan" / "seen by satellite") in intent but
+    // stay a log sentence: "an enemy is revealed by Intel 10 cells east of Reykjavik".
+    const source = group[0] && group[0].source;
+    if (source === "intel") {
+      return "an enemy is revealed by Intel" + (place ? " " + place : "");
+    }
+    if (source === "satellite") {
+      return "an enemy is revealed by satellite" + (place ? " " + place : "");
+    }
+    return place ? "an enemy is in sight " + place : "an enemy is in sight";
   }
-  if (count === 1 && source === "satellite") {
-    return "an enemy is revealed by satellite" + (place ? " " + place : "");
+  // PB-408: a stacked group names every door its pieces came through. All-paid says so; a group
+  // mixing own eyes with a paid reveal counts both halves, so "in sight" is never said over a
+  // piece a tool handed the seat.
+  const counts = doorCounts(group);
+  const hidden = counts.intel + counts.satellite;
+  let sentence;
+  if (hidden === 0) {
+    sentence = count + " enemy units are in sight";
+  } else if (counts.sight === 0) {
+    sentence = count + " enemy units are " + (counts.intel > 0 && counts.satellite > 0
+      ? "revealed (" + counts.intel + " by Intel, " + counts.satellite + " by satellite)"
+      : "revealed by " + (counts.intel > 0 ? "Intel" : "satellite"));
+  } else {
+    sentence = counts.sight + (counts.sight === 1 ? " enemy unit is" : " enemy units are") +
+      " in sight and " + mixedReveal(counts);
   }
-  const subject = count === 1 ? "an enemy is" : count + " enemy units are";
-  return place ? subject + " in sight " + place : subject + " in sight";
+  return place ? sentence + " " + place : sentence;
 }
 
 // PB-123: ONE place predicate, called where a name is produced rather than where it is printed, so
