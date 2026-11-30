@@ -474,6 +474,9 @@ function revealFrom(match, sat, cfg, events) {
     const dx = rawX < CELL_W - rawX ? rawX : CELL_W - rawX;
     if ((dx > dy ? dx : dy) > radius) continue;
     unit.revealedRound = round;
+    // PB-404: this stamp came from a pass, not from the intel bar. Both producers write
+    // `revealedRound`, so the source travels beside it for the view to attribute.
+    unit.revealedBy = "satellite";
     reveals += 1;
   }
   if (reveals > 0) {

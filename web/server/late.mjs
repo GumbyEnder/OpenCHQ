@@ -646,7 +646,12 @@ export function useTool(match, side, tool, target) {
     if (shown.length === 0) return { error: "There is nothing to reveal." };
     const paid = charge(match, side, name);
     if (paid.error) return paid;
-    for (const piece of shown) piece.revealedRound = round;
+    for (const piece of shown) {
+      piece.revealedRound = round;
+      // PB-404: the door this stamp came through. view.mjs cannot tell an intel stamp from a
+      // satellite one by the round alone (both write `revealedRound`), so the producer says so.
+      piece.revealedBy = "intel";
+    }
     // PB-158: the reveal is the bar's, so the pass is armed on the server at the same instant.
     // `view.forSeat` then sends only the pieces whose column the bar covers, and stops sending
     // them once the trailing edge has passed (no lingering: Q51).

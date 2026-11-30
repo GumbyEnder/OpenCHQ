@@ -515,6 +515,11 @@ export function badgeHoverText(group) {
   if (group.top && group.top.pinned === true) state.push("pinned");
   if (group.top && showsEntrench(group.top)) state.push("dug in");
   if (group.top && group.top.repairing === true) state.push("Repairs");
+  // PB-404: an enemy that is on the board only because a tool paid to look says so, so a paid
+  // reveal does not read as a unit standing in plain sight. A seat's own pieces carry no `source`
+  // key at all, and the fixture-built groups in the older pins carry none either.
+  if (group.top && group.top.source === "intel") state.push("seen by intel scan");
+  if (group.top && group.top.source === "satellite") state.push("seen by satellite");
   const tail = state.length ? " · " + state.join(", ") : "";
   return name(group.top) + (topStrength ? " · " + topStrength : "") + tail;
 }

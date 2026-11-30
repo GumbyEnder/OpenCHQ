@@ -124,12 +124,17 @@ function seatPieces(match, side) {
   return { own, enemy };
 }
 
-function visibleEnemy(unit, ownPieces, match, side, now, hidden) {
-  // A reveal is the tool's own contract and crosses the concealed era's gate. Manual p.31: the bar
-  // reveals every unit beneath it "including your opponents'", and p.31 does not make that wait for
-  // a capital to be found. PB-223: with the gate in front of the whole enemy loop, era 9999 charged
-  // a scan, stamped three enemy pieces and sent none of them, so a paid tool did nothing visible.
-  //
+// PB-404: WHY an enemy piece is on the wire, not only that it is. Until this card the page could
+// not tell a unit found by its own pieces from one an intel bar or a satellite pass handed it, so a
+// paid reveal read exactly like ordinary sight. The reason travels with the piece as `seen`; the two
+// reveal producers stamp `revealedBy` on the unit, because both write the same `revealedRound` and
+// only the producer knows which door it came through.
+//
+// A reveal is the tool's own contract and crosses the concealed era's gate. Manual p.31: the bar
+// reveals every unit beneath it "including your opponents'", and p.31 does not make that wait for
+// a capital to be found. PB-223: with the gate in front of the whole enemy loop, era 9999 charged
+// a scan, stamped three enemy pieces and sent none of them, so a paid tool did nothing visible.
+function seenReason(unit, ownPieces, match, side, now, hidden) {
   // PB-223 (1986 arm, measured live 2026-11-24): the pass's lifetime is the BAR's, not the round's.
   // The reveal used to be gated on `revealedRound >= match.round`, which is true only while the
   // match is still on the round the scan was bought in - 0.6 s at speed 6, 5 s at speed 1 - while
@@ -139,20 +144,22 @@ function visibleEnemy(unit, ownPieces, match, side, now, hidden) {
   // running pass is consulted FIRST and owns the reveal for as long as it lasts; the round rule
   // below is only what is left for a stamp with no pass behind it (a satellite, or an old stamp).
   const gated = scanGate(match, side, unit, now);
-  if (gated === true) return true;
+  if (gated === true) return "intel";
   if (gated === null && Number(unit.revealedRound) >= Number(match.round) && Number(unit.revealedRound) >= 0) {
     // No pass is armed for this unit's stamp: a satellite reveal (no bar) or an intel pass that is
-    // not this unit's. That reveal keeps its own round's lifetime.
-    return true;
+    // not this unit's. That reveal keeps its own round's lifetime. The producer's stamp decides
+    // which one it was; a stamp with no `revealedBy` is an intel stamp from before the stamp
+    // existed, and reads as intel rather than inventing a fourth word.
+    return unit.revealedBy === "satellite" ? "satellite" : "intel";
   }
   // PB-245, manual printed p.31: "during peacetime, the opposing player's troops are 'invisible'."
   // A scan (or a satellite) still crosses this - the two reveal paths above return first - so the
   // scan plus its disclosure to the opponent is the whole of what peace allows (p.31 Intel Scan).
-  if (peaceActive(match)) return false;
+  if (peaceActive(match)) return null;
   // Ordinary sight is what the concealed era withholds: the enemy is the secret until its capital
   // has been seen from one of this seat's own pieces.
-  if (hidden) return false;
-  if (unit.kind === "submarine" && !movedThisRound(unit, match) && !unit.fighting) return false;
+  if (hidden) return null;
+  if (unit.kind === "submarine" && !movedThisRound(unit, match) && !unit.fighting) return null;
   // PB-295 (PM 9855 section 3; manual printed p.24 and p.18): reconnaissance belongs to the
   // WITNESS, not the target. An aircraft reveals only while it is ready - "inactive aircraft do not
   // perform reconnaissance flights" - and it never reveals a submarine, which p.18 keeps "always
@@ -161,7 +168,7 @@ function visibleEnemy(unit, ownPieces, match, side, now, hidden) {
   // moving submarine (pb295 arm (d3), the control that keeps this from passing by hiding every sub
   // from everyone). The radius is untouched: air.sightCells stays the one shipped sight radius and
   // its value is UNVERIFIED (pb295's radius note).
-  return ownPieces.some((own) => {
+  const sighted = ownPieces.some((own) => {
     if (!withinSight(own, unit)) return false;
     if (isAircraft(own)) {
       if (inactiveRounds(own, match.round) > 0) return false;
@@ -169,12 +176,17 @@ function visibleEnemy(unit, ownPieces, match, side, now, hidden) {
     }
     return true;
   });
+  return sighted ? "sight" : null;
 }
 
-function viewPiece(unit, steps, round, side = null) {
+function visibleEnemy(unit, ownPieces, match, side, now, hidden) {
+  return seenReason(unit, ownPieces, match, side, now, hidden) !== null;
+}
+
+function viewPiece(unit, steps, round, side = null, source = null) {
   const max = combatRules().maxStrength;
   const strength = ensureStrength(unit, max);
-  return {
+  const out = {
     id: unit.id,
     side: unit.side,
     domain: unit.domain,
@@ -210,6 +222,15 @@ function viewPiece(unit, steps, round, side = null) {
       ? { x: Number(unit.startingDestination.x), y: Number(unit.startingDestination.y) }
       : null,
   };
+  // PB-404: how an ENEMY piece got onto the wire - "sight" from one of this seat's own pieces,
+  // "intel" from the running bar's column, "satellite" from a pass. The key is absent on a seat's
+  // own pieces and on a spectator payload, which is deliberate twice over: nothing needs to be told
+  // how it sees its own troops, and the sight pin forbids the vocabulary of visibility flags
+  // (`hidden`/`visible`/`concealed`/`seen`) on a piece, because a piece is present or absent and a
+  // flag is how a hidden one starts riding along. `source` names the door a PRESENT piece came
+  // through; it can say nothing about a piece that is not in the payload.
+  if (source) out.source = source;
+  return out;
 }
 
 function stateOf(unit, round) {
@@ -359,9 +380,12 @@ export function forSeat(match, side, now = Date.now(), chat = null, showCommon =
   // The loop always runs: `visibleEnemy` applies the concealed era's gate to ordinary sight, while a
   // reveal (the intel bar, a satellite pass) still crosses it.
   for (const unit of enemy) {
-    if (!visibleEnemy(unit, own, match, side, now, hidden)) continue;
+    // PB-404: one call gives both the yes/no and the reason, so the wire cannot say a piece is
+    // visible for a reason the filter did not actually use.
+    const source = seenReason(unit, own, match, side, now, hidden);
+    if (!source) continue;
     const steps = enemyRoutes(unit);
-    pieces.push(viewPiece(unit, steps, match.round, side));
+    pieces.push(viewPiece(unit, steps, match.round, side, source));
     if (steps.length) routes[unit.id] = cloneSteps(steps);
   }
 
