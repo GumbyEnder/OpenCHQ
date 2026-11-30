@@ -99,11 +99,13 @@ DRAWN_MUTANTS = [
     ),
 ]
 
-# M-6 reds the drawn-gate arm's CALL-SITE check, not the live leg. Measured: with the leg's painter
-# arms tightened (only the pass's intelIds are graded against the span, plus the "well under the bar
-# but not drawn" direction), the null-pass hook still came back 23/23 green - because PB-158's server
-# gate keeps the payload bar-tight, so a hook that ignores the pass draws exactly the payload. A live
-# page cannot discriminate this class; the call site can.
+# M-6 reds BOTH the drawn-gate arm's CALL-SITE check (node) and the live leg's moved-clock probe.
+# Why the leg needed a probe: PB-158's server gate keeps the payload bar-tight, so a hook that
+# ignores the pass draws exactly the payload and every span arm stays green (measured: 23/23 green
+# with mutants-recut2.log). The leg now reads the same hook a second time with the page's clock moved
+# 2 s ahead - the moved span is disjoint from the real one, so a pass-blind hook keeps intel ids the
+# painter has already dropped. Same mutation, two arms: the node arm grades the call shape, the leg
+# grades the behaviour.
 DRAWN_MUTANTS.append(
     (
         "M-6-hook-blind-to-the-pass", "web/public/app.js",
@@ -113,7 +115,14 @@ DRAWN_MUTANTS.append(
     )
 )
 
-LEG_MUTANTS = []
+LEG_MUTANTS = [
+    (
+        "M-6-leg-moved-clock", "web/public/app.js",
+        "      drawn: drawnEnemyIds(ground, opts, own),",
+        "      drawn: drawnEnemyIds(ground, null, own),  // MUTANT M-6 LEG: the hook does not read the pass",
+        "the hook's drawn follows the bar it reports",
+    ),
+]
 
 
 def run_pin(node=NODE):
