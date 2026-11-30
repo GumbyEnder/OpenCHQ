@@ -260,19 +260,27 @@ try {
   const planeId = bought.plane.id;
   mark("one aircraft is bought and placed", true, planeId + " at " + bought.cell.x + "," + bought.cell.y);
 
+  // PB-397: since PB-338 (061535a, accepted) a mission button prints its away rounds in VISIBLE text
+  // from the briefing's own missions[].rounds, so this row reads "Bomb \u00b7 8". The bare-word match
+  // here found no button and threw MISSING on every build after that commit (measured 5 passed /
+  // 1 failed at 9a1477a, leg file untouched): the leg, not the product. Match the NAME and grade the
+  // figure as its own arm.
+  const bombRow = /^Bomb(\s*\u00b7\s*\d+)?$/;
   async function airBomb() {
     await page.click('.navbtn[data-dialog="air"]');
     await page.waitForSelector("#dialogBody button", { timeout: 8000 });
-    const hit = await page.evaluate(() => {
+    const hit = await page.evaluate((pattern) => {
+      const re = new RegExp(pattern);
+      const labelOf = (b) => String(b.textContent || "").trim();
       const buttons = [...document.querySelectorAll("#dialogBody button")];
-      const el = buttons.find((b) => (b.textContent || "").trim() === "Bomb");
-      if (!el) return null;
+      const el = buttons.find((b) => re.test(labelOf(b)));
+      if (!el) return { found: false, labels: buttons.map(labelOf) };
       el.click();
-      return el.textContent.trim();
-    });
-    if (!hit) return { error: "the Air dialog has no Bomb button" };
+      return { found: true, label: labelOf(el), labels: buttons.map(labelOf) };
+    }, bombRow.source);
+    if (!hit.found) return { error: "the Air dialog has no Bomb button (row labels " + JSON.stringify(hit.labels) + ")" };
     await sleep(400);
-    return { ok: true };
+    return { ok: true, label: hit.label };
   }
 
   // Targets from the page's own view: an enemy city or base INSIDE this aircraft's restricted air
@@ -293,6 +301,15 @@ try {
 
   const armed = await airBomb();
   if (armed.error) throw new Error(armed.error);
+  // PB-338's accepted shape: the visible label carries the mission's own away rounds, and the figure
+  // is the briefing's missions[].rounds - never a literal typed into the page.
+  {
+    const brief = ((await room()).seat || {}).air || [];
+    const bombMission = ((brief.find((p) => String(p.id) === String(planeId)) || {}).missions || []).find((m) => m.mode === "bomb") || null;
+    const bombWant = bombMission && Number(bombMission.rounds) > 0 ? "Bomb \u00b7 " + Number(bombMission.rounds) : "Bomb";
+    mark("the Bomb row prints its away rounds (PB-338 shape)", armed.label === bombWant,
+      JSON.stringify(String(armed.label || "")) + " expected " + JSON.stringify(bombWant));
+  }
   const targetCells = restrictedFor(await room(), planeId);
   const pickList = candidateTargets(await room(), planeId);
   // The precondition is graded, not left to `if (found)`: a fixture that stands the aircraft outside

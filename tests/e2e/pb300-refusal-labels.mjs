@@ -327,17 +327,34 @@ async function runViewport(page, width, height) {
   mark(tag + "the aircraft is selected for the Air door", planeSelected, "selected " + JSON.stringify(await page.evaluate(() => window.__chq.state().selected)));
   await page.click('.navbtn[data-dialog="air"]').catch(() => {});
   await page.waitForFunction(() => document.querySelectorAll("#dialogBody .airtable .buyrow").length > 0, null, { timeout: 8000, polling: 100 }).catch(() => {});
-  const armedDrop = await page.evaluate((id) => {
+  // PB-397: since PB-338 (061535a, accepted) a mission button prints its away rounds in VISIBLE text
+  // from the briefing's own missions[].rounds, so this row reads "Paradrop \u00b7 8". The bare-word
+  // match here found no button and reported the control MISSING on every build after that commit
+  // (measured 32 passed / 8 failed at 9a1477a, leg file untouched): the leg, not the product. Match
+  // the NAME; the figure is graded as its own arm off the briefing, never a literal.
+  const dropBrief = (((await room()).seat || {}).air || []).find((p) => String(p.id) === String(plane.piece.id)) || null;
+  const armedDrop = await page.evaluate(({ id, pattern }) => {
+    const re = new RegExp(pattern);
+    const labelOf = (b) => String(b.textContent || "").trim();
     const rows = [...document.querySelectorAll("#dialogBody .airtable .buyrow")].filter((r) => !r.classList.contains("head"));
     const row = rows.find((r) => { const c = r.children[0]; return Boolean(c) && String(c.dataset.piece || (c.textContent || "").trim()) === String(id); });
     if (!row) return { clicked: false, missing: true };
-    const button = [...row.querySelectorAll("button")].find((b) => (b.textContent || "").trim() === "Paradrop");
-    if (!button) return { clicked: false, noDrop: true };
-    if (button.disabled) return { clicked: false, disabled: true };
+    const buttons = [...row.querySelectorAll("button")];
+    const button = buttons.find((b) => re.test(labelOf(b)));
+    const labels = buttons.map(labelOf);
+    if (!button) return { clicked: false, noDrop: true, labels };
+    if (button.disabled) return { clicked: false, disabled: true, labels };
     button.click();
-    return { clicked: true };
-  }, plane.piece.id);
+    return { clicked: true, label: labelOf(button), labels };
+  }, { id: plane.piece.id, pattern: /^Paradrop(\s*\u00b7\s*\d+)?$/.source });
   mark(tag + "the Air door offers Paradrop for the plane this leg bought", Boolean(armedDrop.clicked), JSON.stringify(armedDrop));
+  const dropMission = ((dropBrief && dropBrief.missions) || []).find((m) => m.mode === "drop") || null;
+  const dropWant = dropMission && Number(dropMission.rounds) > 0
+    ? "Paradrop \u00b7 " + Number(dropMission.rounds)
+    : "Paradrop";
+  mark(tag + "the Paradrop row prints its away rounds (PB-338 shape)", armedDrop.label === dropWant,
+    JSON.stringify(String(armedDrop.label || "")) + " expected " + JSON.stringify(dropWant)
+      + (armedDrop.labels ? " row labels " + JSON.stringify(armedDrop.labels) : ""));
   const loadPicked = await page.evaluate((id) => {
     const armed = String(window.__chq.state().armedLoad || "");
     return { armed, same: armed === String(id) };

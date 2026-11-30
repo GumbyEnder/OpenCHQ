@@ -292,9 +292,21 @@ try {
     far ? far.name + " (" + far.kind + ") at " + far.x + "," + far.y + " d=" + awayOn(planeCell, far)
         + " (restricted " + restricted + ", maximum " + maximum + ")"
       : "no empty enemy city/base is farther than " + maximum + " from the aircraft");
+  // PB-397: the mission name with PB-338's away-rounds figure allowed. Declared here because the
+  // first airBomb() call is inside the block below, while `const` is not hoisted to it.
+  const bombRow = /^Bomb(\s*\u00b7\s*\d+)?$/;
   if (far) {
     const wireBefore = (await sentFrames()).length;
-    await airBomb();
+    const bombAim = await airBomb();
+    // PB-338's accepted shape, graded off the briefing's own figure: the row's visible label carries
+    // exactly missions[].rounds, so a page that loses the count reds here instead of passing as
+    // "some button named Bomb".
+    const bombMission = ((planeBrief && planeBrief.missions) || []).find((m) => m.mode === "bomb") || null;
+    const bombWant = bombMission && Number(bombMission.rounds) > 0
+      ? "Bomb \u00b7 " + Number(bombMission.rounds)
+      : "Bomb";
+    mark("the Bomb row prints its away rounds (PB-338 shape)", bombAim.label === bombWant,
+      JSON.stringify(String(bombAim.label || "")) + " expected " + JSON.stringify(bombWant));
     await clickCell({ x: far.x, y: far.y });
     await sleep(700);
     const frames = (await sentFrames()).slice(wireBefore)
@@ -342,17 +354,26 @@ try {
   }
 
   // ---- send it away with a bomb ---------------------------------------------------------------
+  // PB-397: since PB-338 (061535a, accepted) a mission button prints its away rounds in VISIBLE text
+  // from the briefing's own missions[].rounds, so this row reads "Bomb \u00b7 8". The bare-word match
+  // here found no button and threw MISSING on every build after that commit (measured 6 passed /
+  // 1 failed at 9a1477a, leg file untouched): the leg, not the product. Match the NAME and grade the
+  // figure as its own arm.
   async function airBomb() {
     await page.click('.navbtn[data-dialog="air"]');
     await page.waitForSelector("#dialogBody button", { timeout: 8000 });
-    const hit = await page.evaluate(() => {
-      const el = [...document.querySelectorAll("#dialogBody button")].find((b) => (b.textContent || "").trim() === "Bomb");
-      if (!el) return null;
+    const hit = await page.evaluate((pattern) => {
+      const re = new RegExp(pattern);
+      const labelOf = (b) => String(b.textContent || "").trim();
+      const buttons = [...document.querySelectorAll("#dialogBody button")];
+      const el = buttons.find((b) => re.test(labelOf(b)));
+      if (!el) return { found: false, labels: buttons.map(labelOf) };
       el.click();
-      return true;
-    });
-    if (!hit) throw new Error("the Air dialog has no Bomb button");
+      return { found: true, label: labelOf(el), labels: buttons.map(labelOf) };
+    }, bombRow.source);
+    if (!hit.found) throw new Error("the Air dialog has no Bomb button (row labels " + JSON.stringify(hit.labels) + ")");
     await sleep(400);
+    return hit;
   }
 
   const candidates = ((await room()).sites || [])
@@ -382,15 +403,30 @@ try {
   if (!target) throw new Error("no enemy city accepted the bombing run");
   mark("the bomb sends the aircraft away", true, target.name);
 
-  // Selection must still be on that plane, and the note must follow the FRAME, not the click.
-  // The pointer is still over the target cell, where the board note is the route preview, so move
-  // it off the board first: this reads the SELECTION note, which is the sentence PB-170 is about.
+  // PB-324 retired "still selected after the mission": the missioned ack clears the selection, so
+  // that is measured first. The PB-170b contract now starts at the RE-SELECT: click the away plane's
+  // own cell, let the page take it again, and only then read the note. The pointer is still over the
+  // target cell, where the board note is the route preview, so move it off the board first: this
+  // reads the SELECTION note, which is the sentence PB-170 is about.
+  await page.waitForFunction(() => window.__chq.state().selected === null, null,
+    { timeout: 8000, polling: 100 }).catch(() => {});
   await page.mouse.move(8, 8);
   await sleep(400);
-  const stillSelected = String((await state()).selected) === String(planeId);
+  const clearedSelection = (await state()).selected;
+  mark("the missioned ack clears the selection (PB-324)", clearedSelection === null,
+    JSON.stringify(clearedSelection));
+  const awayPiece = ((await room()).pieces || []).find((p) => String(p.id) === String(planeId));
+  if (!awayPiece) throw new Error("the away plane is not on the board to re-select");
+  await clickCell({ x: Number(awayPiece.x), y: Number(awayPiece.y) });
+  await page.waitForFunction((id) => String(window.__chq.state().selected) === String(id),
+    String(planeId), { timeout: 8000, polling: 100 }).catch(() => {});
+  const reSelected = String((await state()).selected) === String(planeId);
+  // The re-select click leaves the pointer on the plane's own cell, where the board note is the
+  // hover preview again. Take it back off the board so note() reads the SELECTION note.
+  await page.mouse.move(8, 8);
+  await sleep(400);
   const awayNote = await note();
-  mark("the selection is still bound to the plane after the mission", stillSelected, JSON.stringify((await state()).selected));
-  mark("the note reads 'Away ... 8 rounds' while it is away", /Away on a mission: 8 rounds/.test(awayNote), JSON.stringify(awayNote.slice(0, 160)));
+  mark("the note reads 'Away ... 8 rounds' while it is away", reSelected && /Away on a mission: 8 rounds/.test(awayNote), JSON.stringify(awayNote.slice(0, 160)));
 
   // ---- the delta-only run: 8 rounds, speed 1, no pause -----------------------------------------
   // PB-170b AC (a) and (b). The note is sampled on every round the clock produces, with the clock
@@ -411,7 +447,7 @@ try {
     const frame = await room();
     const round = Number(frame && frame.round) || 0;
     if (round > lastRound) {
-      seen.push({ round, note: await note(), inactive: planeInactive(frame) });
+      seen.push({ round, note: await note(), inactive: planeInactive(frame), selected: (await state()).selected });
       lastRound = round;
     }
     await sleep(100);
@@ -437,8 +473,14 @@ try {
       mark("round +8 (inactive 0) reads 'Ready to fly'", typeof text === "string" && /Ready to fly/.test(text), JSON.stringify(String(text || "").slice(0, 140)));
     }
   }
+  // pb170:462 KEPT (PM 11206), reworded: the plane re-selected after the ack is still the bound
+  // selection from that click through +8, so no second ack clears it on the way. Same id at every
+  // sampled round, and still that id at 0.
+  const boundEveryRound = seen.length > 0 && seen.every((s) => String(s.selected) === String(planeId));
   const finalSelected = String((await state()).selected) === String(planeId);
-  mark("the same selection is still bound at 0", finalSelected, JSON.stringify((await state()).selected));
+  mark("the re-selected plane is still bound through the countdown (no second ack)",
+    reSelected && boundEveryRound && finalSelected,
+    JSON.stringify({ reSelected, rounds: seen.map((s) => s.round + ":" + String(s.selected)), final: String((await state()).selected) }));
   mark("no page error during the run", pageErrors.length === 0, JSON.stringify(pageErrors.slice(0, 2)));
 
   await page.screenshot({ path: path.join(OUT, "pb170-selection-note.png") });

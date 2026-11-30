@@ -278,24 +278,40 @@ try {
   mark("the briefing offers Bomb", Boolean(briefing && (briefing.missions || []).some((m) => m.mode === "bomb")), JSON.stringify(briefing && (briefing.missions || []).map((m) => m.label)));
 
   // ---------------------------------------------------------------- Air > Bomb arms, does not fire
+  // PB-397: since PB-338 (061535a, accepted) a mission button prints its away rounds in VISIBLE text
+  // from the briefing's own missions[].rounds (web/public/airlabels.mjs), so this row reads
+  // "Bomb \u00b7 8". This leg matched the bare word, found no button and reported the control MISSING
+  // on every build after that commit (measured 6 passed / 1 failed at 9a1477a, leg file untouched):
+  // leg drift, not a product regression. Match the mission NAME and leave the figure to its own arm.
+  const bombRow = /^Bomb(\s*\u00b7\s*\d+)?$/;
   async function airBomb() {
     await page.click('.navbtn[data-dialog="air"]');
     await page.waitForSelector("#dialogBody button", { timeout: 8000 });
-    const hit = await page.evaluate(() => {
+    const hit = await page.evaluate((pattern) => {
+      const re = new RegExp(pattern);
+      const labelOf = (b) => String(b.textContent || "").trim();
       const buttons = [...document.querySelectorAll("#dialogBody button")];
-      const el = buttons.find((b) => (b.textContent || "").trim() === "Bomb");
-      if (!el) return null;
+      const el = buttons.find((b) => re.test(labelOf(b)));
+      if (!el) return { found: false, labels: buttons.map(labelOf) };
       el.click();
-      return el.textContent.trim();
-    });
-    if (!hit) return { error: "the Air dialog has no Bomb button" };
+      return { found: true, label: labelOf(el), labels: buttons.map(labelOf) };
+    }, bombRow.source);
+    if (!hit.found) return { error: "the Air dialog has no Bomb button (row labels " + JSON.stringify(hit.labels) + ")" };
     await sleep(400);
-    return { ok: true };
+    return { ok: true, label: hit.label };
   }
 
   const wireBefore = (await wire()).length;
   const armed = await airBomb();
   if (armed.error) throw new Error(armed.error);
+  // PB-338's accepted shape: the visible label carries the mission's own away rounds, and that figure
+  // is the briefing's missions[].rounds - never a literal typed into the page.
+  const bombMission = ((briefing && briefing.missions) || []).find((m) => m.mode === "bomb") || null;
+  const bombWant = bombMission && Number(bombMission.rounds) > 0
+    ? "Bomb \u00b7 " + Number(bombMission.rounds)
+    : "Bomb";
+  mark("the Bomb row prints its away rounds (PB-338 shape)", armed.label === bombWant,
+    JSON.stringify(String(armed.label || "")) + " expected " + JSON.stringify(bombWant));
   const wireAfterArm = await wire();
   const sentOrders = wireAfterArm.slice(wireBefore).filter((line) => /mission/.test(String(typeof line === "string" ? line : JSON.stringify(line))));
   mark("Air > Bomb sends no order", sentOrders.length === 0, "wire " + JSON.stringify(sentOrders.slice(0, 2)));
@@ -393,13 +409,29 @@ try {
   await page.waitForFunction((id) => String(window.__chq.state().selected) === String(id), String(second.plane.id), { timeout: 8000, polling: 100 }).catch(() => {});
   await page.click('.navbtn[data-dialog="kit"]');
   await page.waitForSelector("#dialogBody button.buy", { timeout: 8000 });
-  const kitClicked = await page.evaluate(() => {
-    const el = [...document.querySelectorAll("#dialogBody button.buy")].find((b) => /^Bomb( \(|$)/.test((b.textContent || "").trim()));
-    if (!el) return null;
+  // PB-397: the Kit door and the Air door are one producer (web/public/airlabels.mjs), so after
+  // PB-338 this row reads "Bomb \u00b7 8" too. The old /^Bomb( \(|$)/ matched the pre-PB-338
+  // "Bomb (8r)" and the bare word, and found neither afterwards - the same leg drift the Air door
+  // above carried. Match the NAME; the figure is graded as its own arm.
+  const kitBomb = /^Bomb(\s*\u00b7\s*\d+)?$/;
+  const kitClicked = await page.evaluate((pattern) => {
+    const re = new RegExp(pattern);
+    const labelOf = (b) => String(b.textContent || "").trim();
+    const buttons = [...document.querySelectorAll("#dialogBody button.buy")];
+    const el = buttons.find((b) => re.test(labelOf(b)));
+    if (!el) return { found: false, labels: buttons.map(labelOf) };
     el.click();
-    return el.textContent.trim();
-  });
-  mark("the Kit panel offers Bomb for the selected aircraft", Boolean(kitClicked), String(kitClicked));
+    return { found: true, label: labelOf(el), labels: buttons.map(labelOf) };
+  }, kitBomb.source);
+  mark("the Kit panel offers Bomb for the selected aircraft", Boolean(kitClicked.found), JSON.stringify(kitClicked));
+  const kitBombBrief = (((await room()).seat || {}).air || []).find((p) => String(p.id) === String(second.plane.id)) || null;
+  const kitBombMission = ((kitBombBrief && kitBombBrief.missions) || []).find((m) => m.mode === "bomb") || null;
+  const kitBombWant = kitBombMission && Number(kitBombMission.rounds) > 0
+    ? "Bomb \u00b7 " + Number(kitBombMission.rounds)
+    : "Bomb";
+  mark("the Kit row prints its away rounds (PB-338 shape)", kitClicked.label === kitBombWant,
+    JSON.stringify(String(kitClicked.label || "")) + " expected " + JSON.stringify(kitBombWant)
+      + (kitClicked.labels ? " row labels " + JSON.stringify(kitClicked.labels) : ""));
   await sleep(400);
   const kitNote = (await note()) + " " + (await toast());
   mark("Kit > Bomb arms the same target click", /Bomb: pick an empty enemy city/i.test(kitNote), JSON.stringify(kitNote.slice(0, 140)));
