@@ -1,16 +1,23 @@
 #!/usr/bin/env python3
-"""PB-418 mutant battery - drop the attempt record, and the leg must red exactly (a).
+"""PB-418/PB-420 mutant battery - drop the attempt record, or fabricate it, and the leg must red (a).
 
 PB-418's subject is the record itself: tests/e2e/pb416-ceasefire-live.mjs must write, for every
 counted close-order attempt, the frame that crossed the page's socket and the server's answer for
 that id (ok, or refused with the server's sentence), and print those records on green runs too.
 
+PB-420's subject is provenance: a frame copied out of the leg's own literal is byte-equal to what
+the page writes, so only the wire stamp (at, id) separates a record read off the socket from one
+the leg made up. Arm (a) resolves that stamp out of the page's own log at grading time.
+
 Tests-only ticket, so the subject is the leg's own recorder:
 
-  M-1-record-dropped  the recorder still builds the row and returns it, but never pushes it, so the
-                      leg keeps counting attempts with no record          -> (a) red only. Nothing
-                      else reads the record, so every other arm stays green - which is the point:
-                      the battery separates "the record exists" from "the cease-fire rule holds".
+  M-1-record-dropped   the recorder still builds the row and returns it, but never pushes it, so the
+                       leg keeps counting attempts with no record          -> (a) red only. Nothing
+                       else reads the record, so every other arm stays green - which is the point:
+                       the battery separates "the record exists" from "the cease-fire rule holds".
+  M-2-record-fabricated  sentFrameFor is replaced by the leg's own literal object (count and values
+                       still match, nothing read off the wire)             -> (a) red only, on the
+                       missing wire stamp: the frame is byte-identical, so no value check can see it.
 
 The clean tree is graded first (must be green). "red as required" means rc != 0 AND the leg's FAIL
 lines are exactly the set the mutant declares, each matched by its own sentence.
@@ -55,6 +62,13 @@ MUTANTS = [
         "M-1-record-dropped", LEG,
         "    attempts.push(row);\n",
         "    // MUTANT M-1: the record is dropped\n",
+        ["(a) every counted order attempt records the frame it sent and the server's answer"],
+    ),
+    (
+        "M-2-record-fabricated", LEG,
+        "    const sent = await sentFrameFor(blue, id);\n",
+        "    // MUTANT M-2: the record is fabricated from the leg's literal; nothing is read off the wire\n"
+        "    const sent = { body: { op: \"order\", piece: blueInf.id, to: { x: 160, y: 29 }, id }, at: null, id };\n",
         ["(a) every counted order attempt records the frame it sent and the server's answer"],
     ),
 ]
