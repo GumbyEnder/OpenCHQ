@@ -5,11 +5,17 @@
 // keeps EXACTLY 30 lines and a 31st drops the oldest; this header is where that decision lives (no
 // port note ever goes on a player-facing surface - PB-456).
 //
-// What the ring holds is what the bar carries (Manual p.19 l.502-504): the page's own sentences (an
-// order acked, a refusal), the messages typed by either seat, the warnings the server tags (spotted /
-// engaged / threat / serious) and the server's marked capture and air-mission lines (web/server/log.mjs
-// sets `bar` on those two, the two kinds the tag vocabulary cannot express because no message level
-// hides them).
+// What the ring holds is what the bar carries (Manual p.19 l.502-504): the messages typed by either
+// seat, the warnings the server tags (spotted / engaged / threat / serious) and the server's marked
+// capture and air-mission lines (web/server/log.mjs sets `bar` on those two, the two kinds the tag
+// vocabulary cannot express because no message level hides them).
+//
+// PB-466: the page's own ACKS AND NOTICES are not messages the line carried. A level ack ("Message
+// level 3: ..."), a session notice, a room's "<name> left the match." still toast and still reach the
+// Log, but they never enter the ring - PM 11872 measured four level clicks adding three lines,
+// pushing real warnings out of the 30, and Prev landing on an ack instead of the last warning.
+// They say so at the call site with `noRing`; everything else the page says (an order acked, a
+// refusal) keeps the ring slot PB-458 accepted.ringWorthy() is the only place the refusal lives.
 //
 // THE LEVEL FILTERS AT ENTRY (PORT DECISION, room 11845): pushMessage drops a line the CURRENT level
 // would hide, so a silenced warning never enters the ring and a later level change cannot surface it.
@@ -44,12 +50,31 @@ export function emptyBar() {
   return { lines: [], keys: new Set(), sigs: new Set(), at: -1 };
 }
 
-// Keep one message. Returns 0 when the current message level hides it (entry gate), when it was
-// already in the ring (a resync replay), or when it is empty; 1 when it was kept. Keeping a message
-// always cancels a review: the bar goes back to live.
+// PB-466: a new match opens with an empty ring, and a review is live again. The previous war's
+// end sentence and its warnings are not this game's messages (PM 11872: "left the match." from an
+// earlier session sat in a fresh match's ring).
+export function clearBar(state) {
+  state.lines = [];
+  state.keys = new Set();
+  state.sigs = new Set();
+  state.at = -1;
+  return state;
+}
+
+// Keep one message. Returns 0 when the entry is the page's own ack (PB-466: `noRing`), when the
+// current message level hides it (entry gate), when it was already in the ring (a resync replay), or
+// when it is empty; 1 when it was kept. Keeping a message always cancels a review: the bar goes back
+// to live.
+// PB-466: one refusal, one place. An entry that carries `noRing` is the page's own ack or notice and
+// never becomes a message a step can land on. It is still toasted by the caller.
+export function ringWorthy(entry) {
+  return !(entry && entry.noRing);
+}
+
 export function pushMessage(state, entry, keep = MESSAGE_BAR_KEEP, level = null) {
   const text = String((entry && entry.text) || "").trim();
   if (!text) return 0;
+  if (!ringWorthy(entry)) return 0; // PB-466: a level ack or a presence/session notice never enters
   const line = { text, round: Number(entry.round) || 0 };
   if (entry.tag) line.tag = String(entry.tag);
   // The level decides what may ENTER, not only what a step may reach (PORT DECISION, room 11845).

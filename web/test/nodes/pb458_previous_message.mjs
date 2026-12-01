@@ -169,7 +169,7 @@ export async function run(ctx) {
     "stepBack(msgBar, messageLevel)",
     "flashLine.hold(line.text)",
     "const msgBar = emptyBar()",
-    "if (!pushMessage(msgBar, entry, MESSAGE_BAR_KEEP, messageLevel)) return 0",
+    "const kept = pushMessage(msgBar, entry, MESSAGE_BAR_KEEP, messageLevel)",
     "line.tag || line.bar === true",
   ]) {
     expect(app.includes(call), "app.js does not use " + call);
@@ -229,8 +229,11 @@ export async function run(ctx) {
   // The typed message: the page's chat op hands the entry to sayChat, which speaks through say() -
   // the same pushBar() every page sentence goes through. Both halves are page source, so the arm
   // pins the wiring rather than re-driving a socket it cannot open here.
+  // PB-466 moved these two pins' TEXT, not their intent: pushBar now reads pushMessage's verdict into
+  // `kept` so a refused ack is still toasted, and say() takes the `noRing` option. Both halves of the
+  // wiring this arm grades - sayChat speaks through say(), and say() feeds the bar - are unchanged.
   expect(app.includes('say(side + ": " + entry.text)'), "sayChat does not speak through say()");
-  expect(/function say\(text\)[\s\S]{0,260}?pushBar\(\{ text: String\(text/.test(app),
+  expect(/function say\(text, options\)[\s\S]{0,400}?pushBar\(\{\s*\n?\s*text: String\(text/.test(app),
     "say() does not feed the message bar");
 
   // The ENTRY gate (PORT DECISION, room 11845): the level decides what may enter the ring, not only

@@ -9,7 +9,10 @@
 // sentences (the loser's "X was lost", the observer's "X changed hands") stay the port's own because
 // no recovered string exists for either.
 //
-// What this leg pins, through the real producer (economy.occupy emits, log.mjs renders):
+// What this leg pins. ARM (a) runs the real producer end to end (economy.occupy emits the capture,
+// log.mjs renders it for both seats). ARMS (b), (c) and the siteless sentences below HAND-BUILD the
+// capture event in the shape economy.occupy emits - a change in what occupy emits is caught by arm (a)
+// only, and this header said "through the real producer" for all of them until PM 11881 corrected it:
 //   (a) a CITY: the capturer reads "We liberated <name>", the loser reads "<name> was lost";
 //   (b) an OIL FIELD: the unnamed type-5 site reads "We liberated the oil field <place>" and, on a
 //       board with no landmark, "We liberated an oil field" - never the extract's row id;

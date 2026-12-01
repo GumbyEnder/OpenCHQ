@@ -120,6 +120,7 @@ import {
   currentReview,
   emptyBar,
   isLive,
+  clearBar,
   pushMessage,
   reviewPosition,
   stepBack,
@@ -194,7 +195,8 @@ function standDown(reason) {
   replaced = true;
   socketState = "replaced";
   renderDebug();
-  say(reason || "This session was opened in another tab. This tab is no longer connected.");
+  // PB-466: a session notice belongs to the page, not to the war's message line.
+  say(reason || "This session was opened in another tab. This tab is no longer connected.", { noRing: true });
 }
 // An order stays pending until the server answers it, and its id makes a resend safe: the server
 // applies one id at most once and answers a second copy with an ack. Before this the page removed an
@@ -399,7 +401,9 @@ function barRoundNow() {
 // Keep one message and paint it when the current level shows it. The level gates ENTRY (PORT DECISION,
 // room 11845): a warning the level silences is dropped here, never kept for a later level to surface.
 function pushBar(entry) {
-  if (!pushMessage(msgBar, entry, MESSAGE_BAR_KEEP, messageLevel)) return 0;
+  // PB-466: an ack or a notice (msgbar.mjs ringWorthy / `noRing`) is still TOASTED here; it just
+  // never becomes a message Previous Message can land on, and it cannot push a warning out of the 30.
+  const kept = pushMessage(msgBar, entry, MESSAGE_BAR_KEEP, messageLevel);
   if (showsLineAt(messageLevel, entry.tag)) {
     flashLine.say(entry.text);
     // PB-329: a toast can land between two room frames (a refusal is the page's own sentence), so the
@@ -407,11 +411,17 @@ function pushBar(entry) {
     seatFootLines();
   }
   syncMsgBarButtons();
-  return 1;
+  return kept;
 }
 
-function say(text) {
-  pushBar({ text: String(text || ""), round: barRoundNow() });
+function say(text, options) {
+  // PB-466: `noRing` marks the page's own ack - a level change or a presence/session notice. It
+  // toasts; it does not become a message the bar's review can land on.
+  pushBar({
+    text: String(text || ""),
+    round: barRoundNow(),
+    noRing: Boolean(options && options.noRing),
+  });
 }
 
 // PB-458: the manual's Previous Message. One step back, one step forward; past the newest the bar is
@@ -628,7 +638,7 @@ function send(message) {
   }
   outbox.push(message);
   if (outbox.length > 20) outbox.shift();
-  say("Connecting to the lobby - your request is queued and will be sent as soon as it answers.");
+  say("Connecting to the lobby - your request is queued and will be sent as soon as it answers.", { noRing: true });
 }
 
 // PB-273: chat is one field, Enter sends, and the sentence is the server's to carry. `room.chatOpen`
@@ -1428,7 +1438,9 @@ function cycleMessageLevel() {
   // page never contradicts the setting it just announced.
   paintCrisisStrip();
   paintAlarm();
-  say("Message level " + messageLevel + ": " + MESSAGE_LEVEL_MEANING[messageLevel] + ".");
+  // PB-466: the ack toasts but never enters the ring - four clicks used to add four messages and
+  // push real warnings out of the 30 (PM 11872).
+  say("Message level " + messageLevel + ": " + MESSAGE_LEVEL_MEANING[messageLevel] + ".", { noRing: true });
 }
 
 function noteLog(lines) {
@@ -5195,7 +5207,7 @@ function connect() {
       // connection, and it must not turn into one: the close that follows is expected, so it is
       // answered with an immediate reconnect instead of the backoff meant for a dead network.
       serverRestarting = true;
-      say(message.reason || "The server is restarting. Your match is saved; this page reconnects by itself.");
+      say(message.reason || "The server is restarting. Your match is saved; this page reconnects by itself.", { noRing: true });
     } else if (message.op === "presence") {
       users = message.users || [];
       renderPeople();
@@ -5212,6 +5224,10 @@ function connect() {
       const previousRoom = room;
       if (!room || !message.room || room.id !== message.room.id) {
         log = emptyLog();
+        // PB-466: a new match opens with an EMPTY ring. The last war's end sentence and its newest
+        // warning are not this game's messages, and a step must not land on either.
+        clearBar(msgBar);
+        syncMsgBarButtons();
         logView.pinned = true;
         logView.pending = 0;
         // PB-152: a different room starts the economy dialogue on your own page.
@@ -5223,7 +5239,7 @@ function connect() {
         // seat, so the waiting panel has nothing left to wait for.
         pendingResume = null;
         closeSlotsPanel();
-        say("Both players chose the war. It resumed at round " + room.round + ". The clock is held.");
+        say("Both players chose the war. It resumed at round " + room.round + ". The clock is held.", { noRing: true });
       }
       syncChatBar();
       // A new round normally drops the previous scan -- the server's reveal is a per-round mark.
@@ -5245,7 +5261,9 @@ function connect() {
         for (const id of intelOnlyIds()) scan.intelIds.add(id);
         scanAddPieces(scan, room.pieces, room.you);
       }
-      if (message.reason) say(message.reason);
+      // PB-466: a room reason is a presence sentence ("<name> left the match."), not a message the
+      // line carried; it reaches the end screen and the Log, and stays out of the ring.
+      if (message.reason) say(message.reason, { noRing: true });
       // PB-170: re-point the selection at THIS frame's own piece object. `selected` is a snapshot
       // taken from the frame the click landed on, and a later frame replaces room.pieces, so the
       // old object kept the old `inactive` count and the board note went on saying "Away ... 8

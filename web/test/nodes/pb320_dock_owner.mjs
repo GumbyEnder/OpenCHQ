@@ -112,7 +112,9 @@ export async function run(ctx) {
     if (caps.length !== 1) fail("pb320 (c): the pass must emit exactly one capture (Seoul), got " + JSON.stringify(caps));
     if (dockCaptures(events).length) fail("pb320 (c): the city capture emitted a dock capture too: " + JSON.stringify(dockCaptures(events)));
     const lines = logLines(match, "blue", events, match.round);
-    const took = lines.find((line) => /^(?:We liberated|took) Seoul/.test(line.text));
+    // PM 11881 rider: the pin is STRICT - one verb, the original's. A tolerating selector would keep
+    // passing if the port's old word came back beside the new one.
+    const took = lines.find((line) => /^We liberated Seoul/.test(line.text));
     if (!took) fail("pb320 (c): the blue seat read no 'We liberated Seoul' line: " + JSON.stringify(lines.map((l) => l.text)));
     if (dockLines(lines).length) fail("pb320 (c): the city capture printed a dock line: " + JSON.stringify(dockLines(lines)));
     const foeLines = logLines(match, "red", events, match.round);

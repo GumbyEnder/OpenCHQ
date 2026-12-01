@@ -89,8 +89,8 @@ MUTANTS = [
     ),
     (
         "M-8-capture-unmarked", "web/server/log.mjs",
-        '"took " + name + where : name + " was lost" + where, null, null, null, true);',
-        '"took " + name + where : name + " was lost" + where);  // MUTANT M-8: the capture is never marked for the bar',
+        '"We liberated " + name + where : name + " was lost" + where, null, null, null, true);',
+        '"We liberated " + name + where : name + " was lost" + where);  // MUTANT M-8: the capture is never marked for the bar',
         "(f)",
     ),
 ]
