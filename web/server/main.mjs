@@ -10,6 +10,8 @@ import { ensureHistorySchema, ensureIncrementalAutoVacuum, historyBudget, increm
 import { filmFor, framesFor, listFor } from "./history.mjs";
 // T-031 step 4: the leaderboard read. Aggregates only; one call, per era and overall.
 import { leaderboard } from "./results.mjs";
+// T-034 step 2: the boot reconcile - the finish hook's repair half (card §4).
+import { reconcileRatings } from "./ratingfinish.mjs";
 import { attemptKey, blocked, noteFailure, noteSuccess } from "./auth.mjs";
 import { boardPayload, fontPayload } from "./board.mjs";
 import { territoryGeometry } from "./territory.mjs";
@@ -573,6 +575,24 @@ server.on("error", (err) => {
 // return pages to /data at all.
 ensureHistorySchema(db);
 ensureIncrementalAutoVacuum(db);
+
+// T-034 step 2 (card §4): the boot reconcile, and it must run HERE - after `createLobby()` above has
+// restored the stored rooms (which writes the result rows of a war that finished before the restart)
+// and before the listener opens. The crash window it closes is between T-031 committing the finished
+// war and the rating hook running: the stored rows are there, the ledger row is not. The second boot
+// finds nothing pending, so a restart moves no rating twice. A failure is logged and the server still
+// serves - one old war that cannot be rated must not keep the game down.
+try {
+  const reconciled = reconcileRatings(db);
+  if (reconciled.scanned) {
+    console.log(
+      `[rating] boot reconcile: ${reconciled.scanned} pending, ${reconciled.applied} applied, ` +
+      `${reconciled.refused} left unrated, ${reconciled.failed} failed`
+    );
+  }
+} catch (err) {
+  console.error("[rating] boot reconcile failed:", err && err.message ? err.message : err);
+}
 
 server.listen(port, host, () => {
   console.log(`OpenCHQ web shell http://${host}:${port}`);

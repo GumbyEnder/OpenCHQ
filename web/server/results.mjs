@@ -46,6 +46,12 @@ export function ensureResultsSchema(handle = sharedDb) {
       outcome   TEXT NOT NULL CHECK (outcome IN ('win', 'loss', 'resign')),
       rounds    INTEGER NOT NULL DEFAULT 0,
       ended_at  TEXT NOT NULL,
+      -- T-034 step 2: WHY the war ended, as the match recorded it ('capitals', 'resign',
+      -- 'nuclear_winter', and step 3's 'abandon'/'disconnect'). The ratings ledger keeps this column
+      -- rather than re-deriving it from the two outcome cells, because a capital win and a forfeit
+      -- win are the same pair of outcomes and only the reason tells them apart. Nullable: rows
+      -- written before this column existed carry none, and the rating falls back to the outcomes.
+      end_reason TEXT,
       schema    INTEGER NOT NULL DEFAULT ${SCHEMA},
       PRIMARY KEY (match_id, user_key)
     );
@@ -64,6 +70,17 @@ export function ensureResultsSchema(handle = sharedDb) {
     }
   } catch {
     // No account store on this handle: there is no marker to read and nothing to filter.
+  }
+  // T-034 step 2: `end_reason` on a store that predates it. Same rule as the marker above - a host
+  // that started before this commit heals on the first call, and an existing row keeps NULL rather
+  // than being given a reason nobody recorded.
+  try {
+    const cols = handle.prepare("PRAGMA table_info(match_results)").all().map((col) => col.name);
+    if (cols.length && !cols.includes("end_reason")) {
+      handle.exec("ALTER TABLE match_results ADD COLUMN end_reason TEXT");
+    }
+  } catch {
+    // No result table on this handle: the CREATE above did not run and there is nothing to alter.
   }
   return SCHEMA;
 }
@@ -117,6 +134,21 @@ export function outcomeFor(match, side) {
   return null;
 }
 
+// T-034 step 2: why the war ended, in one normalised word. The match's own `winReason.kind` is the
+// record ('capitals', 'resignation', 'nuclear_winter'); the ledger spells the resignation 'resign'
+// because that is the outcome name the same record uses. A match that carries an explicit
+// `endReason` (the forfeit/disconnect ends T-034 step 3 adds) wins over the derived kind, so a later
+// end state does not have to be re-derived from a winReason it never set.
+export function endReasonOf(match) {
+  if (!match || typeof match !== "object") return null;
+  const marked = typeof match.endReason === "string" ? match.endReason.trim() : "";
+  if (marked) return marked;
+  const reason = match.winReason && typeof match.winReason === "object" ? match.winReason : null;
+  const kind = reason && typeof reason.kind === "string" ? reason.kind.trim() : "";
+  if (!kind) return null;
+  return kind === "resignation" ? "resign" : kind;
+}
+
 // Every row a room's finished match owes, before the database sees them. Pure: the test drives this
 // without a store.
 export function resultRowsFor(room, resolve, now = new Date()) {
@@ -125,6 +157,7 @@ export function resultRowsFor(room, resolve, now = new Date()) {
   const endedAt = Number.isFinite(at.getTime()) ? at.toISOString() : new Date().toISOString();
   const rounds = Number.isInteger(room.match.round) ? Math.max(0, room.match.round) : 0;
   const era = String(room.era ?? room.match.era ?? "");
+  const endReason = endReasonOf(room.match);
   const rows = [];
   for (const side of ["blue", "red"]) {
     const outcome = outcomeFor(room.match, side);
@@ -144,6 +177,7 @@ export function resultRowsFor(room, resolve, now = new Date()) {
       outcome,
       rounds,
       endedAt,
+      endReason,
     });
   }
   return rows;
@@ -160,14 +194,14 @@ export function recordResults(room, handle = sharedDb, now = new Date()) {
   const rows = resultRowsFor(room, accountResolver(handle), now);
   if (!rows.length) return { rows: 0, inserted: 0 };
   const insert = handle.prepare(
-    `INSERT INTO match_results (match_id, user_key, username, side, era, opponent, outcome, rounds, ended_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO match_results (match_id, user_key, username, side, era, opponent, outcome, rounds, ended_at, end_reason)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(match_id, user_key) DO NOTHING`
   );
   let inserted = 0;
   for (const row of rows) {
     const done = insert.run(row.matchId, row.userKey, row.username, row.side, row.era,
-      row.opponent, row.outcome, row.rounds, row.endedAt);
+      row.opponent, row.outcome, row.rounds, row.endedAt, row.endReason ?? null);
     inserted += Number(done.changes || 0);
   }
   return { rows: rows.length, inserted, at: rows[0].endedAt };

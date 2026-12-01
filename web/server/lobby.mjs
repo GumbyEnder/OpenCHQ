@@ -18,6 +18,8 @@ import { logLines } from "./log.mjs";
 import { appendFrame, armRestoredFilm, closeFilm, filmFor, forkPackedMatch, framesOf, startFilm } from "./history.mjs";
 // T-031 step 4: the leaderboard's raw record, written at the same transition to `over`.
 import { recordResults } from "./results.mjs";
+// T-034 step 2: the rating, applied at that same transition (and repaired at boot by main.mjs).
+import { finishRating } from "./ratingfinish.mjs";
 import { scanActiveFor, scanAnyActive } from "./scan.mjs";
 import { handicapDefault, handicapSpec, roundSeconds, speedSeconds, speedDue, clampSpeed, SPEED_MIN, SPEED_MAX, defaultOpponentLevel, noOpponentSeatName, isNoOpponent, opponentLevelOf, opponentName, startPool } from "./rules.mjs";
 import { isSatelliteKind, shopFor } from "./shop.mjs";
@@ -114,6 +116,16 @@ export function recordFinishedResult(room) {
     if (room && room.match && room.match.over === true) recordResults(room);
   } catch (err) {
     console.warn(`[results] row not written for room ${room && room.id}: ${err && err.message ? err.message : err}`);
+  }
+  // T-034 step 2: the SAME seam rates the finished war. It has its own try and its own prefix, for
+  // the reason frodo gave at 11400 required 2 - inside the results try a storage fault would report a
+  // result failure as a rating failure, and a rating failure as silence. The rating reads the rows
+  // `recordResults` just wrote (see ratingfinish.mjs), so the hook and the boot reconcile cannot
+  // grade one war two different ways.
+  try {
+    if (room && room.id && room.match && room.match.over === true) finishRating(String(room.id));
+  } catch (err) {
+    console.warn(`[rating] not applied for room ${room && room.id}: ${err && err.message ? err.message : err}`);
   }
 }
 
