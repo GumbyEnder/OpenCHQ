@@ -204,6 +204,13 @@
       "9999": 150
     }
   },
+  "rating": {
+    "start": 1200,
+    "k": 32,
+    "disconnectGraceMs": 120000,
+    "source": "DELIBERATE ADDITION, room 7660 (Shane, 2026-11-19): the original Command HQ has no ratings, no leaderboards and no per-player profile, so nothing here can be cited from docs/re/ or Original Rules.md and none of it is presented as measured. start 1200 is the conventional opening rating, k 32 the conventional step, and 120000 ms the grace a dropped socket gets before the seat is forfeit (T-034 section 3, subject to PM sign-off)."
+  },
+
   "bot": {
     "opponents": [
       { "level": 0, "name": "ANOTHER HUMAN", "label": "A second human seat", "order": 0 },
