@@ -11,12 +11,13 @@ web/test/nodes/pb460_carrier_spotted.mjs grades the producer on a real 1942 boar
   (d) the controls: a cruiser keeps "an enemy is in sight ...", a sub keeps "Enemy sub spotted",
       and a stacked group containing a carrier keeps its own count sentence.
 
-Five mutants:
+Six mutants:
   M-1 carrier-wording-dropped   the carrier branch is gone, every hull reads generic  -> (a) red
   M-2 carrier-reads-as-sub      the carrier line borrows the submarine's words        -> (a) red
   M-3 carrier-line-takes-place  the carrier line grows a city-relative place clause   -> (a) red
   M-4 cruiser-is-carrier        a cruiser in the carrier slot takes the carrier line  -> (d) red
   M-5 stack-collapsed           the single-piece path swallows stacked groups         -> (d) red
+  M-6 spotted-survives-level-2 a "spotted" warning survives the level-2 rung      -> (c) red
 
 "red as required" means rc != 0 AND the output carries the arm's own sentence. The clean tree is
 graded first; each mutant is restored byte-for-byte.
@@ -68,6 +69,15 @@ MUTANTS = [
         "  if (count === 1) {",
         "  if (count >= 1) {  // MUTANT M-5",
         "(d)",
+    ),
+    (
+        # PB-460 / PM 11841: the row claimed six mutants and listed five, so the sixth is the arm
+        # the battery was thin on. Arms (b) once-per-sighting and (c) level gate had no bite; this
+        # widens the level-2 rung so a "spotted" warning survives a level that must hide it.
+        "M-6-spotted-survives-level-2", "web/public/messagelevel.mjs",
+        '  if (at === 2) return tag === "threat" || tag === "serious";',
+        '  if (at === 2) return tag === "threat" || tag === "serious" || tag === "spotted";  // MUTANT M-6',
+        "(c)",
     ),
 ]
 
