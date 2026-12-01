@@ -2251,15 +2251,38 @@ export function paintMatch(ctx, board, room, opts = {}) {
     // The schematic painter draws at the origin, so this path stays unpanned.
     const flat = { ...view, left: 0, top: 0 };
     paintBoard(ctx, board || { width: view.boardW, height: view.boardH }, { scale: view.scale, theme });
-    const preview = paintPreview(ctx, opts.preview, flat, opts);
-    const groups = paintPieces(ctx, room && room.pieces, flat, opts);
+    const flatLayers = ["board"];
+    // PB-457: this early return used to hardcode a six-token layer list and paint neither the hover
+    // route nor its caption, so on a board with missing cells the "Unit Path" label did not exist at
+    // all. It now paints the same stack in the same order as the full board: ground, the orders
+    // already on the wire, the preview, the route the player is hovering UNDER the pieces, then the
+    // badges, the selection and the capital marks, and last of the map layers the caption over them.
     const pending = opts.showPaths ? paintPendingOrders(ctx, room, flat, opts) : 0;
+    flatLayers.push("pending");
+    const preview = paintPreview(ctx, opts.preview, flat, opts);
+    flatLayers.push("preview");
+    const hoverStatus = opts.hoverPathStatus || null;
+    const hoverVisible = !hoverStatus || hoverStatus.visible !== false;
+    const hoverPath = hoverVisible
+      ? paintPreview(ctx, opts.hoverPath || null, flat, { ...opts, ink: theme.routeInk, casing: theme.routeCasing })
+      : 0;
+    if (hoverPath) flatLayers.push("hoverPath");
+    const groups = paintPieces(ctx, room && room.pieces, flat, opts);
     const selection = paintSelectionMark(ctx, groups, flat, opts);
     const pieces = Array.isArray(room && room.pieces) ? room.pieces.length : 0;
     const capitals = paintCapitals(ctx, capitalMarkers(board, room), flat, capitalOpts(flat, theme, opts));
-    return { mode, painted: 0, pieces, groups: groups.length, capitals, preview, pending, selection,
-      theme: theme.id,
-      layers: ["board", "preview", "pieces", "pending", "selection", "capitals"],
+    flatLayers.push("pieces");
+    flatLayers.push("selection");
+    flatLayers.push("capitals");
+    let hoverCaption = 0;
+    if (hoverPath && hoverStatus) {
+      hoverCaption = paintUnitPathCaption(ctx, opts.hoverPath, flat, {
+        caption: hoverStatus.caption || "Unit Path", theme, plate: theme.labelPlate,
+      });
+      if (hoverCaption) flatLayers.push("hoverPathCaption");
+    }
+    return { mode, painted: 0, pieces, groups: groups.length, capitals, preview, pending, hoverPath,
+      hoverCaption, selection, theme: theme.id, layers: flatLayers,
       message: EXTRACT_MISSING, view: flat };
   }
 
