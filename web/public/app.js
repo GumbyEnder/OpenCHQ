@@ -3852,7 +3852,7 @@ const DIALOG_PAINTERS = {
     }
     body.append(table);
     const where = leaderboardEra ? (leaderboardEra === "9999" ? "the concealed war" : leaderboardEra) : "all wars";
-    body.append(note("Ranked by wins, then fewer losses, then fewer resignations. A resignation is its own column, not a loss; guests and bot seats are not ranked. The split reads the opponent stored on each finished war - a computer war keeps the bot's level as its key. " +
+    body.append(note("Ranked by wins, then fewer losses, then fewer resignations. A resignation is its own column, not a loss; guests and bot seats are not ranked. A war against a computer opponent counts under vs the computer. " +
       rows.length + " ranked account(s) in " + where + splitLabel + "." +
       (own && (own.rank === null || own.rank === undefined)
         ? (own.played > 0
