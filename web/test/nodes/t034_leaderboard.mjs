@@ -21,7 +21,7 @@
 // full suite, where run.mjs starts a server; run-one-node has none and says so.
 
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -307,6 +307,27 @@ export async function run(ctx) {
       if (!keysAre(row, LEGACY_KEYS)) say("(f) PB-421's board row is still its six keys", row);
     }
 
+    // ---- (g) PB-428: an era ID is not a player's word for it -----------------------------
+    // 9999 is the concealed scenario. The lobby calls it "Concealed (fog of war)"; the profile, the
+    // chip and the ?era= subtitle must print that name while the ID stays in the href and the JSON.
+    const concealedProfile = {
+      username: "cara", favouriteEra: "9999", rating: 1216, rated: 1, wins: 1, losses: 0,
+      cities: null, unitsLost: null, unitsKilled: null, bot: { wins: 0, losses: 0 }, films: [],
+    };
+    const profileHtml = pages.playerPage(concealedProfile);
+    if (!profileHtml.includes("Favourite era: Concealed (fog of war).")) {
+      say("(g) the profile names the concealed era", profileHtml.slice(0, 300));
+    }
+    if (profileHtml.includes(">9999<") || /favourite era:[^<]*\b9999\b/i.test(profileHtml)) {
+      say("(g) the profile shows no bare 9999", "bare");
+    }
+    const lobby = readFileSync(path.join(ROOT, "web/public/index.html"), "utf8");
+    const option = lobby.match(/<option value="9999">([^<]+)<\/option>/);
+    if (!option) say("(g) the lobby still names the concealed era in its select", "no option");
+    else if (option[1].trim() !== pages.eraLabel("9999")) {
+      say("(g) the page's name for 9999 is the lobby's name", { lobby: option[1].trim(), page: pages.eraLabel("9999") });
+    }
+
     // ---- (e) the empty state, on a real boot -------------------------------------------
     const emptyDir = mkdtempSync(path.join(tmpdir(), "openchq-t034empty-"));
     const port = await freePort();
@@ -317,6 +338,16 @@ export async function run(ctx) {
       const html = await pageRes.text();
       if (pageRes.status !== 200) say("(e) /leaderboard with no matches is 200", pageRes.status);
       if (!html.includes("No ranked matches yet")) say("(e) the empty state says so", html.slice(0, 300));
+      // PB-428: the store's eras include 9999, so the served empty page already carries the chip.
+      if (!html.includes(">Concealed (fog of war)</a>")) say("(g) the served chip carries the player's name", "chip");
+      if (html.includes(">9999<")) say("(g) no served chip shows a bare 9999", "bare");
+      if (!html.includes('href="/leaderboard?era=9999"')) say("(g) the chip's href keeps the ID", "href");
+      const concealedRes = await fetch(base + "/leaderboard?era=9999");
+      const concealedHtml = await concealedRes.text();
+      if (concealedRes.status !== 200) say("(g) ?era=9999 is a 200 page", concealedRes.status);
+      if (!concealedHtml.includes("Wars in Concealed (fog of war).")) say("(g) the ?era= subtitle names the era", concealedHtml.slice(0, 400));
+      const concealedApi = await (await fetch(base + "/api/leaderboard?era=9999")).json();
+      if (concealedApi.era !== "9999") say("(g) the JSON keeps the ID", concealedApi.era);
       if (!html.includes('id="vsbot"') || !html.includes("<th>Player</th>")) {
         say("(e) the vs-bot table header is still painted", html.slice(0, 300));
       }

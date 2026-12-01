@@ -64,12 +64,24 @@ ${body}
 </html>`;
 }
 
+// PB-428: an era ID is not a player's word for an era. 9999 is the concealed scenario and the lobby
+// already names it "Concealed (fog of war)" in its setup select; the chips, the ?era= subtitle, a
+// profile's favourite era and a film's era all print that name. The ID stays in the href and in the
+// JSON: the ID is the contract, the name is the page's. The node pin reads the lobby's own option
+// text and asserts it equals this table, so the two cannot drift.
+const ERA_LABELS = Object.freeze({ "9999": "Concealed (fog of war)" });
+
+export function eraLabel(era) {
+  const value = String(era ?? "");
+  return ERA_LABELS[value] || value;
+}
+
 function eraChips(eras, selected) {
   const chips = [`<a class="era${selected ? "" : " on"}" href="/leaderboard">All eras</a>`];
   for (const era of eras) {
     const value = String(era);
     const on = selected === value ? " on" : "";
-    chips.push(`<a class="era${on}" href="/leaderboard?era=${encodeURIComponent(value)}">${escapeHtml(value)}</a>`);
+    chips.push(`<a class="era${on}" href="/leaderboard?era=${encodeURIComponent(value)}">${escapeHtml(eraLabel(value))}</a>`);
   }
   return `<nav aria-label="Era filter">${chips.join("")}</nav>`;
 }
@@ -126,7 +138,7 @@ export function leaderboardPage({ rated, bot } = {}) {
   if (!rated || !bot) throw new Error("leaderboardPage needs both tables");
   const selected = rated.era || "";
   const body = `<h1>Leaderboards</h1>
-<p class="sub">${selected ? "Wars in " + escapeHtml(selected) + "." : "All eras."}</p>
+<p class="sub">${selected ? "Wars in " + escapeHtml(eraLabel(selected)) + "." : "All eras."}</p>
 ${eraChips(rated.eras || [], selected)}
 ${ratedSection(rated)}
 ${botSection(bot)}`;
@@ -139,7 +151,7 @@ function filmList(profile, viewer) {
   }
   const owner = viewer && viewer === profile.username;
   const items = profile.films.map((film) => {
-    const label = `${escapeHtml(film.era || "—")} · ${escapeHtml(film.ended_at || "—")} · ${film.rounds} rounds` +
+    const label = `${escapeHtml(film.era ? eraLabel(film.era) : "—")} · ${escapeHtml(film.ended_at || "—")} · ${film.rounds} rounds` +
       (film.winner ? ` · ${film.winner} won` : "");
     return owner
       ? `<li><a href="/api/matches/${encodeURIComponent(film.id)}">${label}</a></li>`
@@ -151,7 +163,7 @@ function filmList(profile, viewer) {
 
 export function playerPage(profile, { viewer = null } = {}) {
   const body = `<h1>${escapeHtml(profile.username)}</h1>
-<p class="sub">${profile.favouriteEra ? "Favourite era: " + escapeHtml(profile.favouriteEra) + "." : "No finished wars yet."}</p>
+<p class="sub">${profile.favouriteEra ? "Favourite era: " + escapeHtml(eraLabel(profile.favouriteEra)) + "." : "No finished wars yet."}</p>
 <div class="stats">
   <div class="stat"><span>Rating</span><b id="rating">${profile.rating}</b></div>
   <div class="stat"><span>Rated wars</span><b id="rated">${profile.rated}</b></div>
