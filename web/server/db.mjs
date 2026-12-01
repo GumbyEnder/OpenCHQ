@@ -156,7 +156,7 @@ export function userForToken(token) {
   if (!token) return null;
   const row = db.prepare(
     `SELECT sessions.expires_at AS expires_at, sessions.created_at AS created_at,
-            users.id AS id, users.username AS username
+            users.id AS id, users.username AS username, users.is_test AS is_test
      FROM sessions JOIN users ON users.id = sessions.user_id
      WHERE sessions.token = ?`
   ).get(token);
@@ -173,7 +173,9 @@ export function userForToken(token) {
     db.prepare("DELETE FROM sessions WHERE token = ?").run(token);
     return null;
   }
-  return { id: row.id, username: row.username };
+  // PB-437: the lobby needs the same marker the board reads. A session knows which account it
+  // speaks for, so this is the one place the socket can learn `is_test` without trusting a frame.
+  return { id: row.id, username: row.username, test: Number(row.is_test) === 1 };
 }
 
 // Changing a password ends every other session: if someone else had the old one, they lose it.

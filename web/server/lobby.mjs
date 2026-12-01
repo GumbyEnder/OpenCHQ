@@ -339,6 +339,9 @@ export function createLobby() {
   // account -> the name another player sees, and the reverse. Built here, never sent out of the
   // handle: `names.mjs` owns the rule, this keeps it stable while the account is online.
   const displayOf = new Map();
+  // PB-437: account -> true when the row it signed in from carries users.is_test (PB-422's marker).
+  // Read from the session, never from a frame; `join` is the only writer.
+  const testOf = new Map();
 
   function nameOf(account) {
     if (!account) return "";
@@ -407,9 +410,14 @@ export function createLobby() {
     }
   }
 
-  function presence() {
+  function presence(viewer = "") {
     const users = [];
     for (const [username, peer] of sockets) {
+      // PB-437: a socket whose account carries users.is_test is not on the lobby's wire for anyone
+      // else. It is the lobby's half of PB-422's marker, and the reason the PM's play-test read a
+      // gold, bordered row named after a pb409 leg: `busy` draws in --gold while the leg's seat is
+      // in a match, so a throwaway account was rendered as a box in a player's People list.
+      if (username !== viewer && testOf.get(username) === true) continue;
       users.push({ username: nameOf(username), busy: seatOf.has(username), roomId: seatOf.get(username) ?? "" });
     }
     users.sort((a, b) => a.username.localeCompare(b.username));
@@ -424,7 +432,9 @@ export function createLobby() {
   }
 
   function sendPresence() {
-    broadcast({ op: "presence", users: presence() });
+    // PB-437: the list is per viewer now - a test account is in no one else's list - so the one
+    // shared broadcast frame is gone. Every socket gets its own answer, from the same snapshot.
+    for (const [username, peer] of sockets) peer.send({ op: "presence", users: presence(username) });
   }
 
   function roomView(room, username) {
@@ -880,7 +890,11 @@ export function createLobby() {
     previous.close(TAKEOVER_CODE);
   }
 
-  function join(username, peer) {
+  function join(username, peer, options = {}) {
+    // PB-437: main.mjs hands over the marker it read from the session row. A missing option is an
+    // ordinary account, so every existing caller (a fixture, a harness) keeps today's behaviour.
+    if (options.test === true) testOf.set(username, true);
+    else testOf.delete(username);
     claimName(username);
     const previous = sockets.get(username);
     sockets.set(username, peer);
@@ -926,7 +940,7 @@ export function createLobby() {
     peer.send({
       op: "welcome",
       username: nameOf(username),
-      users: presence(),
+      users: presence(username),
       room: view,
     });
     // The seat beside a returning player is told the game is whole again.
@@ -1454,6 +1468,10 @@ export function createLobby() {
     const to = accountFor(toName);
     if (!to) return { error: "That player is not online." };
     if (from === to) return { error: "Invite someone else." };
+    // PB-437: neither side of an invite may be a test account, because a test account is not on
+    // the lobby's wire at all. The refusal is the offline sentence on purpose: to a player, it is
+    // the truth, and it never confirms that a leg's account exists.
+    if (testOf.get(from) === true || testOf.get(to) === true) return { error: "That player is not online." };
     if (seatOf.has(from) || seatOf.has(to)) return { error: "One of you is already in a match." };
     const id = randomBytes(8).toString("hex");
     const inviteRow = {
@@ -2745,9 +2763,21 @@ export function createLobby() {
     return debugRoom(id);
   }
 
+  // PB-437: read-only census of the sockets the lobby is holding. It exists so a leg can measure
+  // that its own lobby object is GONE at the end of a run instead of claiming it: online() names
+  // the accounts still connected and whether each carries the test marker. Debug-gated like
+  // /api/debug/room, so no deployed host answers it unless the operator asks.
+  function debugPresence() {
+    return [...sockets.keys()].map((username) => ({
+      account: username,
+      test: testOf.get(username) === true,
+      busy: seatOf.has(username),
+    }));
+  }
+
   // PB-319: `debugCommonCensus` is read-only and answers nothing about a seat's mode - it is the
   // count the retention arm reads, not a route to the map itself.
-  return { join, handle, presence, tickRooms, sweepGraces, beginDrain, flushAll, broadcast, debugRoom, debugSeatLog, debugCommonCensus, saveSlotOp, listSlotOp, resumeSlotOp, pendingSlotOp, cancelSlotOp, saveLayoutOp, listLayoutOp, forkFilmOp };
+  return { join, handle, presence, tickRooms, sweepGraces, beginDrain, flushAll, broadcast, debugRoom, debugPresence, debugSeatLog, debugCommonCensus, saveSlotOp, listSlotOp, resumeSlotOp, pendingSlotOp, cancelSlotOp, saveLayoutOp, listLayoutOp, forkFilmOp };
 }
 
 // What an era sells lives in shop.mjs; it is pure so the roster test can read it without a
