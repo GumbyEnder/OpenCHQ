@@ -56,3 +56,5 @@ tests/e2e/pb414-mutants/
 tests/e2e/pb416-ceasefire-*/
 # T-034 pages-leg runs: a json + a 1280x800 screenshot per run, same rule as the rest.
 tests/e2e/t034-pages-live-*/
+# PB-427 copy-leg runs: same shape, same rule.
+tests/e2e/pb427-copy-live-*/
