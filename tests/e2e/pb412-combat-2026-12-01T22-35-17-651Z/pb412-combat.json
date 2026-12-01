@@ -1,0 +1,55 @@
+{
+  "base": "https://openchq-web-production.up.railway.app",
+  "checks": [
+    {
+      "ok": true,
+      "label": "using the given host",
+      "detail": "https://openchq-web-production.up.railway.app"
+    },
+    {
+      "ok": true,
+      "label": "a 1942 blue seat is open",
+      "detail": "{\"name\":\"e2e-pb412-x59z8ab\",\"round\":0,\"city\":{\"id\":21,\"at\":[178,37],\"owner\":\"red\"}}"
+    },
+    {
+      "ok": true,
+      "label": "the war is on",
+      "detail": ""
+    },
+    {
+      "ok": true,
+      "label": "the round clock is running",
+      "detail": ""
+    },
+    {
+      "ok": true,
+      "label": "the clock runs at speed 5",
+      "detail": "speed 5"
+    },
+    {
+      "ok": true,
+      "label": "(b) Sevastopol flipped to blue in room().sites",
+      "detail": "{\"before\":\"red\",\"after\":\"blue\",\"rounds\":18,\"tried\":[{\"id\":\"blue:open:infantry:24\",\"ordered\":true,\"gap\":3,\"sent\":true}]}"
+    },
+    {
+      "ok": true,
+      "label": "(a) a combat Log line names both sides",
+      "detail": "\"your infantry landed a hit on an enemy tank for 17 (83 left)\""
+    },
+    {
+      "ok": false,
+      "label": "(d) the capture Log line names the city",
+      "detail": "no capture row read [\"lost an infantry 2 cells north-west of Kharkov\",\"We liberated Sevastopol\",\"lost an infantry at Smolensk\"]"
+    },
+    {
+      "ok": true,
+      "label": "(c) the map carries the flip",
+      "detail": "{\"served\":\"blue\",\"painted\":{\"political\":0,\"painted\":43520,\"mode\":\"cells\"},\"pixel\":[50,68,54,255]}"
+    },
+    {
+      "ok": true,
+      "label": "(e) zero page errors",
+      "detail": "none"
+    }
+  ]
+}

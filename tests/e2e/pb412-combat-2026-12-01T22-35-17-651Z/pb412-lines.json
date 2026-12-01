@@ -1,0 +1,184 @@
+{
+  "base": "https://openchq-web-production.up.railway.app",
+  "name": "e2e-pb412-x59z8ab",
+  "city": {
+    "id": 21,
+    "name": "Sevastopol",
+    "x": 178,
+    "y": 37,
+    "owner": "red",
+    "type": 3,
+    "kind": "city"
+  },
+  "tried": [
+    {
+      "id": "blue:open:infantry:24",
+      "ordered": true,
+      "gap": 3,
+      "sent": true
+    }
+  ],
+  "attackOrdered": [],
+  "combat": [
+    {
+      "round": 2,
+      "text": "your infantry landed a hit on an enemy tank for 17 (83 left)"
+    },
+    {
+      "round": 2,
+      "text": "your infantry landed a hit on an enemy infantry for 10 (90 left)"
+    },
+    {
+      "round": 2,
+      "text": "an enemy tank landed a hit on your infantry for 20 (80 left)"
+    },
+    {
+      "round": 2,
+      "text": "an enemy infantry landed a hit on your infantry for 13 (87 left)"
+    },
+    {
+      "round": 2,
+      "text": "an enemy militia landed a hit on your infantry for 2 (85 left)"
+    },
+    {
+      "round": 3,
+      "text": "your infantry landed a hit on an enemy tank for 17 (83 left)"
+    },
+    {
+      "round": 3,
+      "text": "your tank landed a hit on an enemy tank for 20 (63 left)"
+    },
+    {
+      "round": 3,
+      "text": "an enemy tank landed a hit on your infantry for 13 (87 left)"
+    },
+    {
+      "round": 4,
+      "text": "an enemy tank landed a hit on your infantry for 20 (60 left)"
+    },
+    {
+      "round": 4,
+      "text": "your infantry landed a hit on an enemy tank for 17 (66 left)"
+    },
+    {
+      "round": 4,
+      "text": "your infantry landed a hit on an enemy infantry for 10 (80 left)"
+    },
+    {
+      "round": 4,
+      "text": "an enemy infantry landed a hit on your infantry for 13 (71 left)"
+    },
+    {
+      "round": 4,
+      "text": "an enemy militia landed a hit on your infantry for 2 (69 left)"
+    },
+    {
+      "round": 4,
+      "text": "your militia landed a hit on an enemy tank for 2 (61 left)"
+    },
+    {
+      "round": 5,
+      "text": "your infantry landed a hit on an enemy tank for 14 (46 left)"
+    },
+    {
+      "round": 5,
+      "text": "an enemy tank landed a hit on your infantry for 13 (74 left)"
+    },
+    {
+      "round": 6,
+      "text": "an enemy tank landed a hit on your infantry for 20 (40 left)"
+    },
+    {
+      "round": 6,
+      "text": "your infantry landed a hit on an enemy tank for 17 (83 left)"
+    },
+    {
+      "round": 6,
+      "text": "your infantry landed a hit on an enemy transport for 80 (0 left)"
+    },
+    {
+      "round": 6,
+      "text": "an enemy transport landed a hit on your infantry for 12 (56 left)"
+    }
+  ],
+  "captures": [
+    {
+      "round": 8,
+      "text": "lost an infantry 2 cells north-west of Kharkov"
+    },
+    {
+      "round": 8,
+      "text": "We liberated Sevastopol"
+    },
+    {
+      "round": 13,
+      "text": "lost an infantry at Smolensk"
+    }
+  ],
+  "final": {
+    "round": 18,
+    "sites": [
+      {
+        "id": 21,
+        "name": "Sevastopol",
+        "x": 178,
+        "y": 37,
+        "owner": "blue",
+        "type": 3,
+        "kind": "city"
+      }
+    ]
+  },
+  "checks": [
+    {
+      "ok": true,
+      "label": "using the given host",
+      "detail": "https://openchq-web-production.up.railway.app"
+    },
+    {
+      "ok": true,
+      "label": "a 1942 blue seat is open",
+      "detail": "{\"name\":\"e2e-pb412-x59z8ab\",\"round\":0,\"city\":{\"id\":21,\"at\":[178,37],\"owner\":\"red\"}}"
+    },
+    {
+      "ok": true,
+      "label": "the war is on",
+      "detail": ""
+    },
+    {
+      "ok": true,
+      "label": "the round clock is running",
+      "detail": ""
+    },
+    {
+      "ok": true,
+      "label": "the clock runs at speed 5",
+      "detail": "speed 5"
+    },
+    {
+      "ok": true,
+      "label": "(b) Sevastopol flipped to blue in room().sites",
+      "detail": "{\"before\":\"red\",\"after\":\"blue\",\"rounds\":18,\"tried\":[{\"id\":\"blue:open:infantry:24\",\"ordered\":true,\"gap\":3,\"sent\":true}]}"
+    },
+    {
+      "ok": true,
+      "label": "(a) a combat Log line names both sides",
+      "detail": "\"your infantry landed a hit on an enemy tank for 17 (83 left)\""
+    },
+    {
+      "ok": false,
+      "label": "(d) the capture Log line names the city",
+      "detail": "no capture row read [\"lost an infantry 2 cells north-west of Kharkov\",\"We liberated Sevastopol\",\"lost an infantry at Smolensk\"]"
+    },
+    {
+      "ok": true,
+      "label": "(c) the map carries the flip",
+      "detail": "{\"served\":\"blue\",\"painted\":{\"political\":0,\"painted\":43520,\"mode\":\"cells\"},\"pixel\":[50,68,54,255]}"
+    },
+    {
+      "ok": true,
+      "label": "(e) zero page errors",
+      "detail": "none"
+    }
+  ]
+}

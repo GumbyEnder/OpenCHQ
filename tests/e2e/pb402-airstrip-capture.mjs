@@ -393,9 +393,12 @@ async function main() {
         panel: redPanelHasLoss }));
     const blueWire = await receivedLines(blue);
     const bluePanel = await panelText(blue);
-    const blueCapture = blueWire.filter((line) => /Bonn/i.test(line.text) && /(took|captur)/i.test(line.text));
+    // PB-459: the capturer's sentence is the original's "We liberated " (exe_strings.txt:629), so the
+    // capture row is any line naming Bonn with a capture verb in it - the two port sentences and the
+    // recovered one. PB-412's own assertion (below) is the strict one.
+    const blueCapture = blueWire.filter((line) => /Bonn/i.test(line.text) && /(We liberated|took|captur)/i.test(line.text));
     mark("blue's page received the capture of Bonn and paints it in the Log panel",
-      blueCapture.length > 0 && /Bonn/i.test(bluePanel) && /(took|captur)/i.test(bluePanel),
+      blueCapture.length > 0 && /Bonn/i.test(bluePanel) && /(We liberated|took|captur)/i.test(bluePanel),
       JSON.stringify(blueCapture.slice(-2).map((line) => line.text)));
 
     mark("neither page threw while the capture landed", pageErrors.length === 0,

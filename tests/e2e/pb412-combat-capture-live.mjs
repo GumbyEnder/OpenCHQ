@@ -308,7 +308,10 @@ async function main() {
       mark(true, "(a) a combat Log line names both sides", JSON.stringify(combatHit.text));
     }
 
-    const captureLine = [...captures.values()].find((line) => /^took /.test(line.text) && CITY.test(line.text));
+    // PB-459: the capturer's sentence is the original's ("We liberated ", exe_strings.txt:629). This
+    // assertion is the one that names the wording, so it is strict: a revert to the port's old "took "
+    // verb reds here rather than passing on a tolerance.
+    const captureLine = [...captures.values()].find((line) => /^We liberated /.test(line.text) && CITY.test(line.text));
     mark(Boolean(captureLine), "(d) the capture Log line names the city",
       captureLine ? JSON.stringify(captureLine.text) : "no capture row read " + JSON.stringify([...captures.values()].slice(0, 3).map((l) => l.text)));
 

@@ -228,7 +228,9 @@ async function main() {
       byRound.set(key, { ...prev, ...sample, t: sample.t });
       for (const line of sample.log) {
         if (/^paid /.test(line.text)) paidLines.set(line.round + "|" + line.text, { round: line.round, text: line.text });
-        if (/capture reward|captured|took /.test(line.text)) captureLines.set(line.round + "|" + line.text, { round: line.round, text: line.text });
+        // PB-459: the capturer's line is "We liberated <place>" now, so the sampling predicate has to
+        // carry it or a capture round is invisible to this leg's pair search.
+        if (/capture reward|We liberated|captured|took /.test(line.text)) captureLines.set(line.round + "|" + line.text, { round: line.round, text: line.text });
       }
       if (paidLines.size >= WANT_ROUNDS) break;
       await sleep(50);
