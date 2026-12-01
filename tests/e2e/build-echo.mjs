@@ -22,6 +22,11 @@
 
 const TIMEOUT_MS = 10000;
 
+// The reason the last echoEnd refused the run: E_BUILD_CHANGED (two commits) or E_BUILD_UNREADABLE
+// (the end read did not answer, which is what a deploy restart looks like from the leg's side). The
+// marker carries the same name, so a reader never has to guess which of the two happened.
+let lastBuildError = "";
+
 const apiBase = (base) => String(base || "").replace(/\/+$/, "");
 
 export async function readVersion(base) {
@@ -64,14 +69,17 @@ export async function echoEnd(leg, base, start) {
     v = await readVersion(base);
   } catch (err) {
     console.error("BUILD_ECHO E_BUILD_UNREADABLE " + leg + " end " + String((err && err.message) || err));
+    lastBuildError = "E_BUILD_UNREADABLE";
     return false;
   }
   console.log("BUILD " + leg + " end   " + apiBase(base) + describe(v));
   if (!start || v.commit !== start.commit) {
     console.error("BUILD_ECHO E_BUILD_CHANGED " + leg + " start=" + (start ? start.short : "none")
       + " end=" + v.short + " - the served build moved during this run; no row here is a verdict on one build");
+    lastBuildError = "E_BUILD_CHANGED";
     return false;
   }
+  lastBuildError = "";
   return true;
 }
 
@@ -82,7 +90,7 @@ export function legMarker(leg, rows, sameBuild = true, extra = "") {
   const failed = graded.filter((r) => !r.ok).length;
   const passed = graded.length - failed;
   const ok = sameBuild && failed === 0 && graded.length > 0;
-  const why = extra || (sameBuild ? "" : "E_BUILD_CHANGED");
+  const why = extra || (sameBuild ? "" : (lastBuildError || "E_BUILD_CHANGED"));
   console.log(leg + " " + (ok ? "OK" : "RED") + " " + passed + "/" + graded.length + (why ? " " + why : ""));
   return ok ? 0 : 1;
 }
