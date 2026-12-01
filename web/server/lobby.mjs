@@ -20,6 +20,9 @@ import { appendFrame, armRestoredFilm, closeFilm, filmFor, forkPackedMatch, fram
 import { recordResults } from "./results.mjs";
 // T-034 step 2: the rating, applied at that same transition (and repaired at boot by main.mjs).
 import { finishRating } from "./ratingfinish.mjs";
+// T-034 step 3: absence ends a war. The decisions live in forfeit.mjs; the three seams that apply
+// them are here (leave, socket close, the tick's sweep).
+import { ABSENCE, absenceEnd, absenceShape, graceDeadline, graceExpired, isNoContest } from "./forfeit.mjs";
 import { scanActiveFor, scanAnyActive } from "./scan.mjs";
 import { handicapDefault, handicapSpec, roundSeconds, speedSeconds, speedDue, clampSpeed, SPEED_MIN, SPEED_MAX, defaultOpponentLevel, noOpponentSeatName, isNoOpponent, opponentLevelOf, opponentName, startPool } from "./rules.mjs";
 import { isSatelliteKind, shopFor } from "./shop.mjs";
@@ -664,6 +667,152 @@ export function createLobby() {
     saveRoom(room);
   }
 
+  // T-034 step 3 (card §3, PM rulings 1-3 in 11510): the grace window, and the two ends it can
+  // produce. A window is stored on the room as a deadline in wall-clock milliseconds, so it survives
+  // a restart without restarting itself (a deploy is our absence, not the player's) and a test can
+  // move time instead of sleeping two minutes.
+  function armGrace(room, side) {
+    if (!room || (side !== "blue" && side !== "red")) return null;
+    // Nothing to end: a layout, an over match, a guest seat, one account on both seats.
+    if (absenceShape(room).kind === "none") return null;
+    if (!room.grace || typeof room.grace !== "object") room.grace = {};
+    room.grace[side] = graceDeadline();
+    return room.grace[side];
+  }
+
+  function clearGrace(room, side) {
+    if (!room || !room.grace || typeof room.grace !== "object") return false;
+    if (!(side in room.grace)) return false;
+    delete room.grace[side];
+    if (!Object.keys(room.grace).length) delete room.grace;
+    return true;
+  }
+
+  // The end of a war is one Log line on BOTH seats, from the same sentence the end screen reads -
+  // the shape resignOp already writes (PB-199 AC b), so a reload still shows it.
+  function pushEndLine(room) {
+    const endLine = { round: Number(room.match && room.match.round) || 0, text: String(room.note || "") };
+    if (!room.log) room.log = { blue: [], red: [] };
+    for (const side of ["blue", "red"]) {
+      if (!Array.isArray(room.log[side])) room.log[side] = [];
+      room.log[side].push(endLine);
+      const seat = room.seats ? room.seats[side] : null;
+      if (!seat || seat.kind !== "human") continue;
+      const peer = sockets.get(seat.username);
+      if (peer) peer.send({ op: "log", roomId: room.id, round: endLine.round, lines: [endLine] });
+    }
+    return endLine;
+  }
+
+  // A war ended by one seat's absence: the other side wins, and the reason is named on the match so
+  // the results row and the ledger keep it (`endReason` wins over `winReason.kind` in results.mjs).
+  // `closeFilmNow` reaches recordFinishedResult, so the rows and the rating are written by the same
+  // step-2 seam a capital win uses - there is no second writer here.
+  function endByAbsence(room, side, reason) {
+    const decision = absenceEnd(room, side, reason);
+    if (decision.status !== "forfeit") return null;
+    const round = Number.isInteger(room.match.round) ? room.match.round : 0;
+    room.match.over = true;
+    room.match.winner = decision.winner;
+    room.match.endReason = decision.endReason;
+    room.match.winReason = { kind: decision.endReason, side, round };
+    room.clock = "held";
+    room.match.clock = "held";
+    // This stop belongs to the result, not to a seat (PB-134).
+    room.holds = { blue: false, red: false };
+    delete room.grace;
+    room.note = resultNote(room.match);
+    pushEndLine(room);
+    closeFilmNow(room);
+    saveRoom(room);
+    tellRoom(room);
+    const result = resultOf(room.match);
+    for (const seatSide of ["blue", "red"]) {
+      const seat = room.seats ? room.seats[seatSide] : null;
+      if (!seat || seat.kind !== "human") continue;
+      const peer = sockets.get(seat.username);
+      if (peer) peer.send({ op: "over", roomId: room.id, winner: room.match.winner, result, note: room.note });
+    }
+    return { status: "forfeit", kind: decision.kind, side, winner: decision.winner, endReason: decision.endReason };
+  }
+
+  // Both seats of a rated pair gone: recorded, not rated, no winner invented (card §3). The rows are
+  // never written because `outcomeFor` needs a winner; the ledger never sees the war because its
+  // reconcile only selects wars that HAVE rows. Nothing here has to suppress a write - it simply
+  // does not create one.
+  function noContestEnd(room) {
+    if (!room || !room.match || room.match.over === true) return null;
+    room.match.over = true;
+    room.match.winner = null;
+    room.match.endReason = ABSENCE.noContest;
+    room.match.winReason = { kind: ABSENCE.noContest, round: Number.isInteger(room.match.round) ? room.match.round : 0 };
+    room.clock = "held";
+    room.match.clock = "held";
+    room.holds = { blue: false, red: false };
+    delete room.grace;
+    room.note = "Both seats left the war. It is recorded as a no-contest: no rating change and no win or loss for either side.";
+    pushEndLine(room);
+    // The film is closed so the war is on the record (War Films, with no winner) - and it is closed
+    // by `closeFilm`, not by hand, because that is the one seam that also finalises the digest. The
+    // result rows stay unwritten: outcomeFor returns null for a match with no winner, so
+    // recordFinishedResult writes 0 rows and the ledger never scans this war.
+    closeFilmNow(room);
+    saveRoom(room);
+    tellRoom(room);
+    return { status: "no-contest", winner: null, endReason: ABSENCE.noContest };
+  }
+
+  // The window's own clock. Called at the top of every tick (main.mjs ticks at 50 ms) and exported so
+  // a test can move time instead of sleeping. Three outcomes, in the card's order:
+  //   one seat's window up and the other seat PRESENT  -> that seat forfeits, 'disconnect';
+  //   both seats' windows up, both still absent        -> no-contest, unrated;
+  //   a window up while the other seat is ALSO absent  -> wait: that seat still owns its own window.
+  function sweepGraces(now) {
+    const at = Number(now);
+    const stamp = Number.isFinite(at) ? at : Date.now();
+    const ended = [];
+    for (const room of rooms.values()) {
+      const grace = room && room.grace;
+      if (!grace || typeof grace !== "object") continue;
+      const expired = ["blue", "red"].filter((side) => graceExpired(grace[side], stamp));
+      if (!expired.length) continue;
+      if (absenceShape(room).kind === "none") {
+        // The war ended (or never became one) while a window was open: the window is stale.
+        delete room.grace;
+        saveRoom(room);
+        continue;
+      }
+      // A seat that came back is not absent. join() clears its own side, so this only catches a
+      // window that outlived the socket (a restore, or a reconnect the lobby never saw).
+      const present = expired.filter((side) => {
+        const seat = room.seats ? room.seats[side] : null;
+        return seat && seat.kind === "human" && sockets.has(seat.username);
+      });
+      for (const side of present) clearGrace(room, side);
+      const gone = expired.filter((side) => !present.includes(side));
+      if (!gone.length) {
+        saveRoom(room);
+        continue;
+      }
+      const humanSides = ["blue", "red"].filter((side) => {
+        const seat = room.seats ? room.seats[side] : null;
+        return seat && seat.kind === "human";
+      });
+      const stillHere = humanSides.filter((side) => {
+        const seat = room.seats[side];
+        return sockets.has(seat.username);
+      });
+      let result = null;
+      if (isNoContest(room, gone) && stillHere.length === 0) {
+        result = noContestEnd(room);
+      } else if (gone.length === 1 && stillHere.length >= 1) {
+        result = endByAbsence(room, gone[0], ABSENCE.disconnect);
+      }
+      if (result) ended.push({ roomId: room.id, ...result });
+    }
+    return ended;
+  }
+
   function endRoom(room, reason) {
     room.note = reason;
     shadows.delete(room.id);
@@ -731,6 +880,11 @@ export function createLobby() {
       if (roomId && rooms.has(roomId)) {
         const room = rooms.get(roomId);
         const seat = seatUsername(room, username);
+        // T-034 step 3: the socket is gone, so that seat's grace window opens BEFORE the room is
+        // saved by holdRoom - a restart must come back knowing the window is running. A deploy is
+        // the exception (`room.resume`): that absence is ours, and arming a window for it would
+        // forfeit a war the player never left.
+        if (seat && room.resume !== true) armGrace(room, seat);
         holdRoom(room, nameOf(username) + " disconnected. The match is paused and still yours.", seat);
       }
       for (const [id, invite] of invites) {
@@ -744,6 +898,12 @@ export function createLobby() {
     const room = roomId ? rooms.get(roomId) : null;
     // PB-134: a rejoin is the one thing that clears a disconnect's room hold.
     wakeRoomHold(room);
+    // T-034 step 3: a seat that is back is not absent, so its grace window closes here - inside or
+    // outside the window it is the same act; expiry is decided by the sweep, never by a reconnect.
+    const backSide = room ? seatUsername(room, username) : null;
+    if (backSide) {
+      if (clearGrace(room, backSide)) saveRoom(room);
+    }
     const view = seatView(room, username);
     // Whatever this seat was sent before it disconnected is not in its browser any more: the
     // welcome is a full frame, so the next one must be too.
@@ -759,10 +919,30 @@ export function createLobby() {
     sendPresence();
   }
 
+  // T-034 step 3 (card §3): leaving a LIVE two-sided war is not the old throw-it-away - it is an
+  // abandoned war, and the other side wins it. The forfeit path keeps the room so the opponent reads
+  // the result and the same Log line a resignation writes; the throw-away path stays for a setup
+  // (round 0, never run), a layout and a guest seat, where no war was live to abandon.
   function leave(username) {
     const roomId = seatOf.get(username);
     if (!roomId || !rooms.has(roomId)) return { error: "You are not in a match." };
-    endRoom(rooms.get(roomId), nameOf(username) + " left the match.");
+    const room = rooms.get(roomId);
+    const side = seatUsername(room, username);
+    if (side && absenceShape(room).kind !== "none") {
+      const ended = endByAbsence(room, side, ABSENCE.abandon);
+      if (ended) {
+        // The war keeps the leaver's name as the side that abandoned it, but the account is done
+        // with this room: the seat is released so a new game starts clean instead of resuming it.
+        seatOf.delete(username);
+        // The opponent keeps the room (the end screen is theirs to read); this seat is out of it, so
+        // it is answered with the same `room: null` a discarded match sends, plus the sentence.
+        const peer = sockets.get(username);
+        if (peer) peer.send({ op: "room", room: null, reason: "You left the war. It counts as abandoned, and the other side wins it." });
+        sendPresence();
+        return { ok: true, forfeit: true, winner: ended.winner, endReason: ended.endReason };
+      }
+    }
+    endRoom(room, nameOf(username) + " left the match.");
     return { ok: true };
   }
 
@@ -825,6 +1005,17 @@ export function createLobby() {
     const spinner = room.match && room.match.handicap ? room.match.handicap.billions : undefined;
     // ... and the opponent level, so "New game" does not silently re-seat a different opponent.
     const level = room.match ? room.match.opponentLevel : undefined;
+    // T-034 step 3: New is an exit from a live two-human war too, and it is not a way to dodge the
+    // rated loss Leave now costs. It forfeits the war first (same seam, same ledger row), then opens
+    // the new bot war for the caller. The old room stays with the opponent to read; the caller's seat
+    // is released, and startBot below seats it in the new room.
+    if (absenceShape(room).kind !== "none") {
+      const ended = endByAbsence(room, mine, ABSENCE.abandon);
+      if (ended) {
+        seatOf.delete(username);
+        return startBot(username, era, mine, spinner, level);
+      }
+    }
     endRoom(room, nameOf(username) + " started a new game.");
     return startBot(username, era, mine, spinner, level);
   }
@@ -2084,6 +2275,13 @@ export function createLobby() {
   function tickRooms(now) {
     const stamp = now === undefined || now === null ? null : Number(now);
     const events = [];
+    // T-034 step 3: the grace windows are the clock's business, not a room's - they must be swept
+    // for a HELD room too (a disconnect holds the room), so this runs before the loop's filters.
+    try {
+      sweepGraces(stamp === null ? Date.now() : stamp);
+    } catch (err) {
+      console.warn(`[absence] grace sweep failed: ${err && err.message ? err.message : err}`);
+    }
     for (const room of rooms.values()) {
       if (!room.match || room.match.over || room.clock !== "running" || isLayoutRoom(room)) continue;
       // PB-158: a running intel pass is sampled faster than the round clock (250 ms), because
@@ -2524,7 +2722,7 @@ export function createLobby() {
 
   // PB-319: `debugCommonCensus` is read-only and answers nothing about a seat's mode - it is the
   // count the retention arm reads, not a route to the map itself.
-  return { join, handle, presence, tickRooms, beginDrain, flushAll, broadcast, debugRoom, debugSeatLog, debugCommonCensus, saveSlotOp, listSlotOp, resumeSlotOp, pendingSlotOp, cancelSlotOp, saveLayoutOp, listLayoutOp, forkFilmOp };
+  return { join, handle, presence, tickRooms, sweepGraces, beginDrain, flushAll, broadcast, debugRoom, debugSeatLog, debugCommonCensus, saveSlotOp, listSlotOp, resumeSlotOp, pendingSlotOp, cancelSlotOp, saveLayoutOp, listLayoutOp, forkFilmOp };
 }
 
 // What an era sells lives in shop.mjs; it is pure so the roster test can read it without a

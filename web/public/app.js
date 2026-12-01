@@ -494,6 +494,18 @@ function sayResult(room) {
   flashLine.result(room.winner && mine ? (room.winner === mine ? "You have won." : "You lost.") : "The match is over.");
 }
 
+// T-034 step 3: the one predicate the page uses to tell a discard from a forfeit - a LIVE two-human
+// war, which the server scores as an abandoned war (rated) when a seat leaves it. It mirrors
+// forfeit.mjs's `liveWar` (a round thrown or a clock that was started); the server still decides, and
+// a bot war, a layout, a setup and a guest seat are all still the old throw-away.
+function forfeitLive(room) {
+  return Boolean(
+    room && !room.over && room.blue && room.red &&
+    room.blue.kind === "human" && room.red.kind === "human" &&
+    (Number(room.round) >= 1 || room.clock === "running")
+  );
+}
+
 function eraName(era) {
   return String(era) === "9999" ? "Concealed" : String(era);
 }
@@ -2348,12 +2360,22 @@ resignBtn?.addEventListener("click", () => {
 });
 newBtn?.addEventListener("click", () => {
   if (!room) return;
-  if (!confirm("Start a new game? This one is abandoned.")) return;
+  // T-034 step 3: on a live two-human war this ends the war as an abandonment (a rated loss), so the
+  // question says so - New is not a way around Leave.
+  const question = forfeitLive(room)
+    ? "Start a new game? This war counts as abandoned: your opponent wins it."
+    : "Start a new game? This one is abandoned.";
+  if (!confirm(question)) return;
   send({ op: "newgame" });
 });
 quitBtn?.addEventListener("click", () => {
   if (!room) return;
-  if (!confirm("Quit this game and return to the lobby? It is not kept.")) return;
+  // T-034 step 3: Quit is `leave` on the server, so on a live two-human war it is the same rated
+  // abandonment, and it asks the same question the two Leave buttons ask.
+  const question = forfeitLive(room)
+    ? "Quit this war? It counts as abandoned: your opponent wins it."
+    : "Quit this game and return to the lobby? It is not kept.";
+  if (!confirm(question)) return;
   send({ op: "quit" });
 });
 
@@ -2530,7 +2552,13 @@ function renderRoom() {
   leave.type = "button";
   leave.className = "ghost";
   leave.textContent = "Leave";
-  leave.addEventListener("click", () => send({ op: "leave" }));
+  // T-034 step 3: on a live two-human war this one click is a rated forfeit now, so it asks first -
+  // the same question the War panel's "Leave the match" asks. A setup, a layout and a bot war are
+  // still thrown away, and those keep the one-click discard.
+  leave.addEventListener("click", () => {
+    if (forfeitLive(room) && !confirm("Leave this war? It counts as abandoned: your opponent wins it.")) return;
+    send({ op: "leave" });
+  });
   actions.append(run, leave);
 
   // The wallet, in one line. Buying, the kit and the round log each have a dialogue of their own now,
@@ -3643,7 +3671,12 @@ const DIALOG_PAINTERS = {
     // PB-199 (AC d): "Leave the match" throws the war away exactly like Quit, so it asks the same
     // way Quit, New and Resign do - one click must not end a match.
     leave.addEventListener("click", () => {
-      if (!confirm("Leave this match and return to the lobby? It is not kept.")) return;
+      // T-034 step 3: the question says what the click does. A live two-human war is scored as
+      // abandoned (a rated loss for the leaver); everything else is still thrown away ("not kept").
+      const question = forfeitLive(room)
+        ? "Leave this match? The war counts as abandoned: your opponent wins it."
+        : "Leave this match and return to the lobby? It is not kept.";
+      if (!confirm(question)) return;
       send({ op: "leave" });
     });
     // PB-309 (manual p.35 l.1126-1127): "you can actually switch sides during a game. To do this,

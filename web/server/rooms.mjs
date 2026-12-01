@@ -230,9 +230,23 @@ function withCapitalSet(match) {
   return match;
 }
 
+// T-034 step 3: the open grace windows, as wall-clock deadlines in milliseconds. Only the two sides,
+// only finite values: a row written by an older build carries none, and a hand-edited row cannot arm
+// a window the lobby never opened.
+function graceWindows(source) {
+  const out = {};
+  if (!source || typeof source !== "object") return out;
+  for (const side of ["blue", "red"]) {
+    const at = Number(source[side]);
+    if (Number.isFinite(at) && at > 0) out[side] = Math.round(at);
+  }
+  return out;
+}
+
 // The row keeps the seats and anything the match will need. It is JSON so the match shape
 // can grow without a migration per node.
 export function saveRoom(room) {
+  const windows = graceWindows(room.grace);
   const state = JSON.stringify({
     seats: room.seats ?? {},
     match: packMatch(room.match),
@@ -248,6 +262,9 @@ export function saveRoom(room) {
       red: Boolean(room.holds && room.holds.red === true),
     },
     roomHold: room.holdRoom === true,
+    // T-034 step 3: an open grace window must survive a restart, or a deploy would forgive an
+    // abandonment it never saw; the deadline is absolute, so the row cannot restart the window.
+    grace: Object.keys(windows).length ? windows : undefined,
   });
   let created = createdById.get(room.id);
   if (!created) {
@@ -357,6 +374,11 @@ export function loadRooms() {
         red: Boolean(state.holds && state.holds.red === true),
       },
       holdRoom: resuming ? false : state.roomHold === true || row.clock !== "running",
+      // T-034 step 3: the windows that were open when the process stopped. They come back with
+      // their ORIGINAL deadlines, so a restart neither forgives nor restarts an absence. A room the
+      // drain marked to resume carried the deploy's own disconnect: those windows are ours and are
+      // dropped, or a slow deploy would score a war nobody abandoned.
+      grace: resuming ? {} : graceWindows(state.grace),
       savedAt: row.saved_at,
     };
   });

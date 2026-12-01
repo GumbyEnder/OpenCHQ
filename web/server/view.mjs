@@ -537,14 +537,20 @@ export function resultOf(match) {
   const truce = kind === "ceasefire" ? match.winReason : null;
   // PB-199: the side that ENDED the war, so the end screen can name who resigned instead of asking
   // the note. A resignation and a cease fire both carry their author; a capital win has none.
+  // T-034 step 3: a war ended by an absence. The leaving side is named, and the reason is its own
+  // (`forfeit`) so the end screen prints the server's sentence - "Blue abandoned the war. Red
+  // wins." - instead of the resignation line, which would accuse a player of resigning.
+  const forfeit = kind === "abandon" || kind === "disconnect" ? match.winReason : null;
   const ender = kind === "resignation"
     ? (match.winReason.side ?? match.winReason.by ?? null)
     : truce
       ? (truce.by ?? null)
-      : null;
+      : forfeit
+        ? (forfeit.side ?? forfeit.by ?? null)
+        : null;
   return {
     winner: match.winner || null,
-    reason: truce ? "ceasefire" : reason ? "capitals" : (match.winner ? "resignation" : "over"),
+    reason: forfeit ? "forfeit" : truce ? "ceasefire" : reason ? "capitals" : (match.winner ? "resignation" : "over"),
     by: ender === "blue" || ender === "red" ? ender : null,
     ceasefire: truce
       ? { by: truce.by ?? null, round: truce.round ?? null }
@@ -575,6 +581,15 @@ export function resultNote(match) {
   // disagree about it; a saved match that ended before `side` existed keeps the bare "<Side> wins."
   if (result.reason === "resignation" && result.by && result.winner) {
     return sideWord(result.by) + " resigned. " + who + " wins.";
+  }
+  // T-034 step 3: an abandoned war and a dropped war are named as themselves. The card's ruling is
+  // that both are a rated loss for the side that was not there, but "resigned" would be a different
+  // fact about the player, so the sentence says which one happened.
+  if (result.reason === "forfeit" && result.by && result.winner) {
+    const why = String(match.endReason || result.reason) === "disconnect"
+      ? " dropped out and did not return"
+      : " abandoned the war";
+    return sideWord(result.by) + why + ". " + who + " wins.";
   }
   if (result.reason === "capitals" && result.lastCapital && result.lastCapital.name) {
     const n = result.capitals.length;

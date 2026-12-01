@@ -423,11 +423,18 @@ export async function run(ctx) {
     if ((bobList2.data.slots || []).some((s) => s.id === twoId)) fail("pb205 AC3: the first seat's save appeared in the second seat's list");
     const aliceList2 = await api(ctx.base, alice.token, "/api/slots");
     if ((aliceList2.data.slots || []).some((s) => s.id === bobId)) fail("pb205 AC3: the second seat's save appeared in the first seat's list");
-    // Bob leaves (that ends the room, and endRoom clears both seats). Both accounts are now out of a
-    // match, so nothing below is answered by the "leave your match" guard.
+    // Bob leaves. T-034 step 3 changed what that means for a LIVE two-human war: it is a forfeit now,
+    // so the room does not vanish - it ends with a result and alice reads it. Bob's seat is released
+    // by the forfeit itself, so his resume below is not answered by the "leave your match" guard.
     const endMark = a.box.length;
     b.send({ op: "leave" });
-    await waitRoom(a, (r) => r === null, "the two-human room ended", endMark);
+    await waitRoom(a, (r) => Boolean(r) && r.id === twoRoomId && r.over === true, "the two-human room ended", endMark);
+    // The end screen is alice's to read, and the finished seat still holds her (the shipped PB-305
+    // rule), so she leaves it the way a resignation's survivor does. That closes the room; the war
+    // itself stays in War Films, which is where this test's saves live.
+    const leaveMark = a.box.length;
+    a.send({ op: "leave" });
+    await waitRoom(a, (r) => r === null, "the finished room closed", leaveMark);
     // A third account can resume neither copy.
     const third = await api(ctx.base, charlie.token, "/api/slots/resume", { id: bobId });
     if (third.status !== 400 || !/another player/.test(String(third.data.error || ""))) {
@@ -475,7 +482,12 @@ export async function run(ctx) {
     if (!afterRefusal || afterRefusal.clock === "running") fail("pb205 AC2: the resume lifted the saved seat hold");
     const leftMark = a.box.length;
     b.send({ op: "leave" });
-    await waitRoom(a, (r) => r === null, "the two-human resumed match was left", leftMark);
+    // T-034 step 3: this is a live two-human war (round 1), so bob's leave forfeits it and alice's
+    // room stays with the result. Alice leaves the end screen and the room goes; both are out.
+    await waitRoom(a, (r) => Boolean(r) && r.id === bRoom.id && r.over === true, "the two-human resumed match was forfeited", leftMark);
+    const aliceOutMark = a.box.length;
+    a.send({ op: "leave" });
+    await waitRoom(a, (r) => r === null, "the two-human resumed match was left", aliceOutMark);
 
     // (c) With only one copy left, the war is incomplete again and must not start.
     const dropDb = ctx.sqlite();
