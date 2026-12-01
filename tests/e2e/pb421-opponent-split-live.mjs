@@ -31,6 +31,7 @@ import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
 import { registerLegAccount } from "./testaccount.mjs";
+import { echoStart, echoEnd, legMarker } from "./build-echo.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -95,6 +96,7 @@ let child = null;
 // Set by the registration step: true only when the base was non-loopback and the server marked the
 // account as a test account. The verdict records it, so a reader can tell which arm ran.
 let TEST = false;
+let START_BUILD = null;
 
 async function main() {
   const { chromium } = await loadPlaywright();
@@ -130,6 +132,7 @@ async function main() {
     mark("host", "a local server answers", up, BASE);
   }
 
+  START_BUILD = await echoStart("PB421_LB", BASE);
   const browser = await chromium.launch({ args: ["--no-sandbox"] });
   try {
     const context = await browser.newContext({ viewport: VIEWPORT });
@@ -307,9 +310,9 @@ async function main() {
     red: rows.filter((row) => !row.ok).map((row) => row.label),
   };
   writeFileSync(path.join(OUT, "pb421-opponent-split-live.json"), JSON.stringify({ ...verdict, rows }, null, 2));
-  console.log("PB421_LB " + (failed === 0 ? "OK" : "RED") + " " + (rows.length - failed) + "/" + failed + "/" + rows.length);
   console.log("evidence " + OUT);
-  process.exit(failed === 0 ? 0 : 1);
+  const sameBuild = await echoEnd("PB421_LB", BASE, START_BUILD);
+  process.exit(legMarker("PB421_LB", rows, sameBuild));
 }
 
 await main();

@@ -44,6 +44,7 @@ import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
 import { registerLegAccount } from "./testaccount.mjs";
+import { echoStart, echoEnd, legMarker } from "./build-echo.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -55,6 +56,7 @@ mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const evidence = [];
 let failed = 0;
+let START_BUILD = null;
 // The arm text is the battery's contract: the mutant rows name exactly these sentences, so the
 // detail rides after " :: " and never becomes part of the arm.
 function mark(label, ok, detail) {
@@ -123,6 +125,7 @@ async function main() {
     mark("the served build names its commit", Boolean(body && (body.commit || body.version)), JSON.stringify(body));
   }
 
+  START_BUILD = await echoStart("PB416_E2E", BASE);
   const browser = await chromium.launch({ args: ["--no-sandbox"] });
   const tag = Date.now().toString(36).slice(-6);
   const blueName = "CeaseBlue" + tag;
@@ -603,13 +606,14 @@ async function main() {
   console.log("PB418_ATTEMPTS " + attempts.length + " " + JSON.stringify(attempts));
   // The prefix is PB416_E2E, never bare FAIL: the battery reads every "FAIL " line as an arm, and a
   // summary that starts with it would be counted as one more red arm.
-  console.log("PB416_E2E " + (failed ? "FAIL" : "PASS") + " " + failed + " failed / " + evidence.length + " checks");
+  console.log("PB416_E2E CHECKS " + failed + " failed / " + evidence.length + " checks");
   console.log("EVIDENCE " + path.join(OUT, "pb416-ceasefire.json"));
   await ctxBlue.close();
   await ctxRed.close();
   await browser.close();
   if (child) child.kill();
-  if (failed) process.exit(1);
+  const sameBuild = await echoEnd("PB416_E2E", BASE, START_BUILD);
+  process.exit(legMarker("PB416_E2E", evidence, sameBuild));
 }
 
 await main();

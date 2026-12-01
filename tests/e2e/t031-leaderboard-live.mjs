@@ -29,6 +29,7 @@ import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
 import { LOCAL_TEST_TOKEN, liveTestToken, localServerEnv, registerTestAccount } from "./testaccount.mjs";
+import { echoStart, echoEnd, legMarker } from "./build-echo.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -88,6 +89,7 @@ const findRow = (board, name) => (board && Array.isArray(board.rows) ? board.row
 
 let BASE = "";
 let child = null;
+let START_BUILD = null;
 
 async function main() {
   const { chromium } = await loadPlaywright();
@@ -103,8 +105,8 @@ async function main() {
       token ? "OPENCHQ_TEST_TOKEN is set" : "OPENCHQ_TEST_TOKEN is not set");
     if (!token) {
       writeFileSync(path.join(OUT, "t031-leaderboard-live.json"), JSON.stringify({ base: BASE, rows }, null, 2));
-      console.log("T031_LB RED " + (rows.length - failed) + "/" + failed + "/" + rows.length);
-      process.exit(1);
+      console.error("T031_LB E_NO_TEST_TOKEN the live host's test-account token is not in this environment");
+      process.exit(legMarker("T031_LB", rows, true));
     }
   } else {
     const port = await freePort();
@@ -133,6 +135,7 @@ async function main() {
     mark("host", "a local server answers", up, BASE);
   }
 
+  START_BUILD = await echoStart("T031_LB", BASE);
   const browser = await chromium.launch({ args: ["--no-sandbox"] });
   try {
     const context = await browser.newContext({ viewport: VIEWPORT });
@@ -312,9 +315,9 @@ async function main() {
     red: rows.filter((row) => !row.ok).map((row) => row.label),
   };
   writeFileSync(path.join(OUT, "t031-leaderboard-live.json"), JSON.stringify({ ...verdict, rows }, null, 2));
-  console.log("T031_LB " + (failed === 0 ? "OK" : "RED") + " " + (rows.length - failed) + "/" + failed + "/" + rows.length);
   console.log("evidence " + OUT);
-  process.exit(failed === 0 ? 0 : 1);
+  const sameBuild = await echoEnd("T031_LB", BASE, START_BUILD);
+  process.exit(legMarker("T031_LB", rows, sameBuild));
 }
 
 await main();

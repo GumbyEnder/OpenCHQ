@@ -26,6 +26,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
+import { echoStart, echoEnd, legMarker } from "./build-echo.mjs";
 import { registerLegAccount } from "./testaccount.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -45,6 +46,7 @@ const CITY = /sevastopol/i;
 const rows = [];
 let failed = 0;
 let unprobed = 0;
+let START_BUILD = null;
 function save() {
   writeFileSync(path.join(OUT, "pb412-combat.json"), JSON.stringify({ base: BASE, checks: rows }, null, 2));
 }
@@ -127,6 +129,7 @@ async function main() {
     mark(true, "using the given host", BASE);
   }
 
+  START_BUILD = await echoStart("PB412_E2E", BASE);
   const browser = await chromium.launch({ args: ["--no-sandbox"] });
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const pageErrors = [];
@@ -344,14 +347,14 @@ async function main() {
       final: { round: final.round, sites: (final.sites || []).filter((site) => CITY.test(String(site.name || ""))) },
       checks: rows,
     }, null, 2));
-    console.log("\nPB412_E2E " + (failed ? "FAIL" : "OK") + " — " + (rows.length - failed - unprobed) + " pass / " +
-      failed + " fail / " + unprobed + " unprobed");
+    console.log("PB412_E2E CHECKS " + (rows.length - failed - unprobed) + " pass / " + failed + " fail / " + unprobed + " unprobed");
     console.log("  evidence " + OUT);
   } finally {
     await browser.close().catch(() => {});
     if (child) child.kill("SIGTERM");
   }
-  process.exit(failed ? 1 : 0);
+  const sameBuild = await echoEnd("PB412_E2E", BASE, START_BUILD);
+  process.exit(legMarker("PB412_E2E", rows, sameBuild));
 }
 
 main().catch((err) => {

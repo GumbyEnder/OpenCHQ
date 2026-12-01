@@ -31,6 +31,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
+import { echoStart, echoEnd, legMarker } from "./build-echo.mjs";
 // The product's own subtype-to-purse mapping. Importing it is deliberate: a leg that re-derived the
 // rule would grade its own copy of it, and a changed rule would keep both green.
 import { payingCount } from "../../web/server/sitetype.mjs";
@@ -55,6 +56,7 @@ const WANT_ROUNDS = 18;
 const rows = [];
 let failed = 0;
 let unprobed = 0;
+let START_BUILD = null;
 function save() {
   writeFileSync(path.join(OUT, "pb410-economy.json"), JSON.stringify({ base: BASE, checks: rows }, null, 2));
 }
@@ -142,6 +144,7 @@ async function main() {
     mark(true, "using the given host", BASE);
   }
 
+  START_BUILD = await echoStart("PB410_E2E", BASE);
   const browser = await chromium.launch({ args: ["--no-sandbox"] });
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const pageErrors = [];
@@ -356,14 +359,14 @@ async function main() {
       samples,
       checks: rows,
     }, null, 2));
-    console.log("\nPB410_E2E " + (failed ? "FAIL" : "OK") + " — " + (rows.length - failed - unprobed) + " pass / " +
-      failed + " fail / " + unprobed + " unprobed");
+    console.log("PB410_E2E CHECKS " + (rows.length - failed - unprobed) + " pass / " + failed + " fail / " + unprobed + " unprobed");
     console.log("  evidence " + OUT);
   } finally {
     await browser.close().catch(() => {});
     if (child) child.kill("SIGTERM");
   }
-  process.exit(failed ? 1 : 0);
+  const sameBuild = await echoEnd("PB410_E2E", BASE, START_BUILD);
+  process.exit(legMarker("PB410_E2E", rows, sameBuild));
 }
 
 main().catch((err) => {

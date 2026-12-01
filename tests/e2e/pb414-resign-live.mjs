@@ -47,6 +47,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { registerLegAccount } from "./testaccount.mjs";
+import { echoStart, echoEnd, legMarker } from "./build-echo.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -71,6 +72,7 @@ const EXPECTED = 30;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const rows = [];
 let failed = 0;
+let START_BUILD = null;
 function mark(id, label, ok, detail = "") {
   if (!ok) failed += 1;
   rows.push({ id, label, ok: Boolean(ok), detail: typeof detail === "string" ? detail : JSON.stringify(detail) });
@@ -484,6 +486,7 @@ async function main() {
     mark("host", "a local server answers", up, BASE);
   }
 
+  START_BUILD = await echoStart("PB414_RESIGN", BASE);
   const browser = await chromium.launch({ args: ["--no-sandbox"] });
   try {
     for (const era of ERAS) await eraRun(browser, era);
@@ -500,11 +503,12 @@ async function main() {
     red: rows.filter((row) => !row.ok).map((row) => row.id),
   };
   writeFileSync(path.join(OUT, "pb414-resign-live.json"), JSON.stringify({ ...verdict, rows }, null, 2));
-  console.log("PB414_RESIGN " + (failed === 0 && rows.length === EXPECTED ? "OK" : "RED")
-    + " " + (rows.length - failed) + "/" + failed + "/" + rows.length
-    + (rows.length === EXPECTED ? "" : " (expected " + EXPECTED + ")"));
+  console.log("PB414_RESIGN EXPECTED " + EXPECTED + " ran=" + rows.length);
   console.log("evidence " + OUT);
-  process.exit(failed === 0 && rows.length === EXPECTED ? 0 : 1);
+  const sameBuild = await echoEnd("PB414_RESIGN", BASE, START_BUILD);
+  const countOk = rows.length === EXPECTED;
+  process.exit(legMarker("PB414_RESIGN", rows, sameBuild && countOk,
+    countOk ? "" : "E_SHORT_RUN expected=" + EXPECTED + " ran=" + rows.length));
 }
 
 await main();
