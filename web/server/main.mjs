@@ -108,8 +108,10 @@ function testAccountRequested(req) {
 // who could reach the host could read the raw room and the live socket census. The flag now ANDs
 // with a credential, and the credential is a test one on purpose: the host's own test secret in the
 // same header the register path uses, or a session cookie whose account carries users.is_test. An
-// ordinary player's session is refused like no session at all, and a bad secret never falls through
-// to the cookie check.
+// ordinary player's session is refused like no session at all. A secret that does not match
+// authorizes nothing by itself: it falls through to the cookie check, where only a marked session
+// can pass - so a wrong header is never a credential, and it is also not a lockout for a caller
+// that holds a marked cookie.
 function debugCaller(req) {
   const given = req.headers[TEST_ACCOUNT_HEADER];
   if (given !== undefined && testTokenAccepted(String(given))) return { ok: true, via: "test-secret" };

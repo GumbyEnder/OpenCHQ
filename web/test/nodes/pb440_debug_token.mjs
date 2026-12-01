@@ -7,14 +7,16 @@
 //
 // The credential is either the host's own test secret in `x-openchq-test-account` (the header the
 // register path already uses, which is how the loopback legs that read the dumps authenticate) or
-// a session cookie whose account carries users.is_test. A bad secret is refused and never falls
-// through to the cookie branch.
+// a session cookie whose account carries users.is_test. A secret that does not match authorizes
+// nothing by itself and falls through to the cookie branch, where only a marked session passes;
+// that combination is graded as its own arm below, so the behaviour is pinned, not just described.
 //
 // This node starts its OWN servers, because the suite's harness server must stay flag-off:
 // debug_room.mjs grades that default and refuses to run when the flag is set. Two phases:
 //   A) OPENCHQ_DEBUG unset -> both routes 404 with the "debug is off" sentence, with and without
 //      a credential (the credential alone must not open a dark host);
-//   B) OPENCHQ_DEBUG=1 and OPENCHQ_TEST_TOKEN set -> the five cookie arms plus the secret arm.
+//   B) OPENCHQ_DEBUG=1 and OPENCHQ_TEST_TOKEN set -> the five cookie arms plus the secret arm,
+//      and the wrong-secret-with-a-marked-cookie arm that pins the fall-through;
 // The inventory is asserted from the source in this leg: exactly two /api/debug/* routes, and in
 // each one the flag test precedes the credential test.
 //
@@ -207,6 +209,14 @@ export async function run(ctx) {
       }
       const asTest = await probe(base, "/api/debug/presence", { cookie: "openchq_session=" + marked.session });
       if (asTest.status !== 200) fail("a marked session was refused: " + asTest.status + " " + JSON.stringify(asTest.body));
+
+      // a WRONG secret together with a marked cookie: the header authorizes nothing on its own, the
+      // cookie does, so the header falls through. This arm exists so the sentence in main.mjs is a
+      // pinned behaviour and cannot drift back into "a bad secret never falls through".
+      const mixed = await probe(base, "/api/debug/presence", { [HEADER]: "not-this-host's-secret", cookie: "openchq_session=" + marked.session });
+      if (mixed.status !== 200) {
+        fail("a wrong secret with a marked session: expected 200 (the cookie is the credential here), got " + mixed.status + " " + JSON.stringify(mixed.body));
+      }
 
       // a well-formed cookie for a DEAD session: the account still exists, the session does not
       const dead = await register(base, "pindead" + stamp, { [HEADER]: TOKEN });
