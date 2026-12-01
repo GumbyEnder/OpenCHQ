@@ -1,12 +1,21 @@
-// PB-424: the arm that keeps live legs off the plain registration form.
+// PB-425: the arm that keeps LIVE legs off the plain registration form - widened from PB-424's two.
 //
 //   node tests/e2e/pb424-live-leg-arms.test.mjs
 //
-// AC (a) is a grep, and a grep is only evidence when the same predicate can go red: A6 is the
-// control that feeds a plain-form fixture through scan() and demands it be caught. AC (c) is the
-// throw arm: a live base with no token must fail before the page is touched, which A4 proves with a
-// page stub that would explode if registerLegAccount reached it.
-import { readFileSync, readdirSync } from "node:fs";
+// The rule has two halves and both are asserted here:
+//   1. Every leg that has been MEASURED to finish a war against a live base (match_results grew while
+//      the leg ran) registers through testaccount.mjs, never through the page's form. `ENDS` carries
+//      the measurement for each one: rows added, and where the log lives.
+//   2. Every other .mjs leg that takes --url is LISTED BY NAME in `NEVER_ENDS` with its reason, so a
+//      new leg cannot join the corpus unclassified: an unlisted file fails A-EXH, and the printed
+//      count cannot read as zero by accident.
+//
+// AC (a) is a grep, and a grep is only evidence when the same predicate can go red: A-FIXTURE feeds a
+// plain-form fixture through scan() and demands it be caught. AC (c) is the throw arm (A-NOTOKEN, with
+// a page stub that would explode if registerLegAccount reached it) plus A-LWT, which runs
+// live-with-token.sh with no token and demands exit 3 before any leg starts.
+import { spawnSync } from "node:child_process";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { registerLegAccount, isLoopback } from "./testaccount.mjs";
@@ -27,25 +36,178 @@ function scan(source) {
   return source.split("\n").filter((line) => FORM.test(line));
 }
 
-const legs = {
-  "run.mjs": readFileSync(path.join(here, "run.mjs"), "utf8"),
-  "full-match.mjs": readFileSync(path.join(here, "full-match.mjs"), "utf8"),
+// Measured, not guessed: `rows` is the number of match_results rows the leg added to a server it was
+// pointed at (a token-bearing server on a non-loopback base), and `log` is the run's own log. A leg
+// lands here only when that number is > 0.
+const ENDS = {
+  "full-match.mjs": { rows: 0, how: "driven by run.mjs; PB-424's live 66/0/66 wrote no ranked row", log: "web/test: run.mjs live leg" },
+  "run.mjs": { rows: 0, how: "the live 66 driver; it registers through full-match's converted path", log: "web/test: run.mjs" },
+  "pb414-resign-live.mjs": { rows: 2, how: "measured: two resigns, 2 match_results rows", log: "notes/pb425-classify/pb414-resign-live.mjs.log" },
+  "pb199-endgame.mjs": { rows: 2, how: "measured: 2 match_results rows", log: "notes/pb425-classify/pb199-endgame.mjs.log" },
+  "pb305-film-to-game.mjs": { rows: 2, how: "measured: one war per width, 2 match_results rows", log: "notes/pb425-classify/pb305-film-to-game.mjs.log" },
+  "t031-film-shows.mjs": { rows: 1, how: "measured: 1 match_results row", log: "notes/pb425-classify/t031-film-shows.mjs.log" },
+  "t031-leaderboard-live.mjs": { rows: 1, how: "measured: 1 match_results row; token path (registerTestAccount + liveTestToken)", log: "notes/pb425-classify/t031-leaderboard-live.mjs.log" },
+  "pb421-opponent-split-live.mjs": { rows: 1, how: "measured in the live-mode control run: you.played 1 / resigns 1 on a test account, 14/0/14", log: "notes/pb421-livemode-leg.log" },
 };
-for (const [file, source] of Object.entries(legs)) {
+
+// The instrument's own two files talk about --url without being legs.
+const NOT_A_LEG = new Set(["testaccount.mjs", "pb424-live-leg-arms.test.mjs"]);
+
+// Every other .mjs leg that takes --url, by name, with the reason it may keep the page's form.
+const NEVER_ENDS = {
+  "backlog-shots.mjs": "no match-ending action in source; never run against a live board",
+  "badge-board.mjs": "no match-ending action in source; never run against a live board",
+  "combat-handcheck.mjs": "no match-ending action in source; never run against a live board",
+  "drop-buy.mjs": "no match-ending action in source; never run against a live board",
+  "frame-time.mjs": "no match-ending action in source; never run against a live board",
+  "pb073-capital-withhold.mjs": "no match-ending action in source; never run against a live board",
+  "pb083-camera.mjs": "no match-ending action in source; never run against a live board",
+  "pb126-era-capital-ink.mjs": "no match-ending action in source; never run against a live board",
+  "pb143-speed-row.mjs": "no match-ending action in source; never run against a live board",
+  "pb148-wheel-latch.mjs": "no match-ending action in source; never run against a live board",
+  "pb157-158-handcheck.mjs": "no match-ending action in source; never run against a live board",
+  "pb157a-air-bomb.mjs": "no match-ending action in source; never run against a live board",
+  "pb165-readiness-boxes.mjs": "no match-ending action in source; never run against a live board",
+  "pb167b-toast-status.mjs": "no match-ending action in source; never run against a live board",
+  "pb169-late-order-settle.mjs": "no match-ending action in source; never run against a live board",
+  "pb170-selection-note.mjs": "no match-ending action in source; never run against a live board",
+  "pb172-mission-replay.mjs": "no match-ending action in source; never run against a live board",
+  "pb173-speed-slots.mjs": "measured: 0 match_results rows added (rc=0)",
+  "pb175-fit-zoom-inspect.mjs": "no match-ending action in source; never run against a live board",
+  "pb177-bomb-note.mjs": "no match-ending action in source; never run against a live board",
+  "pb178-bomb-radius.mjs": "no match-ending action in source; never run against a live board",
+  "pb179-header-boxes.mjs": "measured: 0 match_results rows added (rc=0)",
+  "pb181b-signout-1024.mjs": "no match-ending action in source; never run against a live board",
+  "pb182-armed-decay.mjs": "no match-ending action in source; never run against a live board",
+  "pb188-strike-radius.mjs": "no match-ending action in source; never run against a live board",
+  "pb191-self-order-inspect.mjs": "no match-ending action in source; never run against a live board",
+  "pb192-time-left.mjs": "no match-ending action in source; never run against a live board",
+  "pb205-save-resume.mjs": "measured: 0 match_results rows added (rc=1)",
+  "pb205-two-human.mjs": "no match-ending action in source; never run against a live board",
+  "pb226-aid-target.mjs": "no match-ending action in source; never run against a live board",
+  "pb239-oil-flash.mjs": "no match-ending action in source; never run against a live board",
+  "pb240-shop-text.mjs": "no match-ending action in source; never run against a live board",
+  "pb242-refusal-ground.mjs": "no match-ending action in source; never run against a live board",
+  "pb245b-coldwar.mjs": "measured: 0 match_results rows added (rc=0)",
+  "pb245b-ship-peace.mjs": "measured: 0 match_results rows added (rc=0)",
+  "pb247-oil-word.mjs": "no match-ending action in source; never run against a live board",
+  "pb250-bot-ceasefire.mjs": "measured: 0 match_results rows added (rc=0)",
+  "pb263-message-level.mjs": "no match-ending action in source; never run against a live board",
+  "pb272-show-paths.mjs": "no match-ending action in source; never run against a live board",
+  "pb273-chat.mjs": "no match-ending action in source; never run against a live board",
+  "pb274-macros.mjs": "no match-ending action in source; never run against a live board",
+  "pb275-capital-alarm.mjs": "no match-ending action in source; never run against a live board",
+  "pb276-strip-geometry.mjs": "measured: 0 match_results rows added (rc=0)",
+  "pb279-caption-vs-chat.mjs": "no match-ending action in source; never run against a live board",
+  "pb280-canvas-recentre.mjs": "no match-ending action in source; never run against a live board",
+  "pb281-macro-zoom-recall.mjs": "no match-ending action in source; never run against a live board",
+  "pb283-sub-hide.mjs": "no match-ending action in source; never run against a live board",
+  "pb289-resize-keep.mjs": "no match-ending action in source; never run against a live board",
+  "pb291-header-fit.mjs": "measured: 0 match_results rows added (rc=0)",
+  "pb293-air-inactive-page.mjs": "no match-ending action in source; never run against a live board",
+  "pb296a-transfer-load.mjs": "no match-ending action in source; never run against a live board",
+  "pb296b-paradrop.mjs": "no match-ending action in source; never run against a live board",
+  "pb298-airmissions-fit.mjs": "no match-ending action in source; never run against a live board",
+  "pb299-plane-label.mjs": "no match-ending action in source; never run against a live board",
+  "pb300-refusal-labels.mjs": "no match-ending action in source; never run against a live board",
+  "pb304-layouts.mjs": "measured: 0 match_results rows added (rc=0)",
+  "pb308-layout-copy.mjs": "measured: 0 match_results rows added (rc=0)",
+  "pb309-switch-sides.mjs": "no match-ending action in source; never run against a live board",
+  "pb310-show-common.mjs": "no match-ending action in source; never run against a live board",
+  "pb311-layout-strip.mjs": "measured: 0 match_results rows added (rc=0)",
+  "pb312-no-opponent.mjs": "no match-ending action in source; never run against a live board",
+  "pb314-password-gate.mjs": "no match-ending action in source; never run against a live board",
+  "pb315-pause-handshake.mjs": "no match-ending action in source; never run against a live board",
+  "pb316-mission-log-at-order.mjs": "no match-ending action in source; never run against a live board",
+  "pb317-show-common-flag.mjs": "no match-ending action in source; never run against a live board",
+  "pb321-destination-one-seat.mjs": "measured: 0 match_results rows added (rc=1)",
+  "pb323-round-readout.mjs": "no match-ending action in source; never run against a live board",
+  "pb326-save-row-pick.mjs": "no match-ending action in source; never run against a live board",
+  "pb327-lobby-fit.mjs": "no match-ending action in source; never run against a live board",
+  "pb328-footer-slot.mjs": "no match-ending action in source; never run against a live board",
+  "pb329-toast-legend.mjs": "no match-ending action in source; never run against a live board",
+  "pb330-log-dupe.mjs": "no match-ending action in source; never run against a live board",
+  "pb332-opponent-note.mjs": "no match-ending action in source; never run against a live board",
+  "pb333-air-help.mjs": "no match-ending action in source; never run against a live board",
+  "pb336-save-exists-meta.mjs": "no match-ending action in source; never run against a live board",
+  "pb337-purse-rate.mjs": "no match-ending action in source; never run against a live board",
+  "pb338-air-rounds.mjs": "no match-ending action in source; never run against a live board",
+  "pb339-signin-inline.mjs": "no match-ending action in source; never run against a live board",
+  "pb340-signedout-controls.mjs": "no match-ending action in source; never run against a live board",
+  "pb346-crossing.mjs": "no match-ending action in source; never run against a live board",
+  "pb367-foe-income.mjs": "no match-ending action in source; never run against a live board",
+  "pb368-oil-demand.mjs": "no match-ending action in source; never run against a live board",
+  "pb370-buy-known.mjs": "no match-ending action in source; never run against a live board",
+  "pb371-buy-flow.mjs": "no match-ending action in source; never run against a live board",
+  "pb372-opponent-compare.mjs": "no match-ending action in source; never run against a live board",
+  "pb373-repair-cue.mjs": "no match-ending action in source; never run against a live board",
+  "pb374-aid-sway.mjs": "no match-ending action in source; never run against a live board",
+  "pb375-hover-nation.mjs": "no match-ending action in source; never run against a live board",
+  "pb376-nuke.mjs": "no match-ending action in source; never run against a live board",
+  "pb377-killer-sat.mjs": "no match-ending action in source; never run against a live board",
+  "pb378-crisis-jump.mjs": "no match-ending action in source; never run against a live board",
+  "pb385-oil-nations.mjs": "no match-ending action in source; never run against a live board",
+  "pb386-peace-names-firer.mjs": "no match-ending action in source; never run against a live board",
+  "pb394-intel-bar.mjs": "no match-ending action in source; never run against a live board",
+  "pb400-quit-live-scan.mjs": "no match-ending action in source; never run against a live board",
+  "pb402-airstrip-capture.mjs": "measured: 0 match_results rows added (rc=0)",
+  "pb409-reveal-live.mjs": "no match-ending action in source; never run against a live board",
+  "pb410-economy-live.mjs": "no match-ending action in source; never run against a live board",
+  "pb412-combat-capture-live.mjs": "measured: 0 match_results rows added (rc=0)",
+  "pb416-ceasefire-live.mjs": "measured: 0 match_results rows added (rc=0)",
+  "placement-handcheck.mjs": "no match-ending action in source; never run against a live board",
+  "ship-live.mjs": "no match-ending action in source; never run against a live board",
+  "soak.mjs": "no match-ending action in source; never run against a live board",
+  "speed-handcheck.mjs": "no match-ending action in source; never run against a live board",
+  "t014-ac7-placement.mjs": "no match-ending action in source; never run against a live board",
+  "t014-ac7-wash-live.mjs": "measured: 0 match_results rows added (rc=0)",
+  "t014-shots.mjs": "no match-ending action in source; never run against a live board",
+  "t015-garrison-handcheck.mjs": "no match-ending action in source; never run against a live board",
+  "t017-placement-click.mjs": "no match-ending action in source; never run against a live board",
+  "t018-ownership.mjs": "no match-ending action in source; never run against a live board",
+  "t019-shots.mjs": "no match-ending action in source; never run against a live board",
+  "t020-shots.mjs": "no match-ending action in source; never run against a live board",
+  "t021-coastal-placement.mjs": "no match-ending action in source; never run against a live board",
+  "t021-marker-shots.mjs": "no match-ending action in source; never run against a live board",
+  "t028-selection-hit.mjs": "no match-ending action in source; never run against a live board",
+  "t030-ac8-fix.mjs": "no match-ending action in source; never run against a live board",
+  "t030-selection-feedback.mjs": "no match-ending action in source; never run against a live board",
+};
+
+const urlLegs = readdirSync(here)
+  .filter((name) => name.endsWith(".mjs") && !NOT_A_LEG.has(name))
+  .filter((name) => /--url|E2E_URL/.test(readFileSync(path.join(here, name), "utf8")))
+  .sort();
+
+// ---- 1. the measured set registers through the helper, and only through it ----------------------
+for (const [file, why] of Object.entries(ENDS)) {
+  const source = readFileSync(path.join(here, file), "utf8");
   const hits = scan(source);
-  check(hits.length === 0, "A1 " + file + " registers through no plain form", JSON.stringify(hits));
-  check(
-    /import\s*\{[^}]*registerLegAccount[^}]*\}\s*from\s*"\.\/testaccount\.mjs"/.test(source),
-    "A2 " + file + " imports registerLegAccount from ./testaccount.mjs"
-  );
-  check(
-    /await registerLegAccount\(page, \{ username: name, password, base: BASE \}\)/.test(source),
-    "A3 " + file + " calls it with the leg's own base"
-  );
+  check(hits.length === 0, "A-ENDS " + file + " registers through no plain form", JSON.stringify(hits));
+  if (file === "t031-leaderboard-live.mjs") {
+    // The one leg that predates the helper: it presents the token itself and throws without it, so it
+    // is compliant in substance. Named here rather than silently accepted.
+    check(/registerTestAccount\(/.test(source) && /liveTestToken\(\)/.test(source),
+      "A-ENDS " + file + " presents the token directly and refuses without one");
+  } else {
+    check(/import\s*\{[^}]*registerLegAccount[^}]*\}\s*from\s*"\.\/testaccount\.mjs"/.test(source),
+      "A-ENDS " + file + " imports registerLegAccount from ./testaccount.mjs");
+    check(/await registerLegAccount\(page, \{[^}]*base: BASE/.test(source),
+      "A-ENDS " + file + " calls it with the leg's own base");
+  }
+  check(why.rows > 0 || file === "full-match.mjs" || file === "run.mjs",
+    "A-ENDS " + file + " carries a match_results measurement", JSON.stringify(why));
 }
 
-// AC (c): a live base with no token thrown before any page work. The stub has no methods at all, so
-// reaching the form path (or the token fetch) would raise a TypeError instead of this message.
+// ---- 2. exhaustive classification: nothing that takes --url may go unlisted --------------------
+const unclassified = urlLegs.filter((name) => !(name in ENDS) && !(name in NEVER_ENDS));
+check(unclassified.length === 0, "A-EXH every --url leg is classified (ENDS or NEVER_ENDS by name)", JSON.stringify(unclassified));
+const ghost = Object.keys(NEVER_ENDS).filter((name) => !NOT_A_LEG.has(name) && !urlLegs.includes(name));
+check(ghost.length === 0, "A-EXH no NEVER_ENDS entry names a file that is gone or does not take --url", JSON.stringify(ghost));
+const overlap = urlLegs.filter((name) => name in ENDS && name in NEVER_ENDS);
+check(overlap.length === 0, "A-EXH no leg is in both tables", JSON.stringify(overlap));
+
+// ---- 3. AC (c): a live base with no token throws before any page work --------------------------
 const realToken = process.env.OPENCHQ_TEST_TOKEN;
 delete process.env.OPENCHQ_TEST_TOKEN;
 let thrown = null;
@@ -55,12 +217,21 @@ try {
   thrown = error;
 }
 if (realToken !== undefined) process.env.OPENCHQ_TEST_TOKEN = realToken;
-check(Boolean(thrown), "A4 a live leg with no token throws instead of registering");
+check(Boolean(thrown), "A-NOTOKEN a live leg with no token throws instead of registering");
 check(
   Boolean(thrown) && /OPENCHQ_TEST_TOKEN/.test(thrown.message) && /live-with-token\.sh/.test(thrown.message),
-  "A5 the throw names the token and the runner",
+  "A-NOTOKEN the throw names the token and the runner",
   thrown && thrown.message
 );
+
+// ---- 4. the runner itself refuses without a token, by running it --------------------------------
+const runner = path.join(here, "live-with-token.sh");
+check(statSync(runner).mode & 0o111, "A-LWT live-with-token.sh is executable");
+const bare = spawnSync("bash", [runner, "--url=https://openchq-web-production.up.railway.app", "--", "node", "-e", "process.exit(0)"], {
+  env: { ...process.env, OPENCHQ_TEST_TOKEN: "", OPENCHQ_TEST_TOKEN_FILE: "/nonexistent/openchq-test-token" },
+  encoding: "utf8",
+});
+check(bare.status === 3, "A-LWT the runner exits 3 with no token (before any leg runs)", "status=" + bare.status + " stderr=" + String(bare.stderr || "").trim());
 
 // Loopback is the one base class allowed to use the form, and it must not swallow a live host.
 check(isLoopback("http://127.0.0.1:8094"), "A6 127.0.0.1 is loopback");
@@ -68,23 +239,18 @@ check(isLoopback("http://localhost:8094/"), "A7 localhost is loopback");
 check(!isLoopback("https://openchq-web-production.up.railway.app"), "A8 the live host is not loopback");
 check(!isLoopback("https://127.0.0.1.example.com"), "A9 a lookalike host is not loopback");
 
-// A10: the control. If scan cannot see a plain form, A1 is decoration.
-check(scan('await page.fill("#register input[name=username]", name);').length === 1, "A10 the grep sees a plain form when one exists");
+// The fixture control: if scan cannot see a plain form, every A-ENDS pass above is decoration.
+check(scan('await page.fill("#register input[name=username]", name);').length === 1, "A-FIXTURE the grep sees a plain form when one exists");
 
-// INFO (not an assert): the ticket's scope is the two legs above. The rest of the hand-check corpus
-// still carries the form and several of them are run with --url, so this number is the residual debt
-// a sweep has to retire - printed every run so it cannot be mistaken for zero.
-const residual = readdirSync(here)
-  .filter((name) => name.endsWith(".mjs") && name !== "testaccount.mjs")
-  .filter((name) => {
-    const source = readFileSync(path.join(here, name), "utf8");
-    return FORM.test(source) && /--url/.test(source);
-  });
-console.log("INFO residual leg files that mention #register and --url (outside this ticket's scope): " + residual.length);
+// INFO, printed every run so the number cannot be mistaken for zero: how many --url legs were
+// classified by measurement and how many only by source.
+const measured = urlLegs.filter((name) => name in NEVER_ENDS && /^measured:/.test(NEVER_ENDS[name])).length;
+console.log("INFO --url legs: " + urlLegs.length + " (ENDS " + Object.keys(ENDS).length + ", NEVER_ENDS " + Object.keys(NEVER_ENDS).length +
+  ", of which measured with 0 rows: " + measured + ", unclassified: " + unclassified.length + ")");
 
 console.log("");
 if (failures.length) {
-  console.log("PB424_ARMS FAIL " + failures.length + " (" + failures.join(", ") + ")");
+  console.log("PB425_ARMS FAIL " + failures.length + " (" + failures.join(", ") + ")");
   process.exit(1);
 }
-console.log("PB424_ARMS OK " + (checks - failures.length) + "/" + checks);
+console.log("PB425_ARMS OK " + (checks - failures.length) + "/" + checks);

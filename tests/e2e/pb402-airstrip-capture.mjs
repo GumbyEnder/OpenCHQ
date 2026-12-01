@@ -28,6 +28,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
+import { registerLegAccount } from "./testaccount.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -158,12 +159,15 @@ async function closeDialog(page) {
 
 async function register(page, name) {
   await page.goto(BASE + "/");
-  await page.waitForSelector("#register", { timeout: 20000 });
-  await page.fill("#register input[name=username]", name);
-  await page.fill("#register input[name=password]", "pb402-Passw0rd-" + Math.floor(Math.random() * 1e6));
-  const mail = page.locator("#register input[name=email]");
-  if (await mail.count()) await mail.fill(name + "@example.com");
-  await page.click("#register button[type=submit]");
+  await page.waitForFunction(() => !document.body.classList.contains("booting"), null, { timeout: 20000 });
+  // PB-425: the one registration path (PB-424). On a loopback base this is the page's own form; on a
+  // live base it presents OPENCHQ_TEST_TOKEN or throws before the page is touched, so this leg can
+  // never put a ranked account on a real board.
+  await registerLegAccount(page, {
+    username: name,
+    password: "pb402-Passw0rd-" + Math.floor(Math.random() * 1e6),
+    base: BASE,
+  });
   await page.waitForSelector("#play:not(.hidden)", { timeout: 20000 });
 }
 

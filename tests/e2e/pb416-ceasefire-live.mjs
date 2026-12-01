@@ -43,6 +43,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
+import { registerLegAccount } from "./testaccount.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -85,9 +86,10 @@ async function freePort() {
 async function signIn(page, BASE, name, password) {
   await page.goto(BASE, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => !document.body.classList.contains("booting"), null, { timeout: 25000 });
-  await page.fill("#register input[name=username]", name);
-  await page.fill("#register input[name=password]", password);
-  await page.click("#register button[type=submit]");
+  // PB-425: the one registration path (PB-424). On a loopback base this is the page's own form;
+  // on a live base it presents OPENCHQ_TEST_TOKEN or throws before the page is touched, so this
+  // leg can never put a ranked account on a real board.
+  await registerLegAccount(page, { username: name, password: password, base: BASE });
   await page.waitForSelector("#play:not(.hidden)", { timeout: 25000 });
 }
 
