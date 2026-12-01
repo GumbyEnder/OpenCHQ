@@ -214,7 +214,7 @@ async function main() {
       const sample = await SAMPLE(page);
       for (const line of [...sample.log, ...sample.clientLog]) {
         if (/landed .* on |hits on /.test(line.text)) combat.set(line.round + "|" + line.text, { round: line.round, text: line.text });
-        if (/^took |changed hands|lost/.test(line.text)) captures.set(line.round + "|" + line.text, { round: line.round, text: line.text });
+        if (/^(We liberated|took) |changed hands|lost/.test(line.text)) captures.set(line.round + "|" + line.text, { round: line.round, text: line.text });
       }
       const now = (sample.sites || []).find((site) => CITY.test(String(site.name || "")));
       if (now && now.owner === "blue") { owned = true; break; }
@@ -249,7 +249,7 @@ async function main() {
       const sample = await SAMPLE(page);
       for (const line of [...sample.log, ...sample.clientLog]) {
         if (/landed .* on |hits on /.test(line.text)) combat.set(line.round + "|" + line.text, { round: line.round, text: line.text });
-        if (/^took |changed hands|lost/.test(line.text)) captures.set(line.round + "|" + line.text, { round: line.round, text: line.text });
+        if (/^(We liberated|took) |changed hands|lost/.test(line.text)) captures.set(line.round + "|" + line.text, { round: line.round, text: line.text });
       }
       await sleep(150);
     }
@@ -265,7 +265,7 @@ async function main() {
       const sample = await SAMPLE(page);
       for (const line of [...sample.log, ...sample.clientLog]) {
         if (/landed .* on |hits on /.test(line.text)) combat.set(line.round + "|" + line.text, { round: line.round, text: line.text });
-        if (/^took |changed hands|lost/.test(line.text)) captures.set(line.round + "|" + line.text, { round: line.round, text: line.text });
+        if (/^(We liberated|took) |changed hands|lost/.test(line.text)) captures.set(line.round + "|" + line.text, { round: line.round, text: line.text });
       }
       const mine = sample.pieces || [];
       const room = await page.evaluate(() => {

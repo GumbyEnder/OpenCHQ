@@ -204,7 +204,7 @@ export async function run(ctx) {
   const served = logLines(match, "blue", events, 4);
   const byText = (wanted) => served.find((line) => line.text === wanted) || null;
   const crisis = byText("enemy troops 3 cells from Tobruk");
-  const capture = byText("took Tobruk");
+  const capture = byText("We liberated Tobruk");
   const strike = byText("an aircraft flew a strike");
   const scramble = byText("an aircraft scrambled to intercept");
   expect(crisis && crisis.tag === "threat", "the server should tag the city threat: " + JSON.stringify(served));
@@ -219,7 +219,7 @@ export async function run(ctx) {
   const texts = fed.lines.map((line) => line.text);
   for (const wanted of [
     "enemy troops 3 cells from Tobruk",
-    "took Tobruk",
+    "We liberated Tobruk",
     "an aircraft flew a strike",
     "an aircraft scrambled to intercept",
   ]) {

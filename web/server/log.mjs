@@ -366,7 +366,14 @@ export function logLines(match, side, events, round) {
         if (event.side === side || (event.from === side && event.side !== side)) {
           // You always know a site you took or lost, even off the map's lit part.
           // PB-458: a capture announcement is one of the four kinds Manual p.19 puts on the bar.
-          push(event.side === side ? "took " + name + where : name + " was lost" + where, null, null, null, true);
+          // PB-459: the capturer reads the ORIGINAL's own sentence - exe_strings.txt:629, "We
+          // liberated " (trailing space, it composes the place), which is the manual's own example at
+          // p.19 l.505: "We liberated an oil field in Oman". The string table has no second verb
+          // (grep -i captur over data/exe_strings.txt is 0 hits), so there is no "liberated vs
+          // captured" split to port: every take reads "We liberated", including a site taken back.
+          // The loser's and the observer's sentences are the port's own - no recovered string exists
+          // for either - and they keep their wording.
+          push(event.side === side ? "We liberated " + name + where : name + " was lost" + where, null, null, null, true);
         } else if (visible) {
           push(name + " changed hands" + where, null, null, null, true);
         }

@@ -201,7 +201,7 @@ function gradedEra(era) {
 
   // 4. The Log names the city, and the reward line belongs to the capturer alone.
   const mine = (logLines(match, "blue", result.events, result.round) || []).map((line) => line.text || String(line));
-  if (!mine.some((text) => text.includes("took " + site.name))) {
+  if (!mine.some((text) => text.includes("We liberated " + site.name))) {
     fail(where + ": the blue Log does not name the city it took; lines were " + JSON.stringify(mine.slice(-8)));
   }
   if (!mine.some((text) => /capture reward \+2b/.test(text))) {

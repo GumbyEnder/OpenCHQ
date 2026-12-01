@@ -274,7 +274,7 @@ export async function run(ctx) {
     const { events } = tickMatch(match);
     const captures = (events || []).filter((event) => event.type === "capture");
     if (captures.length !== 1) fail("pb123: the occupy pass produced " + captures.length + " capture events, expected 1");
-    const line = only(fail, logLines(match, "blue", events, match.round).filter((entry) => /took|changed hands|was lost/.test(entry.text)),
+    const line = only(fail, logLines(match, "blue", events, match.round).filter((entry) => /liberated|changed hands|was lost/.test(entry.text)),
       "the real capture must be reported once");
     noCell(fail, line, "the real capture line");
     if (!/Smolensk/.test(line)) fail("pb123: the real capture line does not name the city it took: " + line);

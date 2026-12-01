@@ -61,12 +61,12 @@ export async function run() {
     "precondition: the extract's row is the placeholder-named facility: " + JSON.stringify(capture));
 
   const mine = linesOf(match, "blue", events);
-  const took = mine.find((text) => /^took /.test(text));
+  const took = mine.find((text) => /^We liberated /.test(text));
   must(took, "the blue seat must read its own capture: " + JSON.stringify(mine));
   must(/oil field/.test(took), "the line must say oil field: " + took);
   must(!/site_/.test(took), "the line must not carry the extract's row id: " + took);
   must(!/facility/.test(took), "the line must not read as a bare facility: " + took);
-  must(took === "took the oil field 4 cells north-west of Baku",
+  must(took === "We liberated the oil field 4 cells north-west of Baku",
     "the line must name the field and the nearest city: " + took);
 
   const theirs = linesOf(match, "red", events);
@@ -77,8 +77,8 @@ export async function run() {
   // No city on the board: the field is still an oil field, and the line invents no landmark.
   const bare = board([fieldOf()], [piece("blue", "infantry", 189, 48)]);
   const bareEvents = occupy(bare);
-  const bareLine = linesOf(bare, "blue", bareEvents).find((text) => /^took /.test(text));
-  must(bareLine === "took an oil field", "with no city near it must read 'took an oil field': " + bareLine);
+  const bareLine = linesOf(bare, "blue", bareEvents).find((text) => /^We liberated /.test(text));
+  must(bareLine === "We liberated an oil field", "with no city near it must read 'We liberated an oil field': " + bareLine);
 
   // A named well keeps its own name (this must not over-reach into every kind). Wells with a
   // world.json row are not occupiable, so their capture event comes from the oil tool's own
@@ -87,8 +87,8 @@ export async function run() {
   const namedMatch = board([named], []);
   const namedLine = linesOf(namedMatch, "blue", [
     { type: "capture", site: "texas_permian", name: "Permian Basin", kind: "oilfield", side: "blue", from: "red" },
-  ]).find((text) => /^took /.test(text));
-  must(/^took Permian Basin/.test(String(namedLine)), "a named site keeps its name: " + namedLine);
+  ]).find((text) => /^We liberated /.test(text));
+  must(/^We liberated Permian Basin/.test(String(namedLine)), "a named site keeps its name: " + namedLine);
 
   // The landmark filter is shared, so a placeholder row is never a place: the sighting predicate
   // still resolves against the named city, and the id stays out of the locative phrase too.
