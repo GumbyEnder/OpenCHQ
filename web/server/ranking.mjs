@@ -19,9 +19,9 @@
 // column or session value is ever placed in a returned object. A handle that is email-shaped is
 // shown as `localName()` - the same public name every other surface uses.
 //
-// Two card items are the card's own PROPOSAL, not a PM ruling: a player appears after MIN_RATED = 1
-// rated war and is marked provisional until PROVISIONAL_UNDER = 5. Both are exported so a ruling can
-// change one number rather than a query, and both are stated in the room report.
+// Two card items are RULED (PM 11566, PORT DECISION) and are built as ruled: a player appears after
+// MIN_RATED = 1 rated war and is marked provisional until PROVISIONAL_UNDER = 5. Both are exported so
+// a later ruling can change one number rather than a query, and both are stated in the room report.
 
 import { db as sharedDb } from "./db.mjs";
 import { ensureRatingSchema, ratingConfig } from "./rating.mjs";
@@ -29,8 +29,8 @@ import { ensureResultsSchema, ERAS } from "./results.mjs";
 import { ensureHistorySchema } from "./history.mjs";
 import { localName } from "./names.mjs";
 
-// Card §7.4's proposal: one rated war puts you on the board; the rating is marked provisional until
-// five. A ruling can move either without touching a query.
+// Card §7.4 as RULED (PM 11566, PORT DECISION): one rated war puts you on the board; the rating is
+// marked provisional until five. A later ruling can move either number without touching a query.
 export const MIN_RATED = 1;
 export const PROVISIONAL_UNDER = 5;
 
