@@ -9,6 +9,9 @@
 // a warning:
 //
 //   "spotted"  - an enemy unit is seen: by sight, an Intel scan or a satellite pass (level 3 only)
+//   "engaged"  - an enemy submarine in range of a friendly carrier: hidden and "in the area", or
+//                firing on it (PB-452a; exe "Our carrier engaged in the ", manual p.44 l.1280).
+//                Level 3 only, the same rung as "spotted".
 //   "threat"   - enemy land troops closing on a friendly city (levels 3 and 2)
 //   "serious"  - a threat to a capital, or an enemy on/next to a friendly city (all levels above 0)
 //
