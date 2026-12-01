@@ -14,6 +14,14 @@
 //      strip is untouched: #chrome is 56 px and #stripInfo starts at y=8, the same numbers the
 //      shipped build prints today.
 //
+// PB-430: "the panel's left edge" stopped being the bar's left edge when PB-317 gave the footer row
+// a fixed 14ch mode-flag slot ahead of the bar. Measured on live da49eab: #chatBar sits at x 115 at
+// both widths, so a bare `x <= 40` reds the shipped build for being correct. In a match the bar's
+// left edge is the slot's right edge plus `.mapfoot`'s own CSS gap, read from the stylesheet at run
+// time - not a number copied into this file, so a gap change is graded instead of assumed. Outside a
+// match the slot is not laid out (PB-328) and the bar does go back to the panel's edge, so that arm
+// keeps `x <= 40`.
+//
 //   node tests/e2e/pb279-caption-vs-chat.mjs                # starts its own server from this tree
 //   node tests/e2e/pb279-caption-vs-chat.mjs --url=<base>   # a running server
 import { spawn } from "node:child_process";
@@ -75,12 +83,48 @@ const boxes = (page) => page.evaluate(() => {
     note: rect("boardNote"),
     chrome: rect("chrome"),
     strip: rect("stripInfo"),
+    // PB-430: the mode-flag slot and the row's own gap, plus the page's match state, so the bar's
+    // left edge can be graded against the thing that actually moves it.
+    flag: (() => {
+      const el = document.getElementById("modeFlag");
+      if (!el) return null;
+      const b = el.getBoundingClientRect();
+      const shown = !el.classList.contains("hidden") && getComputedStyle(el).display !== "none";
+      return { x: b.x, right: b.right, w: b.width, h: b.height, shown };
+    })(),
+    gap: (() => {
+      const row = document.querySelector(".mapfoot");
+      if (!row) return null;
+      const css = getComputedStyle(row);
+      const px = parseFloat(css.columnGap || css.gap || "0");
+      return Number.isFinite(px) ? px : null;
+    })(),
+    inMatch: document.body.classList.contains("in-match"),
     noteText: ((document.getElementById("boardNote") || {}).textContent || "").trim(),
     viewport: { w: window.innerWidth, h: window.innerHeight },
   };
 });
 const intersects = (a, b) => Boolean(a && b) &&
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+// PB-430: one row, two arms. In a match the bar's left edge is the mode-flag slot's right edge plus
+// the row's CSS gap (2 px for fractional layout); outside a match there is no slot (PB-328) and the
+// bar goes back to the panel's own left edge. Both numbers come from the page, never from this file.
+function leftEdge(b) {
+  if (!b.bar) return { ok: false, detail: "no #chatBar" };
+  if (!b.inMatch) {
+    return { ok: b.bar.x <= 40, detail: "outside a match: bar x " + b.bar.x + " (<= 40)" };
+  }
+  const right = b.flag && b.flag.shown ? b.flag.right : null;
+  const want = right === null || b.gap === null ? null : right + b.gap;
+  const ok = want !== null && Math.abs(b.bar.x - want) <= 2;
+  return {
+    ok,
+    detail: "in a match: bar x " + b.bar.x + " vs slot right " +
+      (right === null ? "not laid out" : right.toFixed(2)) + " + gap " + b.gap + " = " +
+      (want === null ? "?" : want.toFixed(2)),
+  };
+}
 
 async function main() {
   const { chromium } = await loadPlaywright();
@@ -157,7 +201,9 @@ async function main() {
       b.note.y + b.note.h <= b.viewport.h && b.bar.y + b.bar.h <= b.viewport.h &&
       b.note.x >= 0 && b.bar.x >= 0,
       "viewport " + b.viewport.w + "x" + b.viewport.h);
-    mark(label + ": the bar keeps its bottom-left place", b.bar.x <= 40, "bar x " + b.bar.x);
+    const left = leftEdge(b);
+    mark(label + ": the bar keeps its bottom-left place (slot right + row gap in a match, x<=40 outside)",
+      left.ok, left.detail);
     mark(label + ": the strip is untouched (#chrome 56 px, #stripInfo at y=8)",
       b.chrome.h === 56 && b.strip.y === 8, "chrome " + b.chrome.h + ", strip y " + b.strip.y);
     await blue.screenshot({ path: path.join(OUT, "pb279-" + label + ".png") });
