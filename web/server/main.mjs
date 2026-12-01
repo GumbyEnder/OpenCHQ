@@ -104,26 +104,30 @@ function testAccountRequested(req) {
   return { test: true };
 }
 
-// PB-440 (room 11663 AC): OPENCHQ_DEBUG was the ONLY gate on the two debug routes, so anyone
-// who could reach the host could read the raw room and the live socket census. The flag now ANDs
-// with a credential, and the credential is a test one on purpose: the host's own test secret in the
-// same header the register path uses, or a session cookie whose account carries users.is_test. An
-// ordinary player's session is refused like no session at all. A secret that does not match
-// authorizes nothing by itself: it falls through to the cookie check, where only a marked session
-// can pass - so a wrong header is never a credential, and it is also not a lockout for a caller
-// that holds a marked cookie.
+// PB-440 (room 11663 AC; PM 11679 ruling): OPENCHQ_DEBUG was the ONLY gate on the two debug
+// routes, so anyone who could reach the host could read the raw room and the live socket census.
+// The flag now ANDs with a test credential: the host's own test secret in the header the register
+// path already uses, or a session cookie whose account carries users.is_test.
+//
+// A header that is PRESENT but does not match the host's set, non-empty secret authorizes nothing
+// and is refused before the cookie is read. That short-circuit is the ruling, not an accident: a
+// wrong secret can never ride a marked cookie in, and it is not silently ignored either. A caller
+// that sends NO header falls through to the session check, where only a marked account passes, so
+// an ordinary player's session is refused like no session at all. A host with an unset or empty
+// secret refuses every header, including an empty one.
+const DEBUG_REFUSAL = "These dumps read a live host: send its test secret in " + TEST_ACCOUNT_HEADER +
+  ", or sign in as a test account.";
+
 function debugCaller(req) {
   const given = req.headers[TEST_ACCOUNT_HEADER];
-  if (given !== undefined && testTokenAccepted(String(given))) return { ok: true, via: "test-secret" };
+  if (given !== undefined) {
+    if (testTokenAccepted(String(given))) return { ok: true, via: "test-secret" };
+    return { ok: false, status: 403, error: DEBUG_REFUSAL };
+  }
   const token = tokenFrom(req);
   const user = token ? userForToken(token) : null;
   if (user && user.test === true) return { ok: true, via: "session", user };
-  return {
-    ok: false,
-    status: 403,
-    error: "These dumps read a live host: send its test secret in " + TEST_ACCOUNT_HEADER +
-      ", or sign in as a test account.",
-  };
+  return { ok: false, status: 403, error: DEBUG_REFUSAL };
 }
 
 function isSecure(req) {

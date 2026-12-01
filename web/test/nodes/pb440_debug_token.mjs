@@ -7,16 +7,20 @@
 //
 // The credential is either the host's own test secret in `x-openchq-test-account` (the header the
 // register path already uses, which is how the loopback legs that read the dumps authenticate) or
-// a session cookie whose account carries users.is_test. A secret that does not match authorizes
-// nothing by itself and falls through to the cookie branch, where only a marked session passes;
-// that combination is graded as its own arm below, so the behaviour is pinned, not just described.
+// a session cookie whose account carries users.is_test. PM 11679: a header that is PRESENT but does
+// not match the host's set, non-empty secret short-circuits to 403 before the cookie is read, so a
+// wrong secret cannot ride a marked cookie in; that pair is graded below.
+//
+// full-match.mjs (tests/e2e) also reads /api/debug/room, but only from its stall dump, and it
+// tolerates !ok ("no debug endpoint on this host") - on a debug-on host with no credential that read
+// records 403 instead of the payload, and that is accepted as is (PM 11679).
 //
 // This node starts its OWN servers, because the suite's harness server must stay flag-off:
 // debug_room.mjs grades that default and refuses to run when the flag is set. Two phases:
 //   A) OPENCHQ_DEBUG unset -> both routes 404 with the "debug is off" sentence, with and without
 //      a credential (the credential alone must not open a dark host);
-//   B) OPENCHQ_DEBUG=1 and OPENCHQ_TEST_TOKEN set -> the five cookie arms plus the secret arm,
-//      and the wrong-secret-with-a-marked-cookie arm that pins the fall-through;
+//   B) OPENCHQ_DEBUG=1 and OPENCHQ_TEST_TOKEN set -> the five cookie arms, the secret arm, and the
+//      mixed arms that pin the short-circuit (wrong header + any cookie = 403);
 // The inventory is asserted from the source in this leg: exactly two /api/debug/* routes, and in
 // each one the flag test precedes the credential test.
 //
@@ -210,12 +214,20 @@ export async function run(ctx) {
       const asTest = await probe(base, "/api/debug/presence", { cookie: "openchq_session=" + marked.session });
       if (asTest.status !== 200) fail("a marked session was refused: " + asTest.status + " " + JSON.stringify(asTest.body));
 
-      // a WRONG secret together with a marked cookie: the header authorizes nothing on its own, the
-      // cookie does, so the header falls through. This arm exists so the sentence in main.mjs is a
-      // pinned behaviour and cannot drift back into "a bad secret never falls through".
-      const mixed = await probe(base, "/api/debug/presence", { [HEADER]: "not-this-host's-secret", cookie: "openchq_session=" + marked.session });
-      if (mixed.status !== 200) {
-        fail("a wrong secret with a marked session: expected 200 (the cookie is the credential here), got " + mixed.status + " " + JSON.stringify(mixed.body));
+      // PM 11679: a header that is present and wrong short-circuits to 403 BEFORE the cookie is read,
+      // so it cannot ride a marked cookie in, and it is not silently ignored for a marked caller.
+      const mixedMarked = await probe(base, "/api/debug/presence", { [HEADER]: "not-this-host's-secret", cookie: "openchq_session=" + marked.session });
+      if (mixedMarked.status !== 403) {
+        fail("a wrong secret with a marked session: expected 403 (the header short-circuits), got " + mixedMarked.status + " " + JSON.stringify(mixedMarked.body));
+      }
+      const mixedOrdinary = await probe(base, "/api/debug/presence", { [HEADER]: "not-this-host's-secret", cookie: "openchq_session=" + ordinary.session });
+      if (mixedOrdinary.status !== 403) {
+        fail("a wrong secret with an ordinary session: expected 403, got " + mixedOrdinary.status + " " + JSON.stringify(mixedOrdinary.body));
+      }
+      // The matching secret with an ordinary cookie is still a pass: the header IS the credential.
+      const secretOrdinary = await probe(base, "/api/debug/presence", { [HEADER]: TOKEN, cookie: "openchq_session=" + ordinary.session });
+      if (secretOrdinary.status !== 200) {
+        fail("the host secret with an ordinary session: expected 200, got " + secretOrdinary.status + " " + JSON.stringify(secretOrdinary.body));
       }
 
       // a well-formed cookie for a DEAD session: the account still exists, the session does not
