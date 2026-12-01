@@ -60,3 +60,5 @@ tests/e2e/t034-pages-live-*/
 tests/e2e/pb427-copy-live-*/
 # PB-428 era-name-leg runs: same shape, same rule.
 tests/e2e/pb428-era-name-live-*/
+# PB-429 level-leg runs: same shape, same rule.
+tests/e2e/pb429-levels-live-*/

@@ -265,7 +265,9 @@ export async function run(ctx) {
     if (unknown.era !== null || unknown.total !== board.total) say("(c) an unknown era is ignored", unknown.era);
     const bot1942 = botTable({ era: "1942" }, handle);
     if (bot1942.rows.length !== 1 || bot1942.rows[0].username !== "bob") say("(c) the bot table filters by era", bot1942.rows);
-    if (bot1942.levels.join(",") !== "3,5") say("(c) the level columns do not change shape between eras", bot1942.levels);
+    // PB-429 overturns the old rule here: the columns are the levels THIS era's shown rows carry,
+    // not the whole store's. 1942 holds bob's level-3 row only, so its table has one level column.
+    if (bot1942.levels.join(",") !== "3") say("(c) the level columns are this era's own levels", bot1942.levels);
     const noContest = handle.prepare("SELECT COUNT(*) AS n FROM rating_ledger WHERE winner IS NULL").get();
     if (Number(noContest.n) !== 1) say("(c) fixture: the no-contest row exists", noContest);
 
