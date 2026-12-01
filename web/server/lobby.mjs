@@ -22,7 +22,9 @@ import { recordResults } from "./results.mjs";
 import { finishRating } from "./ratingfinish.mjs";
 // T-034 step 3: absence ends a war. The decisions live in forfeit.mjs; the three seams that apply
 // them are here (leave, socket close, the tick's sweep).
-import { ABSENCE, absenceEnd, absenceShape, graceDeadline, graceExpired, isNoContest } from "./forfeit.mjs";
+import { ABSENCE, absenceEnd, absenceShape, graceDeadline, graceExpired, isNoContest, liveWar } from "./forfeit.mjs";
+// T-034 step 4: the per-match totals and the bot record, written at that same finish seam.
+import { recordBotResult, recordMatchStats } from "./stats.mjs";
 import { scanActiveFor, scanAnyActive } from "./scan.mjs";
 import { handicapDefault, handicapSpec, roundSeconds, speedSeconds, speedDue, clampSpeed, SPEED_MIN, SPEED_MAX, defaultOpponentLevel, noOpponentSeatName, isNoOpponent, opponentLevelOf, opponentName, startPool } from "./rules.mjs";
 import { isSatelliteKind, shopFor } from "./shop.mjs";
@@ -129,6 +131,19 @@ export function recordFinishedResult(room) {
     if (room && room.id && room.match && room.match.over === true) finishRating(String(room.id));
   } catch (err) {
     console.warn(`[rating] not applied for room ${room && room.id}: ${err && err.message ? err.message : err}`);
+  }
+  // T-034 step 4: the same transition collects the per-match totals (from the frames T-031 writes)
+  // and the bot record. Each has its own try and its own prefix, so one store fault cannot be
+  // reported as another's, and neither can be silent.
+  try {
+    if (room && room.id && room.match && room.match.over === true) recordMatchStats(room);
+  } catch (err) {
+    console.warn(`[stats] totals not written for room ${room && room.id}: ${err && err.message ? err.message : err}`);
+  }
+  try {
+    if (room && room.id && room.match && room.match.over === true) recordBotResult(room);
+  } catch (err) {
+    console.warn(`[stats] bot result not written for room ${room && room.id}: ${err && err.message ? err.message : err}`);
   }
 }
 
@@ -940,6 +955,16 @@ export function createLobby() {
         if (peer) peer.send({ op: "room", room: null, reason: "You left the war. It counts as abandoned, and the other side wins it." });
         sendPresence();
         return { ok: true, forfeit: true, winner: ended.winner, endReason: ended.endReason };
+      }
+    }
+    // T-034 step 4 (card §3): walking out of a LIVE bot war is a loss on the record, with no
+    // match_stats credit - the war was not played out. The row is written before endRoom throws the
+    // room away; the war is never rated (a bot war cannot reach the ledger).
+    if (liveWar(room)) {
+      try {
+        recordBotResult(room, { abandoned: true });
+      } catch (err) {
+        console.warn(`[stats] bot abandon not recorded for room ${room.id}: ${err && err.message ? err.message : err}`);
       }
     }
     endRoom(room, nameOf(username) + " left the match.");
