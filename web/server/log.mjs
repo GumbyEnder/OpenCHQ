@@ -14,6 +14,7 @@ import { countryName } from "./countries.mjs";
 import { unitNoun, unitPhrase } from "../public/units.mjs";
 import { resourceSpec } from "./resources.mjs";
 import { forSeat } from "./view.mjs";
+import { engageRange2, squaredDistance } from "./combat.mjs";
 import { peaceActive } from "./peace.mjs";
 import { actKey } from "../public/acts.mjs";
 
@@ -816,6 +817,68 @@ export function logLines(match, side, events, round) {
   }
   match.sightSeen[side] = [...seenIds];
 
+  // PB-452a: "Our carrier engaged". The original carries the string "Our carrier engaged in the "
+  // (exe_strings.txt:450), and the manual explains it at p.44 l.1280: "Don't ignore 'Carrier
+  // Engaged' warning messages. This can sometimes mean that an enemy sub, not yet spotted, has been
+  // detected somewhere in the area. It's probably about to attack!"
+  //
+  // TRIGGER -- the CONDITION here is the port's own read, marked UNVERIFIED: no shipped function
+  // names the string (grep web/server for "carrier engaged" is 0 hits), so this is built from the
+  // rules the port already enforces instead of a recovered call site. The condition is ONE test:
+  // the enemy submarine sits inside the range it may fire from (combat.mjs's own pair table, the
+  // same predicate chooseTarget uses to shoot -- never a second guess at "in the area"). Both halves
+  // of p.44's sentence collapse into it: a sub that FIRES on the carrier can only fire from inside
+  // that range, and a sub "detected somewhere in the area" is a sub in contact. Gating on the sub
+  // being hidden was tried and is wrong here: the port sets `fighting` on contact, which makes the
+  // sub visible in the same round, so a hidden gate would flap the warning off and on every other
+  // round (measured: rounds 1 and 3 warned, round 2 did not).
+  //
+  // A cruiser or transport in that slot raises nothing: the string names a CARRIER. The cell is the
+  // seat's OWN carrier cell, never the sub's -- a sighting already carries the sub's cell, and this
+  // line must not add a cell the view withheld.
+  //
+  // The sea half of the string ("in the ...") is PB-455's; until cell->sea exists the line stops
+  // where the port's knowledge does, exactly as the sub sighting does. Memory lives on the match
+  // for the same reason sightSeen does (PB-196/PB-378: room.match is replaced every tick and a Set
+  // serialises to {} through the save), keyed by PAIR and rebuilt each round, so a lurker warns
+  // once, and warns again only after it has actually left the area for a round.
+  if (!match.carrierSeen || typeof match.carrierSeen !== "object" || Array.isArray(match.carrierSeen)) {
+    match.carrierSeen = {};
+  }
+  const warned = Array.isArray(match.carrierSeen[side]) ? match.carrierSeen[side].map(String) : [];
+  const warnedPairs = new Set(warned);
+  const carriers = (match.pieces || []).filter((unit) => unit && unit.side === side && unit.kind === "carrier");
+  if (carriers.length && !peaceActive(match)) {
+    const engagedNow = new Set();
+    const engaged = [];
+    for (const carrier of carriers) {
+      for (const sub of match.pieces) {
+        if (!sub || sub.side === side || sub.kind !== "submarine") continue;
+        const reach2 = engageRange2(sub, carrier);
+        if (reach2 <= 0 || squaredDistance(sub, carrier) > reach2) continue;
+        const pair = String(carrier.id) + ":" + String(sub.id);
+        engagedNow.add(pair);
+        if (warnedPairs.has(pair)) continue;
+        engaged.push(carrier);
+      }
+    }
+    if (engaged.length) {
+      const first = engaged[0];
+      lines.push({
+        round: turn,
+        key: "carrier:" + engaged.map((unit) => String(unit.id)).sort().join("+") + ":" + turn,
+        text: engaged.length === 1 ? "Our carrier engaged" : "Our carriers engaged",
+        // PB-452a AC3: the manual's p.32 l.1031 scale puts this warning at level three, the same
+        // rung as "enemy units spotted". A tag the level vocabulary does not admit at 2, 1 or 0 is
+        // exactly that: showsLineAt keeps it at 3 and silences it everywhere below.
+        tag: "engaged",
+        x: wrapX(first.x),
+        y: Number(first.y),
+      });
+    }
+    match.carrierSeen[side] = [...engagedNow];
+  }
+
   return lines;
 }
 
@@ -913,6 +976,13 @@ function sightText(match, side, cell, group) {
     if (source === "satellite") {
       return "an enemy is revealed by satellite" + (place ? " " + place : "");
     }
+    // PB-452a: a submarine is the original's own crisis line, not a generic sighting. The exe's
+    // string is "Enemy sub spotted in the " (exe_strings.txt:255) and the manual's message-bar
+    // example is "Enemy sub spotted in the North Atlantic" (p.19 l.504). The sea half of that
+    // sentence is PB-455's to earn: until cell->sea exists, the line stops at the part the port can
+    // prove. A city-relative landmark would be a GUESSED REGION, which PB-452a forbids by name, so
+    // a sub sighting carries no place clause at all and no digits.
+    if (String((group[0] && group[0].kind) || "") === "submarine") return "Enemy sub spotted";
     return place ? "an enemy is in sight " + place : "an enemy is in sight";
   }
   // PB-408: a stacked group names every door its pieces came through. All-paid says so; a group
