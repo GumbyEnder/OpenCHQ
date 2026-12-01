@@ -265,11 +265,6 @@ export function botTable({ era = null, you = null } = {}, handle = sharedDb) {
   ensureRatingSchema(handle);
   ensureResultsSchema(handle);
   const value = wantedEra(handle, era);
-  // The level columns come from the whole store, never from the filtered rows, so the table has the
-  // same shape in every era and a level T-032 ships appears without a code change.
-  const levels = handle.prepare(
-    "SELECT DISTINCT level FROM bot_results WHERE level IS NOT NULL ORDER BY level"
-  ).all().map((row) => num(row.level)).filter((level) => Number.isInteger(level) && level > 0);
   const where = ["COALESCE(u.is_test, 0) = 0"];
   const args = [];
   if (value) {
@@ -277,6 +272,10 @@ export function botTable({ era = null, you = null } = {}, handle = sharedDb) {
     args.push(value);
   }
   const rows = shapeBotRows(botRowsFor(handle, where, args));
+  // PB-429: the level columns are the levels the SHOWN rows actually carry - a column is a promise
+  // that a cell below it exists. They used to come from the whole store, so a host whose only
+  // bot_results rows belonged to marked test accounts (or to another era) printed "Lv 3" over an
+  // empty table. T-032 shipping a new level still needs no code change: the rows bring it.
   let own = null;
   if (you) {
     const ownWhere = ["u.username_key = ?"];
@@ -288,6 +287,14 @@ export function botTable({ era = null, you = null } = {}, handle = sharedDb) {
     const shaped = shapeBotRows(botRowsFor(handle, ownWhere, ownArgs));
     own = shaped.length ? shaped[0] : null;
   }
+  const levelSet = new Set();
+  for (const row of rows) {
+    for (const level of Object.keys(row.levels || {})) {
+      const n = Number(level);
+      if (Number.isInteger(n) && n > 0) levelSet.add(n);
+    }
+  }
+  const levels = [...levelSet].sort((a, b) => a - b);
   return {
     era: value || null,
     levels,

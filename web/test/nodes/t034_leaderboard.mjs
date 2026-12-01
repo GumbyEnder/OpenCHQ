@@ -307,6 +307,16 @@ export async function run(ctx) {
       if (!keysAre(row, LEGACY_KEYS)) say("(f) PB-421's board row is still its six keys", row);
     }
 
+    // ---- (h) PB-429: no column without a cell under it ---------------------------------
+    // The fixture's bot rows are 1986 only, and the marked account "leg" has none at all. 2023 asks
+    // for a table with no rows: it must carry no level column, because a header with nothing under
+    // it is a claim the page cannot keep.
+    const empty2023 = botTable({ era: "2023" }, handle);
+    if (!Array.isArray(empty2023.rows) || empty2023.rows.length !== 0) say("(h) 2023 has no bot rows in the fixture", empty2023.rows);
+    if (empty2023.levels.length !== 0) say("(h) an empty table has no level columns", empty2023.levels);
+    const y1986b = botTable({ era: "1986" }, handle);
+    if (y1986b.levels.join(",") !== "3,5") say("(h) the columns are the levels the shown rows carry", y1986b.levels);
+
     // ---- (g) PB-428: an era ID is not a player's word for it -----------------------------
     // 9999 is the concealed scenario. The lobby calls it "Concealed (fog of war)"; the profile, the
     // chip and the ?era= subtitle must print that name while the ID stays in the href and the JSON.
@@ -354,6 +364,11 @@ export async function run(ctx) {
       const api = await (await fetch(base + "/api/leaderboard")).json();
       if (!api.rated || api.rated.total !== 0 || api.rated.rows.length !== 0) say("(e) the JSON rated table is empty, not absent", api.rated);
       if (!api.vsBot || api.vsBot.total !== 0 || !Array.isArray(api.vsBot.rows)) say("(e) the JSON bot table is empty, not absent", api.vsBot);
+      // PB-429: an empty store must not print a level header over an empty table.
+      if (Array.isArray(api.vsBot && api.vsBot.levels) && api.vsBot.levels.length !== 0) {
+        say("(h) the empty JSON carries no level", api.vsBot.levels);
+      }
+      if (/Lv \d/.test(html)) say("(h) the served empty table prints no level column", (html.match(/Lv \d[^<]*/) || [""])[0]);
       if (!Array.isArray(api.rows) || !Array.isArray(api.eras)) say("(e) PB-421's board keys are still there", Object.keys(api));
       const missing = await fetch(base + "/player/nobody");
       if (missing.status !== 404) say("(e) an unknown player is 404", missing.status);
