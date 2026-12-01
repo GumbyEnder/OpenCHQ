@@ -11,14 +11,20 @@ own source:
       up, past the newest the bar is LIVE again rather than stuck on the last review, and a new
       message while reviewing lands the bar back on live;
   (d) a reviewed line is HELD, not toasted: it must not expire on PB-137's acknowledgement timer;
-  (e) the page carries the control and feeds the ring from the LIVE log frame only.
+  (e) the page carries the control and feeds the ring from the LIVE log frame only;
+  (f) the four kinds Manual p.19 l.502-504 puts on the bar reach it - a crisis warning, an opponent's
+      typed message, a capture announcement and an air-mission result - and the level gates them at
+      ENTRY, so a line a level hides never enters the ring at all.
 
-Five mutants:
+Eight mutants:
   M-1 keep-31            the ring keeps one more than the manual's number            -> (a) red
   M-2 level-ignored      a step ignores the message level and reaches every line      -> (b) red
   M-3 forward-never-live forward past the newest clamps instead of going live        -> (c) red
   M-4 review-toasted     a reviewed line is armed on the ack timer after all         -> (d) red
   M-5 push-keeps-review  a new message no longer returns the bar to live             -> (c) red
+  M-6 entry-gate-open    the level no longer gates what enters the ring              -> (f) red
+  M-7 warnings-only      the page drops the capture and air lines the server marked  -> (e) red
+  M-8 capture-unmarked   the server stops marking a capture for the bar              -> (f) red
 
 "red as required" means rc != 0 AND the output carries the arm's own sentence. The clean tree is
 graded first; each mutant is restored byte-for-byte.
@@ -68,6 +74,24 @@ MUTANTS = [
         "  state.at = -1;\n  return 1;",
         "  return 1;  // MUTANT M-5: a new message leaves the review where it was",
         "(c)",
+    ),
+    (
+        "M-6-entry-gate-open", "web/public/msgbar.mjs",
+        "  if (!showsLineAt(level, line.tag)) return 0;",
+        "  if (false) return 0;  // MUTANT M-6: the level no longer gates what enters the ring",
+        "(f)",
+    ),
+    (
+        "M-7-warnings-only", "web/public/app.js",
+        "        if (line && (line.tag || line.bar === true)) {",
+        "        if (line && line.tag) {  // MUTANT M-7: the marked capture and air lines never reach the bar",
+        "(e)",
+    ),
+    (
+        "M-8-capture-unmarked", "web/server/log.mjs",
+        '"took " + name + where : name + " was lost" + where, null, null, null, true);',
+        '"took " + name + where : name + " was lost" + where);  // MUTANT M-8: the capture is never marked for the bar',
+        "(f)",
     ),
 ]
 

@@ -156,11 +156,18 @@ export function logLines(match, side, events, round) {
   // "serious".
   // `key` is the act's identity, shared with the page (public/acts.mjs): the mover's own echo and
   // this delivered line are one row, not two, whichever lands first (PB-330).
-  const push = (text, tag, key, cell) => {
+  //
+  // PB-458: `bar` marks a line the Message Bar carries as well as the Log (Manual p.19 l.502-504
+  // lists what that line carries: crisis messages, the opponent's typed messages, capture
+  // announcements and air-mission results). A warning is already carried by its `tag`; the two kinds
+  // no message level hides - a capture and an air-mission result - have no tag to travel on, so they
+  // say so here. The page reads `tag || bar` and the ring filters warnings by level at ENTRY.
+  const push = (text, tag, key, cell, bar) => {
     if (!text) return;
     const line = { round: lineTurn, text };
     if (tag) line.tag = tag;
     if (key) line.key = key;
+    if (bar) line.bar = true;
     // PB-378: the crisis classes carry the cell they are about, so the page can offer one action
     // that looks there (Manual L350-354). A line with no cell - payday, a purchase, peace text -
     // gets no jump, and the page decides that from the payload rather than by reading the sentence.
@@ -358,9 +365,10 @@ export function logLines(match, side, events, round) {
         const visible = legible(match, side, cell);
         if (event.side === side || (event.from === side && event.side !== side)) {
           // You always know a site you took or lost, even off the map's lit part.
-          push(event.side === side ? "took " + name + where : name + " was lost" + where);
+          // PB-458: a capture announcement is one of the four kinds Manual p.19 puts on the bar.
+          push(event.side === side ? "took " + name + where : name + " was lost" + where, null, null, null, true);
         } else if (visible) {
-          push(name + " changed hands" + where);
+          push(name + " changed hands" + where, null, null, null, true);
         }
         break;
       }
@@ -487,13 +495,15 @@ export function logLines(match, side, events, round) {
       case "scramble": {
         // A scramble is your own aeroplane going up: the enemy's is only news if you can see it.
         if (!mine && !legible(match, side, event)) break;
-        push(mine ? "an aircraft scrambled to intercept" : "an enemy aircraft scrambled");
+        // PB-458: an air-mission result is one of the four kinds Manual p.19 puts on the bar.
+        push(mine ? "an aircraft scrambled to intercept" : "an enemy aircraft scrambled", null, null, null, true);
         break;
       }
 
       case "strike": {
         if (!mine && !legible(match, side, event)) break;
-        push(mine ? "an aircraft flew a strike" : "an enemy strike went in");
+        // PB-458: the strike's result rides the bar with its Log row (see `bar` above).
+        push(mine ? "an aircraft flew a strike" : "an enemy strike went in", null, null, null, true);
         break;
       }
 

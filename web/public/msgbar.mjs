@@ -5,11 +5,20 @@
 // keeps EXACTLY 30 lines and a 31st drops the oldest; this header is where that decision lives (no
 // port note ever goes on a player-facing surface - PB-456).
 //
-// What the ring holds is what the bar carries: the page's own sentences (an order acked, a refusal,
-// a chat line) AND the warnings the server tags (spotted / engaged / threat / serious). Stepping back
-// shows only what the CURRENT message level admits, because a level-0 player must not be handed a
-// warning the level silenced - messagelevel.mjs owns that rule and this module calls it rather than
-// keeping a second copy.
+// What the ring holds is what the bar carries (Manual p.19 l.502-504): the page's own sentences (an
+// order acked, a refusal), the messages typed by either seat, the warnings the server tags (spotted /
+// engaged / threat / serious) and the server's marked capture and air-mission lines (web/server/log.mjs
+// sets `bar` on those two, the two kinds the tag vocabulary cannot express because no message level
+// hides them).
+//
+// THE LEVEL FILTERS AT ENTRY (PORT DECISION, room 11845): pushMessage drops a line the CURRENT level
+// would hide, so a silenced warning never enters the ring and a later level change cannot surface it.
+// Whether the original filters at entry or at review is UNVERIFIED - Open RE Q: in DOSBox set level
+// 0, let a sub be spotted, set level 3, press Previous Message. If the original surfaces it, move the
+// gate from pushMessage into shownIndices; the ring keeps every kept line's tag either way.
+//
+// Review still re-reads showsLineAt, because the level can change between entry and a step: a line
+// kept at 3 must not be handed to a player who has since chosen 0.
 //
 // The cursor is an index into the ring; -1 means LIVE (the bar shows whatever arrives next). A new
 // message always lands the bar back on live, which is the original's own behaviour: the line is a
@@ -35,12 +44,16 @@ export function emptyBar() {
   return { lines: [], keys: new Set(), sigs: new Set(), at: -1 };
 }
 
-// Keep one message. Returns 0 when it was already in the ring (a resync replay) or empty, 1 when it
-// was kept. Keeping a message always cancels a review: the bar goes back to live.
-export function pushMessage(state, entry, keep = MESSAGE_BAR_KEEP) {
+// Keep one message. Returns 0 when the current message level hides it (entry gate), when it was
+// already in the ring (a resync replay), or when it is empty; 1 when it was kept. Keeping a message
+// always cancels a review: the bar goes back to live.
+export function pushMessage(state, entry, keep = MESSAGE_BAR_KEEP, level = null) {
   const text = String((entry && entry.text) || "").trim();
   if (!text) return 0;
   const line = { text, round: Number(entry.round) || 0 };
+  if (entry.tag) line.tag = String(entry.tag);
+  // The level decides what may ENTER, not only what a step may reach (PORT DECISION, room 11845).
+  if (!showsLineAt(level, line.tag)) return 0;
   if (entry.key) {
     const key = String(entry.key);
     if (state.keys.has(key)) return 0;
@@ -51,7 +64,6 @@ export function pushMessage(state, entry, keep = MESSAGE_BAR_KEEP) {
     if (state.sigs.has(sig)) return 0;
     state.sigs.add(sig);
   }
-  if (entry.tag) line.tag = String(entry.tag);
   state.lines.push(line);
   if (state.lines.length > keep) {
     state.lines = state.lines.slice(-keep);

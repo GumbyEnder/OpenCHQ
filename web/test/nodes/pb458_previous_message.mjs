@@ -10,7 +10,10 @@
 //       LIVE again rather than stuck on the last review;
 //   (d) a reviewed line is HELD, not toasted: it must not expire on the acknowledgement timer that
 //       PB-137 gave the bar, and holding must cancel a timer a previous toast left pending;
-//   (e) the page actually carries the control and feeds the ring from the live log frame only.
+//   (e) the page actually carries the control and feeds the ring from the live log frame only;
+//   (f) the FOUR kinds Manual p.19 l.502-504 puts on the bar reach it - a crisis warning, an
+//       opponent's typed message, a capture announcement and an air-mission result - and the level
+//       gates them at ENTRY (a line the level hides is never kept, so a later level cannot surface it).
 //
 // CAP: the manual's "about 30" is prose, not a recovered constant (UNVERIFIED); the port uses exactly
 // 30 and says so in public/msgbar.mjs.
@@ -28,6 +31,9 @@ import {
   stepForward,
 } from "../../public/msgbar.mjs";
 import { showsLineAt } from "../../public/messagelevel.mjs";
+// The four producers are the SERVER's own log builder and the page's own chat path: the arm feeds the
+// ring the lines the server really emits rather than strings this leg invented.
+import { logLines } from "../../server/log.mjs";
 
 export const name = "pb458_previous_message";
 
@@ -163,7 +169,8 @@ export async function run(ctx) {
     "stepBack(msgBar, messageLevel)",
     "flashLine.hold(line.text)",
     "const msgBar = emptyBar()",
-    "if (!pushMessage(msgBar, entry, MESSAGE_BAR_KEEP)) return 0",
+    "if (!pushMessage(msgBar, entry, MESSAGE_BAR_KEEP, messageLevel)) return 0",
+    "line.tag || line.bar === true",
   ]) {
     expect(app.includes(call), "app.js does not use " + call);
   }
@@ -173,9 +180,88 @@ export async function run(ctx) {
   expect(!/noteLog\(room\.log\)[\s\S]{0,400}?pushBar\(/.test(app),
     "a room sync must not push into the message bar");
 
+  arm = "f";
+  // ---- (f) the four kinds reach the bar; the level gates them at ENTRY --------------------------
+  // Manual p.19 l.502-504: the line carries crisis messages, messages typed by the opponent, capture
+  // announcements and air-mission results. Three of the four are the SERVER's lines, so the fixture
+  // runs the server's own builder and then feeds its output through the page's own predicate
+  // (`line.tag || line.bar`). The fourth - a typed message - is the page's `chat` op.
+  const match = {
+    round: 4,
+    era: "1986",
+    pieces: [
+      { id: "b1", side: "blue", kind: "infantry", x: 10, y: 20 },
+      { id: "b2", side: "blue", kind: "aircraft", x: 12, y: 20 },
+    ],
+    sites: [{ id: "s1", name: "Tobruk", kind: "city", owner: "blue", x: 12, y: 20 }],
+  };
+  const events = [
+    { type: "threat", side: "blue", name: "Tobruk", distance: 3, serious: false, round: 4 },
+    { type: "capture", side: "blue", site: "s1", name: "Tobruk", round: 4 },
+    { type: "strike", side: "blue", x: 12, y: 20, round: 4 },
+    { type: "scramble", side: "blue", x: 12, y: 20, round: 4 },
+  ];
+  const served = logLines(match, "blue", events, 4);
+  const byText = (wanted) => served.find((line) => line.text === wanted) || null;
+  const crisis = byText("enemy troops 3 cells from Tobruk");
+  const capture = byText("took Tobruk");
+  const strike = byText("an aircraft flew a strike");
+  const scramble = byText("an aircraft scrambled to intercept");
+  expect(crisis && crisis.tag === "threat", "the server should tag the city threat: " + JSON.stringify(served));
+  expect(capture && capture.bar === true, "the server should mark the capture announcement for the bar");
+  expect(strike && strike.bar === true, "the server should mark the air strike for the bar");
+  expect(scramble && scramble.bar === true, "the server should mark the scramble for the bar");
+
+  const fed = emptyBar();
+  for (const line of served) {
+    if (line.tag || line.bar === true) pushMessage(fed, line, MESSAGE_BAR_KEEP, 3);
+  }
+  const texts = fed.lines.map((line) => line.text);
+  for (const wanted of [
+    "enemy troops 3 cells from Tobruk",
+    "took Tobruk",
+    "an aircraft flew a strike",
+    "an aircraft scrambled to intercept",
+  ]) {
+    expect(texts.includes(wanted), "the bar did not keep the producer's line " + JSON.stringify(wanted) +
+      "; ring is " + JSON.stringify(texts));
+  }
+  // The typed message: the page's chat op hands the entry to sayChat, which speaks through say() -
+  // the same pushBar() every page sentence goes through. Both halves are page source, so the arm
+  // pins the wiring rather than re-driving a socket it cannot open here.
+  expect(app.includes('say(side + ": " + entry.text)'), "sayChat does not speak through say()");
+  expect(/function say\(text\)[\s\S]{0,260}?pushBar\(\{ text: String\(text/.test(app),
+    "say() does not feed the message bar");
+
+  // The ENTRY gate (PORT DECISION, room 11845): the level decides what may enter the ring, not only
+  // what a step may reach. One line per vocabulary, oldest first: untagged, spotted, threat, serious,
+  // engaged.
+  const kinds = [null, "spotted", "threat", "serious", "engaged"];
+  const table = [
+    [3, [true, true, true, true, true]],
+    [2, [true, false, true, true, false]],
+    [1, [true, false, false, true, false]],
+    [0, [true, false, false, false, false]],
+  ];
+  for (const [level, want] of table) {
+    const ringLevel = emptyBar();
+    const got = kinds.map((tag, index) =>
+      pushMessage(ringLevel, { round: 9, text: "k" + index, tag }, MESSAGE_BAR_KEEP, level) === 1);
+    expect(JSON.stringify(got) === JSON.stringify(want),
+      "level " + level + " should keep " + JSON.stringify(want) + ", kept " + JSON.stringify(got));
+  }
+  // And it is ENTRY, not review: a warning the level dropped is not in the ring, so raising the
+  // level afterwards cannot resurrect it.
+  const entry = emptyBar();
+  expect(pushMessage(entry, { round: 9, text: "Enemy sub spotted in the North Atlantic", tag: "spotted" },
+    MESSAGE_BAR_KEEP, 2) === 0, "a sighting should not enter the ring at level 2");
+  expect(entry.lines.length === 0, "the dropped line should not be in the ring, got " + JSON.stringify(entry.lines));
+  expect(barCount(entry, 3) === 0, "level 3 must not resurrect a line that never entered");
+
   console.log(
     "pb458_previous_message: ring 30 (31st drops the oldest), one copy per message, push goes live; " +
       "level 3/2/1/0 reach 5/4/3/2 of five lines; steps " + seen.join(" <- ") +
-      "; forward past the newest goes live; a reviewed line is held, not toasted"
+      "; forward past the newest goes live; a reviewed line is held, not toasted; " +
+      "the four producers reach the bar and the level gates them at entry"
   );
 }

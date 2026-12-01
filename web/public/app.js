@@ -396,10 +396,10 @@ function barRoundNow() {
   return room && Number(room.round) ? Number(room.round) : 0;
 }
 
-// Keep one message and paint it when the current level shows it. A warning the level silences is
-// KEPT (a later level can still reach it) but never painted - the same rule the Log's buffer uses.
+// Keep one message and paint it when the current level shows it. The level gates ENTRY (PORT DECISION,
+// room 11845): a warning the level silences is dropped here, never kept for a later level to surface.
 function pushBar(entry) {
-  if (!pushMessage(msgBar, entry, MESSAGE_BAR_KEEP)) return 0;
+  if (!pushMessage(msgBar, entry, MESSAGE_BAR_KEEP, messageLevel)) return 0;
   if (showsLineAt(messageLevel, entry.tag)) {
     flashLine.say(entry.text);
     // PB-329: a toast can land between two room frames (a refusal is the page's own sentence), so the
@@ -5328,12 +5328,14 @@ function connect() {
       syncChatBar();
     } else if (message.op === "log") {
       noteLog(message.lines);
-      // PB-458: the bar keeps the warnings it carries. The server already tags each warning line
-      // (spotted / engaged / threat / serious) and the message level decides which of them are
-      // painted and reachable, so the page only has to keep them in the same order the Log got them.
-      // ONLY the live frame feeds the ring: a room sync replays the whole log and would flood it.
+      // PB-458: the bar carries the four kinds Manual p.19 l.502-504 puts on this line - a crisis
+      // (the server's `tag`: spotted / engaged / threat / serious), a capture announcement and an
+      // air-mission result (the server's `bar`), and the opponent's typed messages (the `chat` op
+      // below, which arrives as its own frame). The message level gates ENTRY inside pushBar, so a
+      // warning the level silences never enters the ring. ONLY the live frame feeds it: a room sync
+      // replays the whole log and would flood the ring on every reload.
       for (const line of Array.isArray(message.lines) ? message.lines : []) {
-        if (line && line.tag) {
+        if (line && (line.tag || line.bar === true)) {
           pushBar({ text: line.text, tag: line.tag, key: line.key, round: line.round });
         }
       }
