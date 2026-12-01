@@ -983,6 +983,13 @@ function sightText(match, side, cell, group) {
     // prove. A city-relative landmark would be a GUESSED REGION, which PB-452a forbids by name, so
     // a sub sighting carries no place clause at all and no digits.
     if (String((group[0] && group[0].kind) || "") === "submarine") return "Enemy sub spotted";
+    // PB-460: a carrier gets the original's other crisis wording, string-table entry 274
+    // "Enemy carrier spotted in the " - the mirror of the sub line, and the fourth of the four
+    // message strings PB-455 measured (216/217 sub pair, 273/274 carrier pair). Same rule as the
+    // sub line: the sea half is PB-455's to earn, so the port prints the part it can prove and
+    // never a city-relative guess at a region. A carrier is called out by KIND because the original
+    // calls it out by kind; every other hull keeps the generic sighting sentence.
+    if (String((group[0] && group[0].kind) || "") === "carrier") return "Enemy carrier spotted";
     return place ? "an enemy is in sight " + place : "an enemy is in sight";
   }
   // PB-408: a stacked group names every door its pieces came through. All-paid says so; a group
