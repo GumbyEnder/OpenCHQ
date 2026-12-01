@@ -275,6 +275,9 @@ async function main() {
       const style = button ? getComputedStyle(button) : null;
       return {
         visible: Boolean(rect && style && style.display !== "none" && style.visibility !== "hidden" && rect.width > 0),
+        // PB-449: the word is written by app.js behind the door, so the armed page is the one place
+        // it exists. An unarmed page has an empty button (pb340's PB449 arm grades that).
+        label: button ? String(button.textContent || "").trim() : "",
         panelClosed: Boolean(panel && panel.classList.contains("hidden")),
         signedIn: Boolean(document.getElementById("account").textContent),
       };
@@ -283,8 +286,9 @@ async function main() {
   } catch (err) {
     armed = { error: String(err && err.message ? err.message : err) };
   }
-  mark("d4", "the support door still works: /?debug=1 signed in shows the toggle, panel closed",
-    Boolean(armed && armed.visible && armed.panelClosed && armed.signedIn), JSON.stringify(armed));
+  mark("d4", "the support door still works: /?debug=1 signed in shows the toggle, labelled Debug, panel closed",
+    Boolean(armed && armed.visible && armed.label === "Debug" && armed.panelClosed && armed.signedIn),
+    JSON.stringify(armed));
 
   const overflow = normalShot;
   mark("d5", "0 page errors and no horizontal overflow at 1280x800",

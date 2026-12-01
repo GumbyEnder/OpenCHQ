@@ -137,6 +137,15 @@ export async function run(ctx) {
   for (const id of ["strip", "stripInfo", "debugToggle", "debugPanel", "debugRows", "debugWire", "mapStage", "lobby"]) {
     if (!html.includes('id="' + id + '"')) fail("the served page has no #" + id);
   }
+  // PB-449: the public landing page must serve no debug control and no debug WORD. The word is
+  // written by app.js only behind ?debug=1; a visitor's served HTML has neither the label, the
+  // tooltip, nor the panel heading, and the toggle ships hidden and empty.
+  if (/\bDebug\b/.test(html)) fail("the served page carries the word Debug for a public visitor");
+  if (/title="Open the debug window"/.test(html)) fail("the served page carries the debug tooltip");
+  if (!/id="debugToggle"[^>]*class="debugtoggle hidden"[^>]*><\/button>/.test(html)) {
+    fail("the debug toggle does not ship hidden and nameless in the markup");
+  }
+  if (!/id="debugTitle"[^>]*><\/span>/.test(html)) fail("the debug panel heading is not empty in the markup");
   // Closed by default is the requirement, and it has to be true in the markup, not only in script.
   if (!/id="debugPanel"[^>]*class="debugpanel hidden"/.test(html)) {
     fail("the debug panel is not hidden by default in the markup");

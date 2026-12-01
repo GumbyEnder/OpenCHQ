@@ -52,12 +52,12 @@
         </form>
         <p class="fine">Changing it ends every other session.</p>
       </details>
-      <!-- PB-427: the debug window is a support tool, not player furniture. The markup ships the
-           toggle hidden so a signed-in player never sees even a first-paint flash of it;
-           renderAccount() owns the rule below (signed-out gate keeps it, `?debug=1` keeps it
-           signed in). -->
+      <!-- PB-427/PB-449: the debug window is a support tool, not player furniture. The markup ships
+           the toggle hidden AND nameless - app.js writes the control's word only when the
+           `?debug=1` door is open - so a public landing page serves no debug control and no
+           debug wording at all. renderAccount() owns the rule. -->
       <button type="button" id="debugToggle" class="debugtoggle hidden" aria-expanded="false"
-              aria-controls="debugPanel" title="Open the debug window">Debug</button>
+              aria-controls="debugPanel"></button>
     </div>
   </header>
 
@@ -65,7 +65,7 @@
        board payload's provenance, the room's own fields, and the last frames off the wire. -->
   <aside id="debugPanel" class="debugpanel hidden" aria-labelledby="debugTitle">
     <div class="debughead">
-      <span id="debugTitle">Debug</span>
+      <span id="debugTitle"></span>
       <button type="button" id="debugClose" class="debugclose" title="Close">×</button>
     </div>
     <dl id="debugRows" class="debugrows"></dl>

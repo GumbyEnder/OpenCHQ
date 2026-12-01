@@ -12,8 +12,8 @@
 // showed a lone ▶ over the page — a control for a war that does not exist.
 //
 // Per width (1024x768, 1280x800, 1440x900), one browser context, in this order:
-//   (a) with NO session the landing shows no clock, no speed group and no round readout, Debug is
-//       still painted, and nothing overflows sideways;
+//   (a) with NO session the landing shows no clock, no speed group and no round readout, and (PB-449)
+//       no Debug control and no "Debug" word either, and nothing overflows sideways;
 //   (a2) the same is true of a signed-in lobby with no match — one producer (`body.in-match`), not a
 //       second predicate for "signed out";
 //   (b-enter) Play a bot paints the clock (▶/❚❚), the speed group with its readout, and the round
@@ -98,6 +98,8 @@ const snapshot = (page) => page.evaluate(() => {
     info: paint(info),
     infoText: info ? String(info.textContent || "").trim() : "",
     debug: paint(debug),
+    debugName: debug ? String(debug.textContent || "").trim() : "",
+    bodyText: String(document.body.innerText || ""),
     docScrollWidth: document.documentElement.scrollWidth,
     innerWidth: window.innerWidth,
     marker: Boolean(window.__pb340Stay),
@@ -174,9 +176,13 @@ async function main() {
       JSON.stringify({ inMatch: snap.inMatch, clock: snap.clock, clockText: snap.clockText,
         speed: snap.speed, speedText: snap.speedText, info: snap.info, infoText: snap.infoText }));
     // AC (c): Debug stays, and the gate itself must not overflow.
-    mark("PB340 (a-debug)" + at + ": Debug stays and the gate does not scroll sideways",
-      Boolean(snap.debug && snap.debug.visible) && snap.docScrollWidth <= snap.innerWidth,
-      JSON.stringify({ debug: snap.debug, docScrollWidth: snap.docScrollWidth, innerWidth: snap.innerWidth }));
+    // PB-449 supersedes PB-340's "Debug stays": the landing is public, so it serves neither the
+    // control nor its word. The support door is ?debug=1 and pb427 grades that it still opens.
+    mark("PB449 (a-debug)" + at + ": no Debug control and no Debug word on the public landing",
+      Boolean(snap.debug && !snap.debug.visible) && snap.debugName === "" && !/\bDebug\b/.test(snap.bodyText)
+        && snap.docScrollWidth <= snap.innerWidth,
+      JSON.stringify({ debug: snap.debug, debugName: snap.debugName, bodyHasDebug: /\bDebug\b/.test(snap.bodyText),
+        docScrollWidth: snap.docScrollWidth, innerWidth: snap.innerWidth }));
     await page.screenshot({ path: path.join(OUT, "pb340-" + viewport.width + "-signed-out.png"),
       clip: { x: 0, y: 0, width: viewport.width, height: viewport.height } });
 

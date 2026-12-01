@@ -2201,10 +2201,25 @@ const DEBUG_ARMED = (() => {
 })();
 
 function applyDebugControl() {
-  const allowed = !me || DEBUG_ARMED;
+  // PB-449: the door is ?debug=1 and NOTHING else. PB-427 kept the control on the signed-out gate,
+  // and that is the "Debug" button the PM saw on the public landing page; the panel is a support
+  // tool, so a public visitor gets neither the control nor its word. The markup ships neither text
+  // nor title - this function writes both when the door is open and clears them when it is not.
+  const allowed = DEBUG_ARMED;
   const button = document.getElementById("debugToggle");
   const panel = document.getElementById("debugPanel");
-  if (button) button.classList.toggle("hidden", !allowed);
+  if (button) {
+    if (allowed) {
+      button.textContent = "Debug";
+      button.setAttribute("title", "Open the debug window");
+      button.setAttribute("aria-label", "Open the debug window");
+    } else {
+      button.textContent = "";
+      button.removeAttribute("title");
+      button.removeAttribute("aria-label");
+    }
+    button.classList.toggle("hidden", !allowed);
+  }
   if (allowed) return;
   // Not allowed: close the panel WITHOUT writing storage, so a QA session's open preference is
   // still there for the armed page it belongs to.
@@ -3170,6 +3185,9 @@ function setDebug(on) {
   debugOpen = Boolean(on);
   const panel = document.getElementById("debugPanel");
   const button = document.getElementById("debugToggle");
+  // PB-449: the panel's own heading is written here too, so the served HTML carries no "Debug" word.
+  const title = document.getElementById("debugTitle");
+  if (title) title.textContent = debugOpen ? "Debug" : "";
   if (panel) panel.classList.toggle("hidden", !debugOpen);
   if (button) button.setAttribute("aria-expanded", debugOpen ? "true" : "false");
   try {
