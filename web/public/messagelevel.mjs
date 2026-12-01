@@ -59,6 +59,15 @@ export function filterLogLines(lines, level) {
   return (Array.isArray(lines) ? lines : []).filter((line) => line && showsLineAt(level, line.tag));
 }
 
+// PB-451 (PM 11745): a capital alarm is a WARNING, not an exemption. Manual p.32 l.1031 says level
+// zero gives no warning messages, and p.19 l.504 lists "Enemy threatening <city>" among the crisis
+// messages the warning levels scroll through. The server tags the alarm line "serious"
+// (web/server/log.mjs), so levels 3, 2 and 1 keep it and level 0 silences it - one rule, read from
+// showsLineAt rather than a second threshold that could drift from the Log's.
+export function alarmVisibleAt(level) {
+  return showsLineAt(level, "serious");
+}
+
 export function messageLevelReadout(level) {
   return "Msg " + normalizeMessageLevel(level);
 }
@@ -68,5 +77,6 @@ export function messageLevelTitle(level) {
   return "Message level " + at + " of 3: " + MESSAGE_LEVEL_MEANING[at] + ". Click to cycle. " +
     "The original sets no default level: 3 is this port's choice. " +
     "Port decision: what counts as 'serious' is a capital alarm, or an enemy on a friendly city's " +
-    "doorstep.";
+    "doorstep. The capital alarm is a warning too, so level zero silences it as well " +
+    "(PB-451: manual p.32 l.1031, p.19 l.504).";
 }

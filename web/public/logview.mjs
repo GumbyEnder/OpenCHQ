@@ -82,6 +82,20 @@ export function paintedLines(state, level = null) {
   return lines.filter((line) => showsLineAt(level, line.tag));
 }
 
+// PB-451 (PM 11745): the newest crisis the CURRENT level admits. A crisis line is one that carries
+// a cell (PB-378: a first engagement, a sighting, a unit destroyed); the strip and its jump read
+// this one producer, so the strip can never name a warning the Log itself is hiding. A sighting is
+// tagged "spotted" and drops out at level 2; a first fight or a loss is untagged news and stays at
+// every level, which is why this filters rather than switching off at zero.
+export function newestCrisis(state, level = null) {
+  const lines = paintedLines(state, level);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i];
+    if (Number.isFinite(Number(line.x)) && Number.isFinite(Number(line.y))) return line;
+  }
+  return null;
+}
+
 // ---- scroll policy -------------------------------------------------------------------------
 // A reader at the bottom follows new lines; a reader who scrolled up keeps their place and is
 // offered a jump instead of being yanked.

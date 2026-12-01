@@ -95,6 +95,7 @@ import {
   appendLog,
   emptyLog,
   isAtBottom,
+  newestCrisis,
   paintedLines,
   pendingAfterPaint,
   scrollAfterPaint,
@@ -104,6 +105,7 @@ import {
 import {
   DEFAULT_MESSAGE_LEVEL,
   MESSAGE_LEVEL_MEANING,
+  alarmVisibleAt,
   messageLevelReadout,
   messageLevelTitle,
   nextMessageLevel,
@@ -1264,15 +1266,9 @@ function drawMatch() {
   // PB-167b: the note has just been re-measured, so the toast re-anchors above it.
   seatFootLines();
   // A capital under threat is the loudest thing on the page, and it stays up until the threat
-  // passes: the last ten rounds of a match are not the time to be quiet.
-  if (alarmStrip) {
-    // A finished match is not under threat; the result replaces the alarm rather than sitting
-    // under it.
-    const finished = boardPayload && boardPayload.over;
-    const alarm = finished ? "" : alarmText(boardPayload && boardPayload.alarm);
-    alarmStrip.textContent = alarm;
-    alarmStrip.classList.toggle("hidden", !alarm);
-  }
+  // passes: the last ten rounds of a match are not the time to be quiet. PB-451: "loud" is not
+  // "exempt" - the banner obeys the seat's message level through paintAlarm.
+  paintAlarm();
   renderLegend();
 }
 
@@ -1359,6 +1355,11 @@ function cycleMessageLevel() {
   syncMessageLevel();
   const list = document.getElementById("roundLog");
   if (list) paintLog(list);
+  // PB-451: the Log is not the only surface that carries a warning. A level change repaints the
+  // crisis strip and the capital banner in place - no reload, no waiting for the next frame - so the
+  // page never contradicts the setting it just announced.
+  paintCrisisStrip();
+  paintAlarm();
   say("Message level " + messageLevel + ": " + MESSAGE_LEVEL_MEANING[messageLevel] + ".");
 }
 
@@ -2909,15 +2910,10 @@ function paintLog(list) {
   paintCrisisStrip();
 }
 
-// The newest line in the buffer that carries a cell. The status strip and the "jump to the crisis"
-// affordance both read this one producer, so they cannot disagree about which crisis is current.
-function newestCrisis() {
-  const lines = log.lines;
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const line = lines[i];
-    if (Number.isFinite(Number(line.x)) && Number.isFinite(Number(line.y))) return line;
-  }
-  return null;
+// The newest crisis the current message level admits. The picker lives in logview.mjs (PB-451) so
+// the strip, the jump and the Log read one rule; this page only supplies the seat's level.
+function currentCrisis() {
+  return newestCrisis(log, messageLevel);
 }
 
 // The manual's second half of a crisis message: put the cursor in Monitor Three and press Zoom, and
@@ -2947,7 +2943,7 @@ function jumpToCrisis(line) {
 // the log row does, so the newest crisis is jumpable without opening the Log (AC b).
 function paintCrisisStrip() {
   if (!crisisStrip) return;
-  const line = newestCrisis();
+  const line = currentCrisis();
   const text = line ? "Crisis \u2014 " + line.text : "";
   if (crisisStripText) crisisStripText.textContent = text;
   crisisStrip.classList.toggle("hidden", !text);
@@ -2955,7 +2951,21 @@ function paintCrisisStrip() {
   crisisStrip.dataset.cell = line ? Number(line.x) + "," + Number(line.y) : "";
 }
 
-if (crisisStripJump) crisisStripJump.addEventListener("click", () => jumpToCrisis(newestCrisis()));
+if (crisisStripJump) crisisStripJump.addEventListener("click", () => jumpToCrisis(currentCrisis()));
+
+// PB-451 (PM 11745): the capital alarm is a warning, so it obeys the seat's message level like every
+// other warning the Log carries. Level 0 silences it; 1-3 keep it, because a capital threat is
+// tagged serious. One painter, called by the frame AND by a level change, so the strip and the
+// banner cannot disagree about the level they were last painted at.
+function paintAlarm() {
+  if (!alarmStrip) return;
+  const payload = boardPayload;
+  // A finished match is not under threat; the result replaces the alarm rather than sitting under it.
+  const finished = Boolean(payload && payload.over);
+  const alarm = finished || !alarmVisibleAt(messageLevel) ? "" : alarmText(payload && payload.alarm);
+  alarmStrip.textContent = alarm;
+  alarmStrip.classList.toggle("hidden", !alarm);
+}
 
 // A delta is the difference since the frame this page already has. If the round does not follow
 // on from the one on screen, the page has missed something and asks for the whole room rather
@@ -5812,7 +5822,7 @@ window.__chq = {
   // ring the last frame drew - plus the camera's own centre cell. A leg grades the jump from these,
   // never from a pixel guess.
   crisis: () => {
-    const line = newestCrisis();
+    const line = currentCrisis();
     return {
       latest: line ? { round: line.round, text: line.text, x: line.x, y: line.y } : null,
       strip: (crisisStrip && crisisStrip.textContent) || "",
