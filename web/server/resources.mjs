@@ -421,6 +421,14 @@ function oilAllocation(available, bills) {
 // readable, and the money effects that DO read the reserve (economy.incomeGate, city starvation)
 // keep their own tests; this flag is the warning chip only.
 //
+// PB-438: the manual's tutorial sentence is TWO clauses (manual_pages.txt l.117-118, page
+// UNVERIFIED): oil flashes when income is "less than what you are using" AND "your reserves are
+// going down". PB-239 shipped the first clause only, so a side at held 0 with in < out kept
+// flashing a reserve it no longer had; a reserve at 0 cannot fall. `held > 0` is the second clause,
+// exactly: while a side still holds oil, in < out drains it this round (supplied is min(available,
+// demand), so the delta is negative whether the bill is covered or not), and at held 0 the state
+// the manual gives instead is the small demand bar (l.171, PB-368) - `unmet` below.
+//
 // PB-368: `out` used to be the bill (what the round asks for), which is not what the manual's Out
 // column shows — that is "the amount of oil you are currently using" (p.27), and the SECOND bar
 // above it is the demand (manual_pages.txt l.171, p.27 "the red bar ... how much oil you would be using if you
@@ -438,7 +446,10 @@ export function oilReadout(match, side) {
   const uses = oilUsesReserve(oilEra(match));
   const held = Number(meter.held);
 
-  const short = uses && Number.isFinite(flow.in) && Number.isFinite(flow.out) && flow.in < flow.out;
+  // PB-438: in < out AND a reserve still falling. `held > 0` is the falling half (see above); it is
+  // written as its own term so the mutant that drops it is a one-line diff.
+  const short = uses && Number.isFinite(held) && held > 0
+    && Number.isFinite(flow.in) && Number.isFinite(flow.out) && flow.in < flow.out;
   // The bill this round asks for. Free eras list it but never pay it, so `uses` gates the split
   // below: 1918 and 1942 carry no demand leg at all (PB-365: the purse prints no oil figures in
   // the eras whose reserve is rewritten), and their `out` keeps the flow value it always had.
