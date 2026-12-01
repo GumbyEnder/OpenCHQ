@@ -97,6 +97,19 @@ function human(username) {
   return { username, kind: "human" };
 }
 
+// PB-423: one hardened read for every store arm. If the result table is absent - a store that
+// predates the schema, or ensureResultsSchema made conditional - an arm must report its own
+// sentence, not die in a harness throw at `prepare`. Returns [] so the length checks speak.
+function readRows(handle, sql, ...params) {
+  try { return handle.prepare(sql).all(...params); } catch { return []; }
+}
+
+// The write side of the same rule: a store too broken to accept the INSERT must surface as the arm's
+// own "it did not write" sentence, or one stack trace hides every read pin behind it.
+function attemptWrite(fn, shape) {
+  try { return fn(); } catch { return shape; }
+}
+
 // A finished room in the shape the lobby owns: seats, era, and the match's own end fields.
 function room(id, era, seats, end, extra = {}) {
   return {
@@ -148,9 +161,9 @@ export async function run({ fail, base }) {
   // ---- (a) one row per account per finished match --------------------------------
   const capital = room("m-capital", "1986", { blue: human("Alice"), red: human("Bob") },
     { winner: "blue", reason: { kind: "capitals", side: "blue", round: 9 }, round: 9 });
-  const wrote = recordResults(capital, handle, new Date("2026-11-30T12:00:00.000Z"));
+  const wrote = attemptWrite(() => recordResults(capital, handle, new Date("2026-11-30T12:00:00.000Z")), { rows: 0, inserted: 0 });
   if (wrote.rows !== 2 || wrote.inserted !== 2) fail("(a): a finished human match must write one row per account: " + JSON.stringify(wrote));
-  const rows = handle.prepare("SELECT * FROM match_results WHERE match_id = 'm-capital' ORDER BY user_key").all();
+  const rows = readRows(handle, "SELECT * FROM match_results WHERE match_id = 'm-capital' ORDER BY user_key");
   if (rows.length !== 2) fail("(a): expected two stored rows, got " + rows.length);
   const alice = rows.find((row) => row.user_key === "alice");
   const bob = rows.find((row) => row.user_key === "bob");
@@ -163,9 +176,9 @@ export async function run({ fail, base }) {
   // A resignation is its own outcome, not a second loss.
   const resign = room("m-resign", "1942", { blue: human("Alice"), red: human("Bob") },
     { winner: "red", reason: { kind: "resignation", side: "blue", round: 4 }, round: 4 });
-  const resigned = recordResults(resign, handle);
+  const resigned = attemptWrite(() => recordResults(resign, handle), { rows: 0 });
   if (resigned.rows !== 2) fail("(a): a resignation must write two rows: " + JSON.stringify(resigned));
-  const resignRows = handle.prepare("SELECT user_key, outcome FROM match_results WHERE match_id = 'm-resign' ORDER BY user_key").all();
+  const resignRows = readRows(handle, "SELECT user_key, outcome FROM match_results WHERE match_id = 'm-resign' ORDER BY user_key");
   if ((resignRows.find((row) => row.user_key === "alice") || {}).outcome !== "resign") fail("(a): the resigning account's outcome is 'resign': " + JSON.stringify(resignRows));
   if ((resignRows.find((row) => row.user_key === "bob") || {}).outcome !== "win") fail("(a): the other seat wins a resignation: " + JSON.stringify(resignRows));
 
@@ -183,7 +196,7 @@ export async function run({ fail, base }) {
   const botRows = resultRowsFor(bot, accountResolver(handle));
   if (botRows.length !== 1) fail("(d): a bot seat is a guest and gets no row: " + JSON.stringify(botRows));
   if ((botRows[0] || {}).opponent !== "bot:3") fail("(a): the opponent kind carries the bot's level: " + (botRows[0] || {}).opponent);
-  recordResults(bot, handle);
+  attemptWrite(() => recordResults(bot, handle), { inserted: -1 });
 
   // A human seat with no account (a handle that no longer resolves) is a guest too.
   const guest = room("m-guest", "1986", { blue: human("Alice"), red: human("Ghost") },
@@ -197,12 +210,12 @@ export async function run({ fail, base }) {
   const live = room("m-live", "1986", { blue: human("Alice"), red: human("Bob") }, { round: 2 });
   live.match.over = false;
   if (resultRowsFor(live, accountResolver(handle)).length !== 0) fail("(a): a live match must write no row");
-  if (recordResults(live, handle).inserted !== 0) fail("(a): a live match must insert no row");
+  if (attemptWrite(() => recordResults(live, handle), { inserted: -1 }).inserted !== 0) fail("(a): a live match must insert no row");
 
   // A replay/restore is idempotent: same key, no second row.
-  const again = recordResults(capital, handle, new Date("2026-11-30T12:05:00.000Z"));
+  const again = attemptWrite(() => recordResults(capital, handle, new Date("2026-11-30T12:05:00.000Z")), { inserted: -1 });
   if (again.inserted !== 0) fail("(a): a second close-time call must insert nothing: " + JSON.stringify(again));
-  const countCapital = handle.prepare("SELECT COUNT(*) AS n FROM match_results WHERE match_id = 'm-capital'").get().n;
+  const countCapital = (readRows(handle, "SELECT COUNT(*) AS n FROM match_results WHERE match_id = 'm-capital'")[0] || {}).n;
   if (Number(countCapital) !== 2) fail("(a): a replay doubled the row count: " + countCapital);
 
   // ---- (b) per era and overall, sorted by wins -----------------------------------
@@ -319,11 +332,7 @@ export async function run({ fail, base }) {
     match: capitalMatch,
   };
   // A read that a mutant can make impossible (no table at all) must still FAIL on the arm it grades,
-  // never as a harness throw: an unexpected exception is reported as `(harness)` and the arm this
-  // battery declares would read as "no FAIL line on the rule".
-  const readRows = (handle, sql) => {
-    try { return handle.prepare(sql).all(); } catch { return []; }
-  };
+  // never as a harness throw: the module-level readRows() above closes that hole on every store arm.
   const filmlessRows = () => readRows(shared,
     "SELECT match_id, user_key, outcome FROM match_results WHERE match_id = 'm-filmless-capital' ORDER BY user_key");
 

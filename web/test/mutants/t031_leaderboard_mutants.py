@@ -20,6 +20,9 @@ Rows (the declared red set is the arm letters the node's own FAIL lines name):
                                                                  reads as a film sentence
   M-7-write-depends-on-film  the seam goes back behind a      -> (a) the filmless capital end writes
                             `room.film` check                    nothing at all (11400 required 1)
+  M-8-schema-conditional    ensureResultsSchema stops          -> (a) the three result-store reads
+                            creating the table (PB-423)            report themselves: capital rows,
+                                                                   resign outcome, replay count
 
 Usage:  python3 web/test/mutants/t031_leaderboard_mutants.py [--worktree <path>] [--log <path>]
 The tree must be clean before and after; every mutant is restored byte-for-byte. The server this
@@ -111,6 +114,21 @@ MUTANTS = [
         ["(a)"],
     ),
 ]
+
+# PB-423: the schema mutant. Graded on the read paths it names, NOT on the arm-letter set: an absent
+# table also kills the board read further down (leaderboard() prepares against it), so the node ends
+# with one (harness) line AFTER the three result-store reads have reported. Declared red is those
+# three reads, each by the sentence it owns - before PB-423 they were one stack trace and no arm.
+SCHEMA_MUTANT = (
+    "M-8-schema-conditional", RESULTS,
+    "export function ensureResultsSchema(handle = sharedDb) {\n",
+    "export function ensureResultsSchema(handle = sharedDb) {\n  return SCHEMA; // MUTANT M-8: the schema is no longer created\n",
+    [
+        "(a): expected two stored rows, got 0",
+        "(a): the resigning account's outcome is 'resign'",
+        "(a): a replay doubled the row count: undefined",
+    ],
+)
 
 # The wiring mutant: the node pin drives the module directly, so only the live leg can see that the
 # lobby's close seam stopped calling the writer. Its declared red set is the arms that read a row.
@@ -270,6 +288,37 @@ def main():
                     reasons.append("T031_NODE_OK on a mutant")
                 verdict = "FAIL(" + "; ".join(reasons) + ")"
             rows.append((name + " -> node", verdict, rc, out))
+
+        # ---- PB-423's schema mutant: graded on the three read paths it names ------------------
+        name, rel, old, new, paths = SCHEMA_MUTANT
+        target = ROOT_DIR / rel
+        original = target.read_bytes()
+        text = original.decode("utf-8")
+        if text.count(old) != 1:
+            print("the mutant anchor was found %d times in %s - refusing to guess" % (text.count(old), rel))
+            return 1
+        target.write_bytes(text.replace(old, new).encode("utf-8"))
+        try:
+            rc, out = run_node(server.base)
+        finally:
+            target.write_bytes(original)
+            restored = target.read_bytes() == original
+            drift = dirty_set() != baseline
+        missing = [path for path in paths if path not in out]
+        if rc != 0 and not missing and restored and not drift:
+            verdict = "PASS(red on " + str(len(paths)) + " read paths)"
+        else:
+            reasons = []
+            if rc == 0:
+                reasons.append("green")
+            if missing:
+                reasons.append("no FAIL line for: " + " / ".join(missing))
+            if not restored:
+                reasons.append("the file was not restored")
+            if drift:
+                reasons.append("the worktree's dirty set moved")
+            verdict = "FAIL(" + "; ".join(reasons) + ")"
+        rows.append((name + " -> node", verdict, rc, out))
 
         leg_dir = tempfile.mkdtemp(prefix="t031-leg-out-")
         rc, out = run_leg(leg_dir)
