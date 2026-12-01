@@ -355,7 +355,7 @@ export async function run() {
     pieces: Array.from({ length: 43 }, (_, i) => piece({ id: "i" + i, side: i < 29 ? "blue" : "red" })),
   };
   eq("the footer names in-sight, own and enemy", statusLine({}, room, { mode: "cells" }),
-    "Cell grid from the map extract · 43 pieces in sight · 29 yours · 14 the other side · 1942 · round 0 · clock held");
+    "Map · 43 pieces in sight · 29 yours · 14 the other side · 1942 · round 0 · clock held");
   eq("one piece is singular", statusLine({}, { ...room, pieces: [piece()] }, { mode: "cells" })
     .includes("1 piece in sight"), true);
   eq("no map, no piece count", statusLine({}, room, { mode: "schematic" }).includes("pieces in sight"), false);

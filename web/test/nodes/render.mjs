@@ -443,7 +443,8 @@ export async function run(ctx) {
   // --- the line under the canvas --------------------------------------------
   ok(fail, "missing extract note", statusLine(missing, room, schematic) === EXTRACT_MISSING);
   const line = statusLine(board, room, result);
-  ok(fail, "grid note names the extract", line.includes("map extract"));
+  ok(fail, "grid note opens with the player's word for the map", /^Map · /.test(line));
+  ok(fail, "grid note carries no pipeline word", !/extract|cell grid/i.test(line));
   ok(fail, "grid note counts the pieces in sight", line.includes("4 pieces in sight"));
   ok(fail, "grid note splits own from the other side", line.includes("2 yours") && line.includes("2 the other side"));
   ok(fail, "grid note shows the round", line.includes("round 0"));

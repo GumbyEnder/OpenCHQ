@@ -2046,6 +2046,8 @@ export function pieceCounts(room) {
   return { inSight: pieces.length, own, enemy: pieces.length - own };
 }
 
+// One line under the canvas. Says plainly when the map is incomplete. PB-427: the wording is the
+// player's, not the pipeline's - no "extract", no cell/grid jargon; it counts what is in sight.
 export function statusLine(board, room, result = {}) {
   if (result.mode === "schematic" || !result.mode) return EXTRACT_MISSING;
   const counts = pieceCounts(room);
@@ -2054,7 +2056,7 @@ export function statusLine(board, room, result = {}) {
   const era = room && room.era ? String(room.era) : "";
   const tail = Number.isFinite(round) ? `round ${round} · clock ${clock}` : `clock ${clock}`;
   const seen = counts.inSight === 1 ? "1 piece in sight" : `${counts.inSight} pieces in sight`;
-  return `Cell grid from the map extract · ${seen} · ${counts.own} yours · ${counts.enemy} the other side · ${era ? era + " · " : ""}${tail}`;
+  return `Map · ${seen} · ${counts.own} yours · ${counts.enemy} the other side · ${era ? era + " · " : ""}${tail}`;
 }
 
 // ---- intel scan (T-022, Q51) -----------------------------------------------------------

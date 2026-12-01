@@ -410,8 +410,11 @@ async function main() {
     capitals: { blue: { x: 79, y: 44 }, red: { x: 183, y: 25 } },
   }, { scale: 2 });
   if (schematic.mode !== "schematic") fail("missing extract did not fall back: " + schematic.mode);
-  if (!String(schematic.message || "").includes("extract is missing")) {
-    fail("schematic does not say the extract is missing: " + schematic.message);
+  // PB-427: the fallback sentence is player copy - it must say the map is missing without the
+  // pipeline's word for it.
+  if (!/detailed map is not available here/i.test(String(schematic.message || "")) ||
+      /extract/i.test(String(schematic.message || ""))) {
+    fail("schematic does not tell the player the detailed map is missing: " + schematic.message);
   }
   const blueMark = at(fallback.fills, 79, 44);
   if (!blueMark || blueMark.color !== SCHEMATIC.blue) fail("schematic does not mark Washington");

@@ -149,7 +149,7 @@ async function main() {
     const label = width + "x" + (width === 1280 ? 800 : 768);
     mark(label + ": the chat bar is shown", Boolean(b.bar) && b.bar.shown, JSON.stringify(b.bar));
     mark(label + ": the caption line is shown and carries text",
-      Boolean(b.note) && b.note.shown && /^Cell grid/.test(b.noteText),
+      Boolean(b.note) && b.note.shown && /^Map · /.test(b.noteText),
       JSON.stringify(b.note) + " " + JSON.stringify(b.noteText.slice(0, 60)));
     mark(label + ": the caption's box does not intersect the chat bar's box", !intersects(b.note, b.bar),
       "note " + JSON.stringify(b.note) + " bar " + JSON.stringify(b.bar));

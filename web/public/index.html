@@ -21,7 +21,7 @@
          each opens a dialogue over the map (see dialogs.mjs). -->
     <button type="button" id="clockBtn" class="navbtn clockbtn" aria-pressed="false"
             title="Play or pause the clock">&#9654;</button>
-    <!-- Game speed 0-6 (manual p.34-35). Speed 0 accepts orders and does not let time pass. Either
+    <!-- Game speed 0-6. Speed 0 accepts orders and does not let time pass. Either
          seat may change it; the readout is the room's own number, not a local guess. -->
     <div class="speedctl" role="group" aria-label="Game speed">
       <button type="button" id="speedDown" class="navbtn speedbtn" title="Slower (speed -)">&#8722;</button>
@@ -30,10 +30,10 @@
     </div>
     <nav id="nav" class="nav" aria-label="Match commands"></nav>
     <div class="gamebtns">
-      <!-- PB-205: Save Game (manual p.16 l.416). A named slot of the war on screen; the overwrite
+      <!-- PB-205: Save Game. A named slot of the war on screen; the overwrite
            decision is made in the panel itself, never silently. -->
-      <button type="button" id="saveBtn" class="navbtn" title="Save this war under a name (manual p.16)">Save</button>
-      <button type="button" id="layoutSaveBtn" class="navbtn hidden" title="Save this army layout under a name (manual p.37)">Save Setup</button>
+      <button type="button" id="saveBtn" class="navbtn" title="Save this war under a name">Save</button>
+      <button type="button" id="layoutSaveBtn" class="navbtn hidden" title="Save this army layout under a name">Save Setup</button>
       <button type="button" id="resignBtn" class="navbtn danger" title="Concede: the other side wins">Resign</button>
       <button type="button" id="newBtn" class="navbtn" title="Abandon this game and start a new one, same era and side">New</button>
       <button type="button" id="quitBtn" class="navbtn" title="Leave this game and return to the lobby">Quit</button>
@@ -52,7 +52,11 @@
         </form>
         <p class="fine">Changing it ends every other session.</p>
       </details>
-      <button type="button" id="debugToggle" class="debugtoggle" aria-expanded="false"
+      <!-- PB-427: the debug window is a support tool, not player furniture. The markup ships the
+           toggle hidden so a signed-in player never sees even a first-paint flash of it;
+           renderAccount() owns the rule below (signed-out gate keeps it, `?debug=1` keeps it
+           signed in). -->
+      <button type="button" id="debugToggle" class="debugtoggle hidden" aria-expanded="false"
               aria-controls="debugPanel" title="Open the debug window">Debug</button>
     </div>
   </header>
@@ -125,9 +129,9 @@
     </div>
   </div>
 
-  <!-- PB-304: Land a 1986 war on the standard opening or on a layout saved with Lay Out Armies
-       (manual p.37: "the game will ask you if you want to use the standard setup, or one of your
-       own"). The question is drawn by the page from the account's own layout list. -->
+  <!-- PB-304: Land a 1986 war on the standard opening or on a layout saved with Lay Out Armies.
+       The original asks whether to use the standard setup or one of your own; the question is
+       drawn by the page from the account's own layout list. -->
   <div id="setupPanel" class="dialog slotpanel hidden" role="dialog" aria-modal="false" aria-labelledby="setupTitle">
     <div class="dialoghead">
       <h2 id="setupTitle" class="dialogtitle">1986 Setup</h2>
@@ -142,8 +146,8 @@
     </div>
   </div>
 
-  <!-- PB-304: Save Setup. Naming, uniqueness and the overwrite confirmation are the Saved Games
-       rules (manual p.37 l.1160-1161 "as in 'Saved Games' above"). -->
+  <!-- PB-304: Save Setup. Naming, uniqueness and the overwrite confirmation follow the Saved
+       Games rules. -->
   <div id="layoutSavePanel" class="dialog slotpanel hidden" role="dialog" aria-modal="false" aria-labelledby="layoutSaveTitle">
     <div class="dialoghead">
       <h2 id="layoutSaveTitle" class="dialogtitle">Save Setup</h2>
@@ -232,22 +236,22 @@
           </label>
           <button type="submit">Play a bot</button>
         </form>
-        <p class="fine" id="handicapNote">The original's setup asked for the opponent's starting money and used it as a handicap (manual p.17). Your own opening pool comes from the era; the spinner sets only the bot's.</p>
+        <p class="fine" id="handicapNote">The original's setup asked for the opponent's starting money and used it as a handicap. Your own opening pool comes from the era; the spinner sets only the bot's.</p>
         <p class="fine">You play the side you picked. A bot, or the person who accepts, takes the other side.</p>
         <ul id="people"></ul>
         <div id="invites"></div>
-        <!-- T-031 step 3: the original's War Films (manual p.35, p.38). A finished war is watched
-             round by round with the four view toggles; a live match has no film. -->
-        <button type="button" id="filmsBtn" class="ghost" title="Watch a finished war, round by round (the original's War Films)">War films</button>
+        <!-- T-031 step 3: War Films. A finished war is watched round by round with the four view
+             toggles; a live match has no film. -->
+        <button type="button" id="filmsBtn" class="ghost" title="Watch a finished war, round by round">War films</button>
         <!-- T-031 step 4 (PM 11373 §4c): the board. A lobby view, not a match panel: it is where a
              player looks between wars. Top 20 plus your own row, per war and overall. -->
         <button type="button" id="leaderboardBtn" class="ghost" title="Wins, losses and resignations per player, in each war, overall, and split between wars against a human and wars against the computer">Leaderboard</button>
-        <!-- PB-205: Resume Saved War (manual p.36-37). Lists the named slots this account held a
-             seat in; picking one restores that round, those pieces and that purse, held. -->
-        <button type="button" id="resumeWarBtn" class="ghost" title="Resume a war you saved under a name (manual p.37)">Resume Saved War</button>
-        <!-- PB-304: Lay Out Armies (manual p.16 l.417, p.37). 1986 only; the server refuses the
-             other eras with a sentence, so the door is present and the refusal is read. -->
-        <button type="button" id="layoutBtn" class="ghost" title="Lay out your own armies for a 1986 war (manual p.16, p.37)">Lay Out Armies</button>
+        <!-- PB-205: Resume Saved War. Lists the named slots this account held a seat in; picking
+             one restores that round, those pieces and that purse, held. -->
+        <button type="button" id="resumeWarBtn" class="ghost" title="Resume a war you saved under a name">Resume Saved War</button>
+        <!-- PB-304: Lay Out Armies. 1986 only; the server refuses the other eras with a sentence,
+             so the door is present and the refusal is read. -->
+        <button type="button" id="layoutBtn" class="ghost" title="Lay out your own armies for a 1986 war">Lay Out Armies</button>
       </section>
 
       <section class="panel match" id="matchPanel">
@@ -283,19 +287,19 @@
         <!-- PB-279: the caption and the chat field share one footer row instead of sitting on top of
              each other. The bar keeps its bottom-left place; the caption starts after it. -->
         <div class="mapfoot">
-          <!-- PB-317 (manual p.35 l.1119-1120, l.1133-1135): a fixed slot for the Show Common mode.
-               Its box is sized by the stylesheet, not by the word inside it, so the two states put
-               the same rectangle in the same place and nothing on the row moves. -->
+          <!-- PB-317: a fixed slot for the Show Common mode. Its box is sized by the stylesheet,
+               not by the word inside it, so the two states put the same rectangle in the same place
+               and nothing on the row moves. -->
           <span id="modeFlag" class="modeflag" aria-live="polite"></span>
           <form id="chatBar" class="chatbar hidden" autocomplete="off">
             <label class="visuallyhidden" for="chatInput">Message your opponent</label>
             <input id="chatInput" name="chat" type="text" maxlength="200" placeholder="Message your opponent — Enter to send">
             <button type="submit" id="chatSend">Send</button>
           </form>
-          <p id="boardNote" class="fine">Loading the cell grid.</p>
+          <p id="boardNote" class="fine">Loading the map.</p>
         <!-- PB-378: the newest crisis, jumpable from the status line without opening the Log. The
-             manual puts the crisis message at the bottom of the screen and the area in Monitor Three;
-             this is that pair in one line, with the one control that looks at the spot. -->
+             original puts the crisis message at the bottom of the screen and the area in Monitor
+             Three; this is that pair in one line, with the one control that looks at the spot. -->
         <p id="crisisLine" class="crisisline hidden" role="status">
           <span id="crisisText"></span>
           <button type="button" id="crisisJump" title="Centre the map on this crisis">Zoom</button>
@@ -312,7 +316,7 @@
   <!-- PB-137: a flash is an acknowledgement and expires on its own timer. A finished match is not:
        the result line sits in its own element, outlives every flash, and is cleared only by leaving
        the match (`say()` cannot reach it). -->
-  <!-- PB-273: the message strip the manual describes (p.32: what you type "will appear on your
+  <!-- PB-273: the message strip the original describes (what you type "will appear on your
        opponent's message bar"). It is one field and Enter sends; the server carries the sentence and
        decides whether the room has a chat surface at all (two humans only), so the bar is hidden
        until a room frame says so. The text lands on the flash line above and in the Log below.

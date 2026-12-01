@@ -2164,12 +2164,39 @@ async function loadBoard() {
   drawMatch();
 }
 
+// PB-427: the debug window is a support tool, not player furniture. It stays on the signed-out
+// gate (PB-340 (c) pins that: a landing with no session still gets the wire) and it is removed the
+// moment a session exists, unless the page was opened with ?debug=1 - the one door field support
+// and the live leg use. The markup ships the toggle hidden, so a signed-in player's first paint
+// has no debug control to flash and none to read; `me` is what decides, like the account line.
+const DEBUG_ARMED = (() => {
+  try {
+    return new URLSearchParams(location.search).get("debug") === "1";
+  } catch {
+    return false;
+  }
+})();
+
+function applyDebugControl() {
+  const allowed = !me || DEBUG_ARMED;
+  const button = document.getElementById("debugToggle");
+  const panel = document.getElementById("debugPanel");
+  if (button) button.classList.toggle("hidden", !allowed);
+  if (allowed) return;
+  // Not allowed: close the panel WITHOUT writing storage, so a QA session's open preference is
+  // still there for the armed page it belongs to.
+  debugOpen = false;
+  if (panel) panel.classList.add("hidden");
+  if (button) button.setAttribute("aria-expanded", "false");
+}
+
 function renderAccount() {
   account.textContent = "";
   // PB-314: the disclosure is a session control, so it follows the same fact the account line does.
   // Static markup ships it hidden; this covers first paint after a session check, sign-in and
   // sign-out with no reload. Inside a match app.css:591 still hides it — unchanged.
   passwordBox.classList.toggle("hidden", !me);
+  applyDebugControl();
   if (!me) return;
   // PB-187b: the handle lives in its own span so the ellipsis can only eat the name. While the
   // name and the Sign out button shared one clipping box, a long handle clipped the button itself.
@@ -3690,7 +3717,7 @@ const DIALOG_PAINTERS = {
       swap.id = "switchSidesBtn";
       swap.className = "ghost";
       swap.textContent = "Switch Sides";
-      swap.title = "Play the other side. The computer takes the side you leave (manual p.35).";
+      swap.title = "Play the other side. The computer takes the side you leave.";
       swap.addEventListener("click", () => send({ op: "switch_sides" }));
       group.append(swap);
     }
@@ -3707,7 +3734,7 @@ const DIALOG_PAINTERS = {
       who.textContent = "Toggle Show-Who: " + (on ? "Common" : "Normal");
       who.title = on
         ? "Back to your own units and the enemy units you can see."
-        : "Show only the units each side can see (manual p.35).";
+        : "Show only the units each side can see.";
       who.addEventListener("click", () => send({ op: "show_common" }));
       group.append(who);
     }
@@ -3769,7 +3796,7 @@ const DIALOG_PAINTERS = {
       line.append(text, watch);
       list.append(line);
     }
-    body.append(list, note("A film is the war as it was recorded: every round, both sides. Show Red / Show Blue / Show Common / Show Both are the original's own view toggles (manual p.35, p.38)."));
+    body.append(list, note("A film is the war as it was recorded: every round, both sides. Show Red / Show Blue / Show Common / Show Both are the original's own view toggles."));
   },
 
   // T-031 step 4 (PM 11373 §4c): the board. Top 20 plus your own row, per war and overall. The rows
@@ -4163,7 +4190,7 @@ function buildFilmBar() {
     filmButton("1x", "Playback speed", filmSpeed, "filmSpeed"),
   );
   for (const show of FILM_SHOWS) {
-    const button = filmButton(FILM_SHOW_LABELS[show], "The original's film view toggles (manual p.35)", () => filmShow(show),
+    const button = filmButton(FILM_SHOW_LABELS[show], "The original's film view toggles", () => filmShow(show),
       "filmShow" + show.charAt(0).toUpperCase() + show.slice(1));
     button.dataset.show = show;
     row.append(button);
@@ -4172,7 +4199,7 @@ function buildFilmBar() {
   // PB-305: Film to Game (manual p.38 l.1170). The original offered it during the replay, at any
   // point; the round on screen is the setup the game starts from. Added before Save/Load so the
   // player's own copy of the film is not mistaken for the only thing the bar can do.
-  row.append(filmButton("Film to Game", "Start a solo game from the round on screen (manual p.38)", filmToGame, "filmToGame"));
+  row.append(filmButton("Film to Game", "Start a solo game from the round on screen", filmToGame, "filmToGame"));
   // §4 (ii): a film leaves the browser as a .film file and comes back through the file picker. Both
   // are the player's own act on a finished war; neither touches the live room.
   row.append(
@@ -4422,7 +4449,7 @@ function buildNav() {
   paths.className = "navbtn pathbtn";
   paths.textContent = "Paths";
   paths.title = "Show Paths (D): every own unit's ordered path as a line, in the whole-world view and "
-    + "in zoom. Off on first load is this port's choice; the manual states no default (p.32).";
+    + "in zoom. Off on first load is this port's choice; the original sets no default.";
   paths.addEventListener("click", toggleShowPaths);
   box.append(paths);
   syncShowPaths();
@@ -4432,7 +4459,7 @@ function buildNav() {
   sats.className = "navbtn satbtn";
   sats.textContent = "Satellites";
   sats.title = "Satellite Mode (S): both sides' satellites and the ground each one scans. The same view "
-    + "the key reaches (manual p.32).";
+    + "the key reaches.";
   sats.addEventListener("click", toggleSatelliteMode);
   box.append(sats);
   syncSatelliteMode();
@@ -5480,8 +5507,8 @@ function applyHandicap() {
   handicapInput.value = hasSpinner ? String(value) : "";
   if (handicapNote) {
     handicapNote.textContent = hasSpinner
-      ? "The original's spinner (manual p.17) sets what your opponent starts with, in whole billions, as a handicap. Your own opening pool comes from the era."
-      : "This era has no opponent spinner (manual p.16): both sides open on the same large pool.";
+      ? "The original's spinner sets what your opponent starts with, in whole billions, as a handicap. Your own opening pool comes from the era."
+      : "This era has no opponent spinner: both sides open on the same large pool.";
   }
 }
 

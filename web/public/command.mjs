@@ -609,12 +609,12 @@ export function purseHint(budget, showFoe = false) {
   const oil = !(budget && budget.uses === false);
   if (showFoe) {
     return oil
-      ? "Alternate Function (manual p.27): the opponent's oil. Click or Ctrl+V to show your own."
-      : "Alternate Function (manual p.27): the opponent's income. Click or Ctrl+V to show your own income.";
+      ? "Alternate Function: the opponent's oil. Click or Ctrl+V to show your own."
+      : "Alternate Function: the opponent's income. Click or Ctrl+V to show your own income.";
   }
   return oil
-    ? "Click, or press Ctrl+V, for the opponent's oil (manual p.27 Alternate Function)."
-    : "Click, or press Ctrl+V, for the opponent's income (manual p.27 Alternate Function).";
+    ? "Click, or press Ctrl+V, for the opponent's oil (Alternate Function)."
+    : "Click, or press Ctrl+V, for the opponent's income (Alternate Function).";
 }
 
 // PB-180 (PM 8316 §1, option (a)): the strip is the original's main display, not its ledger. It

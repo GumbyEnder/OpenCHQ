@@ -260,7 +260,7 @@ try {
     console.log(at + " provoked: flash " + fmt(seen.flash) + " note " + fmt(seen.note));
     mark(at + ": a toast is on screen", seen.flash.visible && seen.flash.text.trim().length > 0, JSON.stringify(seen.flash.text));
     mark(at + ": the note is the status line, not a selection line",
-      /^Cell grid from the map extract/.test(seen.note.text), JSON.stringify(seen.note.text.slice(0, 60)));
+      /^Map · /.test(seen.note.text), JSON.stringify(seen.note.text.slice(0, 60)));
     mark(at + ": the status line is on screen", seen.note.visible, JSON.stringify(seen.note.text.slice(0, 40)));
     let cmp = compare(seen.flash, seen.note);
     mark(at + ": the provoked toast does not cover the status line", !cmp.intersects,

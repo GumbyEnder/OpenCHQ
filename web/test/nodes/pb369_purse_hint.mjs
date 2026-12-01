@@ -56,8 +56,9 @@ function excerpt(text) {
 }
 
 // The two sentences this ticket must NOT change (1986 and every other era that spends a reserve).
-const OIL_OWN = "Click, or press Ctrl+V, for the opponent's oil (manual p.27 Alternate Function).";
-const OIL_FOE = "Alternate Function (manual p.27): the opponent's oil. Click or Ctrl+V to show your own.";
+// PB-427 dropped the manual page cite from both while keeping every other word.
+const OIL_OWN = "Click, or press Ctrl+V, for the opponent's oil (Alternate Function).";
+const OIL_FOE = "Alternate Function: the opponent's oil. Click or Ctrl+V to show your own.";
 
 // Same fixture shape pb365_purse_oil_eras uses: an exact count of wells and cities per side, no
 // pieces, so the budget is the fixture's flow and not the opening roster's.
@@ -144,7 +145,7 @@ export async function run() {
   has(app, /^  purseHint,$/m, "app.js imports the helper from command.mjs");
   const calls = app.match(/purseHint\(/g) || [];
   eq(calls.length, 1, "app.js has exactly one purseHint call");
-  hasNot(app, /manual p\.27 Alternate Function/, "app.js carries no hardcoded own-side hint");
+  hasNot(app, /the opponent's oil \(Alternate Function\)/, "app.js carries no hardcoded own-side hint");
   hasNot(app, /the opponent's oil\. Click or Ctrl\+V/, "app.js carries no hardcoded foe-side hint");
 
   // ---- 5. the comment path: `resources.fuel.freeEras`, read by oilSpec() ---------------------

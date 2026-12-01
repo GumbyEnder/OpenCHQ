@@ -47,7 +47,7 @@ export const SCHEMATIC = Object.freeze({
 });
 
 export const EXTRACT_MISSING =
-  "The map extract is missing on this host. Showing the schematic.";
+  "The detailed map is not available here. Showing the simple board.";
 
 const LAND = ["plain", "forest", "jungle", "mountain", "desert", "polar"];
 
