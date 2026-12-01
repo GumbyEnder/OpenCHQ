@@ -10,6 +10,10 @@ import { ensureHistorySchema, ensureIncrementalAutoVacuum, historyBudget, increm
 import { filmFor, framesFor, listFor } from "./history.mjs";
 // T-031 step 4: the leaderboard read. Aggregates only; one call, per era and overall.
 import { leaderboard } from "./results.mjs";
+// T-034 step 5: the rated table, the versus-the-computer table and the public profile. They read the
+// stores steps 1-4 write and leave PB-421's board alone, so the in-game panel did not move.
+import { botTable, playerProfile, rankedTable } from "./ranking.mjs";
+import { errorPage, leaderboardPage, missingPlayerPage, playerPage } from "./pages.mjs";
 // T-034 step 2: the boot reconcile - the finish hook's repair half (card §4).
 import { reconcileRatings } from "./ratingfinish.mjs";
 import { attemptKey, blocked, noteFailure, noteSuccess } from "./auth.mjs";
@@ -67,6 +71,17 @@ function send(res, status, body, extra = {}) {
     "content-length": raw.length,
     "cache-control": "no-store",
     ...extra,
+  });
+  res.end(raw);
+}
+
+// T-034 step 5: the two public pages are server-rendered documents, not the canvas app.
+function sendHtml(res, status, html) {
+  const raw = Buffer.from(html, "utf8");
+  res.writeHead(status, {
+    "content-type": "text/html; charset=utf-8",
+    "content-length": raw.length,
+    "cache-control": "no-store",
   });
   res.end(raw);
 }
@@ -225,17 +240,64 @@ const server = createServer(async (req, res) => {
   // signed-in caller also gets its own row back; an unknown `era` falls back to the overall table
   // rather than 500ing, because a stale bookmark is not a server fault. PB-421 adds `opponent`, the
   // same whitelist over the stored opponent kind: `human`, `computer`, or one bot level (`bot:N`).
+  //
+  // T-034 step 5 adds two SIBLINGS to that payload, never a change to it: `rated` (rank, player,
+  // rating, rated, W, L - the ratings ledger joined to the accounts) and `vsBot` (one row per player,
+  // a column per level `bot_results` actually holds). PB-421's `rows`/`overall`/`byEra` stay the six
+  // keys they were, so the in-game panel and t031_leaderboard read the same board as before.
   if (req.method === "GET" && url.pathname === "/api/leaderboard") {
     const user = userForToken(tokenFrom(req));
+    const you = user ? String(user.username).trim().toLowerCase() : null;
     try {
-      send(res, 200, leaderboard({
+      const payload = leaderboard({
         era: url.searchParams.get("era"),
         opponent: url.searchParams.get("opponent"),
-        you: user ? String(user.username).trim().toLowerCase() : null,
-      }));
+        you,
+      });
+      payload.rated = rankedTable({ era: url.searchParams.get("era"), you }, db);
+      payload.vsBot = botTable({ era: url.searchParams.get("era"), you }, db);
+      send(res, 200, payload);
     } catch (err) {
       console.warn(`[results] leaderboard read failed: ${err && err.message ? err.message : err}`);
       send(res, 500, { error: "The leaderboard could not be read." });
+    }
+    return;
+  }
+  // T-034 step 5: the public page over the same read, and one account's profile. No session is
+  // required; the viewer's own name is only used to highlight a row and to decide whether a film
+  // link can open for them, never to read anything they could not already see.
+  if (req.method === "GET" && url.pathname === "/leaderboard") {
+    try {
+      const era = url.searchParams.get("era");
+      const rated = rankedTable({ era }, db);
+      const bot = botTable({ era }, db);
+      sendHtml(res, 200, leaderboardPage({ rated, bot }));
+    } catch (err) {
+      console.warn(`[results] leaderboard page failed: ${err && err.message ? err.message : err}`);
+      sendHtml(res, 500, errorPage("The leaderboard could not be read."));
+    }
+    return;
+  }
+  const profileMatch = url.pathname.match(/^\/player\/([^/]{1,64})$/);
+  if (req.method === "GET" && profileMatch) {
+    let name = profileMatch[1];
+    try {
+      name = decodeURIComponent(name);
+    } catch {
+      // A malformed escape names no account; it falls through to the 404 page below.
+      name = "";
+    }
+    const user = userForToken(tokenFrom(req));
+    try {
+      const profile = name ? playerProfile(name, db) : null;
+      if (!profile) {
+        sendHtml(res, 404, missingPlayerPage());
+        return;
+      }
+      sendHtml(res, 200, playerPage(profile, { viewer: user ? localName(user.username) : null }));
+    } catch (err) {
+      console.warn(`[results] profile page failed: ${err && err.message ? err.message : err}`);
+      sendHtml(res, 500, errorPage("The profile could not be read."));
     }
     return;
   }
