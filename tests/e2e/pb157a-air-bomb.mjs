@@ -31,6 +31,11 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
+import { LOCAL_TEST_TOKEN } from "./testaccount.mjs";
+
+// PB-440: the debug dumps are flag AND a test credential now; these legs read their own
+// loopback host, so they send the same secret that host was started with.
+const DEBUG_HEADERS = { "x-openchq-test-account": process.env.OPENCHQ_TEST_TOKEN || LOCAL_TEST_TOKEN };
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -60,7 +65,7 @@ function freePort() {
 
 function startServer(port, dataDir) {
   return new Promise((resolve, reject) => {
-    const env = { ...process.env, OPENCHQ_WEB_HOST: "127.0.0.1", OPENCHQ_WEB_PORT: String(port), OPENCHQ_WEB_DATA: dataDir, OPENCHQ_DEBUG: "1" };
+    const env = { ...process.env, OPENCHQ_WEB_HOST: "127.0.0.1", OPENCHQ_WEB_PORT: String(port), OPENCHQ_WEB_DATA: dataDir, OPENCHQ_DEBUG: "1", OPENCHQ_TEST_TOKEN: LOCAL_TEST_TOKEN };
     const child = spawn(process.execPath, ["web/server/main.mjs"], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
     let log = "";
     const timer = setTimeout(() => {
@@ -103,7 +108,7 @@ try {
     BASE = "http://127.0.0.1:" + port;
     mark("a local server answers with the debug dump on", true, BASE);
   } else {
-    const probe = await fetch(BASE + "/api/debug/room?id=none").catch(() => null);
+    const probe = await fetch(BASE + "/api/debug/room?id=none", { headers: DEBUG_HEADERS }).catch(() => null);
     const body = probe ? await probe.json().catch(() => ({})) : {};
     if (!probe || probe.status !== 404 || /debug is off/.test(String(body.error || ""))) {
       throw new Error("this leg reads the two seat logs from /api/debug/room, which is off on " + BASE
@@ -137,7 +142,7 @@ try {
   async function debugRoom() {
     const cur = await room();
     if (!cur || !cur.id) return null;
-    const res = await fetch(BASE + "/api/debug/room?id=" + encodeURIComponent(cur.id));
+    const res = await fetch(BASE + "/api/debug/room?id=" + encodeURIComponent(cur.id), { headers: DEBUG_HEADERS });
     return res.ok ? res.json() : null;
   }
   const logText = (dump, side) => ((dump && dump.log && dump.log[side]) || [])

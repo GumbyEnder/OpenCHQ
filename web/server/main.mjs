@@ -104,6 +104,26 @@ function testAccountRequested(req) {
   return { test: true };
 }
 
+// PB-440 (room 11663 AC): OPENCHQ_DEBUG was the ONLY gate on the two debug routes, so anyone
+// who could reach the host could read the raw room and the live socket census. The flag now ANDs
+// with a credential, and the credential is a test one on purpose: the host's own test secret in the
+// same header the register path uses, or a session cookie whose account carries users.is_test. An
+// ordinary player's session is refused like no session at all, and a bad secret never falls through
+// to the cookie check.
+function debugCaller(req) {
+  const given = req.headers[TEST_ACCOUNT_HEADER];
+  if (given !== undefined && testTokenAccepted(String(given))) return { ok: true, via: "test-secret" };
+  const token = tokenFrom(req);
+  const user = token ? userForToken(token) : null;
+  if (user && user.test === true) return { ok: true, via: "session", user };
+  return {
+    ok: false,
+    status: 403,
+    error: "These dumps read a live host: send its test secret in " + TEST_ACCOUNT_HEADER +
+      ", or sign in as a test account.",
+  };
+}
+
 function isSecure(req) {
   const flag = process.env.OPENCHQ_SECURE_COOKIE;
   if (flag === "1") return true;
@@ -505,6 +525,11 @@ const server = createServer(async (req, res) => {
       send(res, 404, { error: "debug is off; start the server with OPENCHQ_DEBUG=1" });
       return;
     }
+    const who = debugCaller(req);
+    if (!who.ok) {
+      send(res, who.status, { error: who.error });
+      return;
+    }
     try {
       const room = lobby.debugRoom(String(url.searchParams.get("id") || ""));
       send(res, room ? 200 : 404, room || { error: "no such room" });
@@ -518,6 +543,11 @@ const server = createServer(async (req, res) => {
   if (req.method === "GET" && url.pathname === "/api/debug/presence") {
     if (String(process.env.OPENCHQ_DEBUG || "") !== "1") {
       send(res, 404, { error: "debug is off; start the server with OPENCHQ_DEBUG=1" });
+      return;
+    }
+    const who = debugCaller(req);
+    if (!who.ok) {
+      send(res, who.status, { error: who.error });
       return;
     }
     try {

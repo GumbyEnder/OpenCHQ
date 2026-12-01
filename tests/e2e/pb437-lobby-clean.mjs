@@ -232,7 +232,11 @@ async function main() {
     leg = null;
     await sleep(900);
     if (!live) {
-      const census = await fetch(BASE + "/api/debug/presence").then((res) => (res.ok ? res.json() : null)).catch(() => null);
+      // PB-440: the census is flag AND a test credential now, so the leg sends the same
+      // secret its own server was started with.
+      const census = await fetch(BASE + "/api/debug/presence",
+        { headers: { "x-openchq-test-account": process.env.OPENCHQ_TEST_TOKEN || LOCAL_TEST_TOKEN } })
+        .then((res) => (res.ok ? res.json() : null)).catch(() => null);
       if (!census || !Array.isArray(census.online)) {
         uncovered("the leg's socket is gone from the server", "no debug presence census on this host");
       } else {

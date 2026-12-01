@@ -27,6 +27,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
+import { LOCAL_TEST_TOKEN } from "./testaccount.mjs";
+
+// PB-440: the debug dumps are flag AND a test credential now; these legs read their own
+// loopback host, so they send the same secret that host was started with.
+const DEBUG_HEADERS = { "x-openchq-test-account": process.env.OPENCHQ_TEST_TOKEN || LOCAL_TEST_TOKEN };
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -73,6 +78,7 @@ async function startServer(port, dataDir) {
       OPENCHQ_WEB_PORT: String(port),
       OPENCHQ_WEB_DATA: dataDir,
       OPENCHQ_DEBUG: "1",
+      OPENCHQ_TEST_TOKEN: LOCAL_TEST_TOKEN,
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -212,7 +218,7 @@ async function main() {
   mark("blue does NOT see the still red submarine", !stillIds.includes(SUB), "pieces=" + stillIds.join(","));
   mark("the still submarine is named nowhere in blue's payload", !stillJson.includes(SUB), "serialised frame read");
 
-  const raw = await (await fetch(BASE + "/api/debug/room?id=" + encodeURIComponent(roomId))).json();
+  const raw = await (await fetch(BASE + "/api/debug/room?id=" + encodeURIComponent(roomId), { headers: DEBUG_HEADERS })).json();
   const rawPieces = Array.isArray(raw.pieces) ? raw.pieces : [];
   const rawSub = rawPieces.find((p) => p.id === SUB);
   mark("the same server's raw room carries the submarine at its cell", Boolean(rawSub) && rawSub.x === SUB_CELL.x && rawSub.y === SUB_CELL.y,
@@ -230,7 +236,7 @@ async function main() {
   const moving = await seatRoom(blue);
   const movingIds = idsOf(moving);
   const movingSub = (moving.pieces || []).find((p) => p.id === SUB);
-  const rawB = await (await fetch(BASE + "/api/debug/room?id=" + encodeURIComponent(roomId))).json();
+  const rawB = await (await fetch(BASE + "/api/debug/room?id=" + encodeURIComponent(roomId), { headers: DEBUG_HEADERS })).json();
   const rawSubB = (Array.isArray(rawB.pieces) ? rawB.pieces : []).find((p) => p.id === SUB);
   mark("the restarted server loaded the ordered step from the row", Boolean(rawSubB) && Number(rawSubB.steps) === 1,
     rawSubB ? "raw steps " + rawSubB.steps + " next " + JSON.stringify(rawSubB.next) + " at " + rawSubB.x + "," + rawSubB.y : "raw room does not carry the submarine");

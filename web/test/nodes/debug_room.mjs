@@ -80,9 +80,16 @@ export async function run(ctx) {
   let child = null;
   try {
     const port = await freePort();
-    child = await startServer(port, dataDir, { OPENCHQ_DEBUG: "1" });
+    // PB-440: the flag alone no longer opens the route - it is flag AND a test credential.
+    // This host holds a fixture secret and the enabled probes send it; the bare probe proves the
+    // credential is required even with the flag on.
+    const token = "openchq-local-debug-room-pin-1";
+    const headers = { "x-openchq-test-account": token };
+    child = await startServer(port, dataDir, { OPENCHQ_DEBUG: "1", OPENCHQ_TEST_TOKEN: token });
     const onBase = "http://127.0.0.1:" + port;
-    const unknown = await fetch(onBase + "/api/debug/room?id=no-such-room");
+    const bare = await fetch(onBase + "/api/debug/room?id=no-such-room");
+    if (bare.status !== 403) fail("enabled debug route answered " + bare.status + " to a caller with no credential");
+    const unknown = await fetch(onBase + "/api/debug/room?id=no-such-room", { headers });
     const unknownBody = await unknown.json().catch(() => ({}));
     if (unknown.status !== 404) fail("enabled debug route answered " + unknown.status + " for an unknown room");
     if (String(unknownBody.error || "") !== "no such room") {
