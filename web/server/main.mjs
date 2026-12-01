@@ -513,6 +513,20 @@ const server = createServer(async (req, res) => {
     }
     return;
   }
+  // PB-437: the same flag, the same read-only shape: which accounts the lobby still holds open.
+  // A leg reads this after it closes its page, so "my socket is gone" is measured, not asserted.
+  if (req.method === "GET" && url.pathname === "/api/debug/presence") {
+    if (String(process.env.OPENCHQ_DEBUG || "") !== "1") {
+      send(res, 404, { error: "debug is off; start the server with OPENCHQ_DEBUG=1" });
+      return;
+    }
+    try {
+      send(res, 200, { online: lobby.debugPresence() });
+    } catch (err) {
+      send(res, 500, { error: String(err && err.message ? err.message : err) });
+    }
+    return;
+  }
   if (req.method === "POST" && (url.pathname === "/api/register" || url.pathname === "/api/login")) {
     let body;
     try {
@@ -607,7 +621,9 @@ server.on("upgrade", (req, socket) => {
     return;
   }
   acceptWebSocket(req, socket, (peer) => {
-    lobby.join(user.username, peer);
+    // PB-437: the marker travels with the session, so the lobby can keep a test account off every
+    // other account's People list. Callers that join without the option are ordinary accounts.
+    lobby.join(user.username, peer, { test: user.test === true });
     peer.ontext = (text) => {
       let message;
       try {
