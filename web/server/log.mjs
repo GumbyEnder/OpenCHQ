@@ -896,6 +896,62 @@ export function logLines(match, side, events, round) {
     match.carrierSeen[side] = [...engagedNow];
   }
 
+  // PB-461: "Our sub engaged". The original carries the string "Our sub engaged in the " right
+  // beside the carrier line (exe_strings.txt:457 = table index 216; carrier is :450), and PM 11890
+  // orders the SHORT form: the sea half is PB-455's to earn and stays unprinted until cell->sea
+  // exists, exactly as "Enemy sub spotted" (PB-452a) and the carrier line above do today. A line
+  // that printed the dangling "in the" would be a sentence with a hole in it.
+  //
+  // TRIGGER -- a PORT DECISION, UNVERIFIED as the original's own call site (grep web/server for
+  // "sub engaged" is 0 hits). ONE predicate, the one chooseTarget already shoots with: an enemy
+  // piece sits inside the range this submarine may fire from (combat.mjs's pair table). It is an
+  // ENGAGEMENT, not a sighting, so it does not ask whether the enemy is visible: the sighting
+  // producer above owns that question, and a sub that fires on a foe it cannot see is still
+  // engaged. The cell is the seat's OWN submarine cell -- never the enemy's, which the view may
+  // have withheld.
+  //
+  // Memory lives on the match for the same reason carrierSeen does (room.match is replaced every
+  // tick and a Set serialises to {} through the save), keyed by the PAIR and rebuilt each round:
+  // a contact warns ONCE, and warns again only after it has actually broken for a round. The set
+  // is keyed by SUB ID, not by pair count, so one boat in range of two enemies is still one
+  // submarine and one line ("Our sub engaged", not "Our subs engaged").
+  if (!match.subSeen || typeof match.subSeen !== "object" || Array.isArray(match.subSeen)) {
+    match.subSeen = {};
+  }
+  const subsWarned = Array.isArray(match.subSeen[side]) ? match.subSeen[side].map(String) : [];
+  const subsWarnedPairs = new Set(subsWarned);
+  const submarines = (match.pieces || []).filter((unit) => unit && unit.side === side && unit.kind === "submarine");
+  if (submarines.length && !peaceActive(match)) {
+    const engagedNow = new Set();
+    const engaged = new Map();
+    for (const sub of submarines) {
+      for (const foe of match.pieces) {
+        if (!foe || foe.side === side) continue;
+        const reach2 = engageRange2(sub, foe);
+        if (reach2 <= 0 || squaredDistance(sub, foe) > reach2) continue;
+        const pair = String(sub.id) + ":" + String(foe.id);
+        engagedNow.add(pair);
+        if (subsWarnedPairs.has(pair)) continue;
+        engaged.set(String(sub.id), sub);
+      }
+    }
+    const engagedSubs = [...engaged.values()];
+    if (engagedSubs.length) {
+      const first = engagedSubs[0];
+      lines.push({
+        round: turn,
+        key: "sub:" + engagedSubs.map((unit) => String(unit.id)).sort().join("+") + ":" + turn,
+        text: engagedSubs.length === 1 ? "Our sub engaged" : "Our subs engaged",
+        // PB-461 AC: the level-3 rung. The same "engaged" tag PB-452a put on the carrier warning,
+        // so showsLineAt keeps it at 3 and silences it at 2, 1 and 0 - never a second threshold.
+        tag: "engaged",
+        x: wrapX(first.x),
+        y: Number(first.y),
+      });
+    }
+    match.subSeen[side] = [...engagedNow];
+  }
+
   return lines;
 }
 
