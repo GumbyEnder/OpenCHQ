@@ -4499,8 +4499,10 @@ function buildNav() {
   paths.id = "showPathsBtn";
   paths.className = "navbtn pathbtn";
   paths.textContent = "Paths";
+  // PB-456: no provenance in a player-facing title. The default-off choice is a port decision and
+  // lives in render.mjs's comment beside the setting, where a maintainer looks for it.
   paths.title = "Show Paths (D): every own unit's ordered path as a line, in the whole-world view and "
-    + "in zoom. Off on first load is this port's choice; the original sets no default.";
+    + "in zoom.";
   paths.addEventListener("click", toggleShowPaths);
   box.append(paths);
   syncShowPaths();

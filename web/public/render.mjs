@@ -2281,8 +2281,9 @@ export function paintMatch(ctx, board, room, opts = {}) {
   // disappears into the clutter.
   // PB-272: Show Paths is the manual's own display command (p.32, "each unit's path is shown as a
   // line on the screen (this works in zoom as well)"), and it is a display toggle — off by default
-  // is this port's choice, said in the button's tooltip. It gates the own-unit order lines that were
-  // painted unconditionally before; nothing about the order changes, only whether the line is drawn.
+  // is this port's choice (PB-456: the note lives here, not in the button's tooltip). It gates the
+  // own-unit order lines that were painted unconditionally before; nothing about the order changes,
+  // only whether the line is drawn.
   const pending = opts.showPaths ? paintPendingOrders(ctx, room, view, { ...opts, ink: theme.routeInk }) : 0;
   layers.push("pending");
   const preview = paintPreview(ctx, opts.preview, view, { ...opts, ink: theme.routeInk, casing: theme.routeCasing });

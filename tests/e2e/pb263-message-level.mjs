@@ -70,6 +70,21 @@ const clickLevel = async (page) => {
   await sleep(220);
 };
 
+// PB-456: every title attribute and accessible name on the page, as the player (and a screen reader)
+// receives them. A tooltip is player-facing text; the ticket id and the manual line belong in the
+// source comment, not on hover.
+const titleRows = (page) => page.evaluate(() => {
+  const rows = [];
+  for (const el of document.querySelectorAll("*")) {
+    for (const attr of ["title", "aria-label"]) {
+      const value = el.getAttribute(attr);
+      if (value) rows.push({ tag: el.tagName.toLowerCase(), id: el.id || null, attr, value });
+    }
+  }
+  return rows;
+});
+const bookkeeping = (rows) => rows.filter((row) => /PB-[0-9]/.test(row.value) || /\bl\.[0-9]+/.test(row.value));
+
 async function main() {
   const { chromium } = await loadPlaywright();
   let child = null;
@@ -102,6 +117,16 @@ async function main() {
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(String(err)));
 
+  // PB-456: the sweep is defined before its first use — read every title attribute and accessible
+  // name on the live DOM. The row count is asserted too: "0 matches" over an empty list is not a pass.
+  const sweep = async (where) => {
+    const rows = await titleRows(page);
+    const bad = bookkeeping(rows);
+    mark("no title or aria-label on the page carries a ticket id or a manual line (" + where + ")",
+      rows.length >= 3 && bad.length === 0,
+      rows.length + " title/aria-label value(s) read; " + (bad.length ? JSON.stringify(bad.slice(0, 4)) : "0 matches"));
+  };
+
   const name = "e2e-pb263-" + Date.now().toString(36).slice(-6);
   const password = "pw-" + Math.random().toString(36).slice(2, 12);
   await page.goto(BASE, { waitUntil: "domcontentloaded" });
@@ -111,6 +136,9 @@ async function main() {
   await page.click("#register button[type=submit]");
   await page.waitForSelector("#play:not(.hidden)", { timeout: 30000 });
 
+  // PB-456 arm 1: the page as it loads, before a match exists — the nav is already built here.
+  await sweep("after load");
+
   await page.selectOption('#launch select[name="era"]', "1942");
   await page.selectOption('#launch select[name="side"]', "blue");
   await page.click('#launch button[type=submit]');
@@ -118,6 +146,21 @@ async function main() {
     null, { timeout: 30000, polling: 100 });
   mark("a 1942 human-vs-bot room is open",
     await page.evaluate(() => String(window.__chq.room().era) === "1942"), "era read from the room frame");
+
+  // PB-456: a dialogue repaints a panel, and a panel is where a fresh title appears. Open each nav
+  // command in turn, sweep, close. The War panel is opened, never acted on: the leg leaves nothing.
+  const navIds = await page.evaluate(() =>
+    [...document.querySelectorAll("#nav .navbtn[data-dialog]")].map((b) => b.dataset.dialog));
+  mark("the nav carries its dialogues", navIds.length >= 5, navIds.join(","));
+  for (const id of navIds) {
+    await page.click('#nav .navbtn[data-dialog="' + id + '"]').catch(() => {});
+    await sleep(320);
+    await sweep("with the " + id + " dialogue open");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.getElementById("dialog").classList.contains("hidden"),
+      null, { timeout: 10000, polling: 100 }).catch(() => {});
+    await sleep(120);
+  }
 
   // The control exists before the clock runs, disabled until there is a room.
   const control = await page.evaluate(() => ({
@@ -127,9 +170,14 @@ async function main() {
   }));
   mark("the menu bar carries the Message Level control", control.button === true && control.readout === "Msg 3",
     JSON.stringify(control));
-  mark("the control's tooltip names the port choice for the default and the port decision for 'serious'",
-    /port.s choice/i.test(control.title || "") && /port decision/i.test(control.title || "") && /p\.32/.test(control.title || ""),
+  mark("the control's tooltip is the level, its meaning and the click — and nothing else",
+    control.title === "Message level 3 of 3: all warnings and enemy units spotted. Click to cycle.",
     control.title);
+
+  // ---- PB-456. the sweep, in a match and with every nav dialogue open ---------------------------
+  // A dialogue is where a second title can appear, so the leg opens each command in turn and reads
+  // the DOM again — the source gate (web/test/nodes/pb456_titles.mjs) cannot see a title the page
+  // builds at runtime, and this cannot see a title behind a control the leg never presses.
 
   await page.click("#clockBtn");
   await page.waitForFunction(() => window.__chq.room().clock === "running", null, { timeout: 20000, polling: 100 });
@@ -251,11 +299,21 @@ async function main() {
   const leaveAndLaunch = async (side) => {
     await page.click('.navbtn[data-dialog="war"]').catch(() => {});
     await page.waitForSelector("#dialogBody", { timeout: 15000 });
+    // PB-199 gave "Leave the match" a confirm(); a leg with no dialog handler has it dismissed, the
+    // leave never sends, and every await after it waits on a lobby that cannot appear. Answer it.
+    page.once("dialog", (dialog) => dialog.accept());
     await page.evaluate(() => {
       const btn = [...document.querySelectorAll("#dialogBody button")].find((b) => /leave the match/i.test(b.textContent || ""));
       if (btn) btn.click();
     });
-    await page.waitForSelector("#play:not(.hidden)", { timeout: 30000 });
+    // The lobby panel is present in a match too (hidden); wait for the panel it scrolls INTO, so a
+    // select that is merely off-screen in a match cannot pass for a return to the lobby.
+    await page.waitForFunction(() => {
+      const lobby = document.getElementById("lobby");
+      if (!lobby) return false;
+      const box = lobby.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 && !document.body.classList.contains("in-match");
+    }, null, { timeout: 30000, polling: 100 }).catch(() => {});
     await page.selectOption('#launch select[name="era"]', "1942");
     await page.selectOption('#launch select[name="side"]', side);
     await page.click('#launch button[type=submit]');

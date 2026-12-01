@@ -22,6 +22,11 @@
 // and the RE recovered only the "message level" string and the warning sentences themselves
 // (docs/re/SYSTEMS.md §21). A threat to a capital -- the object of every scenario (Manual p.18) --
 // or an enemy land unit on or next to a friendly city is what this port calls serious.
+//
+// PB-456: the original sets no default level either -- 3 is this port's choice. Both provenance
+// notes live HERE, in the file a maintainer reads, and never in player-facing text: the control's
+// title and aria-label carry the level, its meaning and the click, and nothing else. Manual p.32
+// l.1031 and p.19 l.504 are cited in the PB-451 comment below for the same reason.
 
 export const MESSAGE_LEVELS = [3, 2, 1, 0];
 export const DEFAULT_MESSAGE_LEVEL = 3;
@@ -75,11 +80,9 @@ export function messageLevelReadout(level) {
   return "Msg " + normalizeMessageLevel(level);
 }
 
+// PB-456: player-facing text only. The provenance notes live in the header above; a title is read
+// aloud by a screen reader and shown on hover, so it carries the level, its meaning and the click.
 export function messageLevelTitle(level) {
   const at = normalizeMessageLevel(level);
-  return "Message level " + at + " of 3: " + MESSAGE_LEVEL_MEANING[at] + ". Click to cycle. " +
-    "The original sets no default level: 3 is this port's choice. " +
-    "Port decision: what counts as 'serious' is a capital alarm, or an enemy on a friendly city's " +
-    "doorstep. The capital alarm is a warning too, so level zero silences it as well " +
-    "(PB-451: manual p.32 l.1031, p.19 l.504).";
+  return "Message level " + at + " of 3: " + MESSAGE_LEVEL_MEANING[at] + ". Click to cycle.";
 }
