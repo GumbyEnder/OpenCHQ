@@ -169,7 +169,30 @@ async function serveFile(res, urlPath) {
 //   git rev-parse HEAD    a dev machine with a real checkout
 // The build.json stamp is a committed file, so on a git-triggered deploy it describes the
 // last upload, not this build — checking Railway first is what keeps the footer honest.
+//
+// PB-431: a loopback server used to answer that committed stamp ahead of git, so every gate log
+// against a local build carried a stale sha (the tree holds e2e5292 from pb363-ship). Outside
+// Railway the tree's own HEAD is the build the process is running, so git is asked first; the
+// stamp still ships with the answer, in its own `stamp` field, because a reader of the log needs
+// to know the tree carries a stamp that disagrees with the code around it.
 let versionCache = null;
+function buildStamp() {
+  const buildFile = path.resolve(publicDir, "..", "data", "build.json");
+  if (!existsSync(buildFile)) return null;
+  try {
+    const baked = JSON.parse(readFileSync(buildFile, "utf8"));
+    const commit = String(baked.commit || "").trim();
+    if (!commit) return null;
+    return {
+      commit,
+      short: String(baked.short || commit.slice(0, 7)),
+      stamped: baked.stamped ? String(baked.stamped) : null,
+    };
+  } catch {
+    /* a corrupt build stamp is not a reason to fail a page load */
+    return null;
+  }
+}
 function versionInfo() {
   if (versionCache) return versionCache;
   let commit = String(process.env.OPENCHQ_COMMIT || "").trim();
@@ -179,29 +202,25 @@ function versionInfo() {
     source = commit ? "railway" : "";
   }
   if (!commit) {
-    const buildFile = path.resolve(publicDir, "..", "data", "build.json");
-    if (existsSync(buildFile)) {
-      try {
-        const baked = JSON.parse(readFileSync(buildFile, "utf8"));
-        commit = String(baked.commit || "").trim();
-        source = commit ? "build.json" : "";
-      } catch {
-        /* a corrupt build stamp is not a reason to fail a page load */
-      }
-    }
-  }
-  if (!commit) {
     const git = spawnSync("git", ["rev-parse", "HEAD"], { cwd: publicDir, encoding: "utf8" });
     if (git.status === 0) {
       commit = String(git.stdout || "").trim();
       source = commit ? "git" : "";
     }
   }
+  const stamp = buildStamp();
+  if (!commit && stamp) {
+    commit = stamp.commit;
+    source = "build.json";
+  }
   versionCache = {
     commit: commit || "unknown",
     short: commit ? commit.slice(0, 7) : "unknown",
     source: source || "none",
   };
+  // Only the git answer needs the stale stamp beside it: a Railway deploy already names the pushed
+  // commit, and the env override is the operator's own word. PB-431 AC2 is that shape, unchanged.
+  if (source === "git" && stamp && stamp.commit !== commit) versionCache.stamp = stamp;
   return versionCache;
 }
 
