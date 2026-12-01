@@ -2130,6 +2130,15 @@ export { scanVisiblePieces } from "./scan.mjs";
 // PB-443: the "Unit Path" caption over a hovered unit's remaining route (manual Monitor Four). It
 // sits above the route's first point, in the theme's route ink with a dark halo so it reads on any
 // terrain, and it is drawn only on the blink's visible phase (paintMatch gates the call).
+//
+// PB-454: the caption is a LABEL over the board, not part of the route, so paintMatch calls it after
+// the badge/label stack (`pieces`, `siteTicks`, `capitals`, `labels`, `selection`) and lists it in
+// `layers`. Two reasons, measured on live: (a) the caption is centred on the hovered unit's OWN first
+// cell and bottom-anchored just above it, so it sits directly under that unit's badge - before this
+// card the badge itself truncated it to "Unit P...", not only a neighbouring one; (b) a plate in the
+// theme's label plate ink behind the word keeps it readable where the halo alone is not enough over a
+// stacked badge or terrain. The plate is drawn only when the caller passes one, so a caller with no
+// theme (a node leg) still gets the halo'd text.
 export function paintUnitPathCaption(ctx, preview, view, opts = {}) {
   if (!preview || !ctx) return 0;
   const steps = Array.isArray(preview.path) ? preview.path : [];
@@ -2145,6 +2154,19 @@ export function paintUnitPathCaption(ctx, preview, view, opts = {}) {
   ctx.textBaseline = "bottom";
   const x = at.x;
   const y = Math.max(size + 3, at.y - scale * 0.55);
+  // PB-454: the backing plate, in the same ink the city names use for theirs (theme.labelPlate).
+  const plate = opts.plate || null;
+  if (plate) {
+    let half = size * 0.62 * caption.length / 2; // monospace fallback: ~0.62em per glyph
+    if (typeof ctx.measureText === "function") {
+      const measured = ctx.measureText(caption);
+      if (measured && Number.isFinite(Number(measured.width))) half = Number(measured.width) / 2;
+    }
+    const padX = Math.max(2, size * 0.3);
+    const padY = Math.max(1.5, size * 0.2);
+    ctx.fillStyle = plate;
+    ctx.fillRect(x - half - padX, y - size - padY, (half + padX) * 2, size + padY * 2);
+  }
   ctx.lineWidth = Math.max(2, size / 4);
   ctx.strokeStyle = "rgba(4, 10, 18, 0.85)";
   ctx.strokeText(caption, x, y);
@@ -2277,9 +2299,9 @@ export function paintMatch(ctx, board, room, opts = {}) {
     ? paintPreview(ctx, opts.hoverPath || null, view, { ...opts, ink: theme.routeInk, casing: theme.routeCasing })
     : 0;
   if (hoverPath) layers.push("hoverPath");
-  if (hoverPath && hoverStatus) {
-    paintUnitPathCaption(ctx, opts.hoverPath, view, { caption: hoverStatus.caption || "Unit Path", theme });
-  }
+  // PB-454: the caption is DEFERRED to after the badge/label stack (see the paint order below). The
+  // route line stays here, under the pieces, where a path belongs; only the word moves up.
+  const hoverCaptionWanted = hoverPath && hoverStatus ? { caption: hoverStatus.caption || "Unit Path", preview: opts.hoverPath } : null;
   // PB-224: the satellite picture is a layer under the badges, and it is only drawn in the Show
   // Satellites view. The badges themselves are in `room.pieces` because the page merges the orbital
   // list into it before painting (app.js piecesOnScreen).
@@ -2327,6 +2349,18 @@ export function paintMatch(ctx, board, room, opts = {}) {
   layers.push("labels");
   const selection = paintSelectionMark(ctx, groups, view, { ...opts, ink: theme.selectionInk });
   layers.push("selection");
+  // PB-454: the "Unit Path" caption goes here, AFTER the badges and their labels, so the full word
+  // reads over a stacked or adjacent badge instead of being clipped to "Unit P..." - the caption is
+  // centred over the hovered unit's own first cell, which is exactly where its badge is. The plate is
+  // the theme's label plate ink, the same backing a city name gets. One layer token, so a pin can
+  // hold the ORDER (`pieces` before `hoverPathCaption`) and not just the call.
+  let hoverCaption = 0;
+  if (hoverCaptionWanted) {
+    hoverCaption = paintUnitPathCaption(ctx, hoverCaptionWanted.preview, view, {
+      caption: hoverCaptionWanted.caption, theme, plate: theme.labelPlate,
+    });
+    if (hoverCaption) layers.push("hoverPathCaption");
+  }
   // The insert box goes last: it is a panel over the map, not part of the ground.
   let satellites = 0;
   if (opts.viewMode === "satellites") {
@@ -2335,7 +2369,7 @@ export function paintMatch(ctx, board, room, opts = {}) {
   }
   return { mode, painted, fogged, pieces, groups: groups.length, scanBar,
     siteTicks, siteInk, capitals, labels: labelled,
-    political, tally, preview, pending, hoverPath, selection, crisis, layers, theme: theme.id, message: "", view,
+    political, tally, preview, pending, hoverPath, hoverCaption, selection, crisis, layers, theme: theme.id, message: "", view,
     satelliteRings, satellites };
 }
 
