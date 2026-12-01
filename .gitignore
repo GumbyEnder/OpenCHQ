@@ -54,3 +54,5 @@ tests/e2e/pb414-resign-*/
 tests/e2e/pb414-mutants/
 # PB-416 cease-fire offer page-leg runs: screenshots + evidence JSON per run, same rule.
 tests/e2e/pb416-ceasefire-*/
+# T-034 pages-leg runs: a json + a 1280x800 screenshot per run, same rule as the rest.
+tests/e2e/t034-pages-live-*/
