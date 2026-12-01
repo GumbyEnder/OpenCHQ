@@ -62,3 +62,6 @@ tests/e2e/pb427-copy-live-*/
 tests/e2e/pb428-era-name-live-*/
 # PB-429 level-leg runs: same shape, same rule.
 tests/e2e/pb429-levels-live-*/
+
+# PB-458 Previous Message page-leg runs: an evidence JSON per run, same rule as the rest.
+tests/e2e/pb458-previous-message-*/

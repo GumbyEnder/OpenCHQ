@@ -110,7 +110,21 @@ import {
   messageLevelTitle,
   nextMessageLevel,
   normalizeMessageLevel,
+  showsLineAt,
 } from "./messagelevel.mjs";
+// PB-458: Previous Message (Manual p.19 l.507). The bar's own 30-message ring is a pure module so the
+// node leg can drive the pointer without a browser; the page only decides when a message is kept.
+import {
+  MESSAGE_BAR_KEEP,
+  barCount,
+  currentReview,
+  emptyBar,
+  isLive,
+  pushMessage,
+  reviewPosition,
+  stepBack,
+  stepForward,
+} from "./msgbar.mjs";
 // The buy table's icon is the board's own badge, drawn by the same badgeSvg as the legend, so a
 // player picks a unit by the shape they will see on the map. (T-014 gate, room 4035.)
 import { dialogAfter, focusKeyOf, keepView } from "./dialogstate.mjs";
@@ -373,11 +387,65 @@ let boardPayload = {
   terrain: [],
 };
 
+// PB-458: the bar's own buffer, the one Previous Message steps through (Manual p.19 l.507). It holds
+// what the LINE carried - the page's sentences and the warnings the server tags - and the message
+// level decides which of them a step can reach. `msgBar.at === -1` is live.
+const msgBar = emptyBar();
+
+function barRoundNow() {
+  return room && Number(room.round) ? Number(room.round) : 0;
+}
+
+// Keep one message and paint it when the current level shows it. A warning the level silences is
+// KEPT (a later level can still reach it) but never painted - the same rule the Log's buffer uses.
+function pushBar(entry) {
+  if (!pushMessage(msgBar, entry, MESSAGE_BAR_KEEP)) return 0;
+  if (showsLineAt(messageLevel, entry.tag)) {
+    flashLine.say(entry.text);
+    // PB-329: a toast can land between two room frames (a refusal is the page's own sentence), so the
+    // seat is re-measured the moment the box has text and a height - not only on the next paint.
+    seatFootLines();
+  }
+  syncMsgBarButtons();
+  return 1;
+}
+
 function say(text) {
-  flashLine.say(text);
-  // PB-329: a toast can land between two room frames (a refusal is the page's own sentence), so the
-  // seat is re-measured the moment the box has text and a height - not only on the next paint.
-  seatFootLines();
+  pushBar({ text: String(text || ""), round: barRoundNow() });
+}
+
+// PB-458: the manual's Previous Message. One step back, one step forward; past the newest the bar is
+// live again and shows nothing until the next message, exactly as it would after a toast expires.
+function stepMessageBar(delta) {
+  const line = delta < 0 ? stepBack(msgBar, messageLevel) : stepForward(msgBar, messageLevel);
+  if (isLive(msgBar)) flashLine.clear();
+  else if (line) {
+    flashLine.hold(line.text);
+    seatFootLines();
+  }
+  syncMsgBarButtons();
+}
+
+// The two controls say what they will do, and where the review stands, without a second readout.
+function syncMsgBarButtons() {
+  const prev = document.getElementById("prevMsgBtn");
+  const next = document.getElementById("nextMsgBtn");
+  const pos = reviewPosition(msgBar, messageLevel);
+  const total = barCount(msgBar, messageLevel);
+  if (prev) {
+    prev.disabled = total === 0;
+    prev.dataset.at = pos ? String(pos.index) : "";
+    prev.dataset.total = String(total);
+    prev.title = pos
+      ? "Previous message: " + pos.index + " of " + pos.total + " kept at message level " + messageLevel + "."
+      : "Previous message: review the last " + MESSAGE_BAR_KEEP + " messages this level shows.";
+  }
+  if (next) {
+    next.disabled = isLive(msgBar);
+    next.title = isLive(msgBar)
+      ? "Next message: already at the newest message."
+      : "Next message: forward one; past the newest the bar goes live again.";
+  }
 }
 
 // PB-167b: the toast had no idea where the status line was. `#flash` hung 10 px off the viewport
@@ -4487,6 +4555,24 @@ function buildNav() {
   msg.append(readout);
   msg.addEventListener("click", cycleMessageLevel);
   box.append(msg);
+  // PB-458: Previous Message (manual p.19 l.507). Same shape as the film bar's Previous/Next round
+  // pair (PB-304): two buttons holding one delta each, and one sync function that repaints the state
+  // both of them read. The bar itself stays a single line - review does not open a panel.
+  const prevMsg = document.createElement("button");
+  prevMsg.type = "button";
+  prevMsg.id = "prevMsgBtn";
+  prevMsg.className = "navbtn msgbarstep";
+  prevMsg.textContent = "\u25C0";
+  prevMsg.addEventListener("click", () => stepMessageBar(-1));
+  box.append(prevMsg);
+  const nextMsg = document.createElement("button");
+  nextMsg.type = "button";
+  nextMsg.id = "nextMsgBtn";
+  nextMsg.className = "navbtn msgbarstep";
+  nextMsg.textContent = "\u25B6";
+  nextMsg.addEventListener("click", () => stepMessageBar(1));
+  box.append(nextMsg);
+  syncMsgBarButtons();
   syncMessageLevel();
   // PB-272: the two commands the manual's menu bar has and this strip did not — Show Paths and
   // Satellite Mode. Neither opens a dialogue, so both are direct controls beside the commands, same
@@ -5242,6 +5328,15 @@ function connect() {
       syncChatBar();
     } else if (message.op === "log") {
       noteLog(message.lines);
+      // PB-458: the bar keeps the warnings it carries. The server already tags each warning line
+      // (spotted / engaged / threat / serious) and the message level decides which of them are
+      // painted and reachable, so the page only has to keep them in the same order the Log got them.
+      // ONLY the live frame feeds the ring: a room sync replays the whole log and would flood it.
+      for (const line of Array.isArray(message.lines) ? message.lines : []) {
+        if (line && line.tag) {
+          pushBar({ text: line.text, tag: line.tag, key: line.key, round: line.round });
+        }
+      }
     } else if (message.op === "bought") {
       settleOrder(message.id);
       // PB-392 (d): the killer's ack also carries `to`, the point the player picked; without it the
@@ -5739,6 +5834,18 @@ window.__chq = {
   film: () => film,
   socketState: () => socketState,
   toast: () => flash.textContent || "",
+  // PB-458: the message bar's own ring and pointer, so a page leg grades the control by its state
+  // rather than by parsing the sentence it happens to be showing. `at` is the ring index under
+  // review (-1 = live), `lines` is the ring oldest-first, and `shown` is how many of them the current
+  // message level admits.
+  msgbar: () => ({
+    at: msgBar.at,
+    keep: MESSAGE_BAR_KEEP,
+    level: messageLevel,
+    count: msgBar.lines.length,
+    shown: barCount(msgBar, messageLevel),
+    lines: msgBar.lines.map((line) => ({ text: line.text, tag: line.tag || null })),
+  }),
   // PB-394: the armed intel pass, with the bar's x at each round edge. `room()` carries no bar
   // field and gains none -- the geometry belongs to the pass the page is running, not to the room
   // the server sent. `rounds` is scanRoundTrace's rows (one per round the pass lives in, plus its

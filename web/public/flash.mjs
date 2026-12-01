@@ -35,6 +35,18 @@ export function createFlashLine(options = {}) {
     }, ms);
   }
 
+  // PB-458: a REVIEWED line is not an acknowledgement. Stepping back through the message bar puts a
+  // message the player asked for on the line, so it must not vanish on the ack timer - it stays until
+  // the player steps on, steps past the newest (back to live), or a new message lands. Same element,
+  // no timer; `pending()` is false because nothing is scheduled to clear it.
+  function hold(text) {
+    if (timer !== null) {
+      clearTimer(timer);
+      timer = null;
+    }
+    if (element) element.textContent = text || "";
+  }
+
   function result(text) {
     if (resultElement) resultElement.textContent = text || "";
   }
@@ -61,6 +73,7 @@ export function createFlashLine(options = {}) {
   return {
     ms,
     say,
+    hold,
     result,
     clearResult,
     text,
