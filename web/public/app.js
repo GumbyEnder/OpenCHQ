@@ -11,6 +11,8 @@ import { createFlashLine } from "./flash.mjs";
 import { toastSeat } from "./anchor.mjs";
 import { MACRO_HELP, MACRO_PRESETS, createMacroBook, macroKeyAction } from "./macros.mjs";
 import { unitLabel } from "./units.mjs";
+// PB-443: the hovered unit's "Moving"/"Unit Path" words and blink phase (pure, so the leg pins them).
+import { unitPathStatus } from "./unitpath.mjs";
 // PB-326: the Save Game list doubles as the Overwrite picker (manual p.36 l.1143); the sentence and
 // the picked name come from this module so the node test grades what the page paints.
 import { saveRowPick } from "./saveslots.mjs";
@@ -339,6 +341,21 @@ let hoverKey = "";
 // pointer, whose route the painter draws on hover (own: full; enemy: the server's 3-step slice).
 let showPaths = false;
 let hoverPiece = null;
+// PB-443 (PM 11721): the hovered unit's "Moving"/"Unit Path" phase. The page owns the clock; the
+// words and the phase maths live in unitpath.mjs so the node leg can pin them. Reduced motion is a
+// STEADY caption and route, with no timer at all - the deviation the card asks to be filed.
+const REDUCED_MOTION = Boolean(typeof window !== "undefined" && window.matchMedia
+  && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+let hoverBlinkTimer = 0;
+function clearHoverBlink() {
+  if (!hoverBlinkTimer) return;
+  clearInterval(hoverBlinkTimer);
+  hoverBlinkTimer = 0;
+}
+function armHoverBlink() {
+  if (REDUCED_MOTION || hoverBlinkTimer) return;
+  hoverBlinkTimer = setInterval(() => { if (hoverPiece) drawMatch(); }, 250);
+}
 // The cell under the pointer, in board coordinates, or null when the pointer is off the map. Only
 // the debug window reads it (PB-130): a hand check needs to say "cell 118,64" rather than argue
 // about which pixel a badge sat on.
@@ -1168,6 +1185,8 @@ function drawMatch() {
     // `hoverPath` is built from `room.routes`, which already holds an enemy's server-side 3-step slice.
     showPaths,
     hoverPath: room ? hoverRoute(hoverPiece, room.routes) : null,
+    // PB-443: the same hover, in words and in blink phase (null when the unit has no destination).
+    hoverPathStatus: room ? unitPathStatus(hoverPiece, Date.now(), { reducedMotion: REDUCED_MOTION }) : null,
     fog: fogFor(view),
     sight: Number(boardPayload.sightCells || 8),
     sightAt: selected,
@@ -1679,6 +1698,7 @@ board.addEventListener("click", (event) => {
 const badgeTip = document.getElementById("badgeTip");
 
 function hideBadgeTip() {
+  clearHoverBlink();
   if (hoverPiece) {
     hoverPiece = null;
     drawMatch();
@@ -1703,6 +1723,9 @@ function hoverBadge(event) {
   }
   const text = badgeHoverText(group);
   if (!text) { hideBadgeTip(); return false; }
+  // PB-443: a unit under orders gets the blinking "Unit Path" while the pointer stays on it.
+  if (unitPathStatus(group.top, Date.now(), { reducedMotion: REDUCED_MOTION })) armHoverBlink();
+  else clearHoverBlink();
   if (badgeTip.textContent !== text) badgeTip.textContent = text;
   badgeTip.classList.remove("hidden");
   const stage = document.getElementById("mapStage");

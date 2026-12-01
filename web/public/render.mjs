@@ -2127,6 +2127,33 @@ export function paintScanBar(ctx, state, view) {
 // callers and T-022's pin import it from this module.
 export { scanVisiblePieces } from "./scan.mjs";
 
+// PB-443: the "Unit Path" caption over a hovered unit's remaining route (manual Monitor Four). It
+// sits above the route's first point, in the theme's route ink with a dark halo so it reads on any
+// terrain, and it is drawn only on the blink's visible phase (paintMatch gates the call).
+export function paintUnitPathCaption(ctx, preview, view, opts = {}) {
+  if (!preview || !ctx) return 0;
+  const steps = Array.isArray(preview.path) ? preview.path : [];
+  const first = preview.from || steps[0] || preview.to || null;
+  if (!first || !Number.isFinite(Number(first.x)) || !Number.isFinite(Number(first.y))) return 0;
+  const caption = String(opts.caption || "Unit Path");
+  const at = cellToPixel(wrapX(Number(first.x), Number(view.boardW) || BOARD_W), Number(first.y), view);
+  const scale = Math.max(1, Number(view.scale) || 1);
+  const size = Math.max(9, Math.min(16, Math.round(scale * 0.55)));
+  ctx.save();
+  ctx.font = "600 " + size + "px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "bottom";
+  const x = at.x;
+  const y = Math.max(size + 3, at.y - scale * 0.55);
+  ctx.lineWidth = Math.max(2, size / 4);
+  ctx.strokeStyle = "rgba(4, 10, 18, 0.85)";
+  ctx.strokeText(caption, x, y);
+  ctx.fillStyle = (opts.theme && opts.theme.routeInk) || "#ffd43b";
+  ctx.fillText(caption, x, y);
+  ctx.restore();
+  return 1;
+}
+
 // Draws the whole match onto a 2d context: grid (or schematic), capitals, then
 // the pieces the room view sent. Returns what it did so the page and the test
 // can tell a real grid from the fallback.
@@ -2241,9 +2268,18 @@ export function paintMatch(ctx, board, room, opts = {}) {
   // PB-272: the hovered unit's route, both sides, read from `room.routes`. An enemy's entry is
   // already the server's `enemyRouteSteps` slice (view.mjs:80, config/game.json:379 = 3), so the page
   // draws what it is given and holds no cap of its own.
-  const hoverPath = paintPreview(ctx, opts.hoverPath || null, view,
-    { ...opts, ink: theme.routeInk, casing: theme.routeCasing });
+  // PB-443: the hovered unit's own "Unit Path". `hoverPathStatus` is the page's blink phase for the
+  // caption and the line (unitpath.mjs); when the phase is dark neither is drawn, so the route reads
+  // as blinking rather than as two independent animations.
+  const hoverStatus = opts.hoverPathStatus || null;
+  const hoverVisible = !hoverStatus || hoverStatus.visible !== false;
+  const hoverPath = hoverVisible
+    ? paintPreview(ctx, opts.hoverPath || null, view, { ...opts, ink: theme.routeInk, casing: theme.routeCasing })
+    : 0;
   if (hoverPath) layers.push("hoverPath");
+  if (hoverPath && hoverStatus) {
+    paintUnitPathCaption(ctx, opts.hoverPath, view, { caption: hoverStatus.caption || "Unit Path", theme });
+  }
   // PB-224: the satellite picture is a layer under the badges, and it is only drawn in the Show
   // Satellites view. The badges themselves are in `room.pieces` because the page merges the orbital
   // list into it before painting (app.js piecesOnScreen).

@@ -515,6 +515,9 @@ export function badgeHoverText(group) {
   if (group.top && group.top.pinned === true) state.push("pinned");
   if (group.top && showsEntrench(group.top)) state.push("dug in");
   if (group.top && group.top.repairing === true) state.push("Repairs");
+  // PB-443 (manual Monitor Four, PM 11721): a unit under orders reads "Moving" in its own tip. The
+  // path is the piece's remaining destination list, so an arrival empties it and the word goes away.
+  if (group.top && Array.isArray(group.top.path) && group.top.path.length > 0) state.push("Moving");
   // PB-404: an enemy that is on the board only because a tool paid to look says so, so a paid
   // reveal does not read as a unit standing in plain sight. A seat's own pieces carry no `source`
   // key at all, and the fixture-built groups in the older pins carry none either.
