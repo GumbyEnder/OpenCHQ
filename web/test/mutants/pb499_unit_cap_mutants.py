@@ -10,6 +10,9 @@ Rows (the declared red set is the arm label the node's first failing line names)
   M-1-count-one-seat        the count keeps only BLUE's records (a per-seat table)   -> (c)
   M-2-one-cap-for-all       air reads the 100-record land+sea cap                    -> (d)
   M-3-satellites-uncapped   the class-6/7 table always reports room                  -> (e)
+  M-4-economy-cap-first     economy.buy asks the table before the purse              -> (f)
+  M-5-recon-cap-first       buySatellite asks the table before the purse             -> (f)
+  M-6-killer-cap-first      buyKiller asks the table before the purse                -> (f)
 
 M-2 also breaks the satellite half of the mapping, but fail() throws and the node aborts at its
 first red, so one run can only show (d); M-3 grades the satellite table on its own.
@@ -33,6 +36,8 @@ if not (ROOT_DIR / "web").is_dir():
 NODE_FILE = "pb499_unit_cap.mjs"
 RUNNER = "web/test/run-one-node.mjs"
 UNITCAP = "web/server/unitcap.mjs"
+ECONOMY = "web/server/economy.mjs"
+SATELLITE = "web/server/satellite.mjs"
 
 MUTANTS = [
     (
@@ -48,18 +53,40 @@ MUTANTS = [
         # plausible refactor the exe forbids (30 at 0x1364, 10 at 0xf54).
         "M-2-one-cap-for-all", UNITCAP,
         "  if (AIR_KINDS.has(name)) return \"air\";\n  if (SPECIAL_KINDS.has(name)) return \"special\";\n",
-        "  if (AIR_KINDS.has(name)) return \"landSea\"; // MUTANT M-2: one cap for every class\n"
-        "  if (SPECIAL_KINDS.has(name)) return \"landSea\"; // MUTANT M-2\n",
+        "  if (AIR_KINDS.has(name)) return \"landSea\"; // MUTANT M-2: one cap for every class\n  if (SPECIAL_KINDS.has(name)) return \"landSea\"; // MUTANT M-2\n",
         ["d"],
     ),
     (
         # The satellite table is the one class whose records live outside match.pieces; a count
         # that forgets them lets both seats buy past the exe's 10.
         "M-3-satellites-uncapped", UNITCAP,
-        "    const sats = Array.isArray(match.satellites) ? match.satellites : [];\n"
-        "    return sats.filter((sat) => sat && SPECIAL_KINDS.has(String(sat.kind))).length;\n",
+        "    const sats = Array.isArray(match.satellites) ? match.satellites : [];\n    return sats.filter((sat) => sat && SPECIAL_KINDS.has(String(sat.kind))).length;\n",
         "    return 0; // MUTANT M-3: the satellite table always reports room\n",
         ["e"],
+    ),
+    (
+        # The exe's confirm posts 0x003 (money) at :25079 before it asks the finder at :25084, so a
+        # broke seat with a full table must hear the pool. Asking the table first passes every funded
+        # arm above and is the exact order flip arm (f) exists to red.
+        "M-4-economy-cap-first", ECONOMY,
+        "  if (!Number.isFinite(seat.cash) || seat.cash < price) {\n    return { error: `Not enough in ${side}'s pool for a ${unitKind}.` };\n  }\n  // PB-499: money first, then the shared record table - the exe's confirm posts 0x003 before it\n  // asks the finder for a slot (:25079 then :25086). No record, no charge.\n  const capped = unitCapRefusal(match, unitKind);\n  if (capped) return { error: capped };\n  seat.cash -= price;\n",
+        "  const capped = unitCapRefusal(match, unitKind); // MUTANT M-4: the cap is asked first\n  if (capped) return { error: capped };\n  if (!Number.isFinite(seat.cash) || seat.cash < price) {\n    return { error: `Not enough in ${side}'s pool for a ${unitKind}.` };\n  }\n  seat.cash -= price;\n",
+        ["f"],
+    ),
+    (
+        # Same pair, the recon satellite's door: a full 10-record table plus an empty purse must
+        # answer with the purse, never "Too many units".
+        "M-5-recon-cap-first", SATELLITE,
+        "  if (!Number.isFinite(Number(seat.cash)) || Number(seat.cash) < price) {\n    return { error: `Not enough in ${side}'s pool for a recon satellite.` };\n  }\n  // PB-499: the exe's 10-record class-6/7 table is shared by both kinds and both seats (:8127).\n  const capped = unitCapRefusal(match, KIND);\n  if (capped) return { error: capped };\n  seat.cash = Number(seat.cash) - price;\n",
+        "  const capped = unitCapRefusal(match, KIND); // MUTANT M-5: the cap is asked first\n  if (capped) return { error: capped };\n  if (!Number.isFinite(Number(seat.cash)) || Number(seat.cash) < price) {\n    return { error: `Not enough in ${side}'s pool for a recon satellite.` };\n  }\n  seat.cash = Number(seat.cash) - price;\n",
+        ["f"],
+    ),
+    (
+        # And the killer's door, the second half of the same class-6/7 pair.
+        "M-6-killer-cap-first", SATELLITE,
+        "  if (!Number.isFinite(Number(seat.cash)) || Number(seat.cash) < price) {\n    return { error: `Not enough in ${side}'s pool for a satellite killer.` };\n  }\n  // PB-499: the killer is type 7 in the same 10-record table as the recon satellite (:8127).\n  const capped = unitCapRefusal(match, KILLER);\n  if (capped) return { error: capped };\n  seat.cash = Number(seat.cash) - price;\n",
+        "  const capped = unitCapRefusal(match, KILLER); // MUTANT M-6: the cap is asked first\n  if (capped) return { error: capped };\n  if (!Number.isFinite(Number(seat.cash)) || Number(seat.cash) < price) {\n    return { error: `Not enough in ${side}'s pool for a satellite killer.` };\n  }\n  seat.cash = Number(seat.cash) - price;\n",
+        ["f"],
     ),
 ]
 

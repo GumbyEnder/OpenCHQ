@@ -17,9 +17,11 @@
 //       and 30 aircraft do not consume a land+sea slot.
 //   (e) the class-6/7 table: 9 satellites accept the 10th, a full table refuses BOTH satellite
 //       kinds, and the refusal charges nothing.
+//   (f) money before the table: a broke seat with a FULL table hears the pool sentence at all
+//       three doors (economy.buy, buySatellite, buyKiller), not "Too many units".
 //
-// Mutants that must red this file: the count scoped to one seat (c), and one cap for every class
-// (d)+(e). Battery: web/test/mutants/pb499_unit_cap_mutants.py
+// Mutants that must red this file: the count scoped to one seat (c), one cap for every class
+// (d)+(e), and the cap asked before the pool (f). Battery: web/test/mutants/pb499_unit_cap_mutants.py
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -185,4 +187,33 @@ export async function run() {
   eq(killerRefusal && killerRefusal.error, TOO_MANY_UNITS, "(e) the same table refuses a satellite killer");
   eq(orbitFull.sides.blue.cash, satCash, "(e) the killer refusal must charge nothing");
   eq(unitCapRefusal(orbitFull, "nuke"), null, "(e) a kind outside the three tables is not capped here");
+
+  // (f) money first, then the table: the exe's confirm posts catalogue 0x003 at :25079 BEFORE it
+  // asks the finder for a free slot at :25084-:25088, so a broke seat looking at a full table
+  // hears the pool sentence. Cap-first reads the same full table and says "Too many units", which
+  // is the order flip this arm exists to catch. Each door that carries the pair is graded here:
+  // a full table plus no cash must charge nothing and add no record either way.
+  const brokeLand = freshMatch();
+  fillUnits(brokeLand, "infantry", 100);
+  brokeLand.sides.blue.cash = 0;
+  const landBroke = buy(brokeLand, "blue", "infantry", 80, 40, BOARD);
+  eq(landBroke && landBroke.error, "Not enough in blue's pool for a infantry.",
+    "(f) a broke seat with a full land+sea table hears the pool sentence");
+  eq(brokeLand.sides.blue.cash, 0, "(f) the pool refusal leaves the purse alone");
+  eq(brokeLand.pieces.length, 100, "(f) the pool refusal adds no record");
+
+  const brokeOrbit = freshMatch();
+  fillSatellites(brokeOrbit, "reconSat", 6, "red");
+  fillSatellites(brokeOrbit, "killerSat", 4, "blue");
+  brokeOrbit.sides.blue.cash = 0;
+  brokeOrbit.capitalSet = { era: "1986", source: "fixture", list: [{ siteId: 0, owner: "blue" }], missing: [] };
+  const satBroke = buySatellite(brokeOrbit, "blue", 116, 38);
+  eq(satBroke && satBroke.error, "Not enough in blue's pool for a recon satellite.",
+    "(f) a broke seat with a full class-6/7 table hears the pool sentence at the recon door");
+  eq(brokeOrbit.satellites.length, 10, "(f) the recon pool refusal adds no record");
+  const killerBroke = buyKiller(brokeOrbit, "blue", 120, 40);
+  eq(killerBroke && killerBroke.error, "Not enough in blue's pool for a satellite killer.",
+    "(f) a broke seat with a full class-6/7 table hears the pool sentence at the killer door");
+  eq(brokeOrbit.satellites.length, 10, "(f) the killer pool refusal adds no record");
+  eq(brokeOrbit.sides.blue.cash, 0, "(f) neither satellite pool refusal charges");
 }
