@@ -42,7 +42,10 @@ if (!BASE) {
 const HEADED = process.argv.includes("--headed");
 const ROUNDS = Number(argOf("rounds", "20")) || 20;
 const PLAY_ERA = String(argOf("era", "1942"));
-const ERAS = ["1918", "1942", "1986", "2023"];
+// PB-485: the standing leg walks every era the server publishes, 9999 included. 9999 is the
+// concealed start (fog of war); the server's own era order names it last (match.mjs ERAS) and
+// /api/setup serves it, so a leg that stopped at 2023 left one shipped era uncovered.
+const ERAS = ["1918", "1942", "1986", "2023", "9999"];
 
 const EMAIL_SHAPE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -523,6 +526,14 @@ const main = async () => {
     // The setup numbers the lobby itself reads: START_MONEY per era.
     const setup = await fetch(BASE + "/api/setup").then((res) => res.json());
     check(Boolean(setup && setup.startPool), "the server publishes its setup table");
+    // PB-485: "setup lists it" is an assertion, not a side effect of the walk. Compared both ways,
+    // because an era the server publishes and the leg never plays is the same gap as the reverse.
+    const setupEras = Array.isArray(setup && setup.eras) ? setup.eras.map(String) : [];
+    check(
+      ERAS.every((era) => setupEras.includes(era)) && setupEras.every((era) => ERAS.includes(era)),
+      "the setup list and the standing leg name the same eras",
+      "setup [" + setupEras.join(",") + "] vs leg [" + ERAS.join(",") + "]"
+    );
     // Which tree the counts are about, read from the server rather than assumed from the URL.
     SERVED = await fetch(BASE + "/api/version").then((res) => res.json()).catch(() => null);
     check(Boolean(SERVED && SERVED.short), "the server publishes its build identity",
