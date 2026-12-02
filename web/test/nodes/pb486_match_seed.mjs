@@ -33,6 +33,10 @@
 //   (f) a legacy row (no capitalSet, no seed) is repaired ONCE: the unpack mints a seed and the
 //       repacked row carries it, so the next load replays the same capitals instead of re-rolling
 //       them from the era;
+//   (f2) the shape that is actually in the table at ship time - a capital set WITHOUT a seed - gets
+//       the same mint (frodo 12159 s6, the bounce): the seed is minted and stored independent of the
+//       capital set, the row keeps the exact capitals it saved, the repacked row carries the seed and
+//       replays it, and 20 such rows do not open on the fixture constant or on one first roll;
 //   (g) the only seedless stream left is a bare FIXTURE, and it is pinned to seedOf("air:") - the
 //       comment in air.mjs that described an era fallback is gone, so the constant is named.
 //
@@ -122,6 +126,7 @@ async function arms() {
   const rooms = [];
   let concealedKeys = [];
   let pinnedDistinct = 0;
+  let legacyLoadedAir = [];
   for (let i = 0; i < 20; i++) rooms.push(freshRoom("1986"));
   const seeds = rooms.map((match) => match.capitalSeed);
   must(seeds.every((seed) => Number.isInteger(seed)),
@@ -275,6 +280,70 @@ async function arms() {
       again.capitalSet.list.map((row) => row.siteId), repaired.capitalSet.list.map((row) => row.siteId));
   }
 
+  // ---- (f2) a row WITH capitals and WITHOUT a seed - the shape the bounce was about ---------------
+  // frodo 12159 s6. (f) deletes capitalSet AND capitalSeed together, which is not what the table
+  // holds: pre-PB-486 openMatch wrote `capitalSeed: options.seed` = undefined, packMatch's `...rest`
+  // carried it, and the JSON store dropped it - while capitalSet was always written. So every room
+  // open at deploy has a set and no seed, and (f) could not see it. Bounded by the 24 h prune, but it
+  // is every in-flight room at the deploy.
+  {
+    // The row as the store hands it back: a set, no seed key at all.
+    const asStored = () => {
+      const row = JSON.parse(JSON.stringify(freshRoom("9999")));
+      delete row.capitalSeed;
+      return row;
+    };
+    const capitalsOf = (match) => match.capitalSet.list.map((row) => row.siteId).sort().join(",");
+
+    const saved = asStored();
+    const savedCapitals = capitalsOf(saved);
+    must(saved.capitalSet && Array.isArray(saved.capitalSet.list) && saved.capitalSeed === undefined,
+      "(f2) the fixture row is not the shape the bounce describes: capitalSet="
+      + Boolean(saved.capitalSet) + ", capitalSeed=" + JSON.stringify(saved.capitalSeed));
+
+    const a = unpackMatch(JSON.parse(JSON.stringify(saved)));
+    const b = unpackMatch(JSON.parse(JSON.stringify(saved)));
+    must(Number.isInteger(a.capitalSeed),
+      "(f2) a row with a capital set but NO seed still loads seedless: "
+      + JSON.stringify(a.capitalSeed));
+    must(Number.isInteger(b.capitalSeed), "(f2) the second load of a seedless row is seedless too: "
+      + JSON.stringify(b.capitalSeed));
+
+    // THE RULING (PM 12163): a loaded room keeps exactly the capital list it saved. The capitals are
+    // its win condition; rewriting a live board is not a repair. Only its streams get a new seed.
+    eq("(f2) a loaded row keeps the capital list it saved", capitalsOf(a), savedCapitals);
+
+    // The repacked row carries the seed, so the store keeps it and the next load replays.
+    const repacked = JSON.parse(JSON.stringify(packMatch(a)));
+    must(Number.isInteger(repacked.capitalSeed),
+      "(f2) the repacked row dropped the minted seed: " + JSON.stringify(repacked.capitalSeed));
+    const again = unpackMatch(JSON.parse(JSON.stringify(repacked)));
+    eq("(f2) the reload replays the minted seed, it does not mint again", again.capitalSeed, a.capitalSeed);
+    eq("(f2) the reload keeps the same capitals", capitalsOf(again), savedCapitals);
+
+    // 20 loaded rows: the fix is graded on the door, not on one lucky draw. >= 2 distinct first air
+    // rolls is arm (b)'s bar; the fixture constant is checked exactly, so the old bug cannot pass by
+    // luck.
+    const loaded = [];
+    for (let i = 0; i < 20; i++) loaded.push(unpackMatch(asStored()));
+    must(loaded.every((match) => Number.isInteger(match.capitalSeed)),
+      "(f2) a batch of seedless rows loaded without a seed");
+    const loadedAir = loaded.map((match) => airRoll(match));
+    const loadedNukes = loaded.map((match) => nukeRoll(match));
+    must(new Set(loadedAir).size >= 2,
+      "(f2) 20 loaded legacy rows still draw one constant first air roll: " + JSON.stringify(loadedAir));
+    must(new Set(loadedNukes).size >= 2,
+      "(f2) 20 loaded legacy rows still draw one constant first nuke roll: " + JSON.stringify(loadedNukes));
+    const onFixture = loaded.filter((match) => match.airRng.state === draw(seedOf("air:")).state);
+    eq("(f2) no loaded row streams on the seedless fixture constant", onFixture.length, 0);
+    // And the route: each opens on its own stored seed, not on a re-derived value.
+    must(loaded.every((match) => match.airRng.state === draw(seedOf("air:" + match.capitalSeed)).state),
+      "(f2) a loaded row's air state is not seedOf('air:' + its own seed)");
+
+    // The armed rows are what a report cites: keep the numbers.
+    legacyLoadedAir = loadedAir;
+  }
+
   // ---- (g) a bare fixture is the only seedless stream, and it is a pinned constant ---------------
   // frodo 12138 item 6: air.mjs's comment described an era fallback that no longer exists. It now
   // says plainly that a seedless match is a bare FIXTURE and that it streams on `seedOf("air:")`.
@@ -298,5 +367,7 @@ async function arms() {
     "draws " + JSON.stringify(firstNukes.slice(0, 6)) + "; 60 concealed rooms rolled " +
     new Set(concealedKeys).size + "/60 distinct capital sets (" + pinnedDistinct +
     "/20 on the pinned batch); the film row carries the room's seed; " +
+    "20 seedless legacy rows each minted and stored a seed (first air draws " +
+    JSON.stringify(legacyLoadedAir.slice(0, 6)) + ", none on the fixture constant); " +
     "air/nuke/aftermath all read matchSeedOf and the nuke and switch streams differ");
 }

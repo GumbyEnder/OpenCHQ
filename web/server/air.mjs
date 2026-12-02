@@ -511,10 +511,12 @@ function airRng(match) {
     }
     // PB-486: the stream is per MATCH, not per era. `matchSeedOf` reads the seed `openMatch` stored
     // on the match (a room's own 32-bit number), so two fresh 1986 rooms no longer draw the same
-    // first roll. There is no era fallback: `matchSeedOf` returns only a STORED seed, and a match
-    // that has none is a bare test fixture, not a room - it streams on `seedOf("air:")`, the fixture
-    // constant, which arm (g) of pb486_match_seed pins. A room always reaches this line with a seed
-    // (openMatch mints one; rooms.withCapitalSet mints one for a legacy row before any read).
+    // first roll. There is no era fallback here: `matchSeedOf` returns only a STORED seed. A room
+    // always reaches this line with one - `openMatch` mints a seed for every fresh room, and
+    // `rooms.withCapitalSet` mints and stores one for any loaded row that lacks it, whether or not
+    // that row still needs a capital set rebuilt (a row that kept its capitals and lost its seed was
+    // the whole PB-486 bounce). A match that has none never came through either door: it is a bare
+    // test FIXTURE, and it streams on `seedOf("air:")`, the fixture constant arm (g) pins.
     box.state = seedOf("air:" + String(matchSeedOf(match) ?? "")) >>> 0;
   }
   return box;

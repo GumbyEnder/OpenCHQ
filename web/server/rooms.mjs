@@ -241,14 +241,22 @@ function seededOnLoad(match, decided) {
 // to close.
 function withCapitalSet(match) {
   if (!match) return match;
+  // PB-486 bounce (frodo 12159 s6): the mint is INDEPENDENT of the capital set. The rows in the
+  // table at ship time have this shape, not a pre-B-3b one: the pre-PB-486 openMatch stored
+  // `capitalSeed: options.seed` = undefined, packMatch's `...rest` carried the undefined, and JSON
+  // drops it through the store - while capitalSet was always written. With the mint nested inside the
+  // capital-set guard below, every room open at deploy loaded with no seed and streamed on the
+  // fixture constant for the rest of its life. The mint is STORED, so it is the row's only draw and
+  // every later load replays the same streams.
+  //
+  // A loaded room KEEPS the capital set it saved: the capitals are the win condition and they were
+  // drawn from the old seed, so re-rolling them here would move a live board. That room's old leak
+  // already materialised - rewriting a win condition is not a repair; only its streams get the new
+  // seed from now on.
+  if (match.capitalSeed === undefined || match.capitalSeed === null || match.capitalSeed === "") {
+    match.capitalSeed = randomBytes(4).readUInt32BE(0);
+  }
   if (!match.capitalSet || !Array.isArray(match.capitalSet.list)) {
-    // PB-486: a row written before the match carried a seed gets one minted here and STORED, so this
-    // repair is the row's only draw and every later load replays it. Without it a legacy concealed
-    // room re-rolled its two capitals from the era string on every load - the same leak the lobby's
-    // fresh rooms had.
-    if (match.capitalSeed === undefined || match.capitalSeed === null || match.capitalSeed === "") {
-      match.capitalSeed = randomBytes(4).readUInt32BE(0);
-    }
     match.capitalSet = capitalSetFor(match.era, match.sites, matchSeedOf(match));
   }
   return match;
