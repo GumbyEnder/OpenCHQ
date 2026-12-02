@@ -17,11 +17,16 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { baseOrExit } from "./base.mjs";
 import { evidenceDir } from "./evidence.mjs";
 import { loadPlaywright } from "./playwright.mjs";
 import { registerLegAccount } from "./testaccount.mjs";
 
-const BASE = process.env.CHQ_BASE || process.env.OPENCHQ_BASE || "https://openchq-web-production.up.railway.app";
+// PB-506: the host comes from --url, or from CHQ_BASE when live-with-token.sh exports it. There is no
+// production default here any more: that fallback is what let a loopback run grade production
+// (room 12345 §3). A run that names no host exits 64 before a browser is launched; a run whose --url
+// and CHQ_BASE disagree exits 65.
+const BASE = baseOrExit();
 const EXPECT = process.env.CHQ_EXPECT || "";
 const ROUNDS = Number(process.env.PB502_ROUNDS || 20);
 const OUT_DIR = evidenceDir("pb502-worldgen", process.env.PB502_OUT || "");

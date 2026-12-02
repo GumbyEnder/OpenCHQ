@@ -24,8 +24,13 @@
 # No token = exit 3 BEFORE the leg starts. That is deliberate: a live leg with no token would either
 # fail late or, worse, register an ordinary account on the live board (PB-422's cleanup, by hand).
 #
+# PB-506: ONE HOST PER RUN, and the runner is the one that names it. It exports CHQ_BASE=$URL (the
+# host it measured and read a board from) and refuses, before the token check and before the leg, if
+# the leg's own argv carries a --url naming a different server (E_BASE_MISMATCH, exit 65). A leg that
+# graded another host would leave a BOARD delta for a server it never touched.
+#
 # Exit codes: the leg's own rc when it runs; 3 for a missing token; 4 when the host never became
-# ready; 64 for a bad invocation.
+# ready; 64 for a bad invocation; 65 for a leg pointed at a different host than the runner measured.
 set -u
 
 URL=""
@@ -47,6 +52,20 @@ done
 [ $# -gt 0 ] || { echo "live-with-token: no leg given (use -- <leg.mjs> [args])" >&2; exit 64; }
 case "$WAIT" in ''|*[!0-9]*) echo "live-with-token: --wait=SECONDS must be a whole number" >&2; exit 64 ;; esac
 
+# PB-506: one host per run. The readiness read, the BOARD delta and the leg must describe the same
+# server; a leg argv that names another one is refused here, before the token check and before any
+# request, so a mismatched leg cannot grade a host this runner never measured.
+for legArg in "$@"; do
+  case "$legArg" in
+    --url=*)
+      LEG_URL=${legArg#*=}
+      if [ "${LEG_URL%/}" != "${URL%/}" ]; then
+        echo "live-with-token: E_BASE_MISMATCH leg --url=$LEG_URL but the runner measured $URL; refusing before the leg starts" >&2
+        exit 65
+      fi ;;
+  esac
+done
+
 if [ -z "${OPENCHQ_TEST_TOKEN:-}" ]; then
   FILE=${OPENCHQ_TEST_TOKEN_FILE:-$HOME/.config/openchq/test-token}
   if [ -r "$FILE" ]; then
@@ -65,6 +84,10 @@ if [ -z "${OPENCHQ_TEST_TOKEN:-}" ]; then
   exit 3
 fi
 export OPENCHQ_TEST_TOKEN
+# PB-506: the leg's base comes from the host this runner measured, in the environment, so a leg that
+# reads only the environment (or both) still grades the run's host. The argv --url below is the belt
+# to that braces; base.mjs refuses if the two ever disagree.
+export CHQ_BASE="$URL"
 
 # One probe = both readiness facts, as JSON. Never prints a reading unless the reading exists: a
 # missing total is null here and is refused below, so "undefined" can never reach a BOARD line.
