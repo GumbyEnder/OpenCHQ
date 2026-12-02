@@ -247,6 +247,31 @@ export function logLines(match, side, events, round) {
   // appendFrame stored and this filter is local to the seat's log.
   const rows = (Array.isArray(events) ? events : []).filter((event) => !(event && event.loggedOnOrder === true));
 
+  // PB-463: which strike events actually LANDED. The port has no interceptor, no flak and no
+  // dogfight (grep web/server for "intercept|repel|flak|anti-air" finds only the scramble's own
+  // sentence), so the manual's p.25 die-roll failure ("an aborted mission", "your plane being shot
+  // down") cannot be produced by any code path here. The one failure the port CAN represent is a
+  // mission that went in and achieved nothing: a `strike` event with no `strike_hit` and no
+  // destroyed piece credited to that plane in the same batch. That is the hook, PORT DECISION,
+  // UNVERIFIED as the original's own call site: the defender reads the exe's "We repelled an air
+  // mission" (exe_strings.txt:630) for it, on the bar and in the Log, once per mission.
+  // `strike_hit.pieceId` is the PLANE (air.mjs), and a destroyed piece names the plane in `by`, so
+  // both outcomes are read from the batch itself rather than from a second pass over the board -
+  // which would miss a transport that died and left `match.pieces` already.
+  const strikePlanes = new Set();
+  for (const event of rows) {
+    if (event && event.type === "strike") strikePlanes.add(String(event.pieceId));
+  }
+  const landedStrikes = new Set();
+  for (const event of rows) {
+    if (!event) continue;
+    if (event.type === "strike_hit" && strikePlanes.has(String(event.pieceId))) {
+      landedStrikes.add(String(event.pieceId));
+    } else if (event.type === "destroyed" && strikePlanes.has(String(event.by))) {
+      landedStrikes.add(String(event.by));
+    }
+  }
+
   // PB-123: overrun events are grouped per cell per side before the loop, so two units lost on one
   // cell in one round read as ONE line with a count (the sighting shape), and the count cannot
   // drift if this log is rebuilt for the same round.
@@ -510,7 +535,17 @@ export function logLines(match, side, events, round) {
       case "strike": {
         if (!mine && !legible(match, side, event)) break;
         // PB-458: the strike's result rides the bar with its Log row (see `bar` above).
-        push(mine ? "an aircraft flew a strike" : "an enemy strike went in", null, null, null, true);
+        // PB-463: the defender reads the original's own failure sentence when the mission landed
+        // nothing. A mission that hit is unchanged ("an enemy strike went in"); the attacker's own
+        // line is unchanged either way - this string is the DEFENDER's.
+        if (mine) {
+          push("an aircraft flew a strike", null, null, null, true);
+        } else if (landedStrikes.has(String(event.pieceId))) {
+          push("an enemy strike went in", null, null, null, true);
+        } else {
+          push("We repelled an air mission", null,
+            "repelled:" + String(event.pieceId) + ":" + Number(event.round ?? turn), null, true);
+        }
         break;
       }
 
