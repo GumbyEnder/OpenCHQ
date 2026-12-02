@@ -12,7 +12,7 @@ FUN_1ac5_1156 (decompiled.c 8679-8823, 8863-8905, 8830-8855):
   (f) a shoot-down removes the aircraft the branch names, on the right side;
   (g) the defender reads "We repelled an air mission" only when it can see the cell.
 
-Ten mutants, one per seam:
+Eleven mutants, one per seam:
   M-1 strict-compare-loosened     `100 - local_a < roll` becomes `<=`           -> (a) red
   M-2 range-start-100             the search starts at 100, not 101            -> (a) red (see note)
   M-3 non-ready-doubling-dropped  a not-ready aircraft's dist^2 stops doubling -> (b) red
@@ -23,6 +23,7 @@ Ten mutants, one per seam:
   M-7 shoot-down-parity-flipped   an odd failing roll destroys the attacker     -> (f) red
   M-8 defender-always-told        the repelled line loses its sight gate        -> (g) red
   M-9 attacker-reads-own-failure  the attacker is handed the defender's line    -> (e) red
+  M-11 seed-gate-drops-loopback   the forced seed loses its loopback bind test  -> (j) red
 
 Arm (h), the transfer exemption, has NO separate seam: it is the early `mode === "transfer"`
 return at the top of sendMission, and a mutant that moved it would red five other pins before this
@@ -109,6 +110,12 @@ MUTANTS = [
         '        if (mine) push("Our air mission failed", null, key, null, true);',
         '        if (mine) push("We repelled an air mission", null, key, null, true);  // MUTANT M-9',
         "(e)",
+    ),
+    (
+        "M-11-seed-gate-drops-loopback", "web/server/air.mjs",
+        '      && process.env.OPENCHQ_WEB_HOST === "127.0.0.1") {',
+        '      ) {  // MUTANT M-11: the token alone enables the seed',
+        "(j)",
     ),
 ]
 

@@ -30,7 +30,10 @@
 //   (f) a shoot-down removes the aircraft the branch names, on the right side;
 //   (g) the defender reads "We repelled an air mission" only when it can see the cell;
 //   (h) a transfer never fails (the exe has no failure path for a rebase);
-//   (i) the two exe literals, read from the string table when OPENCHQ_DATA is mounted.
+//   (i) the two exe literals, read from the string table when OPENCHQ_DATA is mounted;
+//   (j) the forced air stream is LOOPBACK-ONLY, so no variable settable on the deployed host can
+//       fix the odds: token + seed on a 0.0.0.0 server roll unforced, and the suite's own 127.0.0.1
+//       server still gets its two zero rolls.
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -330,6 +333,48 @@ export async function run() {
     eq("(i) a saved stream continues where it left off, not from the seed",
       [airRoll(one), airRoll(one)], [airRoll(saved), airRoll(saved)]);
     eq("(i) and the state rides the match object", Number.isInteger(one.airRng.state), true);
+  }
+
+  // --- (j) the forced stream is LOOPBACK-ONLY, so a live host cannot fix the odds ----------------
+  // The suite's server is spawned on 127.0.0.1 with the fixture token; the DEPLOYED host holds the
+  // same token (live leg accounts register with it) and binds 0.0.0.0. Measured on the live service
+  // 2026-12-01: OPENCHQ_TEST_TOKEN present, OPENCHQ_WEB_HOST=0.0.0.0, OPENCHQ_AIR_SEED absent. So
+  // the gate has to be the bind address, and both directions are graded here.
+  {
+    const saved = {
+      seed: process.env.OPENCHQ_AIR_SEED,
+      token: process.env.OPENCHQ_TEST_TOKEN,
+      host: process.env.OPENCHQ_WEB_HOST,
+    };
+    const firstTwo = (m) => [airRoll(m), airRoll(m)];
+    const restore = (key, value) => {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    };
+    try {
+      delete process.env.OPENCHQ_AIR_SEED;
+      delete process.env.OPENCHQ_TEST_TOKEN;
+      delete process.env.OPENCHQ_WEB_HOST;
+      const unforced = firstTwo(match([plane("p1", "blue", 80, 44)]));
+
+      process.env.OPENCHQ_AIR_SEED = "10359";
+      process.env.OPENCHQ_TEST_TOKEN = "suite-fixture-token";
+      process.env.OPENCHQ_WEB_HOST = "0.0.0.0";
+      eq("(j) a seed plus a token on a 0.0.0.0 server does NOT fix the rolls",
+        firstTwo(match([plane("p1", "blue", 80, 44)])), unforced);
+
+      process.env.OPENCHQ_WEB_HOST = "127.0.0.1";
+      eq("(j) the same seed on the suite's loopback server gives its two zero rolls",
+        firstTwo(match([plane("p1", "blue", 80, 44)])), [0, 0]);
+
+      delete process.env.OPENCHQ_TEST_TOKEN;
+      eq("(j) and loopback without the fixture token does not fix them either",
+        firstTwo(match([plane("p1", "blue", 80, 44)])), unforced);
+    } finally {
+      restore("OPENCHQ_AIR_SEED", saved.seed);
+      restore("OPENCHQ_TEST_TOKEN", saved.token);
+      restore("OPENCHQ_WEB_HOST", saved.host);
+    }
   }
 
   // --- (i) the two literals, from the string table itself when the extract is mounted ----------

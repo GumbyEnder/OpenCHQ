@@ -109,7 +109,10 @@ function startServer(port) {
         OPENCHQ_TEST_TOKEN: LOCAL_TEST_TOKEN,
         // PB-468 step 2: a mission can now fail, so the suite's server pins the air stream to two
         // zero rolls. A socket pin that asserts a mission's damage is then not a coin toss, and
-        // pb468_air_fail grades the odds directly (unforced) in the same run.
+        // pb468_air_fail grades the odds directly (unforced) in the same run. The server is spawned
+        // on 127.0.0.1 just above, which is half of the two-part gate in airRng(): the seed is
+        // honoured only here (loopback bind) and beside OPENCHQ_TEST_TOKEN - never on a host that
+        // binds 0.0.0.0, so the deployed service cannot fix the odds (PB-468 gate, 2026-12-01).
         OPENCHQ_AIR_SEED: "10359",
         // Short pings in the suite: three ping intervals still fit inside a test, while the
         // production default (15 s) is asserted separately.

@@ -482,12 +482,18 @@ function airRng(match) {
   if (!match.airRng || typeof match.airRng !== "object") match.airRng = {};
   const box = match.airRng;
   if (!Number.isInteger(box.state)) {
-    // A host that runs the SUITE spawns its server with OPENCHQ_AIR_SEED, so a socket pin that
-    // grades a mission's damage is not a coin toss. It is honoured only beside OPENCHQ_TEST_TOKEN,
-    // the same local-only gate PB-422 put on the test account, so a production host cannot change
-    // the game's odds from the environment by accident.
+    // A host that runs the SUITE spawns a LOOPBACK server with OPENCHQ_AIR_SEED, so a socket pin
+    // that grades a mission's damage is not a coin toss. The seed is honoured only when the server
+    // is bound to 127.0.0.1 AND holds the fixture token. The token on its own is NOT a test-mode
+    // marker: the deployed host holds it too (live leg accounts register with it, PB-422), so a
+    // token-only gate left production one variable - OPENCHQ_AIR_SEED - away from fixed rolls
+    // (measured 2026-12-01: the live service has OPENCHQ_TEST_TOKEN, OPENCHQ_WEB_HOST=0.0.0.0 and
+    // no seed). A loopback bind is the one property a host cannot have and still serve traffic, so
+    // nothing settable on the live service can fix the odds. The odds themselves are graded
+    // unforced in pb468_air_fail, and arm (j) pins both directions of this gate.
     const forced = Number(process.env.OPENCHQ_AIR_SEED);
-    if (Number.isInteger(forced) && process.env.OPENCHQ_TEST_TOKEN) {
+    if (Number.isInteger(forced) && process.env.OPENCHQ_TEST_TOKEN
+      && process.env.OPENCHQ_WEB_HOST === "127.0.0.1") {
       box.state = forced >>> 0;
       return box;
     }
