@@ -389,6 +389,22 @@ export function logLines(match, side, events, round) {
         break;
       }
       case "destroyed": {
+        // PB-474: an aircraft shot down in an air mission is not a generic loss. The original has two
+        // sentences for it and gives each seat its own: FUN_1ac5_08d4 @ 1ac5:08d4 (:8467-8492) posts
+        // id 0xe when the INTERCEPTOR dies (:8850) and 0xf when the ATTACKER dies (:8748-8759)
+        // through FUN_1ac5_0968, which flips the id for the other admiral (:8503-8517). The
+        // catalogue (DS:0x5052) resolves them to data/exe_strings.txt:253 `Enemy plane shot down`
+        // and :455 `Our plane shot down` - so the seat that LOST the aircraft reads "Our plane shot
+        // down" and the seat that did not reads "Enemy plane shot down". Same shape as PB-464/468/473:
+        // the literal, Message Bar + Log, untagged, no cell (the sentence names no place). The
+        // loser's own line needs no sight test; the other seat's is gated the way every enemy loss
+        // is, because it is news about a cell this seat may not be able to see.
+        if (event.airShootDown) {
+          const key = "airkill:" + String(event.pieceId) + ":" + String(event.round);
+          if (event.side === side) push("Our plane shot down", null, key, null, true);
+          else if (legible(match, side, event)) push("Enemy plane shot down", null, key, null, true);
+          break;
+        }
         // A destroy event that names its site says why in the same line: an aircraft lost because its
         // air strip was taken reads as that, not as a bare "lost an aircraft at 80,99" (Manual p.10 is
         // the rule; economy.occupy emits the event inside the capture pass).

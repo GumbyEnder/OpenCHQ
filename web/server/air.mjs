@@ -443,7 +443,6 @@ export function transferPlane(match, side, pieceId, target) {
 // ============================================================================================
 export const AIR_FAILED_NOTE = "Air mission failed.";
 export const AIR_REPELLED_NOTE = "Air mission repelled.";
-export const INTERCEPTOR_LOST_NOTE = "A dogfight. The interceptor is gone.";
 
 function interceptRules() {
   const air = (rules() && rules().air) || {};
@@ -814,6 +813,15 @@ export function sendMission(match, side, pieceId, mode, target) {
         y: shot.y,
         strength: 0,
         round: Number(match.round) || 0,
+        // PB-474: a shoot-down is one of the exe's own two sentences, not the port's generic loss
+        // line. FUN_1ac5_08d4 @ 1ac5:08d4 (:8467-8492) is the killer: it names the dead aircraft's
+        // seat (FUN_194c_0470) and posts id 0xe or 0xf through FUN_1ac5_0968, which flips the id for
+        // the other admiral (:8503-8517). In the resolver, 0xe is passed when the INTERCEPTOR dies
+        // (:8850) and 0xf when the ATTACKER dies (:8748-8759), so the two ids are the pair
+        // "Enemy plane shot down" (exe_strings.txt:253) / "Our plane shot down" (:455) read from the
+        // mission's own seat. `airShootDown` + `attackerSide` hand the log both facts it needs.
+        airShootDown: true,
+        attackerSide: side,
         note: "Air mission. The aircraft is gone.",
       });
       match.pieces = (match.pieces || []).filter((piece) => piece && piece.id !== shot.id);
