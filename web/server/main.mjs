@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { changePassword, closeSession, db, login, openSession, pruneSessions, register, TEST_TOKEN_ENV, testTokenAccepted, userForToken } from "./db.mjs";
 import { ensureHistorySchema, ensureIncrementalAutoVacuum, historyBudget, incrementalVacuum, logPrune, pruneHistory } from "./history.mjs";
 // T-031 step 2: the film readers. They take a username, never an id a caller supplies.
-import { filmFor, framesFor, listFor } from "./history.mjs";
+import { filmFor, filmForSeat, framesFor, listFor } from "./history.mjs";
 // T-031 step 4: the leaderboard read. Aggregates only; one call, per era and overall.
 import { leaderboard } from "./results.mjs";
 // T-034 step 5: the rated table, the versus-the-computer table and the public profile. They read the
@@ -408,7 +408,7 @@ const server = createServer(async (req, res) => {
     }
     const id = filmMatch[1];
     if (!filmMatch[2]) {
-      const film = filmFor(user.username, id);
+      const film = filmForSeat(user.username, id);
       if (!film) {
         send(res, 404, { error: "No such film." });
         return;

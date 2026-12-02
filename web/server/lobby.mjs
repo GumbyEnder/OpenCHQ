@@ -553,8 +553,10 @@ export function createLobby() {
       // false through a cease fire, which is the whole difference between a state and an ending.
       peace: room.match ? peaceOf(room.match) : null,
       // Who won, why, and the capital list the server's own site records carry. The end screen
-      // draws this instead of guessing a cause from the clock having stopped.
-      result: room.match ? resultOf(room.match) : null,
+      // draws this instead of guessing a cause from the clock having stopped. PB-490: the seat's own
+      // `result` (built by forSeat with the enemy's capital gated) is what ships, so the end screen
+      // and the map cannot disagree about a capital that seat has not found.
+      result: seen && seen.result ? seen.result : (room.match ? resultOf(room.match) : null),
       note: room.note,
       // The bot's last decisions, for the owner's review only. A normal seat never sees this,
       // so fog is untouched for players.
@@ -774,7 +776,10 @@ export function createLobby() {
       const seat = room.seats ? room.seats[seatSide] : null;
       if (!seat || seat.kind !== "human") continue;
       const peer = sockets.get(seat.username);
-      if (peer) peer.send({ op: "over", roomId: room.id, winner: room.match.winner, result, note: room.note, end: endLinesFor(room.match, seatSide) });
+      // PB-490: the end announcement is a seat payload too - each human reads the result built for
+      // its own side, so a concealed capital that seat never found is not named to it here either.
+      const mine = resultOf(room.match, seatSide);
+      if (peer) peer.send({ op: "over", roomId: room.id, winner: room.match.winner, result: mine || result, note: room.note, end: endLinesFor(room.match, seatSide) });
     }
     return { status: "forfeit", kind: decision.kind, side, winner: decision.winner, endReason: decision.endReason };
   }
@@ -2505,7 +2510,9 @@ export function createLobby() {
         for (const [side, seat] of [["blue", room.seats.blue], ["red", room.seats.red]]) {
           if (seat.kind !== "human") continue;
           const peer = sockets.get(seat.username);
-          if (peer) peer.send({ op: "over", roomId: room.id, winner, result, note: room.note, end: endLinesFor(room.match, side) });
+          // PB-490: per-seat end announcement (see the resignation path above).
+          const mine = resultOf(room.match, side);
+          if (peer) peer.send({ op: "over", roomId: room.id, winner, result: mine || result, note: room.note, end: endLinesFor(room.match, side) });
         }
       }
     }

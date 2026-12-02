@@ -22,6 +22,9 @@ import { airBriefing, inactiveRounds, isAircraft } from "./air.mjs";
 import { unscreenedTransports } from "./escort.mjs";
 import { kitBriefing, ceasefireOf } from "./late.mjs";
 import { peaceActive, peaceOf } from "./peace.mjs";
+// PB-484b: the site byte's per-seat known bit has ONE reader (discoveries.siteKnownTo), so the map
+// and the discovery sweep cannot disagree about whether a seat has found a site.
+import { siteKnownTo } from "./discoveries.mjs";
 import { ensureStrength } from "./combat.mjs";
 import { holderOf as capitalHolder } from "./capitals.mjs";
 import { ownershipOf } from "./territory.mjs";
@@ -429,10 +432,21 @@ export function forSeat(match, side, now = Date.now(), chat = null, showCommon =
     if (steps.length) routes[unit.id] = cloneSteps(steps);
   }
 
-  // PB-411: an explicit field list, not a spread. The filter is unchanged; only what rides the
-  // wire changes, so a server-side marker (oilCutRound) cannot reach a seat by being written.
+  // PB-484b (PM 12214 §3, frodo 12212): the exe gates each site row on THAT SEAT'S OWN bit -
+  // `site[0x1102] & (side*8 + 8)` - in the painter (decompiled.c:31820-31828) and in the site list
+  // (:8409). It is not a set-wide gate: a site is on a seat's map and in its site list from the round
+  // the sweep marks it (PB-472), and the enemy capital being unfound is only WHY a row has no mark
+  // yet - never a reason to drop rows that have one. The old filter dropped every enemy row while
+  // `hidden`, so a discovered city fired "We discovered a city" and never appeared.
+  //
+  // Two rows never need the predicate:
+  //  - a site the seat OWNS is its own ground (the original marks it at activation/ownership, and the
+  //    port's sweep only marks what one of its pieces is standing near, so hiding a city the seat can
+  //    build in would be a rule neither the painter nor the list has);
+  //  - outside the concealed start the era loader ORs 0x18 into every live site (PB-472's header), so
+  //    both bits are present on every row and "known" is true for both seats.
   const sites = (match.sites || [])
-    .filter((site) => !(hidden && site.owner === enemySide))
+    .filter((site) => site.owner !== enemySide || match.era !== CONCEALED_ERA || siteKnownTo(site, side))
     .map((site) => siteOnTheWire(site));
 
   const capitals = {};
@@ -468,11 +482,11 @@ export function forSeat(match, side, now = Date.now(), chat = null, showCommon =
   // page draws this and never rebuilds the list from what it can see: a seat-side copy would be a
   // second answer to "who holds Berlin", and that is exactly the kind of second answer that ends a
   // match the board does not agree with.
-  const result = over ? resultOf(match) : null;
-  // The era's capital list, always - with the holder each site record carries. The map already
-  // labels the capitals, so this leaks nothing the board does not: what it removes is the page's
-  // only reason to guess a holder from a label colour.
-  const capitalList = capitalListOf(match);
+  const result = over ? resultOf(match, side) : null;
+  // The era's capital list, seat-gated (PB-490 below). The map labels a seat's OWN capitals and a
+  // seat only reads the enemy's once it has found it - which is why this rides `forSeat`'s `hidden`
+  // fact instead of the raw set.
+  const capitalList = capitalListOf(match, side, hidden);
 
   // PB-152: the opponent's INCOME is public - the original's Alternate Function shows it (MANUAL
   // p.27) - but their CASH is not: it prints ??? there. So the payload carries the payday's two
@@ -522,19 +536,30 @@ function sideWord(side) {
 // The era's capitals with the holder the server's own site records carry. Read through the capital
 // set's ids, not through the map's kind: two of 1986's four capitals sit on sites the asset list
 // calls a city, and a lookup keyed on kind would report them unheld.
-export function capitalListOf(match) {
+//
+// PB-490 (PM 12214 §3): `side` + `concealEnemy` gate the ENEMY's rows. The card's live finding was a
+// 9999 Blue room's round-0 payload carrying red's capital name (Gorkiy / Novosibirsk / Smolensk) while
+// that capital is meant to be concealed. The list is the war's win condition, so naming red's capital
+// before Blue has found it is a rule leak, not a label: the seat's own entries always ship, and the
+// enemy's appear on the read after the seat's own sight has found that capital (`capitalVisible`,
+// the same remembered fact PB-481's floor reads). A caller with no side (the debug dump, a spectator)
+// gets the raw list on purpose - that is the harness's own door, not a seat's.
+export function capitalListOf(match, side = null, concealEnemy = false) {
   const list = match && match.capitalSet && Array.isArray(match.capitalSet.list) ? match.capitalSet.list : [];
-  return list.map((capital) => ({
-    siteId: Number(capital.siteId),
-    name: String(capital.name || ""),
-    owner: capitalHolder(match, capital),
-  }));
+  const enemy = isSeat(side) && concealEnemy ? otherOf(side) : null;
+  return list
+    .map((capital) => ({
+      siteId: Number(capital.siteId),
+      name: String(capital.name || ""),
+      owner: capitalHolder(match, capital),
+    }))
+    .filter((entry) => !(enemy && entry.owner === enemy));
 }
 
 // The result as a seat reads it. `reason` is "capitals" only when the tick recorded the capture that
 // completed the set; a resignation (and any older saved match that ended before this field existed)
 // has a winner but no capital to name, and says so instead of inventing one.
-export function resultOf(match) {
+export function resultOf(match, side = null) {
   if (!match || !match.over) return null;
   const kind = match.winReason && typeof match.winReason.kind === "string" ? match.winReason.kind : null;
   const reason = kind === "capitals" ? match.winReason : null;
@@ -564,9 +589,17 @@ export function resultOf(match) {
     lastCapital: reason
       ? { siteId: reason.siteId ?? null, name: String(reason.name || ""), from: reason.from || null, round: reason.round ?? null }
       : null,
-    capitals: capitalListOf(match),
+    capitals: capitalListOf(match, side, concealedForSeat(match, side)),
     round: Number.isInteger(match.round) ? match.round : null,
   };
+}
+
+// PB-490: the end screen's capital list is the same seat-gated list the live frame carries. The end
+// of a war does not publish what the war concealed - a resignation ends a 9999 room with the enemy
+// capital still unfound, and the list must read the way that seat's map read.
+function concealedForSeat(match, side) {
+  if (!isSeat(side)) return false;
+  return !capitalVisible(match, side, otherOf(side), seatPieces(match, side).own);
 }
 
 // PB-465 (PM 11913): the original's own end sentences, one set per seat. The unpacked exe's string

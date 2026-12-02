@@ -102,6 +102,16 @@ function knownMask(site) {
   return Number.isFinite(mask) && mask > 0 ? Math.floor(mask) : 0;
 }
 
+// PB-484b (PM 12214 §3): the per-seat READ of that mark. The exe has no second answer - every
+// consumer of the site byte is `site[0x1102] & (0xdb02 * 8 + 8)`, at nine read sites
+// (decompiled.c:8409, :13844, :14950, :14959, :15875, :15885, :16302, :16312, :31825) - so the
+// view's map/site-list gate asks the same predicate the sweep writes with. One function, because a
+// site the seat "knows" must not mean one thing to the log and another to the map.
+export function siteKnownTo(site, side) {
+  const bit = KNOWN_BIT[side];
+  return Boolean(bit) && (knownMask(site) & bit) !== 0;
+}
+
 // The line for every enemy site this seat's own sweep has just looked at, once per site per seat.
 // `push(text, tag, key, cell, bar)` is log.mjs's own writer, so the sentence keeps that row's shape:
 // the literal, Message Bar + Log, untagged, and NO cell - the exe passes no place, only the subtype.
