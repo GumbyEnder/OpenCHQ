@@ -9,7 +9,10 @@
 import { CELL_W, boardPayload } from "./board.mjs";
 import { layerOf } from "./placement.mjs";
 import { rules, combatRules } from "./rules.mjs";
-import { applyDamage, ensureStrength } from "./combat.mjs";
+import { applyDamage, ensureStrength, squaredDistance } from "./combat.mjs";
+// PB-468 step 2: the original draws two uniform 0..99 rolls at mission launch (FUN_15f4_0598), so the
+// mission outcome reads the same seeded stream every other rolled rule on a match reads.
+import { draw, seedOf } from "./rng.mjs";
 import { readyRoundOf } from "./readiness.mjs";
 import { queueOilLoss } from "./resources.mjs";
 import { resourceSpec, spendOil, oilUsesReserve } from "./resources.mjs";
@@ -396,6 +399,211 @@ export function transferPlane(match, side, pieceId, target) {
   };
 }
 
+// ============================================================================================
+// PB-468 step 2 - AN AIR MISSION CAN FAIL. The resolver, ported from the exe's own bytes.
+//
+// The decisions below are not guesses; each cites the routine and the export line:
+//   * FUN_1ac5_0dbe @ 1ac5:0dbe (decompiled.c 8679-8823) is the mission resolver. It launches the
+//     aircraft, draws two rolls, works out a failure percentage, and then either resolves a dogfight
+//     (local_e < 9) or a plain percentage check. A mission that fails resolves NO ground damage.
+//   * FUN_15f4_0598 @ 15f4:0598 (decompiled.c 4610-4637) puts two uniform 0..99 rolls in 0x1488 and
+//     0x148a. Both are drawn at launch whether or not the second is read, so this module draws two.
+//   * FUN_1ac5_1206 @ 1ac5:1206 (decompiled.c 8863-8905) picks the interceptor: the MINIMUM dist^2
+//     over all 30 unit slots, starting at 0x65 = 101. There is no distance filter - 0x19 at :8874 is
+//     a write-back gate on that starting value, not a radius - so anything with dist^2 < 101 (ten
+//     spaces, manual p.25's number) lowers local_e. A NON-READY interceptor's dist^2 is doubled
+//     (:8882-8885, status bit 8 clear).
+//   * local_a = 0x3c + (7 < nibble) * 10 - (local_e >> 1), and the test is `100 - local_a < roll`
+//     (:8727-8729). Roll is 0..99 and the compare is strict, so the chance is local_a - 1 percent:
+//     9% with no interceptor, doubling nothing. Porting local_a AS the percentage would be one high.
+//   * FUN_1ac5_1156 @ 1ac5:1156 (decompiled.c 8830-8855) is the dogfight. Its thresholds give, with
+//     a READY interceptor, 50/25/25 across outcomes 1/0/2 and with an UNREADY one 50/40/10 - the
+//     manual's "even battle" is not in the code, and neither is the 35/50/15 this card first carried.
+//     The bands are read out of the branch itself (`dogfightOutcome`), not restated as a table.
+//   * :8732-8745 splits a PLAIN failure (no dogfight) into two decoded outcomes: the top local_a/3 of
+//     the failing rolls is a shoot-down, and there the roll's parity picks the victim (even, or no
+//     interceptor at all -> the attacker; odd -> the interceptor). Every other failing roll is an
+//     ABORT: both aircraft fly home and the mission is wasted.
+//   * The message ids: FUN_1ac5_0968 @ 1ac5:0968 (decompiled.c 8501-8521) takes an id in 0xe..0x15,
+//     does `param_1 ^= 1` for one of the two seats and prints that entry, so each id is a PAIR of
+//     seat-flipped sentences. The abort branch prints 0x14 (:8762-8766); the shoot-down branch returns
+//     after the kill with no sentence at all. PM 11935 orders the port's attacker line on every
+//     failed or aborted mission, so "Our air mission failed" (exe_strings.txt:449, 3f2b:4215 - the
+//     entry immediately before "We repelled an air mission" at 3f2b:422c) covers both, and that is a
+//     PORT DECISION recorded here: the exe prints it on the abort only.
+//   * The defender's sentence is ":630 \"We repelled an air mission\"" on a failed or aborted mission
+//     it can SEE - the PB-463 derivation (bar:true, untagged, no cell), re-hooked to this event and
+//     never to a zero-hit strike, which is what 11913 parked.
+// A TRANSFER (and a paradrop, which the original resolves in FUN_1ac5_09c4 and this card did not
+// decode) never fails: sendMission returns before this code for both.
+// ============================================================================================
+export const AIR_FAILED_NOTE = "Air mission failed.";
+export const AIR_REPELLED_NOTE = "Air mission repelled.";
+export const INTERCEPTOR_LOST_NOTE = "A dogfight. The interceptor is gone.";
+
+function interceptRules() {
+  const air = (rules() && rules().air) || {};
+  const spec = air.intercept && typeof air.intercept === "object" ? air.intercept : {};
+  const number = (value, fallback) => {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : fallback;
+  };
+  return {
+    basePercent: number(spec.basePercent, 60),      // 0x3c in `local_a = ...`
+    typeBonus: number(spec.typeNibbleBonus, 10),    // (7 < nibble) * 10
+    rangeStart: number(spec.rangeStart, 101),       // local_e = 0x65
+    dogfightBelow: number(spec.dogfightBelow, 9),   // if (local_e < 9)
+    nibble: spec.typeNibble && typeof spec.typeNibble === "object" ? spec.typeNibble : null,
+  };
+}
+
+// The 0x906 nibble, behind ONE port kind -> nibble map (config `air.intercept.typeNibble`). It is
+// filled from measured.combat.damageMatrix.kinds - submarine 7, cruiser 8, carrier 9 - because that
+// is the only kind numbering the archive measured, and the manual's "rises near cruisers and
+// carriers" is what the map is expected to reproduce. PORT DECISION, UNVERIFIED: PB-470 reads the
+// 0x1a01 table and the byte that writes 0x906. If they disagree, the config changes and nothing
+// else does. A kind the map does not name answers 0, i.e. no bonus - never an invented class.
+export function typeNibbleOf(kind) {
+  const ruleset = interceptRules();
+  const name = String(kind === undefined || kind === null ? "" : kind);
+  if (ruleset.nibble && Object.prototype.hasOwnProperty.call(ruleset.nibble, name)) {
+    const mapped = Number(ruleset.nibble[name]);
+    return Number.isFinite(mapped) ? mapped : 0;
+  }
+  const measured = (combatRules() && combatRules().damageKind) || {};
+  const fallback = Number(measured[name]);
+  return Number.isFinite(fallback) ? fallback : 0;
+}
+
+// `match.airRng` is the air stream's state, kept on the match object so a reload replays the same
+// rolls (the nukes module keeps its own the same way). Seeded apart from the nuke stream so the two
+// rules do not draw the same numbers from one seed.
+function airRng(match) {
+  if (!match.airRng || typeof match.airRng !== "object") match.airRng = {};
+  const box = match.airRng;
+  if (!Number.isInteger(box.state)) {
+    const base = match.capitalSeed === undefined || match.capitalSeed === null ? match.era : match.capitalSeed;
+    box.state = seedOf("air:" + String(base === undefined || base === null ? "" : base)) >>> 0;
+  }
+  return box;
+}
+
+// One rnd(100), 0..99, off the match's own air stream.
+export function airRoll(match) {
+  const box = airRng(match);
+  const step = draw(box.state);
+  box.state = step.state;
+  return Math.floor(step.value * 100);
+}
+
+// FUN_1ac5_1206: the enemy aircraft whose (doubled, if not ready) dist^2 from the TARGET is the
+// smallest, starting at 101 so a 100 qualifies and a 101 does not. Returns null when nothing is
+// closer than ten spaces - the plain-roll case.
+export function nearestInterceptor(match, side, at, round) {
+  const start = interceptRules().rangeStart;
+  let best = start;
+  let found = null;
+  for (const piece of Array.isArray(match && match.pieces) ? match.pieces : []) {
+    if (!piece || piece.side === side) continue;
+    if (!isAircraft(piece)) continue;
+    let d2 = squaredDistance(piece, at);
+    if (!Number.isFinite(d2)) continue;
+    // :8882-8885 - bit 8 clear means the aircraft is not ready, and its distance is doubled.
+    if (inactiveRounds(piece, round) > 0) d2 = d2 * 2;
+    if (d2 < best) {
+      best = d2;
+      found = piece;
+    }
+  }
+  return found ? { piece: found, d2: best } : null;
+}
+
+// FUN_1ac5_1156, branch for branch. 0 = interceptor lost (the mission still lands), 1 = both fly
+// (the mission is ABORTED), 2 = attacker lost. `edge` is 0x19 when the interceptor is not ready and
+// 0 when it is - the code's `local_4 = 0x19; if (status & 8) local_4 = 0`.
+export function dogfightOutcome(roll2, interceptorReady) {
+  const edge = interceptorReady ? 0 : 0x19;
+  if (roll2 < edge) return 0;
+  if (0x31 < roll2) {
+    if (roll2 < 0x4b) return 0;
+    if (edge === 0 || roll2 < 0x55) return 2;
+  }
+  return 1;
+}
+
+// The whole resolution, pure: two rolls off the match stream, the interceptor search, and the branch
+// the exe takes. `flown` false means NO damage is resolved; `killed` names the aircraft the branch
+// destroyed, if any.
+export function resolveAirMission(match, side, at, targetKind) {
+  const cfg = interceptRules();
+  const round = Number(match && match.round) || 0;
+  const intercept = nearestInterceptor(match, side, at, round);
+  const localE = intercept ? intercept.d2 : cfg.rangeStart;
+  const nibble = typeNibbleOf(targetKind);
+  const localA = cfg.basePercent + (7 < nibble ? cfg.typeBonus : 0) - (localE >> 1);
+  // Both rolls are drawn at launch, in the exe's order (0x1488 first, 0x148a second).
+  const roll = airRoll(match);
+  const roll2 = airRoll(match);
+  const result = {
+    localE,
+    localA,
+    nibble,
+    roll,
+    roll2,
+    interceptor: intercept ? intercept.piece : null,
+    flown: true,
+    aborted: false,
+    killed: null,
+    branch: "flown",
+  };
+  if (localE < cfg.dogfightBelow) {
+    const outcome = dogfightOutcome(roll2, intercept ? inactiveRounds(intercept.piece, round) === 0 : false);
+    if (outcome === 0) {
+      result.branch = "dogfight-interceptor-lost";
+      result.killed = "interceptor";
+    } else if (outcome === 1) {
+      result.branch = "dogfight-aborted";
+      result.flown = false;
+      result.aborted = true;
+    } else {
+      result.branch = "dogfight-attacker-lost";
+      result.flown = false;
+      result.killed = "attacker";
+    }
+    return result;
+  }
+  if (100 - localA < roll) {
+    // :8732-8745. `shot` is local_a / 3 in the exe's unsigned integer division; the top `shot` rolls
+    // of the failing band are a shoot-down, the rest abort with both aircraft intact.
+    const shot = Math.floor(localA / 3);
+    if (100 - shot <= roll) {
+      result.flown = false;
+      result.branch = "shot-down";
+      result.killed = (roll & 1) === 0 || !intercept ? "attacker" : "interceptor";
+    } else {
+      result.flown = false;
+      result.aborted = true;
+      result.branch = "aborted";
+    }
+  }
+  return result;
+}
+
+// The nibble source for a mission: a strike's target is the enemy piece standing on the cell; a
+// bombing run's target is a SITE (the original reads the same 0x906 nibble off the site record, and
+// that table is what PB-470 dumps). A cell with no object answers null -> nibble 0 -> no bonus.
+function missionTargetKind(match, side, at) {
+  const x = ((Number(at.x) % CELL_W) + CELL_W) % CELL_W;
+  const piece = (match.pieces || []).find(
+    (unit) => unit && unit.side !== side && Number(unit.x) === x && Number(unit.y) === Number(at.y),
+  );
+  if (piece) return String(piece.kind ?? "");
+  const site = (match.sites || []).find(
+    (entry) => entry && Number(entry.x) === x && Number(entry.y) === Number(at.y),
+  );
+  return site ? String(site.kind ?? "") : null;
+}
+
 // Send one mission. Returns { ok, piece, events } or { error }.
 export function sendMission(match, side, pieceId, mode, target) {
   if (String(mode) === "transfer") return transferPlane(match, side, pieceId, target);
@@ -543,6 +751,51 @@ export function sendMission(match, side, pieceId, mode, target) {
     note: mission.type === "strike" ? STRIKE_NOTE : mission.type === "bomb" ? BOMB_NOTE
       : (remaining > 0 ? INACTIVE_CAP_NOTE : REACH_NOTE),
   });
+
+  // PB-468 step 2: the mission's own odds come BEFORE any damage lands. The aircraft has already
+  // been launched (its inactivity is written above, and the oil is spent - the exe sets the status
+  // before it resolves), so a failed mission costs the flight and resolves nothing on the ground.
+  if (mission.type === "strike" || mission.type === "bomb") {
+    const resolution = resolveAirMission(match, side, at, missionTargetKind(match, side, at));
+    const shot = resolution.killed === "attacker" ? plane
+      : resolution.killed === "interceptor" ? resolution.interceptor : null;
+    if (!resolution.flown) {
+      events.push({
+        type: "air_mission_failed",
+        side,
+        pieceId: plane.id,
+        mode: mission.type,
+        x: at.x,
+        y: at.y,
+        branch: resolution.branch,
+        aborted: resolution.aborted,
+        killed: resolution.killed,
+        interceptorId: resolution.interceptor ? resolution.interceptor.id : null,
+        localE: resolution.localE,
+        localA: resolution.localA,
+        nibble: resolution.nibble,
+        roll: resolution.roll,
+        roll2: resolution.roll2,
+        round: Number(match.round) || 0,
+        note: resolution.aborted ? AIR_FAILED_NOTE : AIR_REPELLED_NOTE,
+      });
+    }
+    if (shot) {
+      events.push({
+        type: "destroyed",
+        side: shot.side,
+        pieceId: shot.id,
+        by: shot === plane ? (resolution.interceptor ? resolution.interceptor.id : null) : plane.id,
+        x: shot.x,
+        y: shot.y,
+        strength: 0,
+        round: Number(match.round) || 0,
+        note: "Air mission. The aircraft is gone.",
+      });
+      match.pieces = (match.pieces || []).filter((piece) => piece && piece.id !== shot.id);
+    }
+    if (!resolution.flown) return { ok: true, piece: plane, events };
+  }
 
   // PB-157: a bombing run on an empty enemy site takes money and production, or oil. The
   // numbers are config `air.bomb*` (FUN_1ac5_0dbe 8768-8782; MANUAL p.25).

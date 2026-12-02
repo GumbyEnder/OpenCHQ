@@ -514,6 +514,19 @@ export function logLines(match, side, events, round) {
         break;
       }
 
+      case "air_mission_failed": {
+        // PB-468 step 2 (PM 11928/11935). The attacker reads its own failure - "Our air mission
+        // failed", data/exe_strings.txt:449, printed at 3f2b:4215, the entry immediately before
+        // "We repelled an air mission" (3f2b:422c, :630) - and the other seat reads that repelled
+        // sentence, but only when it can SEE the mission (the PB-463 sight gate). Both ride the
+        // Message Bar the way PB-458 put air results there, untagged, with no cell: the sentence
+        // names no place, and 11913 refused a repelled line on a zero-hit strike precisely because
+        // the port could not tell "went in and missed" from "aborted". Now it can.
+        const key = "air:" + String(event.pieceId) + ":" + String(event.round);
+        if (mine) push("Our air mission failed", null, key, null, true);
+        else if (legible(match, side, event)) push("We repelled an air mission", null, key, null, true);
+        break;
+      }
       case "blocked":
         if (mine) push("a unit could not step: the way was held");
         break;
