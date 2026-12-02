@@ -40,6 +40,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
+import { baseOrExit } from "./base.mjs";
 import { isLoopback, localServerEnv, registerLegAccount } from "./testaccount.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -54,7 +55,10 @@ function argOf(name, fallback = "") {
     : fallback;
 }
 
-const GIVEN = (argOf("url", process.env.E2E_URL || "") || "").replace(/\/+$/, "");
+// PB-506: one rule for the base (tests/e2e/base.mjs). --url wins, CHQ_BASE/E2E_URL are the
+// fallbacks live-with-token.sh exports, a disagreement between them refuses (65), and a leg with
+// no host named keeps its own local-server mode (required:false) instead of defaulting anywhere.
+const GIVEN = baseOrExit({ required: false });
 const OUT = evidenceDir("pb427-copy-live", argOf("out"));
 const VIEWPORT = { width: 1280, height: 800 };
 const EXPECTED = 12;

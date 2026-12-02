@@ -50,8 +50,10 @@ const ENDS = {
   "pb421-opponent-split-live.mjs": { rows: 1, how: "measured in the live-mode control run: you.played 1 / resigns 1 on a test account, 14/0/14", log: "notes/pb421-livemode-leg.log" },
 };
 
-// The instrument's own two files talk about --url without being legs.
-const NOT_A_LEG = new Set(["testaccount.mjs", "pb424-live-leg-arms.test.mjs"]);
+// The instrument's own files talk about --url without being legs. PB-506 added base.mjs (the one
+// resolver) and its two arms; they are named here so the corpus scan stays about LEGS.
+const NOT_A_LEG = new Set(["testaccount.mjs", "pb424-live-leg-arms.test.mjs", "base.mjs",
+  "pb506-leg-url-arms.mjs", "pb506-mutants.mjs"]);
 
 // Every other .mjs leg that takes --url, by name, with the reason it may keep the page's form.
 const NEVER_ENDS = {
