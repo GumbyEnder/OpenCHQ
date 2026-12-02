@@ -89,6 +89,18 @@ function readSeat(view) {
   };
 }
 
+// PB-484b (a), the presence half: a site row is the seat's OWN knowledge, so the only live proof is
+// a sweep - an enemy site this seat had no row for, and a row for it in the payload afterwards.
+//
+// Blue's payload cannot name a target (that is the rule the card is about), so this leg does not aim
+// at an enemy position: it orders the opening submarine to the same WATER CELL at the eastern seam in
+// every 9999 room - a cell, not a sighting - and reads what the sweep turns up. That cell is 8 cells,
+// the sight radius, from the enemy-held Sakhalin field, which is the nearest enemy site to Blue's
+// opening sea cell (0,15) on the concealed board (the Russian cities are 44+ cells away and the fuel
+// budget goes dry first; measured 2026-12-02).
+const SEAM = { x: 284, y: 44 };
+const CHEB = (a, b) => Math.max(Math.min(Math.abs(a.x - b.x), 320 - Math.abs(a.x - b.x)), Math.abs(a.y - b.y));
+
 try {
   await page.goto(BASE, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => !document.body.classList.contains("booting"), null, { timeout: 30000 });
@@ -116,6 +128,54 @@ try {
   mark("9999: `capitals` names no enemy capital", !sealed.capitals.includes("red"), sealed.capitals);
   mark("9999: the site table carries no enemy-owned row", sealed.enemySites === 0,
     { enemySites: sealed.enemySites, sites: sealed.sites });
+
+  // ---- PB-484b (a): the sweep, and the row it must leave behind ---------------------------------
+  // The radius the page draws and the server sweeps with, read off the same board payload.
+  const sight = Number(await page.evaluate(() => fetch("/api/board").then((r) => r.json()).then((b) => b.sightCells))) || 8;
+  const beforeSweep = await room();
+  const sub = (beforeSweep.pieces || []).find((piece) => piece.id === "blue:sea");
+  mark("9999: the seat has its opening submarine to sweep with", Boolean(sub), sub && { id: sub.id, x: sub.x, y: sub.y, kind: sub.kind });
+
+  await page.evaluate(() => window.__chq.send({ op: "speed", speed: 6 }));
+  const ordered = await page.evaluate((to) => new Promise((resolve) => {
+    const timer = setTimeout(() => resolve({ ok: false, why: "no path on the view" }), 6000);
+    window.__chq.send({ op: "order", piece: "blue:sea", to });
+    const poll = setInterval(() => {
+      const piece = (window.__chq.room().pieces || []).find((x) => x.id === "blue:sea");
+      if (piece && Array.isArray(piece.path) && piece.path.length) {
+        clearInterval(poll);
+        clearTimeout(timer);
+        resolve({ ok: true, steps: piece.path.length });
+      }
+    }, 100);
+  }), SEAM);
+  mark("9999: the sweep is ordered to the seam", ordered.ok === true, { to: SEAM, ordered });
+
+  await page.evaluate(() => window.__chq.send({ op: "run" }));
+  let sweptRound = null;
+  const sweepBy = Date.now() + 120000;
+  while (Date.now() < sweepBy) {
+    await sleep(300);
+    const view = await room();
+    if ((view.sites || []).some((site) => site.owner === "red")) { sweptRound = Number(view.round); break; }
+    if (Number(view.round) >= 45) break;
+  }
+  await page.evaluate(() => window.__chq.send({ op: "hold" }));
+  await sleep(400);
+  const afterSweep = await room();
+  const subAfter = (afterSweep.pieces || []).find((piece) => piece.id === "blue:sea");
+  const redRows = (afterSweep.sites || []).filter((site) => site.owner === "red").map((site) => ({
+    name: site.name, kind: site.kind, x: site.x, y: site.y,
+    fromSub: subAfter ? CHEB(site, subAfter) : null,
+  }));
+  mark("9999: a swept enemy site now has a row on Blue's map", redRows.length >= 1,
+    { sweptRound, redRows, sitesBefore: sealed.sites, sitesAfter: (afterSweep.sites || []).length });
+  mark("9999: every swept row is inside the sight radius of the unit that swept it",
+    redRows.length >= 1 && redRows.every((row) => Number(row.fromSub) <= sight),
+    { sight, rows: redRows });
+  mark("9999: the sweep did not hand the seat the enemy capital",
+    !Object.keys(afterSweep.capitals || {}).includes("red"),
+    { capitals: Object.keys(afterSweep.capitals || {}), capitalList: (afterSweep.capitalList || []).map((c) => c.name + ":" + c.owner) });
 
   // ---- the control: 1942 conceals nothing -----------------------------------------------------
   await launch("1942");
