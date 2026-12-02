@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { deleteRoom, flushRooms, flushWindow, loadRooms, pruneRooms, saveRoom, unpackMatch } from "./rooms.mjs";
 import { tickMatch } from "./tick.mjs";
-import { forSeat, resultNote, resultOf, capitalListOf } from "./view.mjs";
+import { forSeat, endLinesFor, resultNote, resultOf, capitalListOf } from "./view.mjs";
 import { botCeasefireAnswer, citiesHeld, ordersFor as botOrders } from "./bot.mjs";
 import { boardPayload, matchSites } from "./board.mjs";
 import { eraOf, openMatch, piecesFor } from "./match.mjs";
@@ -490,6 +490,10 @@ export function createLobby() {
       // PB-376: the burned ground, public like the site table. roomView builds its frame field by
       // field, so a field forSeat adds has to be named here too or it never leaves the process.
       wasteland: seen && Array.isArray(seen.wasteland) ? seen.wasteland : [],
+      // PB-465 (PM 11913): this seat's own end sentences (exe literals: "We resigned" / "Opponent
+      // resigned", then "We triumphed over villainy!" / "Our noble quest was lost!"). Sent on every
+      // frame so a reload still paints the same end screen; a spectator's frame carries [].
+      end: seen && Array.isArray(seen.end) ? seen.end : [],
       pieces: seen ? seen.pieces : piecesFor(room.match),
       // PB-224: the orbital picture rides every frame and every delta. Both sides' satellites are
       // public (manual p.12 shows the blue one over the Atlantic and the red one over Europe), so
@@ -716,17 +720,25 @@ export function createLobby() {
   // The end of a war is one Log line on BOTH seats, from the same sentence the end screen reads -
   // the shape resignOp already writes (PB-199 AC b), so a reload still shows it.
   function pushEndLine(room) {
-    const endLine = { round: Number(room.match && room.match.round) || 0, text: String(room.note || "") };
+    const round = Number(room.match && room.match.round) || 0;
     if (!room.log) room.log = { blue: [], red: [] };
+    let wrote = null;
     for (const side of ["blue", "red"]) {
       if (!Array.isArray(room.log[side])) room.log[side] = [];
-      room.log[side].push(endLine);
+      // PB-465 (PM 11913): the seat's OWN end sentences come first - "We resigned" or "Opponent
+      // resigned", then the outcome - and the shared fact sentence stays underneath as its own row.
+      // One producer (view.endLinesFor) feeds the banner and this log, so the two cannot disagree.
+      const rows = endLinesFor(room.match, side).map((text) => ({ round, text }));
+      const noteRow = { round, text: String(room.note || "") };
+      for (const row of rows) room.log[side].push(row);
+      room.log[side].push(noteRow);
+      wrote = noteRow;
       const seat = room.seats ? room.seats[side] : null;
       if (!seat || seat.kind !== "human") continue;
       const peer = sockets.get(seat.username);
-      if (peer) peer.send({ op: "log", roomId: room.id, round: endLine.round, lines: [endLine] });
+      if (peer) peer.send({ op: "log", roomId: room.id, round, lines: rows.concat([noteRow]) });
     }
-    return endLine;
+    return wrote;
   }
 
   // A war ended by one seat's absence: the other side wins, and the reason is named on the match so
@@ -756,7 +768,7 @@ export function createLobby() {
       const seat = room.seats ? room.seats[seatSide] : null;
       if (!seat || seat.kind !== "human") continue;
       const peer = sockets.get(seat.username);
-      if (peer) peer.send({ op: "over", roomId: room.id, winner: room.match.winner, result, note: room.note });
+      if (peer) peer.send({ op: "over", roomId: room.id, winner: room.match.winner, result, note: room.note, end: endLinesFor(room.match, seatSide) });
     }
     return { status: "forfeit", kind: decision.kind, side, winner: decision.winner, endReason: decision.endReason };
   }
@@ -1011,18 +1023,11 @@ export function createLobby() {
       round: Number.isInteger(room.match.round) ? room.match.round : 0,
     };
     room.note = resultNote(room.match);
-    // PB-199 (AC b): the end of the war is one Log line, on BOTH seats, from the same sentence the
-    // end screen reads - and the log is part of the room, so a reload still shows it.
-    const endLine = { round: Number(room.match.round) || 0, text: room.note };
-    if (!room.log) room.log = { blue: [], red: [] };
-    for (const side of ["blue", "red"]) {
-      if (!Array.isArray(room.log[side])) room.log[side] = [];
-      room.log[side].push(endLine);
-      const seat = room.seats[side];
-      if (!seat) continue;
-      const peer = sockets.get(seat.username);
-      if (peer) peer.send({ op: "log", roomId: room.id, round: endLine.round, lines: [endLine] });
-    }
+    // PB-199 (AC b): the end of the war is a Log row on BOTH seats, from the same sentences the end
+    // screen reads - and the log is part of the room, so a reload still shows it. PB-465 folded the
+    // inline copy that used to live here into pushEndLine: one writer for a resignation, an absence
+    // and the tick's capital win.
+    pushEndLine(room);
     // PB-248: the war ended outside a tick, so the film is closed here; without this the header
     // stayed open and the war never appeared in War Films (PM 9159, frodo 9162).
     closeFilmNow(room);
@@ -2479,10 +2484,10 @@ export function createLobby() {
         tellRoom(room);
         const winner = room.match.winner;
         const result = resultOf(room.match);
-        for (const seat of [room.seats.blue, room.seats.red]) {
+        for (const [side, seat] of [["blue", room.seats.blue], ["red", room.seats.red]]) {
           if (seat.kind !== "human") continue;
           const peer = sockets.get(seat.username);
-          if (peer) peer.send({ op: "over", roomId: room.id, winner, result, note: room.note });
+          if (peer) peer.send({ op: "over", roomId: room.id, winner, result, note: room.note, end: endLinesFor(room.match, side) });
         }
       }
     }

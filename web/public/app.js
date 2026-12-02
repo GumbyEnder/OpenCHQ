@@ -554,6 +554,17 @@ function sayResult(room) {
   const list = caps.length
     ? " Capitals: " + caps.map((row) => row.name + " " + (row.owner || "neutral")).join(", ") + "."
     : "";
+  // PB-465 (PM 11913): the seat's own end sentences - "We resigned" / "Opponent resigned" first, then
+  // "We triumphed over villainy!" / "Our noble quest was lost!" - are the banner, and the shared fact
+  // sentence (room.note) stays UNDERNEATH them. Both come from the server (view.endLinesFor ->
+  // forSeat.end), so the banner, the Log row and a reload cannot disagree. '\n' is a real line break:
+  // .result is painted with white-space: pre-line.
+  const end = Array.isArray(room.end) ? room.end.filter((line) => typeof line === "string" && line) : [];
+  if (end.length) {
+    const shared = typeof room.note === "string" ? room.note.trim() : "";
+    flashLine.result(end.join("\n") + (shared ? "\n" + shared : "") + list);
+    return;
+  }
   // PB-137 AC4: the result is written to its own line, not to the flash. It stays there until the
   // player leaves the match; a later `say()` cannot overwrite or clear it.
   // PB-200: a cease fire ends the match with no winner, and the server's own sentence for it is the
