@@ -8,9 +8,9 @@ web/test/nodes/pb480_lake_pace.mjs grades three arms:
 
 Four mutants, each on its own door into the regression:
   M-1 lake-back-in-transport   config.crawlPace.transport = ["ocean","lake"]   -> (a) red
-  M-2 lake-beat-row            config.crawlPace.beats.lake = 2                -> (a) red
-  M-3 iswater-widened          move.mjs WATER_MAX_ID 2 -> 3                   -> (b) red
-  M-4 ocean-transport-dropped  config.crawlPace.transport = []                -> (c) red
+  M-2 lake-beat-row            config.crawlPace.beats.lake = 2                 -> (a) red
+  M-3 lake-stamped-cargo       move.mjs stamps terrain 3 as water too          -> (b) red
+  M-4 ocean-transport-dropped  config.crawlPace.transport = []                 -> (c) red
 
 "red as required" means rc != 0 AND the output carries the arm's own label. The clean tree is
 graded first; each mutant is restored byte-for-byte.
