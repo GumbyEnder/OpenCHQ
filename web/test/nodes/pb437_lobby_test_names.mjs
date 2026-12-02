@@ -119,6 +119,34 @@ export async function run({ fail } = {}) {
     if (!other.frames.some((frame) => frame && frame.op === "invite")) {
       boom("(d): the invited player never got the invite frame");
     }
+
+    // ---- (e) PB-467: two LEGS see each other; a real player still never sees either ------------
+    // The live pb402 leg opens a HUMAN match between two test accounts, and on 6afab35 it could not:
+    // both accounts were marked, so `#people` read "Nobody else is online." for 30 s and the invite
+    // was refused. The rule PB-422 needs is that no leg is visible to a PLAYER; two legs are one
+    // run, and hiding them from each other made every two-seat live leg un-passable.
+    const leg2 = fakePeer();
+    gate.join("e2e-pb437-leg2", leg2, { test: true });
+    const legPeer = presenceOf(leg) || [];
+    if (!names(legPeer).includes("e2e-pb437-leg2")) {
+      boom("(e): a test account must see a test peer: " + JSON.stringify(names(legPeer)));
+    }
+    const playerNow = presenceOf(player) || [];
+    if (names(playerNow).some((value) => /e2e-pb437-leg2/i.test(String(value)))) {
+      boom("(e): a real player must still never see a leg: " + JSON.stringify(names(playerNow)));
+    }
+    const legInvite = gate.handle("e2e-pb437-leg2", { op: "invite", user: "e2e-pb437-leg1", era: "1986", side: "red" });
+    if (!legInvite || legInvite.error) {
+      boom("(e): a leg-to-leg invite must be accepted: " + JSON.stringify(legInvite));
+    }
+    if (!leg.frames.some((frame) => frame && frame.op === "invite")) {
+      boom("(e): the other leg never got the invite frame");
+    }
+    // The MIXED pairing stays refused in this direction too - arm (c) proved test -> player.
+    const mixed = gate.handle("e2e-pb437-leg2", { op: "invite", user: "PlayerTwo", era: "1986", side: "blue" });
+    if (!mixed || mixed.error !== "That player is not online.") {
+      boom("(e): a leg must not invite a player: " + JSON.stringify(mixed));
+    }
   } finally {
     if (saved === undefined) delete process.env.OPENCHQ_WEB_DATA;
     else process.env.OPENCHQ_WEB_DATA = saved;

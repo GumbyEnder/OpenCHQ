@@ -268,14 +268,26 @@ async function main() {
     await sleep(1200);
     await blue.selectOption('#launch select[name="era"]', "1942");
     await blue.selectOption('#launch select[name="side"]', "blue");
-    const invited = await blue.evaluate((who) => {
+    // PB-467: the people list is a PRESENCE snapshot, not a synchronous fact. It arrives on the
+    // socket's `welcome` (or a later `presence`), so a one-shot read of #people right after the
+    // reload is a race that lost 3/3 against live 6afab35 (2026-12-01, all three runs red with
+    // "no invite button for <red>"). Poll the row instead of assuming it, and print what the list
+    // actually held when it never appears — a red that names the DOM beats a red that names the leg.
+    const invited = await waitFor(async () => blue.evaluate((who) => {
       const rowsList = [...document.querySelectorAll("#people li.person")];
       const row = rowsList.find((li) => (li.querySelector("span") || {}).textContent === who);
       const button = row && row.querySelector("button");
       if (!button) return false;
       button.click();
       return true;
-    }, redName);
+    }, redName), "the Invite row for " + redName, 30000);
+    if (!invited) {
+      const seen = await blue.evaluate(() => ({
+        html: document.querySelector("#people") ? document.querySelector("#people").innerHTML : "(no #people)",
+        me: (window.__chq && window.__chq.state) ? "state()" : "no __chq",
+      }));
+      console.log("PEOPLE " + JSON.stringify(seen));
+    }
     mark("blue found red in the people list and pressed Invite", invited, redName);
     if (!invited) throw new Error("no invite button for " + redName);
     await red.waitForSelector("#invites .invite button", { timeout: 20000 });

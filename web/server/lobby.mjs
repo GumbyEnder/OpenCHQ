@@ -417,7 +417,13 @@ export function createLobby() {
       // else. It is the lobby's half of PB-422's marker, and the reason the PM's play-test read a
       // gold, bordered row named after a pb409 leg: `busy` draws in --gold while the leg's seat is
       // in a match, so a throwaway account was rendered as a box in a player's People list.
-      if (username !== viewer && testOf.get(username) === true) continue;
+      //
+      // PB-467: "anyone else" now means any ORDINARY player. Two test accounts are two legs, and a
+      // two-seat e2e leg has to see its own second seat or it can never open a match on the live
+      // host: the live leg measured `#people` as "Nobody else is online." for 30 s against 6afab35
+      // while both accounts were connected. A test viewer therefore still sees test peers, and a
+      // real player still never sees one - PB-422's guarantee is unchanged.
+      if (username !== viewer && testOf.get(username) === true && testOf.get(viewer) !== true) continue;
       users.push({ username: nameOf(username), busy: seatOf.has(username), roomId: seatOf.get(username) ?? "" });
     }
     users.sort((a, b) => a.username.localeCompare(b.username));
@@ -1471,7 +1477,14 @@ export function createLobby() {
     // PB-437: neither side of an invite may be a test account, because a test account is not on
     // the lobby's wire at all. The refusal is the offline sentence on purpose: to a player, it is
     // the truth, and it never confirms that a leg's account exists.
-    if (testOf.get(from) === true || testOf.get(to) === true) return { error: "That player is not online." };
+    //
+    // PB-467: the rule is a MIXED pairing that is refused, not every pairing one test account
+    // touches. Two test accounts are two legs of the same e2e run - the live pb402 leg opens a
+    // human match between them - and refusing that made the leg un-passable on any host that
+    // marks its registrations (which is every host with OPENCHQ_TEST_TOKEN). A real player still
+    // cannot be invited by, or invite, a throwaway account, and the refusal stays the offline
+    // sentence, so nothing about a leg's account is confirmed to a player.
+    if (testOf.get(from) === true !== (testOf.get(to) === true)) return { error: "That player is not online." };
     if (seatOf.has(from) || seatOf.has(to)) return { error: "One of you is already in a match." };
     const id = randomBytes(8).toString("hex");
     const inviteRow = {
