@@ -19,6 +19,11 @@ import { seedOwners } from "../../server/economy.mjs";
 import { holderOf } from "../../server/capitals.mjs";
 import { holdsOwnCapital, ordersFor, siteThreat, threatenedSites } from "../../server/bot.mjs";
 
+// PB-481: the AI pass now refuses to act under its era's cash floor, so a fixture that
+// expects the bot to buy, defend, march or sail has to fund the seat. This is the shipped
+// 1942 pool (50b) plus headroom; the arms below grade WHICH action runs, not the purse.
+const PB481_FUNDED = 100000;
+
 export const name = "t015_capital";
 
 function haveBoard() {
@@ -151,7 +156,7 @@ export async function run(ctx) {
     match.clock = "running";
     match.seats = { blue: { kind: "bot" }, red: { kind: "human" } };
     match.botSide = "blue";
-    match.sides = { blue: { cash: 0, bought: 99 }, red: { cash: 0, bought: 99 } };
+    match.sides = { blue: { cash: PB481_FUNDED, bought: 99 }, red: { cash: PB481_FUNDED, bought: 99 } };
     seedOwners(match);
     const capital = match.sites.find((s) => s.kind === "capital" && s.owner === "blue")
       || match.sites.find((s) => s.owner === "blue");
@@ -166,10 +171,14 @@ export async function run(ctx) {
     const threat = siteThreat(match, capital);
     if (threat >= 0) say("the hostile pair did not make the capital read threatened", threat);
     const events = ordersFor(match, "blue");
-    const defend = events.filter((e) => e.type === "bot_defend");
-    if (defend.length !== 1) say("the bot did not send exactly one defender", events);
-    if (defend[0].pieceId !== "blue:home") say("the bot sent the wrong piece", defend[0]);
-    if (!Array.isArray(defend[0].path) || defend[0].path.length === 0) say("the defence order has no path", defend[0]);
+    // PB-481: the seat is funded now (the AI pass will not act under its cash floor), so the pass can
+    // also BUY first and send that new unit at a second threatened site. The arm is the CAPITAL's
+    // answer, so count defenders of the capital's own site.
+    const defend = events.filter((e) => e.type === "bot_defend" && e.pieceId === "blue:home");
+    if (defend.length !== 1) say("the bot did not send exactly one defender to the capital", events);
+    if (!events.some((e) => e.type === "bot_defend")) say("the bot defended nothing at all", events);
+    if (defend[0] && defend[0].pieceId !== "blue:home") say("the bot sent the wrong piece", defend[0]);
+    if (defend[0] && (!Array.isArray(defend[0].path) || defend[0].path.length === 0)) say("the defence order has no path", defend[0]);
 
     // A quiet capital gets no defence order: the rule fires on a negative score only.
     const calm = JSON.parse(JSON.stringify(match));
@@ -193,7 +202,7 @@ export async function run(ctx) {
     match.clock = "running";
     match.seats = { blue: { kind: "bot" }, red: { kind: "human" } };
     match.botSide = "blue";
-    match.sides = { blue: { cash: 0, bought: 99 }, red: { cash: 0, bought: 99 } };
+    match.sides = { blue: { cash: PB481_FUNDED, bought: 99 }, red: { cash: PB481_FUNDED, bought: 99 } };
     seedOwners(match);
     const capital = match.sites.find((s) => s.kind === "capital" && s.owner === "blue")
       || match.sites.find((s) => s.owner === "blue");
@@ -225,7 +234,7 @@ export async function run(ctx) {
     match.clock = "running";
     match.seats = { blue: { kind: "bot" }, red: { kind: "human" } };
     match.botSide = "blue";
-    match.sides = { blue: { cash: 0, bought: 99 }, red: { cash: 0, bought: 99 } };
+    match.sides = { blue: { cash: PB481_FUNDED, bought: 99 }, red: { cash: PB481_FUNDED, bought: 99 } };
     seedOwners(match);
     const capital = match.sites.find((s) => s.kind === "capital" && s.owner === "blue")
       || match.sites.find((s) => s.owner === "blue");
@@ -257,7 +266,7 @@ export async function run(ctx) {
     quiet.clock = "running";
     quiet.seats = { blue: { kind: "bot" }, red: { kind: "human" } };
     quiet.botSide = "blue";
-    quiet.sides = { blue: { cash: 0, bought: 99 }, red: { cash: 0, bought: 99 } };
+    quiet.sides = { blue: { cash: PB481_FUNDED, bought: 99 }, red: { cash: PB481_FUNDED, bought: 99 } };
     seedOwners(quiet);
     const qCapital = quiet.sites.find((s) => String(s.name) === String(capital.name));
     qCapital.kind = "capital";

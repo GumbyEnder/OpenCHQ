@@ -100,7 +100,9 @@ function seenMemory(match) {
   return match.seen;
 }
 
-function capitalVisible(match, viewer, enemy, ownPieces) {
+// PB-481: exported for the bot's pass-entry guard. It is the same fact the page hides a capital on,
+// kept in one place so a bot's floor and the player's map cannot disagree about what was found.
+export function capitalVisible(match, viewer, enemy, ownPieces) {
   if (match.era !== CONCEALED_ERA) return true;
   const memory = seenMemory(match);
   if (memory[viewer]) return true;

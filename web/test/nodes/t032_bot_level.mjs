@@ -32,6 +32,11 @@ import {
   spareActionPassCap,
 } from "../../server/rules.mjs";
 
+// PB-481: the AI pass now refuses to act under its era's cash floor, so a fixture that
+// expects the bot to buy, defend, march or sail has to fund the seat. This is the shipped
+// 1942 pool (50b) plus headroom; the arms below grade WHICH action runs, not the purse.
+const PB481_FUNDED = 100000;
+
 export const name = "t032_bot_level";
 
 const EXPECTED = [
@@ -87,8 +92,10 @@ function budgetRoom(level, sparePerSite = 8) {
     sites,
     capitals: { blue: { x: 20, y: 40 }, red: { x: 200, y: 40 } },
     capitalSet: { list: sites.map((site) => ({ siteId: site.id, name: site.name })) },
-    // Cash 0 keeps botBuy out of the count so the numbers below are the defence pass alone.
-    sides: { blue: { cash: 0, bought: 99 }, red: { cash: 0, bought: 99 } },
+    // PB-481: the pass now refuses to act under its era's cash floor, so a zero-cash fixture buys
+    // nothing because the whole pass is skipped - the numbers below are no longer the defence pass
+    // alone. Fund the seat and subtract the buy back out instead (see the B3 arm).
+    sides: { blue: { cash: PB481_FUNDED, bought: 99 }, red: { cash: PB481_FUNDED, bought: 99 } },
     seats: { blue: { kind: "bot" }, red: { kind: "human" } },
     opponentLevel: level,
   };
@@ -112,7 +119,7 @@ function marchRoom() {
     sites: [],
     capitals: { blue: { x: 20, y: 40 }, red: { x: 100, y: 40 } },
     capitalSet: { list: [] },
-    sides: { blue: { cash: 0, bought: 0 }, red: { cash: 0, bought: 0 } },
+    sides: { blue: { cash: PB481_FUNDED, bought: 0 }, red: { cash: PB481_FUNDED, bought: 0 } },
     seats: { blue: { kind: "bot" }, red: { kind: "human" } },
     opponentLevel: 3,
   };
@@ -225,7 +232,10 @@ export async function run(ctx) {
       const actions = countActions(events);
       if (actions !== 3) say("level " + level + " spent " + actions + " pass actions instead of 3", events);
       const sent = countDefend(events);
-      if (sent !== 3) say("level " + level + " sent " + sent + " defenders, not one per pass action", events);
+      // PB-481: a funded seat spends one of the three pass actions on the buy, and the defence pass
+      // gets the rest - still one unit per remaining action, and still without carrying the level.
+      const buys = events.filter((event) => event.type === "bot_buy").length;
+      if (sent !== actions - buys) say("level " + level + " sent " + sent + " defenders for " + actions + " pass actions minus " + buys + " buy(s)", events);
     }
 
     // Both branches of 3410-3416. A repeat spends the counter and leaves the cell eligible; the step

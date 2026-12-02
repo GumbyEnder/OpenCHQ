@@ -8,8 +8,10 @@
 // it actually runs (pieces LOST), or the JSON goes on describing the b56b812 rule.
 //
 // Two spawns would be slow; one run carries both shapes: 3v3 (both seats level 3, unmeasurable)
-// and 3v2 (different levels, measurable). 6 matches at 8 rounds is enough for a decided row at the
-// pieces-lost rung, which is what makes the seat split non-trivial.
+// and 3v2 (different levels, measurable). 6 matches at 20 rounds is enough for a decided row at the
+// pieces-lost rung, which is what makes the seat split non-trivial. PB-481 raised it from 8: with
+// the AI pass's cash floor a 1942 seat spends its first rounds hovering at the floor and stops
+// acting under it, so an 8-round run drew every match and the seat column proved nothing.
 
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,7 +30,7 @@ export async function run(ctx) {
   try {
     const spawned = spawnSync(
       process.execPath,
-      ["tools/t032-bot-vs-bot.mjs", "--era", "1942", "--rounds", "8", "--matches", "6",
+      ["tools/t032-bot-vs-bot.mjs", "--era", "1942", "--rounds", "20", "--matches", "6",
         "--pairs", "3:3,3:2", "--out", out],
       { cwd: root, encoding: "utf8", env: { ...process.env, T032_SHA: "pair-printer-test" } }
     );

@@ -16,6 +16,11 @@ import { seedOwners } from "../../server/economy.mjs";
 import { forceAdvantage, landAttackAllowed, marchOne, ordersFor, selectCombatTargets, siteThreat, threatenedSites } from "../../server/bot.mjs";
 import { botAttackRangeCells, botThreatRadii, forceAdvantageUnits } from "../../server/rules.mjs";
 
+// PB-481: the AI pass now refuses to act under its era's cash floor, so a fixture that
+// expects the bot to buy, defend, march or sail has to fund the seat. This is the shipped
+// 1942 pool (50b) plus headroom; the arms below grade WHICH action runs, not the purse.
+const PB481_FUNDED = 100000;
+
 export const name = "t032_bot_combat";
 
 function piece(id, side, x, y, extra = {}) {
@@ -64,7 +69,7 @@ export async function run(ctx) {
         sites: [],
         capitals: { blue: { x: 10, y: 10 }, red: capital },
         seats: { blue: { kind: "bot" }, red: { kind: "human" } },
-        sides: { blue: { cash: 0, bought: 99 }, red: { cash: 0, bought: 99 } },
+        sides: { blue: { cash: PB481_FUNDED, bought: 99 }, red: { cash: PB481_FUNDED, bought: 99 } },
         opponentLevel: 5,
       };
       const army = piece("blue:army", "blue", capital.x, capital.y + 10, { strength: blueStrength });
@@ -119,7 +124,7 @@ export async function run(ctx) {
         piece("red:city", "red", 11, 40, { domain: "land", kind: "infantry" }),
       ],
       sites: [], capitals: { blue: { x: 10, y: 40 }, red: { x: 30, y: 40 } },
-      seats: { blue: { kind: "bot" }, red: { kind: "human" } }, sides: { blue: { cash: 0 }, red: { cash: 0 } },
+      seats: { blue: { kind: "bot" }, red: { kind: "human" } }, sides: { blue: { cash: PB481_FUNDED }, red: { cash: PB481_FUNDED } },
       opponentLevel: 5,
     };
     const rows = selectCombatTargets(match, "blue");
@@ -159,7 +164,7 @@ export async function run(ctx) {
       capitals: { blue: { x: 40, y: 40 }, red: { x: 200, y: 40 } },
       capitalSet: { list: [{ siteId: "cap", name: "HOME" }] },
       seats: { blue: { kind: "bot" }, red: { kind: "human" } },
-      sides: { blue: { cash: 0, bought: 99 }, red: { cash: 0, bought: 99 } },
+      sides: { blue: { cash: PB481_FUNDED, bought: 99 }, red: { cash: PB481_FUNDED, bought: 99 } },
       opponentLevel: 5,
     };
     if (siteThreat(match, capital) >= 0) say("an enemy 24 cells out did not count against the capital", siteThreat(match, capital));

@@ -21,12 +21,16 @@ import {
   dispatchRepeatPool,
   forceAdvantageUnits,
   isRefused,
+  millionsPerBillion,
   opponentLevelOf,
   priceOf,
   spareActionPassCap,
 } from "./rules.mjs";
 import { buy, seedOwners } from "./economy.mjs";
 import { placementMask } from "./placement.mjs";
+// PB-481: the concealed-era floor is gated on the same predicate the page uses to hide a capital,
+// exported here so the bot and the view cannot disagree about what a seat has found.
+import { capitalVisible } from "./view.mjs";
 
 const SIDES = new Set(["blue", "red"]);
 
@@ -718,6 +722,60 @@ export function botCeasefireAnswer(match, side) {
   return citiesHeld(match, side) < citiesHeld(match, by);
 }
 
+// PB-481: the exe's entry guard for the AI pass. `ai_turn_process` @ 107e:3bd0 (decompiled.c
+// 3230-3420) sets a cash floor inside its per-admiral loop BEFORE it buys, defends or dispatches,
+// and returns the pass with nothing done when the seat is under it:
+//
+//     local_a = 0x1e;                                            // 30 billions, the default row
+//     if (((*(int *)0x19e == 4) && (*(char *)0xe488 == '\0')) || (*(int *)0x19e == 0)) {
+//       if ((*(uint *)0x1476 < 0x1e) || (*(int *)0x19e == 0)) local_a = 10;
+//       else local_a = 0x14;                                     // 20
+//     }
+//     uVar2 = *(uint *)((uint)(*(int *)0xdb02 == 0) * 2 + 0x148e) / 0x28;   // cash / 40
+//     if (uVar2 < local_a) return local_4;
+//
+// 0x19e is the era index (the port's ERAS order, so 0 = 1918 and 4 = 9999), 0x1476 the round, and
+// 0x148e the seat's cash word - `*(int *)0xdb02 == 0` picks the admiral, so the floor is PER SEAT.
+// PORT DECISION (PM 12122 §2): the exe's 0xe488 is MATCH-wide - one admiral finding the other's
+// capital clears the flag for both - so the port gates the concealed row per seat on the exported
+// `capitalVisible` predicate instead.
+const BOT_CASH_FLOOR = 30;          // 0x1e, every era that is not 1918 or a concealed-not-found
+const BOT_CASH_FLOOR_1918 = 10;     // era 0, "10 all game"
+const BOT_CASH_FLOOR_HIDDEN = 10;   // era 4 while the other capital is unfound, before round 30
+const BOT_CASH_FLOOR_HIDDEN_LATE = 20; // 0x14, the same row from round 30 (`0x1e < 0x1476`)
+const CONCEALED_FLOOR_ROUND = 30;
+
+// A seat's cash in the config's integer millions, or null when the row carries no figure at all.
+// A bare fixture (a match object built by hand with `sides: {}`) has nothing to compare, so the
+// guard abstains rather than reading every such seat as broke.
+function seatCash(match, side) {
+  const seat = match && match.sides && match.sides[side];
+  const cash = Number(seat && seat.cash);
+  return Number.isFinite(cash) ? cash : null;
+}
+
+export function botCashBillions(match, side) {
+  const cash = seatCash(match, side);
+  const per = Number(millionsPerBillion());
+  if (cash === null || !Number.isFinite(per) || per <= 0) return null;
+  return Math.floor(cash / per);
+}
+
+// The floor for one seat, in billions. Row order is the exe's: 1918 first (era 0 takes the 10
+// whatever the round), then the concealed year while that seat has not found the other capital.
+export function botCashFloor(match, side) {
+  const era = String((match && match.era) ?? "");
+  if (era === "1918") return BOT_CASH_FLOOR_1918;
+  if (era === "9999") {
+    const own = Array.isArray(match.pieces) ? match.pieces.filter((piece) => piece && piece.side === side) : [];
+    if (!capitalVisible(match, side, opposite(side), own)) {
+      const round = Number(match && match.round) || 0;
+      return round < CONCEALED_FLOOR_ROUND ? BOT_CASH_FLOOR_HIDDEN : BOT_CASH_FLOOR_HIDDEN_LATE;
+    }
+  }
+  return BOT_CASH_FLOOR;
+}
+
 export function ordersFor(match, side) {
   const events = [];
   if (!match || !SIDES.has(side)) return events;
@@ -749,6 +807,25 @@ export function ordersFor(match, side) {
   }
   if (!entersAiPass(level)) {
     events.push({ type: "bot_skip", side, level, reason: "level 1 stands still: the AI pass is gated on 1 < 0x1a0" });
+    return events;
+  }
+
+  // PB-481: the entry guard, at the top of the pass and above every action below it - the buy, the
+  // threatened-site defence, the march and the ship orders are all reached only after this test,
+  // which is what `return local_4` at :3266 does. A unit already under orders keeps moving: this
+  // routine only ISSUES orders (a piece with a path is skipped by `hasPath` below) and the tick's
+  // advance step walks every piece down its own path, broke seat or not (arm (iv)).
+  const floor = botCashFloor(match, side);
+  const billions = botCashBillions(match, side);
+  if (billions !== null && billions < floor) {
+    events.push({
+      type: "bot_skip",
+      side,
+      floor,
+      billions,
+      round: Number(match.round) || 0,
+      reason: "the pass returns at :3257: " + billions + "b is under this era's " + floor + "b floor",
+    });
     return events;
   }
 
