@@ -169,8 +169,8 @@ export async function run(ctx) {
     const match = board("9999");
     const capitals = capitalsOf(match);
     if (capitals.length !== 2) fail("pb303 l.442: the concealed year drew " + capitals.length + " capitals, expected the pair");
-    if (match.capitalSet.source !== "rolled") {
-      fail("pb303 l.442: the concealed year's set is " + JSON.stringify(match.capitalSet.source) + ", expected the rolled draw");
+    if (match.capitalSet.source !== "generated") {
+      fail("pb303 l.442: the concealed year's set is " + JSON.stringify(match.capitalSet.source) + ", expected the generated board (PB-502)");
     }
     const [home, enemy] = capitals;
     siteOf(match, home).owner = "blue";

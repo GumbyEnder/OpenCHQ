@@ -171,13 +171,13 @@ export async function run(ctx) {
     counts[era] = tallyOwners;
   }
 
-  // 9999 is the concealed start and it rolls like 2023: "9999" is in match.ERAS, so eraOf passes it
-  // through instead of coercing it. The draw runs after seedOwners, so it lands inside owned ground
-  // rather than on an ownerless board. A literal "????" label is not an era id - only that falls to 1986.
+  // 9999 is the concealed start: since PB-502 its 84-site board is generated and its two capitals are
+  // the generator's, each already owned. "9999" is in match.ERAS, so eraOf passes it through instead
+  // of coercing it. A literal "????" label is not an era id - only that falls to 1986.
   const odd = openMatch("9999", matchSites("9999"));
   seedOwners(odd);
   if (String(odd.era) !== "9999") fail("openMatch(9999) reports era " + odd.era + ", expected 9999");
-  if (odd.capitalSet.source !== "rolled" || odd.capitalSet.list.length !== 2) {
+  if (odd.capitalSet.source !== "generated" || odd.capitalSet.list.length !== 2) {
     fail("openMatch(9999) carries " + odd.capitalSet.source + " with " + odd.capitalSet.list.length + " capitals");
   }
   const oddOwners = odd.capitalSet.list.map((capital) => {

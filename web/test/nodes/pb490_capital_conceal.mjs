@@ -57,6 +57,9 @@ const SITES = [
 
 function board(era = "9999", round = 0) {
   const match = openMatch(era, SITES, { seed: 11 });
+  // PB-502: a concealed match opens on its GENERATED board, so this pin stages its four rows after
+  // the open. The capitals map and set below are the fixture's, exactly as before.
+  match.sites = SITES.map((site) => ({ ...site }));
   match.clock = "running";
   match.round = round;
   match.seen = {};

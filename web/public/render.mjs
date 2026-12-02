@@ -473,7 +473,15 @@ export const CAPITAL_NEUTRAL = "#cfcfcf";
 export function capitalMarkers(board, room, era) {
   const sites = Array.isArray(room && room.sites) ? room.sites : [];
   const eraRows = sites.filter((site) => site && (Number(site.type) === 1 || Number(site.type) === 2));
-  if (eraRows.length) {
+  // PB-502: the concealed era's board is generated, so its capitals DO carry type 1/2 on the seat's
+  // own rows - and only the rows that seat may see. That makes the rows a worse authority than
+  // `room.capitals` there: a found enemy capital is revealed by `capitalVisible` (PB-490) before its
+  // site row is swept, so the row set would drop the marker again. In the concealed era the seat's
+  // capitals map is the answer; the rows still serve every file era, and the map is the fallback for
+  // a page with no room (PB-073/PB-022).
+  const seatedMap = room && room.capitals && typeof room.capitals === "object" ? room.capitals : null;
+  const concealedSeat = String((room && room.era) || "") === "9999" && Boolean(seatedMap);
+  if (eraRows.length && !concealedSeat) {
     return eraRows.map((site) => ({
       side: site.owner === "red" ? "red" : site.owner === "blue" ? "blue" : null,
       name: String(site.name),

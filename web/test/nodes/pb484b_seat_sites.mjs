@@ -60,6 +60,9 @@ const SITES = [
 
 function board(era = "9999", round = 3) {
   const match = openMatch(era, SITES, { seed: 7 });
+  // PB-502: a concealed match opens on its GENERATED board now, so this view pin stages its own five
+  // rows after the open. The arms grade the per-seat gate, not the generator (pb502_worldgen does).
+  match.sites = SITES.map((site) => ({ ...site }));
   match.clock = "running";
   match.round = round;
   match.seen = {};

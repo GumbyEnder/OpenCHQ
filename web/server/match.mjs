@@ -11,6 +11,7 @@ import { randomBytes } from "node:crypto";
 
 import { SEATS } from "./board.mjs";
 import { capitalRows, capitalSet, capitalsFromFile } from "./capitals.mjs";
+import { generateWorld, isConcealedEra } from "./worldgen.mjs";
 import { openingForce } from "./dispositions.mjs";
 import { combatRules, handicapDefault, opponentPool, rosterFor, roundSeconds, startPool } from "./rules.mjs";
 import { DOMAIN_BY_KIND } from "./shop.mjs";
@@ -83,6 +84,10 @@ function openingKinds(era) {
 export function openingPieces(era, seats = SEATS) {
   const year = eraOf(era);
   if (year === "2023") return [];
+  // PB-502: the concealed era opens with NOTHING. Measured three launches (PB-498(d)): 0x906 has
+  // no active unit and 0x3588 no site, at r0/r10/r20, while the same dump on 1942 at r0 finds 60.
+  // Both sides buy their army out of the 10000 the generator hands them.
+  if (year === "9999") return [];
   const force = openingForce(year);
   if (force) {
     const out = [];
@@ -147,6 +152,28 @@ export function eraSeats(era, sites = []) {
     const site = row ? byId.get(String(row.id)) : null;
     if (!site) continue;
     out[side] = { name: String(site.name), x: Number(site.x), y: Number(site.y), siteId: site.id };
+  }
+  return out;
+}
+
+// PB-502: the concealed era's two seats are the generator's capitals, not the archive pair. Every
+// caller that reads a seat (capital points, the concealment note, the win check's site ids) follows
+// the generated board this way, so there is no second copy of "where blue starts".
+function seatsFromGenerated(generated) {
+  const out = {};
+  const bySide = new Map((generated.capitals || []).map((capital) => [capital.owner, capital]));
+  for (const side of ["blue", "red"]) {
+    const capital = bySide.get(side);
+    if (!capital) {
+      out[side] = { ...SEATS[side] };
+      continue;
+    }
+    out[side] = {
+      name: String(capital.name || SEATS[side].name),
+      x: Number(capital.x),
+      y: Number(capital.y),
+      siteId: Number(capital.siteId),
+    };
   }
   return out;
 }
@@ -220,7 +247,14 @@ export function openMatch(era, sites = [], options = {}) {
     : supplied;
   // The site records every other module reads: the asset list's cell, kind and country, plus the
   // era table's subtype and opening owner (R2: `type` beside `kind`, never inside it).
-  const opening = sites.map((site) => ({
+  //
+  // PB-502: the concealed era has no asset list. FUN_23aa_054c generates its 84 sites per launch
+  // (worldgen.mjs), and the seed just minted above is the one that generates them, so a room's
+  // board is as replayable as its capital draw. `world` is kept on the match because the generated
+  // cells are not a property of the era: rooms.unpackMatch rebuilds a saved room from it.
+  const generated = isConcealedEra(year) ? generateWorld(seed, options.board) : null;
+  const source = generated && generated.sites.length ? generated.sites : sites;
+  const opening = source.map((site) => ({
     id: site.id,
     name: site.name,
     x: site.x,
@@ -234,6 +268,10 @@ export function openMatch(era, sites = [], options = {}) {
     // line reads the subtype instead of the asset list's `kind` (Sevastopol id 21 is subtype 3).
     ...(site.siteKind === undefined ? {} : { siteKind: site.siteKind }),
     owner: site.owner === "blue" || site.owner === "red" ? site.owner : null,
+    // PB-502: the generated board's known bits ride the site record (blue's capital 0x08 only, red's
+    // 0x10 only, every neutral 0). view.mjs deliberately keeps `known` OFF the wire, so this is the
+    // server's own mark and rooms.packMatch's `siteKnown` map is how a saved room keeps it.
+    ...(site.known === undefined ? {} : { known: site.known }),
     // A dock or a well carries the country or region the asset list named, so ownership
     // seeds from the board rather than from a guess.
     ...(site.country_id === undefined ? {} : { country_id: site.country_id }),
@@ -242,7 +280,30 @@ export function openMatch(era, sites = [], options = {}) {
     ...(site.region === undefined ? {} : { region: site.region }),
   }));
   // The era's own seats, read from the file rows joined to those sites (T-013b).
-  const seats = eraSeats(year, opening);
+  //
+  // PB-502: the concealed era has no file rows, so eraSeats would hand back the archive's fixed pair
+  // (Washington/Moscow at 79,44 / 183,25) - two cells the generated board does not own. Its seats ARE
+  // the generator's two capitals (054c:16900-16923 -> 0b46), and the capital set is those two rows.
+  const seats = generated && generated.capitals.length
+    ? seatsFromGenerated(generated)
+    : eraSeats(year, opening);
+  // The capital set is the win condition (B-3b). For the generated era it is the generator's own two
+  // rows, `source: "generated"`, so economy.seedOwners' rolled-era re-draw does not run over them.
+  const openingCapitalSet = generated && generated.capitals.length
+    ? {
+      era: year,
+      source: "generated",
+      list: generated.capitals.map((capital) => ({
+        siteId: Number(capital.siteId),
+        name: String(capital.name || ""),
+        x: Number(capital.x),
+        y: Number(capital.y),
+        owner: capital.owner,
+        drawnBy: capital.drawnBy,
+      })),
+      missing: [],
+    }
+    : capitalSetFor(year, opening, seed);
   // T-032 Part B: the opponent level the lobby seated. Stored on the match so the bot's two
   // levers survive a reload; a match opened without one reads the lobby default in bot.mjs.
   const level = Number(options && options.opponentLevel);
@@ -266,8 +327,12 @@ export function openMatch(era, sites = [], options = {}) {
     // The original's site array. `capitalSet` is the win condition (B-3b); `capitalSeed` is what a
     // rolled era drew it with, kept on the match so a reload re-rolls the same two capitals. PB-486:
     // it is the match's own seed now, always present, and every per-match stream reads it.
-    capitalSet: capitalSetFor(year, opening, seed),
+    capitalSet: openingCapitalSet,
     capitalSeed: seed,
+    // PB-502: a generated board's geometry is the room's, not the era's. packMatch spreads every
+    // non-site field, so this rides the saved row and rooms.unpackMatch rebuilds from it - the
+    // era-static map (rooms.siteStatics) is the asset list and cannot describe 9999.
+    ...(generated && generated.sites.length ? { world: opening } : {}),
     sides: {
       blue: sideState(year, side === "blue" ? opponentCash : null),
       red: sideState(year, side === "red" ? opponentCash : null),

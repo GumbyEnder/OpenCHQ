@@ -64,6 +64,9 @@ function must(ok, message) {
 
 function fixture(era, sites, pieces) {
   const match = openMatch(era, sites, {});
+  // PB-502: the concealed era now opens on a GENERATED 84-site board, so the forced-era-4 arms stage
+  // the 1986 roster they grade the sweep with. (a) below runs on the real generated board.
+  if (String(era) === CONCEALED) match.sites = sites.map((site) => ({ ...site }));
   match.clock = "running";
   match.round = 4;
   match.over = false;
@@ -137,26 +140,23 @@ export async function run() {
     "the 1986 board no longer carries a red site of each subtype 2/3/4/5");
 
   // ---- (a) the REAL concealed board: the port's ???? era is playable -----------------------------
+  // PB-502: the real board is generated (054c) and owns exactly the two capitals, so the discovery
+  // line a seat can actually print there is the enemy CAPITAL's. The subtype arms below use the
+  // forced-era-4 fixture; this arm is the one that runs on the product's own board.
   {
-    const concealedSites = matchSites(CONCEALED, raw);
-    must(concealedSites.length > 0, "the concealed board has no sites");
-    const real = openMatch(CONCEALED, concealedSites, {});
+    const real = openMatch(CONCEALED, matchSites(CONCEALED, raw), {});
     must(real.era === CONCEALED, "openMatch did not keep the concealed era id");
     seedOwners(real);
-    const red = real.sites.filter((site) => site.owner === "red");
-    const realCity = red.find((site) => siteTypeOf(site) === 4);
-    const realOil = red.find((site) => siteTypeOf(site) === 5);
-    const realDock = red.find((site) => siteTypeOf(site) === 0);
-    must(Boolean(realCity && realOil && realDock), "the concealed board lost its red city/oil/dock");
-    real.pieces = [scout("blue", realCity), scout("blue", realOil), scout("blue", realDock)];
+    const redCapitalReal = real.sites.find((site) => site.owner === "red" && siteTypeOf(site) === 2);
+    must(Boolean(redCapitalReal), "the generated concealed board lost red's capital");
+    must(real.sites.filter((site) => site.owner === "red").length === 1,
+      "(a) the concealed board owns more than the generator's two capitals");
+    real.pieces = [scout("blue", redCapitalReal)];
     const lines = logLines(real, "blue", [], 4);
-    eq("(a) the real concealed board prints the city line",
-      forSite(lines, "blue", realCity).map((line) => line.text), [CITY]);
-    eq("(a) the real concealed board prints the oilfield line",
-      forSite(lines, "blue", realOil).map((line) => line.text), [OIL]);
-    eq("(a) a red dock on the concealed board is silent",
-      forSite(lines, "blue", realDock), []);
-    must(Boolean(inMatch(real, realCity).known & BLUE_KNOWN), "(a) the real board's city did not get the known bit");
+    eq("(a) the real concealed board prints the capital line",
+      forSite(lines, "blue", redCapitalReal).map((line) => line.text), [CAPITAL]);
+    must(Boolean(inMatch(real, redCapitalReal).known & BLUE_KNOWN),
+      "(a) the real board's capital did not get the known bit");
   }
 
   // ---- (b) forced era 4: one line per subtype, no cell ------------------------------------------

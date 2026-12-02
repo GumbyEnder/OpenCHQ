@@ -183,7 +183,12 @@ export async function run(ctx) {
   );
 
   // ---- concealed era: the other side stays out until its capital is seen ------------------
+  // PB-502: a concealed match now OPENS on a generated board, so this fixture replaces the sites AND
+  // the two capital points it means to test. The archive pair (SEATS) is not on a generated board.
+  const BLUE_CAPITAL = { x: 30, y: 30 };
+  const RED_CAPITAL = { x: 200, y: 100 };
   const hiddenMatch = openMatch("9999");
+  hiddenMatch.capitals = { blue: { ...BLUE_CAPITAL }, red: { ...RED_CAPITAL } };
   hiddenMatch.sites = [
     { id: "blueCity", name: "Blue City", x: 30, y: 30, kind: "city", owner: "blue" },
     { id: "redWell", name: "Red Well", x: 200, y: 100, kind: "oilfield", owner: "red" },
@@ -191,23 +196,26 @@ export async function run(ctx) {
   ];
   hiddenMatch.pieces = [
     unit("blue:scout", "blue", 10, 10),
-    unit("red:army", "red", 200, 100),
-    unit("red:patrol", "red", SEATS.red.x - 3, SEATS.red.y),
+    unit("red:army", "red", 260, 120),
+    unit("red:patrol", "red", RED_CAPITAL.x - 3, RED_CAPITAL.y),
   ];
   const blind = forSeat(hiddenMatch, "blue");
   expect(fail, !ids(blind).some((id) => id.startsWith("red:")), "concealed era leaked an enemy piece before the capital was seen");
-  expect(fail, blind.capitals.blue && blind.capitals.blue.x === SEATS.blue.x, "the seat lost its own capital");
+  expect(fail, blind.capitals.blue && blind.capitals.blue.x === BLUE_CAPITAL.x, "the seat lost its own capital");
   expect(fail, blind.capitals.red === undefined || blind.capitals.red === null, "concealed era sent the enemy capital before it was seen");
   expect(fail, !blind.sites.some((site) => site.id === "redWell"), "concealed era leaked an enemy-owned site");
-  expect(fail, blind.sites.some((site) => site.id === "noMans"), "concealed era dropped neutral sites");
+  // PB-502 (frodo 12314 §3): a NEUTRAL row is off the seat's list too until its own sweep marks it.
+  // 054c:16895 leaves every neutral at 0x00, so at round 0 the exe's list has the seat's capital only.
+  expect(fail, !blind.sites.some((site) => site.id === "noMans"),
+    "concealed era shipped a neutral row the seat has not marked");
   expect(fail, blind.sites.some((site) => site.id === "blueCity"), "concealed era dropped the seat's own sites");
   expect(fail, blind.notes.some((note) => String(note).includes("Moscow")), "concealed era gave no note: " + JSON.stringify(blind.notes));
 
   // walk a scout up to the enemy capital: the other side appears
-  hiddenMatch.pieces[0].x = SEATS.red.x - radius;
-  hiddenMatch.pieces[0].y = SEATS.red.y;
+  hiddenMatch.pieces[0].x = RED_CAPITAL.x - radius;
+  hiddenMatch.pieces[0].y = RED_CAPITAL.y;
   const found = forSeat(hiddenMatch, "blue");
-  expect(fail, found.capitals.red && found.capitals.red.x === SEATS.red.x, "seeing the capital did not reveal it");
+  expect(fail, found.capitals.red && found.capitals.red.x === RED_CAPITAL.x, "seeing the capital did not reveal it");
   expectPresent(fail, found, "red:patrol", "an enemy next to the revealed capital");
   expect(fail, found.notes.length === 0, "the concealment note outlived the sighting: " + JSON.stringify(found.notes));
   // PB-484b (PM 12214 §3): the reveal is PER SITE. Seeing the capital stops hiding the capital and
@@ -228,7 +236,7 @@ export async function run(ctx) {
   hiddenMatch.pieces[0].x = 10;
   hiddenMatch.pieces[0].y = 10;
   const remembered = forSeat(hiddenMatch, "blue");
-  expect(fail, remembered.capitals.red && remembered.capitals.red.x === SEATS.red.x, "the capital was forgotten after the scout left");
+  expect(fail, remembered.capitals.red && remembered.capitals.red.x === RED_CAPITAL.x, "the capital was forgotten after the scout left");
 
   // red is still blind: concealment is per seat, not shared
   const redBlind = forSeat(hiddenMatch, "red");

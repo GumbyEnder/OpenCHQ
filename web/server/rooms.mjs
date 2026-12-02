@@ -194,8 +194,26 @@ export function unpackMatch(packed) {
   // it admits, which is what it got before, minus the rows the year drops.
   const eraMap = siteStatics(rest.era);
   const rawMap = siteStatics();
+  // PB-502: the concealed era's 84 generated cells are the ROOM's, not the era's. `world` is the
+  // opening copy openMatch stored on the match (packMatch spreads every non-site field), so a saved
+  // 9999 room rebuilds the exact cells it was dealt instead of asking siteStatics for an asset list
+  // the era does not have. A row written before this field is a pre-PB-502 room: it keeps whatever
+  // roster its pack row recorded, which is the old 271-site board it was played on.
+  const worldMap = Array.isArray(rest.world)
+    ? new Map(rest.world.filter(Boolean).map((site) => [String(site.id), site]))
+    : null;
+  const baseFor = (id) => {
+    const fromWorld = worldMap ? worldMap.get(String(id)) : null;
+    if (fromWorld) {
+      // The row's own owner/known are the pack row's answer (siteOwners / siteKnown); the snapshot
+      // only carries geometry, subtype and kind.
+      const { owner: _owner, known: _known, ...staticHalf } = fromWorld;
+      return staticHalf;
+    }
+    return eraMap.get(String(id)) || rawMap.get(String(id));
+  };
   const entries = Array.isArray(siteIds) && siteIds.length
-    ? siteIds.map((id) => [String(id), eraMap.get(String(id)) || rawMap.get(String(id))])
+    ? siteIds.map((id) => [String(id), baseFor(id)])
     : [...eraMap];
   for (const [key, base] of entries) {
     if (!base) continue;

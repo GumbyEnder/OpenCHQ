@@ -24,6 +24,7 @@ import { eraTable } from "./era.mjs";
 // A rolled era's capital set has to be drawn after owners exist, so seeding rebuilds it here.
 // PB-483: `eraOf` names the era for the fuel-shortage line's own 1986/2023 test.
 import { capitalSetFor, eraOf } from "./match.mjs";
+import { isConcealedEra } from "./worldgen.mjs";
 import { matchSeedOf } from "./rng.mjs";
 // The berth list is air.mjs's, not a second copy here: capture destroys the enemy aircraft on the
 // strip it takes, so it has to read the same set a transfer lands on and a mission flies from.
@@ -177,7 +178,12 @@ export function seedOwners(match) {
   // not in the 84-row table - they carry no `type` - and 2023 rolls its owners in B-3, so both keep
   // country seeding for now.
   const table = eraTable(match.era);
-  const fromFile = Boolean(table && table.ownerSource === "file");
+  // PB-502: the concealed era's board is generated (054c), and the generator is the owner source:
+  // the two capitals arrive owned and every other site is `& 7`-neutral by construction. Country
+  // seeding here was the deviation PB-498 measured - 48 blue sites / 13 cities / 3 wells on live -
+  // so the concealed era takes the file branch's shape: a site that carries a subtype keeps the
+  // owner it arrived with, nulls included.
+  const fromFile = Boolean(table && table.ownerSource === "file") || isConcealedEra(match.era);
   for (const site of match.sites) {
     if (!site || !(ownable(site.kind) || DISPLAY_WELL_KINDS.has(String(site.kind)))) continue;
     if (site.owner === "blue" || site.owner === "red") continue;

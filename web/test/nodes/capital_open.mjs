@@ -144,13 +144,14 @@ export async function run() {
     }
   }
 
-  // A year with no file row is not a fifth era of the file's kind: 9999 is the concealed start and it
-  // rolls like 2023. Measured, not inherited - "9999" is in match.ERAS, so eraOf passes it through
-  // rather than coercing it to 1986, and the draw lands one capital in each side's own ground.
+  // A year with no file row is not a fifth era of the file's kind: 9999 is the concealed start. Since
+  // PB-502 its board is GENERATED (FUN_23aa_054c), so the set is `generated` - the generator's two
+  // capitals, one per side, each already the owned site. Measured, not inherited - "9999" is in
+  // match.ERAS, so eraOf passes it through rather than coercing it to 1986.
   const odd = openMatch("9999", matchSites("9999"));
   seedOwners(odd);
   if (String(odd.era) !== "9999") fail("openMatch(9999) reports era " + odd.era + ", expected 9999");
-  if (odd.capitalSet.source !== "rolled") fail("9999's set is " + odd.capitalSet.source + ", expected rolled");
+  if (odd.capitalSet.source !== "generated") fail("9999's set is " + odd.capitalSet.source + ", expected generated");
   const oddOwners = odd.capitalSet.list.map((capital) => {
     const site = capitalSite(odd, capital.siteId);
     return site.owner === "blue" || site.owner === "red" ? site.owner : null;

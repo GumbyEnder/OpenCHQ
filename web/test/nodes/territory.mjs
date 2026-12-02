@@ -344,14 +344,14 @@ export async function run() {
   if (!concealedOwnership.ready) fail("ownershipOf is not ready on the concealed era");
   eq("concealed ownership follows every region", concealedOwnership.owners.length, 184);
 
-  // The row indexes the roster the era actually builds, and that roster is NOT 84 long: the modern
-  // eras append dock records, so 2023 and Concealed carry 271 sites while the era row's ids stop at
-  // 83. Pin the prefix, not the length, or a dock-heavy roster reads as a broken row (PB-087,
-  // frodo 6295 item 7b).
-  eq("the concealed roster is the modern 271-site roster", concealedMatch.sites.length, 271);
-  const prefix = (list) => list.slice(0, 84).map((s) => s.id + "|" + s.name).join(";");
-  eq("the first 84 of the concealed roster are the 2023 sites", prefix(concealedMatch.sites),
-    prefix(openMatch("2023", matchSites("2023", board)).sites));
+  // The row indexes the roster the era actually builds. Since PB-502 the concealed era builds its own
+  // GENERATED 84-site board (FUN_23aa_054c), not the modern 271-site asset list with its docks: the
+  // era row's ids are the only ids it can paint, and 84 is that whole board. Pinning 271 here would
+  // pin the pre-PB-502 deviation.
+  eq("the concealed roster is the generated 84-site board", concealedMatch.sites.length, 84);
+  eq("the concealed board is not the modern 2023 roster",
+    concealedMatch.sites.some((s) => Number(s.id) >= 84), false);
+  eq("every concealed id the era row paints exists", concealedMatch.sites.length > Math.max(...concealed.filter((v) => v !== null)), true);
   const highestAssigned = Math.max(...concealed.filter((v) => v !== null));
   if (!(highestAssigned < concealedMatch.sites.length)) {
     fail("the concealed row assigns site " + highestAssigned + " of " + concealedMatch.sites.length);

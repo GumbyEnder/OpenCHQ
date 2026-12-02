@@ -211,12 +211,15 @@ async function arms() {
     const sameAsConstant = keys.filter((key) => key === eraConstant).length;
     must(sameAsConstant < 60,
       "(d) every concealed room still rolls the era-string capitals (" + eraConstant + ")");
-    must(concealed.every((match) => match.capitalSet.source === "rolled" && match.capitalSet.list.length === 2),
-      "(d) a concealed room's capital set is not two rolled capitals");
+    // PB-502: the concealed board is GENERATED, so its set is `source: "generated"` (the exe's two
+    // 054c capitals), still exactly two and still seed-distinct.
+    must(concealed.every((match) => match.capitalSet.source === "generated" && match.capitalSet.list.length === 2),
+      "(d) a concealed room's capital set is not the generator's two capitals");
 
     // (d-2) frodo's 19-of-20, on a pinned batch: the production door's 20 draws are a birthday
     // sample, a pinned batch is a fact. M-3 (economy re-rolls from the era) and M-6 (matchSeedOf is
-    // the era) both collapse this to one set.
+    // the era) both collapse this to one set. PB-502 measured 20 of 20 on the generated board; the
+    // arm stays a >=19 bar so it grades the collapse, not today's draw.
     const pinned = [];
     for (let i = 0; i < 20; i++) {
       const match = openMatch("9999", matchSites("9999"), { seed: 1000 + i });
@@ -224,7 +227,7 @@ async function arms() {
       pinned.push(keyOf(match));
     }
     pinnedDistinct = new Set(pinned).size;
-    eq("(d) 20 PINNED seeds roll 19 of 20 distinct capital sets", pinnedDistinct, 19);
+    must(pinnedDistinct >= 19, "(d) 20 PINNED seeds roll at least 19 of 20 distinct capital sets: got " + pinnedDistinct);
 
     // A file year is the exe's own list: the per-match seed must not move it.
     const one = freshRoom("1986");

@@ -445,8 +445,21 @@ export function forSeat(match, side, now = Date.now(), chat = null, showCommon =
   //    build in would be a rule neither the painter nor the list has);
   //  - outside the concealed start the era loader ORs 0x18 into every live site (PB-472's header), so
   //    both bits are present on every row and "known" is true for both seats.
+  //
+  // PB-502 (frodo 12314 §3): the gate is not "enemy rows only". In the concealed era a NEUTRAL row is
+  // also off this seat's list until its own sweep has marked it - the exe's list consumer (:8409) is
+  // `owner bits plus this side's known bit`, and 054c:16895 leaves every neutral at 0x00 with no
+  // 0x18. The old predicate only excluded the enemy owner, so a round-0 Blue payload shipped all 82
+  // neutral rows (83 sites) while the exe gives that seat exactly its capital (1 row). Own ground and
+  // a row this seat already knows are the two ways in. Outside the concealed era the board is public
+  // - every row ships, enemy-owned included - exactly as the old predicate did.
+  const concealed = match.era === CONCEALED_ERA;
   const sites = (match.sites || [])
-    .filter((site) => site.owner !== enemySide || match.era !== CONCEALED_ERA || siteKnownTo(site, side))
+    .filter((site) => {
+      if (!concealed) return true;
+      if (site.owner === side) return true;
+      return siteKnownTo(site, side);
+    })
     .map((site) => siteOnTheWire(site));
 
   const capitals = {};

@@ -106,8 +106,8 @@ export async function run(ctx) {
   // where a piece out of sight is hidden for reasons that have nothing to do with the concealed era.
   {
     const concealed = opening("9999");
-    if (concealed.capitalSet.source !== "rolled") {
-      fail("pb294 l.442: the concealed year's capital set is " + JSON.stringify(concealed.capitalSet.source) + ", expected the rolled draw");
+    if (concealed.capitalSet.source !== "generated") {
+      fail("pb294 l.442: the concealed year's capital set is " + JSON.stringify(concealed.capitalSet.source) + ", expected the generated board (PB-502)");
     }
     if (!(concealed.capitalSet.list || []).length === 2) fail("pb294 l.442: the concealed year's set carries no pair");
     const [chome, cenemy] = concealed.capitalSet.list;

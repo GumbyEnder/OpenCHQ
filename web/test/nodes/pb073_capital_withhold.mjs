@@ -63,7 +63,7 @@ export async function run() {
   // --- 2. the marker set over that room carries no red ----------------------
   const board = boardPayload(concealed);
   if (!board.capitals.red) fail("the board payload lost its red seat, so this pin proves nothing");
-  const concealedMarkers = capitalMarkers(board, blue);
+  const concealedMarkers = capitalMarkers(board, { ...blue, era: concealed.era });
   if (sides(concealedMarkers).join(",") !== "blue") {
     fail("concealed markers are " + JSON.stringify(sides(concealedMarkers)) + ", expected blue only (PB-073)");
   }
@@ -100,7 +100,7 @@ export async function run() {
   if (!afterSighting.capitals || !afterSighting.capitals.red) {
     fail("a sighted enemy capital is still withheld from the view");
   }
-  const sightedMarkers = capitalMarkers(boardPayload(found), afterSighting);
+  const sightedMarkers = capitalMarkers(boardPayload(found), { ...afterSighting, era: found.era });
   if (sides(sightedMarkers).join(",") !== "blue,red") {
     fail("a sighted enemy capital is still not drawn: " + JSON.stringify(sides(sightedMarkers)));
   }
