@@ -676,10 +676,22 @@ export function logLines(match, side, events, round) {
       case "aid":
         // PB-228: a gift buys a step for the city's nation, and it can be banked without turning
         // anything, so the line names the step it bought instead of implying a flip.
+        //
+        // PB-464: the step that turns a nation ALLIED reads the ORIGINAL's own sentence -
+        // data/exe_strings.txt:628 `We gained an ally` (no trailing space: the exe composes no
+        // argument, so the line carries none), on the city's own cell, bar + Log, untagged. It
+        // REPLACES the port's own wording for that step - the parenthetical this build used to append
+        // to "aid reached" - which named in the build's own words a step the original already has a
+        // sentence for. Every other aid step keeps today's line: a gift that only banks a step, and the
+        // hostile -> neutral step, both still read "aid reached <city>" because no recovered string
+        // exists for either.
         if (mine) {
-          const step = event.turned === "neutral" ? " (its nation went neutral)"
-            : event.turned === "allied" ? " (its nation came over)" : "";
-          push("aid reached " + (event.name || "a city") + step);
+          if (event.turned === "allied") {
+            push("We gained an ally", null, null, cellOf(event), true);
+          } else {
+            const step = event.turned === "neutral" ? " (its nation went neutral)" : "";
+            push("aid reached " + (event.name || "a city") + step);
+          }
         } else if (largeNation(event) && legible(match, side, event)) {
           // PB-236 (manual p.30: "only large countries make it known that they have received
           // foreign aid"). A gift into a nation at or above the size cut is public, and the line
