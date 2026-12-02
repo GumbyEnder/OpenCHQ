@@ -18,7 +18,7 @@
 // same round instead of re-rolling it.
 
 import { rules } from "./rules.mjs";
-import { draw, seedOf } from "./rng.mjs";
+import { draw, matchSeedOf, seedOf } from "./rng.mjs";
 
 // Fallbacks for a config written before this block existed. They are the same decoded values
 // config/game.json publishes, and every one of them is a COUNT or a PERCENTAGE, never currency:
@@ -57,8 +57,11 @@ export function nukeState(match) {
   const state = match.nukes;
   if (!Number.isFinite(Number(state.detonated))) state.detonated = 0;
   if (!Number.isInteger(state.rngState)) {
-    const seed = match.capitalSeed === undefined || match.capitalSeed === null ? match.era : match.capitalSeed;
-    state.rngState = seedOf(seed) >>> 0;
+    const seed = matchSeedOf(match);
+    // Domain-prefixed like the air stream: seeded raw, this state and the nuke stream's opened on
+    // the identical number and drew identical rolls, so the "partly random" switch was a copy of
+    // the nuke sequence instead of its own stream (PB-486 audit).
+    state.rngState = seedOf("nuke:" + String(seed ?? "")) >>> 0;
   }
   return state;
 }

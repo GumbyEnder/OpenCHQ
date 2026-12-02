@@ -37,7 +37,7 @@
 //     in economy.mjs, with no new multiply anywhere.
 
 import { rules } from "./rules.mjs";
-import { draw, seedOf } from "./rng.mjs";
+import { draw, matchSeedOf, seedOf } from "./rng.mjs";
 import { recordSiteProvenance, SITE_TAKEN_BY_FORCE } from "./provenance.mjs";
 
 // Fallbacks for a config that predates this block. They are the same values config/game.json
@@ -144,8 +144,11 @@ function switchState(match) {
   if (!match.nukes || typeof match.nukes !== "object") match.nukes = {};
   const state = match.nukes;
   if (!Number.isInteger(state.aftermathState)) {
-    const seed = match.capitalSeed === undefined || match.capitalSeed === null ? match.era : match.capitalSeed;
-    state.aftermathState = seedOf(seed) >>> 0;
+    const seed = matchSeedOf(match);
+    // Domain-prefixed like the air stream: seeded raw, this state and the nuke stream's opened on
+    // the identical number and drew identical rolls, so the "partly random" switch was a copy of
+    // the nuke sequence instead of its own stream (PB-486 audit).
+    state.aftermathState = seedOf("aftermath:" + String(seed ?? "")) >>> 0;
   }
   return state;
 }

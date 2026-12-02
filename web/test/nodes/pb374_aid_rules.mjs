@@ -71,8 +71,13 @@ function must(ok, message) {
 //   China (12)   two NEUTRAL cities: the nation whose neutrality gets broken in (f).
 //   Japan (14)   four neutral cities: at the announce cut, so (d) has a large nation.
 //   Cuba (31)    one red city, in a nation of its own (a one-city nation's arithmetic).
+// PB-486: a fresh match now draws its OWN seed (the era string was the old stream), so a fixture
+// that grades a roll has to pin one or (r1-aftermath) reads a different rotation on every run. The
+// seed is this node's, not a decode: it is the value whose first ->enemy row is a neutral-nation
+// city, the case (r1-aftermath) names. (The arm reads `given[0]`, so a seed whose first row is an
+// already-red nation grades a different path - the fixture's ordering, not the rule.)
 function fresh() {
-  const match = openMatch("1986", []);
+  const match = openMatch("1986", [], { seed: "pb374-aid-rules-1" });
   match.clock = "running";
   match.sides.blue.cash = 500000;
   match.sides.red.cash = 500000;

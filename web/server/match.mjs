@@ -7,6 +7,8 @@
 // are the archive's own ocean cells off the capital-to-capital corridor (match_state.gd:
 // SEA_BLUE, SEA_RED) - positions, not combat or economy figures.
 
+import { randomBytes } from "node:crypto";
+
 import { SEATS } from "./board.mjs";
 import { capitalRows, capitalSet, capitalsFromFile } from "./capitals.mjs";
 import { openingForce } from "./dispositions.mjs";
@@ -202,6 +204,20 @@ export function openMatch(era, sites = [], options = {}) {
       ? eraSpinner
       : Number(options.opponentPool));
   const opponentCash = side === null ? null : opponentPool(year, spinner);
+  // PB-486: every match carries its own seed. `options.seed` is the lobby's (and every test's) way
+  // to pin one; with none supplied a fresh 32-bit number is drawn here and stored on the match as
+  // `capitalSeed`, so the capital roll, the air stream, the nuclear stream and the aftermath switch
+  // all read ONE per-match number that a saved room, a reload or a replay reproduces exactly.
+  //
+  // Before this, an unpinned match fell back to the era STRING: every fresh 1986 room hashed to
+  // seedOf("air:1986") and drew 97 on its first air roll, so the first air mission of every room
+  // died on the same roll - and every concealed (9999) room rolled the same two capital sites, which
+  // is a concealed-information leak, not just a replay quirk. The exe's own seeding is UNVERIFIED
+  // (no seed routine was named in the disassembly), so a per-match random seed is a PORT DECISION.
+  const supplied = options && options.seed;
+  const seed = supplied === undefined || supplied === null || supplied === ""
+    ? randomBytes(4).readUInt32BE(0)
+    : supplied;
   // The site records every other module reads: the asset list's cell, kind and country, plus the
   // era table's subtype and opening owner (R2: `type` beside `kind`, never inside it).
   const opening = sites.map((site) => ({
@@ -248,9 +264,10 @@ export function openMatch(era, sites = [], options = {}) {
       red: { x: seats.red.x, y: seats.red.y },
     },
     // The original's site array. `capitalSet` is the win condition (B-3b); `capitalSeed` is what a
-    // rolled era drew it with, kept on the match so a reload re-rolls the same two capitals.
-    capitalSet: capitalSetFor(year, opening, options && options.seed),
-    capitalSeed: options && options.seed,
+    // rolled era drew it with, kept on the match so a reload re-rolls the same two capitals. PB-486:
+    // it is the match's own seed now, always present, and every per-match stream reads it.
+    capitalSet: capitalSetFor(year, opening, seed),
+    capitalSeed: seed,
     sides: {
       blue: sideState(year, side === "blue" ? opponentCash : null),
       red: sideState(year, side === "red" ? opponentCash : null),

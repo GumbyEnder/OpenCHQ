@@ -12,7 +12,7 @@ import { rules, combatRules } from "./rules.mjs";
 import { applyDamage, ensureStrength, squaredDistance } from "./combat.mjs";
 // PB-468 step 2: the original draws two uniform 0..99 rolls at mission launch (FUN_15f4_0598), so the
 // mission outcome reads the same seeded stream every other rolled rule on a match reads.
-import { draw, seedOf } from "./rng.mjs";
+import { draw, matchSeedOf, seedOf } from "./rng.mjs";
 import { readyRoundOf } from "./readiness.mjs";
 import { queueOilLoss } from "./resources.mjs";
 import { resourceSpec, spendOil, oilUsesReserve } from "./resources.mjs";
@@ -509,8 +509,10 @@ function airRng(match) {
       box.state = forced >>> 0;
       return box;
     }
-    const base = match.capitalSeed === undefined || match.capitalSeed === null ? match.era : match.capitalSeed;
-    box.state = seedOf("air:" + String(base === undefined || base === null ? "" : base)) >>> 0;
+    // PB-486: the stream is per MATCH, not per era. `matchSeedOf` reads the seed `openMatch` stored
+    // on the match (a room's own 32-bit number), so two fresh 1986 rooms no longer draw the same
+    // first roll. The era fallback only reaches a bare fixture with no seed at all.
+    box.state = seedOf("air:" + String(matchSeedOf(match) ?? "")) >>> 0;
   }
   return box;
 }

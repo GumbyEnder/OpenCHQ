@@ -23,6 +23,7 @@ import { siteAtCell, siteCells, cellKeyOf } from "./siteindex.mjs";
 import { eraTable } from "./era.mjs";
 // A rolled era's capital set has to be drawn after owners exist, so seeding rebuilds it here.
 import { capitalSetFor } from "./match.mjs";
+import { matchSeedOf } from "./rng.mjs";
 // The berth list is air.mjs's, not a second copy here: capture destroys the enemy aircraft on the
 // strip it takes, so it has to read the same set a transfer lands on and a mission flies from.
 import { AIRSTRIP_KINDS, inactiveRounds } from "./air.mjs";
@@ -200,7 +201,7 @@ export function seedOwners(match) {
   // null: both 2023 and the concealed year came back with two NEUTRAL capitals, which blocks both
   // sides and is not the rule rollCapitals states. Same seed, so the draw stays replayable.
   if (match.capitalSet && match.capitalSet.source === "rolled") {
-    const seed = match.capitalSeed === undefined || match.capitalSeed === null ? match.era : match.capitalSeed;
+    const seed = matchSeedOf(match);
     match.capitalSet = capitalSetFor(match.era, match.sites, seed);
   }
 }

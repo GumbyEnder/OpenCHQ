@@ -251,8 +251,9 @@ function stateOf(unit, round) {
   // PB-206: a unit that spent its LAST step this round has an empty path but did move, and it was
   // published as "idle" for the one round in which its move is the fact a hand-check wants. The
   // predicate is `movedThisRound()` — the same one `visibleEnemy()` uses, so "moved" keeps one
-  // definition. `movedRound` is stamped by the walker at move.mjs:1261 (its own comment: "the
-  // mover attacks"), and by air.mjs:493 for a flown mission.
+  // definition. `movedRound` is stamped by the walker at move.mjs:1578, by air.mjs:384 for a
+  // flown rider and air.mjs:1053 for a piece, and by satellite.mjs:522 for a satellite that
+  // stepped in its orbit.
   if (movedThisRound(unit, { round })) return "moving";
   if (unit.pinned === true) return "pinned";
   if (unit.repairing === true) return "repairing";

@@ -15,8 +15,11 @@
 // round, and maintaining that index cost a third of the snapshot. The 24 h prune is a boot
 // time scan of one table, which is cheap at this size.
 
+import { randomBytes } from "node:crypto";
+
 import { boardPayload, matchSites } from "./board.mjs";
 import { capitalSetFor } from "./match.mjs";
+import { matchSeedOf } from "./rng.mjs";
 import { db } from "./db.mjs";
 import { migrateMatch } from "./migrate.mjs";
 
@@ -239,7 +242,14 @@ function seededOnLoad(match, decided) {
 function withCapitalSet(match) {
   if (!match) return match;
   if (!match.capitalSet || !Array.isArray(match.capitalSet.list)) {
-    match.capitalSet = capitalSetFor(match.era, match.sites);
+    // PB-486: a row written before the match carried a seed gets one minted here and STORED, so this
+    // repair is the row's only draw and every later load replays it. Without it a legacy concealed
+    // room re-rolled its two capitals from the era string on every load - the same leak the lobby's
+    // fresh rooms had.
+    if (match.capitalSeed === undefined || match.capitalSeed === null || match.capitalSeed === "") {
+      match.capitalSeed = randomBytes(4).readUInt32BE(0);
+    }
+    match.capitalSet = capitalSetFor(match.era, match.sites, matchSeedOf(match));
   }
   return match;
 }

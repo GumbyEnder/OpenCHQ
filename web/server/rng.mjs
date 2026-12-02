@@ -36,3 +36,14 @@ export function seedOf(value) {
   }
   return hash >>> 0;
 }
+
+// PB-486: the ONE seed every per-match stream reads (air, nukes, the aftermath switch, the rolled
+// capital draw). There is NO era fallback: `openMatch` always mints and stores `capitalSeed`, and a
+// legacy row is given one by rooms.withCapitalSet before any stream reads it. A fallback here would
+// leave "no room-independent constant remains" unfalsifiable and re-open exactly the door the
+// per-match seed closes, so the accessor returns the stored seed and nothing else.
+export function matchSeedOf(match) {
+  return match && match.capitalSeed !== undefined && match.capitalSeed !== null
+    ? match.capitalSeed
+    : undefined;
+}
