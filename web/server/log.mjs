@@ -581,6 +581,15 @@ export function logLines(match, side, events, round) {
       case "ready":
         if (mine) push("an aircraft is ready for a mission");
         break;
+      case "previous_command_discarded": {
+        // PB-492 (PM 12202 §3, card 0x00a): a second order replaced this piece's stored path, and the
+        // original says so once per replacement. Only the mover reads it - it is the mover's own order
+        // (logSeatsFor addresses the event's side) - and it rides the Message Bar with no cell and no
+        // tag: catalogue[0x00a] "Previous command discarded", decoded in the node pin. No round gate:
+        // the act is the seat's own and the peace already forbids the order that would discard one.
+        if (mine) push("Previous command discarded", null, null, null, true);
+        break;
+      }
       case "transfer": {
         // PB-245 AC5: a peacetime transfer can be a ground or sea unit, not only a rebasing
         // aircraft, and at peace the other seat's units are invisible (p.31) - so the enemy arm
