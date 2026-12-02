@@ -417,9 +417,13 @@ export function transferPlane(match, side, pieceId, target) {
 //     (:8727-8729). Roll is 0..99 and the compare is strict, so the chance is local_a - 1 percent:
 //     9% with no interceptor, doubling nothing. Porting local_a AS the percentage would be one high.
 //   * FUN_1ac5_1156 @ 1ac5:1156 (decompiled.c 8830-8855) is the dogfight. Its thresholds give, with
-//     a READY interceptor, 50/25/25 across outcomes 1/0/2 and with an UNREADY one 50/40/10 - the
-//     manual's "even battle" is not in the code, and neither is the 35/50/15 this card first carried.
-//     The bands are read out of the branch itself (`dogfightOutcome`), not restated as a table.
+//     a READY interceptor, 50/25/25 across both-fly / interceptor-lost / attacker-lost and with an
+//     UNREADY one 50/40/10 - and the READY case's 50 is not the UNREADY case's 50: the exe's
+//     `return 0` covers both "the scrambler never arrives" (:8845-8847, no kill at all) and "the
+//     interceptor is destroyed" (:8849-8851), so an UNREADY interceptor's 50 splits 25 no-engagement
+//     + 25 interceptor-lost. The manual's "even battle" is not in the code, and neither is the
+//     35/50/15 this card first carried. The bands are read out of the branch itself
+//     (`dogfightOutcome`, four outcomes), not restated as a table.
 //   * :8732-8745 splits a PLAIN failure (no dogfight) into two decoded outcomes: the top local_a/3 of
 //     the failing rolls is a shoot-down, and there the roll's parity picks the victim (even, or no
 //     interceptor at all -> the attacker; odd -> the interceptor). Every other failing roll is an
@@ -533,14 +537,21 @@ export function nearestInterceptor(match, side, at, round) {
   return found ? { piece: found, d2: best } : null;
 }
 
-// FUN_1ac5_1156, branch for branch. 0 = interceptor lost (the mission still lands), 1 = both fly
-// (the mission is ABORTED), 2 = attacker lost. `edge` is 0x19 when the interceptor is not ready and
-// 0 when it is - the code's `local_4 = 0x19; if (status & 8) local_4 = 0`.
+// FUN_1ac5_1156, branch for branch, as FOUR outcomes - the exe's `return 0` covers two different
+// branches, and conflating them killed an aircraft that survived:
+//   roll2 < edge            -> 0 NO ENGAGEMENT: both aircraft live, both set unready, mission lands
+//                              (:8845-8847 returns before any FUN_1ac5_08d4 call)
+//   0x31 < roll2 < 0x4b     -> 3 INTERCEPTOR LOST: interceptor destroyed, message 0xe, mission lands
+//   0x4b <= roll2 < 0x55    -> 2 ATTACKER LOST: attacker destroyed, message 0xf, mission fails
+//   (and that 0x4b band only at a READY interceptor, where edge is 0)
+//   everything else         -> 1 BOTH FLY: the mission is aborted
+// `edge` is 0x19 for an UNREADY interceptor (status bit 8 clear) and 0 for a ready one, so the
+// no-engagement band exists only when the scrambler is not ready: 25 of the 100 rolls.
 export function dogfightOutcome(roll2, interceptorReady) {
   const edge = interceptorReady ? 0 : 0x19;
   if (roll2 < edge) return 0;
   if (0x31 < roll2) {
-    if (roll2 < 0x4b) return 0;
+    if (roll2 < 0x4b) return 3;
     if (edge === 0 || roll2 < 0x55) return 2;
   }
   return 1;
@@ -574,6 +585,10 @@ export function resolveAirMission(match, side, at, targetKind) {
   if (localE < cfg.dogfightBelow) {
     const outcome = dogfightOutcome(roll2, intercept ? inactiveRounds(intercept.piece, round) === 0 : false);
     if (outcome === 0) {
+      // :8845-8847 - the scrambler never gets there. Both aircraft are set unready (:8842-8843) and
+      // the mission carries on: this is NOT a kill, and treating it as one destroyed a live aircraft.
+      result.branch = "dogfight-no-engagement";
+    } else if (outcome === 3) {
       result.branch = "dogfight-interceptor-lost";
       result.killed = "interceptor";
     } else if (outcome === 1) {

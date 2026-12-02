@@ -23,7 +23,8 @@ Eleven mutants, one per seam:
   M-7 shoot-down-parity-flipped   an odd failing roll destroys the attacker     -> (f) red
   M-8 defender-always-told        the repelled line loses its sight gate        -> (g) red
   M-9 attacker-reads-own-failure  the attacker is handed the defender's line    -> (e) red
-  M-11 seed-gate-drops-loopback   the forced seed loses its loopback bind test  -> (j) red
+  M-11 no-engagement-kills         the unready scrambler's no-show destroys it    -> (d) red
+  M-12 seed-gate-drops-loopback   the forced seed loses its loopback bind test  -> (j) red
 
 Arm (h), the transfer exemption, has NO separate seam: it is the early `mode === "transfer"`
 return at the top of sendMission, and a mutant that moved it would red five other pins before this
@@ -106,15 +107,21 @@ MUTANTS = [
         "(g)",
     ),
     (
+        "M-11-no-engagement-kills-the-interceptor", "web/server/air.mjs",
+        '      result.branch = "dogfight-no-engagement";',
+        '      result.branch = "dogfight-interceptor-lost"; result.killed = "interceptor";  // MUTANT M-11',
+        "(d)",
+    ),
+    (
         "M-9-attacker-reads-defender-line", "web/server/log.mjs",
         '        if (mine) push("Our air mission failed", null, key, null, true);',
         '        if (mine) push("We repelled an air mission", null, key, null, true);  // MUTANT M-9',
         "(e)",
     ),
     (
-        "M-11-seed-gate-drops-loopback", "web/server/air.mjs",
+        "M-12-seed-gate-drops-loopback", "web/server/air.mjs",
         '      && process.env.OPENCHQ_WEB_HOST === "127.0.0.1") {',
-        '      ) {  // MUTANT M-11: the token alone enables the seed',
+        '      ) {  // MUTANT M-12: the token alone enables the seed',
         "(j)",
     ),
 ]
