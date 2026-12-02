@@ -6,7 +6,7 @@ import { botCeasefireAnswer, citiesHeld, ordersFor as botOrders } from "./bot.mj
 import { boardPayload, matchSites } from "./board.mjs";
 import { eraOf, openMatch, piecesFor } from "./match.mjs";
 import { entrench, issueOrder, launchStartingDestinations, planOrder, repair, setStartingDestination, transferPiece } from "./move.mjs";
-import { sendMission } from "./air.mjs";
+import { missionEventsForSeat, sendMission } from "./air.mjs";
 import { orderEscort } from "./escort.mjs";
 import { AID_HELD_MID_WAR, answerCeasefire, CEASEFIRE_NOTE, nukeStatus, toolOpensWhileHeld, toolsForEra, useTool } from "./late.mjs";
 import { peaceActive, peaceOf, resumeWar } from "./peace.mjs";
@@ -1726,7 +1726,12 @@ export function createLobby() {
       const seat = room.seats[side];
       if (!seat || seat.kind !== "human") continue;
       const addressed = !seats || seats.has(side);
-      const lines = logLines(room.match, side, beatEvents || [], room.match.round);
+      // PB-488: the beat's events are ONE shared list (the tick's own, or the queue a mission just
+      // landed in), so this seat gets its own copy: its missions keep the raw draws, the other
+      // seat's carry only the derived odds. The line set is identical - the sentence, the branch and
+      // the odds are all still there - only the two raw draws are dropped for the seat that did not
+      // fly the mission.
+      const lines = logLines(room.match, side, missionEventsForSeat(beatEvents || [], side), room.match.round);
       if (lines.length && addressed) {
         // The log outlives the socket: it is part of the room, so a reload shows the match
         // that has been happening instead of an empty window.

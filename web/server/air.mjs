@@ -664,6 +664,36 @@ function airOdds(resolution) {
   };
 }
 
+// PB-488 (frodo 12162): the two RAW DRAWS are the acting seat's record, never the defender's. The
+// air stream is an LCG over a 32-bit state and a published 0..99 draw is ~6.6 bits, so a seat that
+// reads both rolls off a few of its opponent's missions can narrow the state and predict that
+// opponent's future rolls. `launch`, `strike_hit` and `air_mission_failed` all carry the same five
+// fields, so this is the ONE seam that redacts them.
+//
+// The event list itself is shared - `pendingEvents` is one queue drained into the round's tick, and
+// the film's frame stores those events verbatim for both seats - so the copy has to be made PER
+// READER. Nothing is redacted in place: the actor's own ack, the queue and the stored film frame
+// keep the draws, and a seat building its view drops them on its own copy.
+//
+// What survives for the other seat is the DERIVED odds (localE/localA/nibble), the branch, the kill
+// and the sentence - everything the log and the replay print - so redaction removes the draws and
+// nothing a seat is meant to read.
+const MISSION_DRAWS = ["roll", "roll2"];
+
+export function missionEventsForSeat(events, seat) {
+  if (!Array.isArray(events)) return [];
+  const reader = String(seat) === "red" ? "red" : "blue";
+  return events.map((event) => {
+    if (!event || typeof event !== "object") return event;
+    const actor = event.side === "blue" || event.side === "red" ? event.side : null;
+    if (actor === reader) return event;
+    if (!MISSION_DRAWS.some((field) => event[field] !== undefined)) return event;
+    const copy = { ...event };
+    for (const field of MISSION_DRAWS) delete copy[field];
+    return copy;
+  });
+}
+
 // Send one mission. Returns { ok, piece, events } or { error }.
 export function sendMission(match, side, pieceId, mode, target) {
   if (String(mode) === "transfer") return transferPlane(match, side, pieceId, target);

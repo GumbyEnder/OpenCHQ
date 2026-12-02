@@ -31,6 +31,9 @@ import { gzipSync, gunzipSync } from "node:zlib";
 import { db as sharedDb, dataRoot } from "./db.mjs";
 // T-031 step 4: the same transition that closes a film also writes the leaderboard rows.
 import { recordResults } from "./results.mjs";
+// PB-488: a film frame is the one payload in which a seat can read the OTHER seat's mission events,
+// so the read path projects each frame for the account that asked for it (see framesFor).
+import { missionEventsForSeat } from "./air.mjs";
 
 const SCHEMA = 1;
 // PB-249: frodo 9149 §5 accepted CAP_GB=10 for production; the code default follows the ruling so a
@@ -425,11 +428,24 @@ export function filmFor(username, roomId, handle = sharedDb) {
 // A page asks for a window, never "everything": 400-round matches exist, and a client that pulls all
 // of one in a single answer is a client that stalls on a phone. 200 frames per call, clamped.
 export function framesFor(username, roomId, handle = sharedDb, from = 0, to = Number.POSITIVE_INFINITY) {
-  if (!filmFor(username, roomId, handle)) return null;
+  const film = filmFor(username, roomId, handle);
+  if (!film) return null;
   const lo = Math.max(0, Number(from) || 0);
   const hi = Number.isFinite(to) ? Math.max(lo, Number(to)) : lo + 199;
   const capped = Math.min(hi, lo + 199);
-  return framesOf(roomId, handle, lo, capped);
+  const seat = String(film.blue_user) === String(username) ? "blue" : "red";
+  // PB-488 (frodo 12162): `match_rounds` stores the tick's events VERBATIM once, for the whole
+  // match, so a frame handed back untouched also hands the defender the attacker's raw draws. The
+  // seat that flew a mission keeps roll/roll2; the other seat gets the derived odds and no draws.
+  // The projection is applied here, on the answer, so the stored blob - and therefore the digest a
+  // replay is verified against - does not move.
+  return framesOf(roomId, handle, lo, capped).map((row) => {
+    const frame = row && row.frame;
+    if (!frame || !Array.isArray(frame.events)) return row;
+    const events = missionEventsForSeat(frame.events, seat);
+    if (events.every((event, index) => event === frame.events[index])) return row;
+    return { ...row, frame: { ...frame, events } };
+  });
 }
 
 // Real file bytes: the sqlite file and its wal/shm beside it. NOT the platform's allocation number.
