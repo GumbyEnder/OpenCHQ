@@ -343,6 +343,10 @@
     "fuel": {
       "_comment": "T-033: the recovered oil budget (docs/re/ECONOMY_RE.md, with the RE-E5 DOSBox captures). A side-wide pool per side, not per-unit fuel. Setup writes reserve 3000, In = wells*200, Out = (cities+bases)*50+100 (FUN_20b1_01b6 @ 20b1:0b46, decompiled.c 13140-13145). The per-round recompute writes In = max(1,type-5 fields)*200, Out = paying cities*50+200, then charges 2 per piece and the per-move spend, and clamps the reserve to 0..10000 (FUN_15f4_0664 @ 15f4:0664, 4704-4723, 4850, 4876-4883). Per-unit spend goes through FUN_15f4_0d7e @ 15f4:0d7e (4989-5016): 5 per moving piece per pass plus the per-kind allowance at DS:0x19a6 (infantry 12, tank 24), and 20 per air mission. RE-E5 MEASURED in DOSBox 1986 Blue: one ordered submarine raised Out 1812 -> 1817 and cut the round's reserve delta by 5, so ships ARE charged (MANUAL p.27's 'ships use none' is contradicted by the running code). DEVIATION: the remake has no pass cursor, so one cell entered costs one pass's charge instead of allowance/20 cells.",
       "reserve": 3000,
+      "_reserveByEraNote": "PB-496 (PM 12284 item 1, accepted from game 12279/12281): the exe's SETUP does not seed one reserve for every scenario. FUN_23aa_0b46 @ 23aa:0b46 (decompiled.c 17090) writes the 9999 starting hold at 10000, not 3000 - so the live 9999 room ran dry at round 12 of a 93-step crossing on 600 In vs 854 Out while the exe would have had more than three times the headroom. 'reserve' stays the default for every era this table does not name; a value here is read by resources.reserveOf(), which meterOf() and metersFor() both use, so the meter and the printed readout cannot disagree.",
+      "reserveByEra": {
+        "9999": 10000
+      },
       "reserveCap": 10000,
       "inPerWell": 200,
       "inMinWells": 1,

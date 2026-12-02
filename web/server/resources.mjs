@@ -104,6 +104,21 @@ export function rateOf(kind) {
   return Number.isFinite(rate) ? rate : null;
 }
 
+// What a side STARTS this kind with, in this era. `reserve` is the default row; `reserveByEra`
+// names the scenarios the exe's own setup seeds differently. PB-496 (PM 12284 item 1): FUN_23aa_0b46
+// @ 23aa:0b46 (decompiled.c 17090) writes 9999's starting hold at 10000, so a 9999 side opens with
+// more than the 3000 the recovered 1986 row carries. One reader, so the meter a side spends from and
+// the readout the page prints cannot disagree about the starting number.
+export function reserveOf(kind, era) {
+  const spec = resourceSpec(kind);
+  if (!spec) return null;
+  const byEra = spec.reserveByEra && typeof spec.reserveByEra === "object" ? spec.reserveByEra : null;
+  const year = eraOf(era);
+  const named = byEra && Object.hasOwn(byEra, year) ? byEra[year] : undefined;
+  const reserve = Number(named !== undefined ? named : spec.reserve);
+  return Number.isFinite(reserve) ? reserve : null;
+}
+
 // --- a side's holding ---------------------------------------------------------------------
 // The meter lives on the seat as `seat.resources[kind] = { held, dry }`. It is created on
 // first touch and never on a kind the scenario does not carry, so the shape of a seat is a
@@ -115,8 +130,11 @@ export function meterOf(match, side, kind) {
   if (!seat.resources || typeof seat.resources !== "object") seat.resources = {};
   let meter = seat.resources[kind];
   if (!meter || typeof meter !== "object") {
-    const reserve = Number(spec.reserve);
-    meter = { held: Number.isFinite(reserve) ? reserve : null, dry: false };
+    const reserve = reserveOf(kind, match && match.era);
+    meter = { held: reserve === null ? null : reserve, dry: false };
+    // Seed the older seat field ONLY when nothing has set it: a restored room, or a fixture that
+    // planted a number, is the copy of record (the sync block below keeps it that way).
+    if (kind === "fuel" && (seat.fuel === null || seat.fuel === undefined)) seat.fuel = meter.held;
     seat.resources[kind] = meter;
   }
   // Fuel keeps two older fields on the seat (`fuel`, `dry`) because the seat view and the
@@ -140,12 +158,11 @@ export function metersFor(match, side) {
     const spec = resourceSpec(kind);
     const stored = seat.resources && typeof seat.resources === "object" ? seat.resources[kind] : null;
     const held = stored && Number.isFinite(Number(stored.held)) ? Number(stored.held) : null;
-    const reserve = Number(spec.reserve);
     out.push({
       kind,
       held,
       dry: Boolean(stored && stored.dry === true),
-      reserve: Number.isFinite(reserve) ? reserve : null,
+      reserve: reserveOf(kind, match && match.era),
       rate: rateOf(kind),
     });
   }
