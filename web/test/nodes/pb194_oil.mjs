@@ -124,11 +124,11 @@ export async function run() {
     { cash: 0, oil: 1000, unready: 0 });
   eq("the event names the field", hit.site, FIELD.id);
   const ownerLines = logLines(first, "red", raided.events, first.round).map((line) => line.text);
-  if (!ownerLines.some((line) => /bombed at Baku Field: oil cut next round/.test(line))) {
+  if (!ownerLines.some((line) => /Our oil site bombed at Baku Field: oil cut next round/.test(line))) {
     fail("the owner's own log does not say the oil was cut: " + JSON.stringify(ownerLines));
   }
   const raiderLines = logLines(first, "blue", raided.events, first.round).map((line) => line.text);
-  if (!raiderLines.some((line) => /bombing run hit at Baku Field: oil loss queued/.test(line))) {
+  if (!raiderLines.some((line) => /Enemy oil site bombed at Baku Field: oil loss queued/.test(line))) {
     fail("the raider's own log does not say the oil loss was queued: " + JSON.stringify(raiderLines));
   }
 
@@ -153,7 +153,7 @@ export async function run() {
   eq("two strikes still queue one field's round of output", meterOf(twice, "red", "fuel").bombed, 1000);
   eq("the second event carries no false readiness", secondHit.unready, 0);
   const againLines = logLines(twice, "red", two.events, twice.round).map((line) => line.text);
-  if (!againLines.some((line) => /bombed at Baku Field: already cut this round/.test(line))) {
+  if (!againLines.some((line) => /Our oil site bombed at Baku Field: already cut this round/.test(line))) {
     fail("the owner's log does not say the field was already cut: " + JSON.stringify(againLines));
   }
   const twiceTwin = twinOf(twice);

@@ -78,7 +78,14 @@ function bombRules() {
 const BOMB_SITE_KINDS = new Set(["city", "base", "facility", "capital"]);
 
 export const STRIKE_NOTE = "Air strike.";
-export const BOMB_NOTE = "Bombing run.";
+// PB-478: there is no one-sentence "bombing run" note any more. The exe prints a bombing run's
+// sentence only when the run LANDS, and it prints one of two ids chosen by the target's kind:
+// FUN_1ac5_0dbe @ 1ac5:0dbe (:8780-8795) reads the site type, sends 0x10 for anything but a type-5
+// site and 0x12 for a type-5 one (an oil field), each through FUN_1ac5_0968 (:8496-8520) which flips
+// the id for the other admiral (`param_1 ^= 1`) - so the catalogue at DS:0x5052 resolves the four
+// ids to exe_strings.txt:249 "Enemy city bombed", :451 "Our city bombed", :252 "Enemy oil site
+// bombed", :454 "Our oil site bombed". log.mjs holds those four literals; this module only tags the
+// result event with which pair it is (`bombTarget`), so the wording has one home.
 export const REACH_NOTE = "Reach is limited by the aircraft's range.";
 export const INACTIVE_CAP_NOTE = "Scramble. The aircraft was still away, so this CAP adds its rounds to the time it owes. It is less effective than a fresh one.";
 // Manual printed p.22 and p.25 rule 3 name a minor loss and print no number; config carries it.
@@ -779,7 +786,9 @@ export function sendMission(match, side, pieceId, mode, target) {
     until: plane.inactiveUntil,
     inactiveBefore: remaining,
     effectiveness,
-    note: mission.type === "strike" ? STRIKE_NOTE : mission.type === "bomb" ? BOMB_NOTE
+    // PB-478: a launch has no result sentence to print. The exe writes one only where the run
+    // lands (:8784/:8791), so the order carries none and `bomb_hit` carries the pair.
+    note: mission.type === "strike" ? STRIKE_NOTE : mission.type === "bomb" ? null
       : (remaining > 0 ? INACTIVE_CAP_NOTE : REACH_NOTE),
   });
 
@@ -888,7 +897,12 @@ export function sendMission(match, side, pieceId, mode, target) {
       oil,
       unready: facility ? 0 : bomb.unreadyRounds,
       round: Number(match.round) || 0,
-      note: BOMB_NOTE,
+      // PB-478: which of the exe's two sentences this hit reads. FUN_1ac5_0dbe tests the site type
+      // (`local_4 = local_4 & 7; if (local_4 != 5)`, :8779-8795) and posts 0x10 for every kind but
+      // a type-5 site and 0x12 for a type-5 one - the same `facility` split PB-153 already uses for
+      // the oil-vs-cash loss. The other seat reads 0x11/0x13 (FUN_1ac5_0968's `param_1 ^= 1`).
+      // `bombTarget` names the PAIR; the four literals live in log.mjs.
+      bombTarget: facility ? "oil" : "city",
     });
   }
 

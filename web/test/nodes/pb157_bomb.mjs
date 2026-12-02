@@ -153,7 +153,7 @@ export async function run() {
   eq("the capital event names the kind", capEvent.kind, "capital");
   eq("the capital event names the cash taken", capEvent.cash, 125);
   const capOwnerLog = logLines(cap, "red", onCapital.events, cap.round).map((line) => line.text);
-  if (!capOwnerLog.some((line) => /bombed at Moscow: lost 0\.125b, unready 5 rounds/.test(line))) {
+  if (!capOwnerLog.some((line) => /Our city bombed at Moscow: lost 0\.125b, unready 5 rounds/.test(line))) {
     fail("the capital owner's round log does not read the loss: " + JSON.stringify(capOwnerLog));
   }
   // An era-subtype capital drawn as a city takes the same branch: the half-enforcement (London and

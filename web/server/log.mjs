@@ -762,10 +762,28 @@ export function logLines(match, side, events, round) {
         }
         break;
       case "bomb_hit": {
-        // PB-157: the raider reads what it took; the owner reads the loss. The owner's branch is
-        // the one that matters for the rule (125 M and +5 rounds), and it reads even if the site
-        // is off the seat's lit map - a city you own is a city you know.
+        // PB-478: a bombing run's result is one of the exe's OWN four sentences, picked by the
+        // target's kind and by which seat is reading it. FUN_1ac5_0dbe @ 1ac5:0dbe (:8780-8795)
+        // tests the site type (`local_4 & 7`, 5 = an oil field) and posts id 0x10 for every other
+        // kind and 0x12 for a type-5 site through FUN_1ac5_0968 (:8496-8520), which prints the id
+        // as given for the admiral who flew the mission and `param_1 ^ 1` for the other one. The
+        // catalogue at DS:0x5052 resolves the four ids to exe_strings.txt:249 "Enemy city bombed",
+        // :451 "Our city bombed", :252 "Enemy oil site bombed" and :454 "Our oil site bombed".
+        // So the raider - it flew the run - reads the "Enemy ..." half and the site's owner reads
+        // the "Our ..." half; the pair is 0x10/0x12 and 0x11/0x13 exactly as the flip produces it.
+        //
+        // Shape (the port's air-line shape, PB-458/463/468/473/474): the literal first, then the
+        // site it is about as prose (the exe flashes the site on the map instead of naming it),
+        // then the figures PB-157/PB-194 already print. Untagged, no cell argument, one row per
+        // site per round, and on the Message Bar.
+        //
+        // The raider's own line needs no gate, and neither does the owner's: PB-157's rule stands,
+        // a city you own is a city you know. The seat that is NEITHER (the port can seat more than
+        // the exe's two admirals) keeps the port's sight gate and keeps the generic sentence - the
+        // exe has no id to give a third admiral, and inventing one would be worse than the shape.
         const where = event.name ? " at " + event.name : "";
+        const oilSite = event.bombTarget === "oil";
+        const key = "bomb:" + String(event.site) + ":" + String(event.round);
         if (mine) {
           const bits = [];
           if (Number(event.cash) > 0) bits.push(billionsText(event.cash) + " taken");
@@ -773,16 +791,19 @@ export function logLines(match, side, events, round) {
           if (Number(event.oil) > 0) bits.push("oil loss queued");
           // PB-194: a second strike on a field already cut for this settlement queues nothing.
           else if (event.kind === "facility") bits.push("already cut this round");
-          push("a bombing run hit" + where + (bits.length ? ": " + bits.join(", ") : ""));
+          push((oilSite ? "Enemy oil site bombed" : "Enemy city bombed") + where
+            + (bits.length ? ": " + bits.join(", ") : ""), null, key, null, true);
         } else if (event.owner === side) {
           const bits = [];
           if (Number(event.cash) > 0) bits.push("lost " + billionsText(event.cash));
           if (Number(event.unready) > 0) bits.push("unready " + Number(event.unready) + " rounds");
           if (Number(event.oil) > 0) bits.push("oil cut next round");
           else if (event.kind === "facility") bits.push("already cut this round");
-          push("bombed" + where + (bits.length ? ": " + bits.join(", ") : ""));
+          push((oilSite ? "Our oil site bombed" : "Our city bombed") + where
+            + (bits.length ? ": " + bits.join(", ") : ""), null, key, null, true);
         } else if (legible(match, side, event)) {
-          push("a bombing run hit" + where);
+          push((oilSite ? "an enemy oil site was bombed" : "an enemy city was bombed") + where,
+            null, key, null, true);
         }
         break;
       }

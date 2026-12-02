@@ -571,11 +571,11 @@ try {
       const ticked = await runRound([blue, red], "the round that writes the bombing into the logs");
       mark(ticked, "the clock closed the round the bombing landed in", "");
       const redLog = ((await roomOf(red)).log || []).map((line) => line.text || line);
-      const ownerLine = redLog.find((text) => /bombed/i.test(text));
+      const ownerLine = redLog.find((text) => /Our city bombed/i.test(text));
       mark(Boolean(ownerLine) && /lost 0\.125b/.test(ownerLine) && /unready 5 rounds/.test(ownerLine),
         "red's own round log reads the loss and the readiness", ownerLine || JSON.stringify(redLog.slice(-3)));
       const blueLog = ((await roomOf(blue)).log || []).map((line) => line.text || line);
-      const raiderLine = blueLog.find((text) => /bombing run hit/i.test(text));
+      const raiderLine = blueLog.find((text) => /Enemy city bombed/i.test(text));
       mark(Boolean(raiderLine) && /0\.125b taken/.test(raiderLine) && /unready 5 rounds/.test(raiderLine),
         "blue's own round log reads what it took", raiderLine || JSON.stringify(blueLog.slice(-3)));
       const firstPlane = (await planes())[0];
@@ -633,10 +633,10 @@ try {
           JSON.stringify({ heldBefore: oilBefore.held, heldAfter: oilAfter.held, in: flowIn, out: flowOut, cap, expected, expectedWithBomb }));
         evidence.field = { site: hit.site, oilBefore: oilBefore.held, oilAfter: oilAfter.held, flowIn, flowOut, cap };
         const redLog = ((await roomOf(red)).log || []).map((line) => line.text || line);
-        const ownerLine = redLog.find((text) => /bombed/i.test(text) && /oil cut next round/i.test(text));
+        const ownerLine = redLog.find((text) => /Our oil site bombed/i.test(text) && /oil cut next round/i.test(text));
         mark(Boolean(ownerLine), "red's own round log says the oil was cut", ownerLine || JSON.stringify(redLog.slice(-3)));
         const blueLog = ((await roomOf(blue)).log || []).map((line) => line.text || line);
-        const raiderLine = blueLog.find((text) => /bombing run hit/i.test(text) && /oil loss queued/i.test(text));
+        const raiderLine = blueLog.find((text) => /Enemy oil site bombed/i.test(text) && /oil loss queued/i.test(text));
         mark(Boolean(raiderLine), "blue's own round log says the oil loss was queued", raiderLine || JSON.stringify(blueLog.slice(-3)));
       } else {
         mark(false, "red's own oil readout was available to compare", JSON.stringify({ oilBefore, oilAfter }));
