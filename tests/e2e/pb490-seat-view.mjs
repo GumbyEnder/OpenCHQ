@@ -21,6 +21,9 @@ import path from "node:path";
 
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
+// PB-422: the one registration path. On loopback it is the page's own form; against a live host it
+// demands OPENCHQ_TEST_TOKEN and marks the account, so this leg can never mint a ranked account.
+import { registerLegAccount } from "./testaccount.mjs";
 
 function argOf(name, fallback = "") {
   const hit = process.argv.find((value) => value.startsWith("--" + name + "="));
@@ -94,11 +97,13 @@ try {
 
   if (!(await page.evaluate(() => Boolean(window.__chq && window.__chq.me())))) {
     const name = "pb490" + Date.now().toString(36).slice(-8);
-    await page.fill("#register input[name=username]", name);
-    await page.fill("#register input[name=password]", "pw-" + Math.random().toString(36).slice(2, 12));
-    await page.click("#register button[type=submit]");
+    const seat = await registerLegAccount(page, {
+      username: name,
+      password: "pw-" + Math.random().toString(36).slice(2, 12),
+      base: BASE,
+    });
     await page.waitForSelector("#play:not(.hidden)", { timeout: 30000 });
-    mark("registered", true, name);
+    mark("registered", true, { name, mode: seat });
   } else {
     mark("already signed in", true, "");
   }
