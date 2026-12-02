@@ -291,6 +291,12 @@
     "2023": ["infantry", "tank", "submarine", "cruiser", "carrier", "aircraft", "reconSat", "killerSat", "nuke", "foreignAid", "intelScan"],
     "9999": ["infantry", "tank", "submarine", "cruiser", "carrier", "aircraft", "reconSat", "killerSat", "nuke", "foreignAid", "intelScan"]
   },
+  "unitCaps": {
+    "_comment": "PB-499: the exe's three unit tables, counted over BOTH seats. FUN_1ac5_0008 @ 1ac5:0008 (decompiled.c 8105-8130) scans 100 records at DS:0x906 for type < 5 (land and sea), 30 at 0x1364 for type 5 (air), and 10 at 0xf54 for types 6/7 (satellites); the buy confirm FUN_2dfc_0a16 posts catalogue 0x005 'Too many units' when the scan returns 0xff (:25086, string at DS:0x410C, no full stop). The records carry no side word, only owner bits, so 1942's 60 opening records leave 40 purchases for both sides together. Read by unitcap.mjs; a refusal charges nothing.",
+    "landSea": 100,
+    "air": 30,
+    "special": 10
+  },
   "sources": {
     "prices": {
       "infantry": "Manual p.28 + DS:0x2E16",

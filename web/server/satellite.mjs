@@ -36,6 +36,9 @@
 import { CELL_H, CELL_W } from "./board.mjs";
 import { blastHits, blastRadius, STAND_IN } from "./blast.mjs";
 import { priceOf, rosterFor, rules } from "./rules.mjs";
+// PB-499: types 6 and 7 share the exe's 10-record table (FUN_1ac5_0008 :8127). Satellites live
+// outside `match.pieces`, so their buy doors ask the one cap module rather than counting here.
+import { unitCapRefusal } from "./unitcap.mjs";
 
 const KIND = "reconSat";
 const KILLER = "killerSat";
@@ -230,6 +233,9 @@ export function buySatellite(match, side, x, y) {
   if (!Number.isFinite(Number(seat.cash)) || Number(seat.cash) < price) {
     return { error: `Not enough in ${side}'s pool for a recon satellite.` };
   }
+  // PB-499: the exe's 10-record class-6/7 table is shared by both kinds and both seats (:8127).
+  const capped = unitCapRefusal(match, KIND);
+  if (capped) return { error: capped };
   seat.cash = Number(seat.cash) - price;
 
   const list = listOf(match);
@@ -329,6 +335,9 @@ export function buyKiller(match, side, x, y) {
   if (!Number.isFinite(Number(seat.cash)) || Number(seat.cash) < price) {
     return { error: `Not enough in ${side}'s pool for a satellite killer.` };
   }
+  // PB-499: the killer is type 7 in the same 10-record table as the recon satellite (:8127).
+  const capped = unitCapRefusal(match, KILLER);
+  if (capped) return { error: capped };
   seat.cash = Number(seat.cash) - price;
 
   const list = listOf(match);

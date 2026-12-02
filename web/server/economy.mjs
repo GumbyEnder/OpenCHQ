@@ -36,6 +36,9 @@ import { detonatedCount, incomeSkipPercent, nukesEnabled, nukeRoll } from "./nuk
 import { recordNationSway } from "./late.mjs";
 // PB-374 R1: the class ledger is its own module so the aftermath switch can write it too.
 import { recordSiteProvenance, SITE_TAKEN_BY_FORCE } from "./provenance.mjs";
+// PB-499: the exe's shared unit-table caps. The buy confirm tests money before it asks for a free
+// record (FUN_2dfc_0a16 :25079 then :25086), so this module refuses after the pool test.
+import { unitCapRefusal } from "./unitcap.mjs";
 
 const SIDES = Object.freeze(["blue", "red"]);
 
@@ -306,6 +309,10 @@ export function buy(match, side, kind, x, y, board = null, level = null, options
   if (!Number.isFinite(seat.cash) || seat.cash < price) {
     return { error: `Not enough in ${side}'s pool for a ${unitKind}.` };
   }
+  // PB-499: money first, then the shared record table - the exe's confirm posts 0x003 before it
+  // asks the finder for a slot (:25079 then :25086). No record, no charge.
+  const capped = unitCapRefusal(match, unitKind);
+  if (capped) return { error: capped };
   seat.cash -= price;
 
   // Production tires the city it happened in and the friendly cities around it (Manual p.27
