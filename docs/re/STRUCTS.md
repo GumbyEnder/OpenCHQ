@@ -178,7 +178,7 @@ Per-unit fields, all indexed by the record number 0..99:
 | `0x6fe` + `i*2` | 2 | `int` | `unit_move_points` | 4526/4588 spend, 4791-4813 refill; capped at 0x50 (`if < 0x50` 4797) |
 | `0x836` + `i` | 1 | `byte` | `unit_side` | 4517 `bVar4` used to index `0x1976`; 5082 area uses status bits instead |
 | `0x89e` + `i` | 1 | `byte` | `unit_strength` | 4513, 4566; compared to 0x50 and 0x3d elsewhere |
-| `0x906` + `i` | 1 | `byte` | `unit_status` | 4509-4524, 4589, 4794. **Measured 2026-11-12:** bits 7:6 = owner (`& 0xc0` == side*0x40 + 0x40, `FUN_15f4_0e7a` 5076-5086; written at creation `FUN_1ac5_008e` 8183), bits 3:0 = kind (`& 0xf`, indexes `0x19a6`). Bit 7 is not an "active" bit. The old "bits 6:5" wording is wrong. |
+| `0x906` + `i` | 1 | `byte` | `unit_status` | 4509-4524, 4589, 4794. **Measured 2026-11-12:** bits 7:6 = owner (`& 0xc0` == side*0x40 + 0x40, `FUN_15f4_0e7a` 5076-5086; written at creation `FUN_1ac5_008e` 8183 as `0x2e22[slot]`, whose slots 0-4 read `1 2 7 8 9`), bits 3:0 = kind (`& 0xf`, indexes `0x19a6`). Bit 7 is not an "active" bit. The old "bits 6:5" wording is wrong. |
 | `0x96e` + `i*2` | 2 | `uint` | `unit_target_x` | 4520 compared against `0x1b6`, stride 2. **Was listed as a 1-byte target_y; that is wrong.** A plain 16-bit x, not a packed word. |
 | `0xa3e` + `i` | 1 | `byte` | `unit_target_y` | 4520 compared against `0x286` |
 | `0xbde` + `i` | 1 | `byte` | `unit_link` | 4544 (`!= 0xff` and flag 0x20), 7040-7065 — 0xff sentinel, otherwise a unit index |
@@ -226,9 +226,12 @@ Per-kind and per-side tables the pass reads:
 | `0x2e16` + slot | 11 | `unit_price_div40` | `10 20 10 10 20 20 10 5 10 10 10` | Price reads at 8172/8229/8234 (`byte*0x28` = 40 x price) |
 | `0x2e22` + slot | 5 | `unit_slot_kind` | `1 2 7 8 9` (slots 0-4) | 8183 writes `kind | side*0x40 + 0x40` at purchase; slots >= 5 take the air/satellite paths |
 
-Kind names are **UNVERIFIED**; the byte values are measured. The manual's orderings (tank 2x
-infantry, sea above land, air above sea) fit `1=12, 2=24, 5/6=36, 7-9=40`, which is why that
-reading is written down, but no name is sourced. Live 1986 pieces carry kinds 2, 3, 5, 7, 8, 9.
+Kind numbers 1/2/7/8/9 are **measured** and named off the `COMBAT.md` s2 matrix rows live legs
+pinned: 1 infantry, 2 tank, 7 submarine, 8 cruiser, 9 carrier. PB-470 read the writer of the kind:
+`0x2e22` holds `1 2 7 8 9` for purchase slots 0-4 and `FUN_1ac5_008e` 8183 stores that byte in
+`0x906`. The allowance bytes fit the manual's orderings (tank 2x infantry, sea above land, air above
+sea): `1=12, 2=24, 5/6=36, 7-9=40`. Kind 3 is entrenched infantry (1 + 2, `COMBAT.md` s4); 5/6 are
+AI-side hulls; 4 unused. Live 1986 pieces carry kinds 2, 3, 5, 7, 8, 9.
 
 **Unit types** (from strings): carrier, cruiser, submarine, aircraft, paratroop, transport, tank,
 infantry, coastgn (coastal gun), airship, airdrop, airtank, killsat (killer satellite), spysat
@@ -506,8 +509,9 @@ The following offsets are referenced but their purpose is unclear:
 - `0x906` + `i` (`unit_status`) — **closed 2026-11-12 (T-008).** The writer is read:
   `FUN_1ac5_008e` 8183 stores `kind | side*0x40 + 0x40`, and `FUN_15f4_0e7a` 5079 compares
   `(status & 0xc0) == side*0x40 + 0x40`. Bits 7:6 = owner, bits 3:0 = kind. See §6.
-- `0x19a6` kind -> unit-name mapping — the ten allowance bytes are measured, the names are not.
-  Needs the writer of the kind field indexed by the purchase table at `0x2e22` (slots 0-4 read
-  `1 2 7 8 9`) resolved against the buy menu's accepted order.
+- `0x19a6` kind -> unit-name mapping — **closed 2026-12-01 (PB-470).** The writer of the kind is
+  read: `FUN_1ac5_008e` 8183 stores `0x2e22[slot]` in `0x906`, and slots 0-4 read `1 2 7 8 9`.
+  1/2/7/8/9 = infantry/tank/submarine/cruiser/carrier is the `COMBAT.md` s2 matrix numbering;
+  `0x1a01` is not this table. See §6.
 - `0x62e`, `0x55e` per-unit words — still unread; the old `target_x`/`misc1` names are not
   supported by the per-piece pass.

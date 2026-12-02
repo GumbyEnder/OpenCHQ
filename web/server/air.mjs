@@ -460,12 +460,14 @@ function interceptRules() {
   };
 }
 
-// The 0x906 nibble, behind ONE port kind -> nibble map (config `air.intercept.typeNibble`). It is
-// filled from measured.combat.damageMatrix.kinds - submarine 7, cruiser 8, carrier 9 - because that
-// is the only kind numbering the archive measured, and the manual's "rises near cruisers and
-// carriers" is what the map is expected to reproduce. PORT DECISION, UNVERIFIED: PB-470 reads the
-// 0x1a01 table and the byte that writes 0x906. If they disagree, the config changes and nothing
-// else does. A kind the map does not name answers 0, i.e. no bonus - never an invented class.
+// The 0x906 kind nibble, behind ONE port kind -> nibble map (config `air.intercept.typeNibble`).
+// MEASURED (PB-470): DS:0x2e22 holds 01 02 07 08 09 for purchase kinds 0..4, and FUN_1ac5_008e
+// writes that byte into the new piece's 0x906 at :8183; FUN_1ac5_0dbe reads the same byte back at
+// :8724 (`& 0xf`) for the +10. 1/2/7/8/9 = infantry/tank/submarine/cruiser/carrier is the numbering
+// COMBAT.md s2 measured against live legs, so the +10 lands on a cruiser and a carrier - the
+// manual's "rises near cruisers and carriers". 0x1a01 is NOT the source: its first ten bytes are
+// 00 01 02 01 02 01 02 03 04 05, which is not a kind -> nibble map. A kind the map does not name
+// answers 0, i.e. no bonus - never an invented class.
 export function typeNibbleOf(kind) {
   const ruleset = interceptRules();
   const name = String(kind === undefined || kind === null ? "" : kind);
