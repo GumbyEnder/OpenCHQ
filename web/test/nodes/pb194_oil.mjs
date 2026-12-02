@@ -65,6 +65,10 @@ const BERTHS = [{ x: 81, y: 40 }, { x: 81, y: 41 }];
 
 function board() {
   const match = openMatch("1986", []);
+  // PB-491: this arm grades a WARTIME order. The 1986 board OPENS in the cold war (openingPeace), and
+  // the air door now refuses a mission while it stands, so the war is declared here instead of being
+  // left for the gate to answer.
+  match.peace = { ...(match.peace || {}), active: false, coldWar: false };
   match.airRng = { state: 10359 };  // PB-468: grades the flown path, not the odds
   match.clock = "running";
   match.round = 10;

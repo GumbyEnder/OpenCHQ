@@ -50,6 +50,10 @@ function plane(id, side, x, y) {
 // circle now tests the radius refusal instead of the bombing rule each arm is named for.
 function board() {
   const match = openMatch("1986", []);
+  // PB-491: this arm grades a WARTIME order. The 1986 board OPENS in the cold war (openingPeace), and
+  // the air door now refuses a mission while it stands, so the war is declared here instead of being
+  // left for the gate to answer.
+  match.peace = { ...(match.peace || {}), active: false, coldWar: false };
   match.airRng = { state: 10359 };  // PB-468: grades the flown path, not the odds
   match.clock = "running";
   match.round = 10;
