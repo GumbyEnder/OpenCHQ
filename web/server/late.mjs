@@ -536,12 +536,17 @@ function aidLedger(match, side) {
 // and allowed on the ordinary rule and a later force capture re-marks it. Returns how many cities
 // actually changed hands, so the event can report the movement instead of the nation's size (PM 10873
 // §6, and the zero-move refusal in useTool is the same walk).
-export function stepNation(match, nation, side, standing) {
+// PB-483: `movedOut` is an optional out-parameter, not a change of return shape - stepNation still
+// returns the count every caller and pin already reads. The aid event needs the cities that actually
+// moved (id + name) so the log can announce the alignment flip by name; the count alone cannot name
+// one, and re-walking the nation in log.mjs would be a second copy of the same walk.
+export function stepNation(match, nation, side, standing, movedOut = null) {
   const { moves } = aidStepTargets(match, nation, side, standing);
   const allied = standing !== "hostile";
   for (const site of moves) {
     site.owner = allied ? side : null;
     recordSiteProvenance(match, site, SITE_TAKEN_BY_AID);
+    if (Array.isArray(movedOut)) movedOut.push({ id: site.id ?? null, name: site.name ?? null });
   }
   return moves.length;
 }
@@ -718,9 +723,10 @@ export function useTool(match, side, tool, target) {
     const spent = (Number(ledger[nation.key]) || 0) + 1;
     let turned = null;
     let movedCities = 0;
+    const moved = [];
     if (spent >= needed) {
       turned = standing === "hostile" ? "neutral" : "allied";
-      movedCities = stepNation(match, nation, side, standing);
+      movedCities = stepNation(match, nation, side, standing, moved);
       ledger[nation.key] = 0;
       // PB-374 (f): an allied step ends the broken-neutral window whoever took it - the nation is
       // no longer a neutral country with a foothold in it, so the discount must not linger.
@@ -738,6 +744,9 @@ export function useTool(match, side, tool, target) {
       // `cities` is what actually MOVED in this gift (PM 10873 §6); `nationCities` is the nation's
       // size, which is what the announce cut reads (PB-236), so the two questions stay separate.
       cities: movedCities, nationCities: nation.cities.length,
+      // PB-483: the names of the cities that moved, in the walk's row order. The log picks the picked
+      // city out of this list when it moved, so a seat that reads one line reads the city it chose.
+      moved,
       cancelled, cancelledSide: cancelled ? rival : null, rivalBanked,
       // PB-374 (f): the event carries whether this gift was priced by a broken neutrality and who
       // broke it, so the log and a leg can read the rule instead of inferring it from `needed`.

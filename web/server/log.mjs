@@ -320,6 +320,18 @@ export function logLines(match, side, events, round) {
         if (paid === null) break;
         const from = Number(event.cities) || 0;
         push("paid " + billionsText(paid) + (from ? " from " + from + (from === 1 ? " city" : " cities") : ""));
+        // PB-483: the shortage sentence the original prints when its count of fuel-starved cities
+        // MOVED by more than one (FUN_15f4_0664 4748-4758, 1986/2023 only - the era branch itself is
+        // the "only in these years" gate, decoded, not inferred). The three fragments are the
+        // catalogue's own: 0x9a " of our cities ", 0x9b "is", 0x9c "are", 0x9d " short of fuel", so
+        // the sentence is "<N> of our cities is/are short of fuel". N is the cities THIS payday's oil
+        // penalty struck off the pay count (economy.pay computes it as oilShortCities); the producer
+        // owns the once-per-pass test so the log stays a pure renderer. The seat reads only its own
+        // shortage - `if (!mine) break;` above is the whole gate.
+        if (event.oilShortBar) {
+          const n = Number(event.oilShortCities) || 0;
+          if (n > 0) push(n + " of our cities " + (n === 1 ? "is" : "are") + " short of fuel", null, null, null, true);
+        }
         break;
       }
       case "threat": {
@@ -721,6 +733,22 @@ export function logLines(match, side, events, round) {
           } else {
             const step = event.turned === "neutral" ? " (its nation went neutral)" : "";
             push("aid reached " + (event.name || "a city") + step);
+          }
+          // PB-483: the step that actually moved cities also prints the ORIGINAL's alignment
+          // announcement, once per pass. FUN_1eb5_0eae (decompiled.c 12181-12190) flips the owner
+          // bits and then calls FUN_259b_055e(0xb9, 0xea, 0x0d, local_4 + 0xf, 4, 1) - 0xb9 " ",
+          // 0xea "city", 0x0d " changed alignment" from the catalogue at DS:0x5052 - only when
+          // local_4 (the count that moved) is non-zero. The port names the city that moved instead
+          // of the exe's numeric fourth word: the picked city when it moved (that is the city the
+          // player chose), otherwise the first city the walk moved. UNVERIFIED, as PM 12202 §4 asked
+          // marked: whether that fourth word is the count or a level is not settled statically, so
+          // nothing here depends on it - the sentence carries a name, not a number.
+          const movedCities = Array.isArray(event.moved) ? event.moved : [];
+          if (Number(event.cities) > 0 && movedCities.length > 0) {
+            const picked = movedCities.find((site) => site && String(site.id) === String(event.site));
+            const named = picked || movedCities[0];
+            const label = named && named.name ? String(named.name) : "";
+            if (label) push(label + " city changed alignment", null, null, null, true);
           }
         } else if (event.turned === "allied") {
           // PB-473: the OTHER seat's twin of that sentence, and it exists in the original. PM 11948

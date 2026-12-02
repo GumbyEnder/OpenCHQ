@@ -22,7 +22,8 @@ import { siteAtCell, siteCells, cellKeyOf } from "./siteindex.mjs";
 // The opening owner bits, for the years the original wrote them from a file.
 import { eraTable } from "./era.mjs";
 // A rolled era's capital set has to be drawn after owners exist, so seeding rebuilds it here.
-import { capitalSetFor } from "./match.mjs";
+// PB-483: `eraOf` names the era for the fuel-shortage line's own 1986/2023 test.
+import { capitalSetFor, eraOf } from "./match.mjs";
 import { matchSeedOf } from "./rng.mjs";
 // The berth list is air.mjs's, not a second copy here: capture destroys the enemy aircraft on the
 // strip it takes, so it has to read the same set a transfer lands on and a mission flies from.
@@ -801,13 +802,51 @@ export function pay(match) {
     const paid = Math.max(0, Number(credited) - before);
     const event = { type: "income", side, round, cities, wells, cashWells: 0, amount: paid, gross: amount };
     if (oil.penalty > 0) {
+      const lost = Math.max(0, counted - Number(oil.cities));
       event.oilShort = true;
       event.oilPenalty = Number(oil.penalty.toFixed(4));
       event.citiesBeforeOil = counted;
+      // PB-483: the number the fuel-shortage sentence carries, and whether this payday announces it.
+      event.oilShortCities = lost;
+      event.oilShortBar = fuelShortBar(match, side, lost);
+    } else {
+      // Keep the memory current: a payday that strikes no city off is a count of 0, so the next
+      // shortage is measured against the last payday and not against a stale round.
+      fuelShortBar(match, side, 0);
     }
     events.push(event);
   }
   return events;
+}
+
+// PB-483: the fuel-shortage line's last announced count, per side. A WeakMap, never a field on the
+// match - resources.mjs keeps its oil summary the same way, because a new key on the room object
+// pushes it into dictionary mode and triples the store bench.
+const fuelShortAnnounced = new WeakMap();
+
+// PB-483: the exe announces a fuel shortage only when its count MOVED by more than one since the
+// last announcement. FUN_15f4_0664 4748-4758: `local_6 = |0x154a - local_14|; if (local_6 > 1 &&
+// (0x19e == 2 || 0x19e == 3)) { *(uint *)0x154a = local_14; FUN_259b_055e(0x9a,0x9b,0x9d,
+// local_14 + 0xf,4,1); }`. 0x19e is the 0-based era index, so 2 and 3 are 1986 and 2023 only.
+// 0x154a is the previously stored count, not a second reserve, and `local_14` is this round's count:
+// the sentence's own number is the same count the branch just compared, which is why the port reads
+// the cities this payday's oil penalty struck off the pay count (oilIncome's `lost`) rather than a
+// barrel figure. UNVERIFIED: which word carries the count at render time (the `local_14 + 0xf` slot
+// could be a level); the branch arithmetic above is decoded, the sentence's number is the reading
+// this line is built on.
+function fuelShortBar(match, side, lost) {
+  const era = String(eraOf(match && match.era) || "");
+  if (era !== "1986" && era !== "2023") return false;
+  let per = fuelShortAnnounced.get(match);
+  if (!per) {
+    per = {};
+    fuelShortAnnounced.set(match, per);
+  }
+  const had = Object.prototype.hasOwnProperty.call(per, side);
+  const before = Number(per[side]) || 0;
+  per[side] = lost;
+  if (!(lost > 0)) return false;
+  return !had || Math.abs(lost - before) > 1;
 }
 
 // --- peacetime money tick (T-035) ----------------------------------------------------------
