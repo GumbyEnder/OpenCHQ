@@ -57,6 +57,8 @@
 // every site the seat has a piece within sight of, which is the shape 11967 accepted and 12013 keeps.
 // And the concealed board's subtypes are the port's own: the baked era table has no ???? row
 // (era.mjs), so siteTypeOf falls back to the asset list's kind there, the way every 9999 rule reads.
+// PORT DECISION, UNVERIFIED (PM 12033): the exe's 84-row subtype table has no ???? row to copy from,
+// so this mapping is a decision, not a measurement - the one label in this file that is not MEASURED.
 
 import { CELL_W } from "./board.mjs";
 import { sightCells } from "./rules.mjs";
