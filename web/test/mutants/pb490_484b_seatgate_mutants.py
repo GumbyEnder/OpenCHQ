@@ -12,19 +12,21 @@ web/test/nodes/pb484b_seat_sites.mjs and web/test/nodes/pb490_capital_conceal.mj
 
   484b (a) discovered enemy row on the finder's map from that round on; (b) undiscovered rows absent
        from frame/delta, no mask on the wire; (c) each seat gates on its OWN bit; (d) outside the
-       concealed start nothing is gated; (e) the film is a seat payload too.
+       concealed start nothing is gated; (e) a finished film is FOG-OFF - no row and no capital is
+       projected for the reader (PM 12237 §2, T-035).
   490  (a) the raw list does carry red's capital; (b) frame names/locates nothing until found;
        (c) the other seat's frame is the mirror; (d) the delta is gated; (e) the round-0 Log is
        silent; (f) the end result and the film never name an unfound capital; (g) 1986 unchanged.
 
-Eight mutants, one per door:
+Nine mutants, one per door:
   M-1 site-gate-dropped        the old wholesale enemy filter returns        -> 484b (a)
   M-2 site-gate-other-seat     the gate reads the ENEMY's bit                -> 484b (a)
   M-3 site-gate-every-era      the era clause is gone (all years gated)      -> 484b (d)
-  M-4 film-sites-unfiltered    the film start/final states keep every row    -> 484b (e)
+  M-4 film-sites-gated         the film is projected per seat again          -> 484b (e)
   M-5 capital-list-ungated     capitalListOf ignores the seat                 -> 490 (b)
   M-6 capital-point-ungated    the frame always ships both capital points    -> 490 (b)
-  M-7 film-capitals-unfiltered the film always locates the enemy capital     -> 490 (f)
+  M-7 film-capitals-gated      filmFor withholds the enemy capital          -> 490 (f)
+  M-9 film-header-sites-gated  filmFor drops the enemy's undiscovered rows  -> 484b (e)
   M-8 result-ungated           the end screen ships the raw list             -> 490 (f)
 
 "red as required" means rc != 0 AND the output carries the arm's own label. The clean tree is graded
@@ -68,11 +70,28 @@ MUTANTS = [
         SITES_NODE, "pb484b: (d)",
     ),
     (
-        "M-4-film-sites-unfiltered", HIST,
-        "  const sites = Array.isArray(state.sites)\n"
-        "    ? state.sites.filter((site) => !site || site.owner !== enemy || known.has(String(site.id)))\n"
-        "    : state.sites;",
-        "  const sites = state.sites;  // MUTANT M-4: the film keeps every row",
+        "M-4-film-sites-gated", HIST,
+        "  return framesOf(roomId, handle, lo, capped).map((row) => {\n"
+        "    const frame = row && row.frame;\n"
+        "    if (!frame || !Array.isArray(frame.events)) return row;\n"
+        "    const events = missionEventsForSeat(frame.events, seat);\n"
+        "    if (events.every((event, index) => event === frame.events[index])) return row;\n"
+        "    return { ...row, frame: { ...frame, events } };",
+        "  const gateState = (state) => {  // MUTANT M-4: the film is a seat payload again\n"
+        "    if (!state || String(film.era) !== \"9999\" || !Array.isArray(state.sites)) return state;\n"
+        "    const enemy = seat === \"blue\" ? \"red\" : \"blue\";\n"
+        "    const bit = seat === \"blue\" ? 8 : 16;\n"
+        "    return { ...state, sites: state.sites.filter((s) => !s || s.owner !== enemy || (s.known & bit) !== 0) };\n"
+        "  };\n"
+        "  return framesOf(roomId, handle, lo, capped).map((row) => {\n"
+        "    const frame = row && row.frame;\n"
+        "    if (!frame) return row;\n"
+        "    const events = Array.isArray(frame.events) ? missionEventsForSeat(frame.events, seat) : frame.events;\n"
+        "    const eventsMoved = Array.isArray(frame.events)\n"
+        "      && events.some((event, index) => event !== frame.events[index]);\n"
+        "    const state = gateState(frame.state);\n"
+        "    if (!eventsMoved && state === frame.state) return row;\n"
+        "    return { ...row, frame: { ...frame, events, state } };",
         SITES_NODE, "pb484b: (e)",
     ),
     (
@@ -88,10 +107,30 @@ MUTANTS = [
         CAPS_NODE, "pb490: (b)",
     ),
     (
-        "M-7-film-capitals-unfiltered", HIST,
-        "  const found = enemyCapitalFound(state, seat, known);",
-        "  const found = true;  // MUTANT M-7: the film always locates the enemy capital",
+        "M-7-film-capitals-gated", HIST,
+        "  const { start_state: blob, ...meta } = row;\n"
+        "  return { ...meta, stored_bytes: Number(meta.stored_bytes || 0), start: ungz(blob) };",
+        "  const { start_state: blob, ...meta } = row;\n"
+        "  const start = ungz(blob);  // MUTANT M-7: filmFor withholds the enemy capital\n"
+        "  const seat = String(row.blue_user) === name ? \"blue\" : \"red\";\n"
+        "  if (start && start.capitals) delete start.capitals[seat === \"blue\" ? \"red\" : \"blue\"];\n"
+        "  return { ...meta, stored_bytes: Number(meta.stored_bytes || 0), start };",
         CAPS_NODE, "pb490: (f)",
+    ),
+    (
+        "M-9-film-header-sites-gated", HIST,
+        "  const { start_state: blob, ...meta } = row;\n"
+        "  return { ...meta, stored_bytes: Number(meta.stored_bytes || 0), start: ungz(blob) };",
+        "  const { start_state: blob, ...meta } = row;\n"
+        "  const start = ungz(blob);  // MUTANT M-9: the film header is a seat payload again\n"
+        "  const seat = String(row.blue_user) === name ? \"blue\" : \"red\";\n"
+        "  const enemy = seat === \"blue\" ? \"red\" : \"blue\";\n"
+        "  const bit = seat === \"blue\" ? 8 : 16;\n"
+        "  if (String(row.era) === \"9999\" && Array.isArray(start.sites)) {\n"
+        "    start.sites = start.sites.filter((s) => !s || s.owner !== enemy || (s.known & bit) !== 0);\n"
+        "  }\n"
+        "  return { ...meta, stored_bytes: Number(meta.stored_bytes || 0), start };",
+        SITES_NODE, "pb484b: (e)",
     ),
     (
         "M-8-result-ungated", VIEW,

@@ -18,15 +18,16 @@
 //       no row carries its own hidden/known mask on the wire;
 //   (c) the other seat's list is unchanged by this seat's discovery - each seat gates on its OWN bit;
 //   (d) outside the concealed start both bits are pre-set at load, so every row still ships;
-//   (e) the FILM is a seat payload too: an enemy row the seat never discovered is not in that seat's
-//       film start state or in its closing frame, while the digest the replay is verified against
-//       does not move.
+//   (e) a FINISHED FILM IS FOG-OFF (PM 12237 §2, T-035): the per-seat gate stops at the LIVE map.
+//       filmFor refuses a live match, and the film view paints every side's ground with `you: null`,
+//       so neither the header's start state nor a frame's state may be projected for the reader.
+//       The digest the replay is verified against never moves either way.
 import { DatabaseSync } from "node:sqlite";
 
 import { openMatch } from "../../server/match.mjs";
 import { forSeat } from "../../server/view.mjs";
 import { deltaBetween } from "../../server/lobby.mjs";
-import { ensureHistorySchema, filmFor, filmForSeat, finishFilm, framesFor, startFilm, appendFrame } from "../../server/history.mjs";
+import { ensureHistorySchema, filmFor, finishFilm, framesFor, framesOf, startFilm, appendFrame } from "../../server/history.mjs";
 
 export const name = "pb484b_seat_sites";
 
@@ -142,7 +143,13 @@ export async function run() {
   const openView = forSeat(open, "blue");
   eq("(d) a 1986 seat still reads every row", ids(openView), [10, 11, 20, 21, 22]);
 
-  // ---- (e) the film is a seat payload: undiscovered rows are not in it -------------------------
+  // ---- (e) A FINISHED FILM IS FOG-OFF (PM 12237 §2 / T-035) -----------------------------------
+  // `filmFor` answers only a finished match (`ended_at IS NOT NULL`), so a film only exists after the
+  // war: "gate the film while the match runs" has no instance to gate. The film view
+  // (web/public/film.mjs `filmRoomAt`) paints every side's ground from `start.sites` and
+  // `start.capitals` with `you: null`, so the painter's fog rule - which keys on a seat - never runs
+  // (room 7683 condition 3). The concealed war's per-seat site and capital knowledge is a LIVE-map
+  // rule (`view.mjs forSeat`); it must not reach either the header's start state or a frame's state.
   const db = new DatabaseSync(":memory:");
   ensureHistorySchema(db);
   const filmed = board();
@@ -156,25 +163,31 @@ export async function run() {
   appendFrame(room, [], db); // the closing round carries the state the digest is taken over
   finishFilm(room, db);
 
-  const blueFilm = filmForSeat("bp", "pb484b-film", db);
-  const blueStart = (blueFilm.start.sites || []).map((site) => Number(site.id));
-  eq("(e) blue's film start state carries blue's rows and the one blue found", blueStart, [10, 11, 21]);
-  must(!blueStart.includes(22), "(e) an undiscovered red row is in blue's film");
-  const blueFrames = framesFor("bp", "pb484b-film", db);
-  const closing = blueFrames[blueFrames.length - 1].frame.state;
-  const closingIds = (closing.sites || []).map((site) => Number(site.id));
-  must(!closingIds.includes(22), "(e) an undiscovered red row is in blue's closing frame");
-  must(closingIds.includes(21), "(e) the discovered row is missing from blue's closing frame");
-
-  const redFilm = filmForSeat("rp", "pb484b-film", db);
-  eq("(e) red's film is the mirror", (redFilm.start.sites || []).map((site) => Number(site.id)), [20, 21, 22]);
-
-  // The stored blob and the digest do not move: the projection is applied on the answer only.
   const raw = filmFor("bp", "pb484b-film", db);
-  must(raw.start.sites.length === 5, "(e) the stored start state was rewritten, not projected");
+  const blueFilm = filmFor("bp", "pb484b-film", db);
+  eq("(e) blue's film start state is the stored one, every row",
+    (blueFilm.start.sites || []).map((site) => Number(site.id)), [10, 11, 20, 21, 22]);
+  must((blueFilm.start.sites || []).some((site) => Number(site.id) === 22),
+    "(e) an undiscovered red row was dropped from blue's film");
+  const blueFrames = framesFor("bp", "pb484b-film", db);
+  const closingIds = (blueFrames[blueFrames.length - 1].frame.state.sites || []).map((site) => Number(site.id));
+  eq("(e) blue's closing frame keeps every row", closingIds, [10, 11, 20, 21, 22]);
+  must(closingIds.includes(22), "(e) an undiscovered red row was dropped from blue's closing frame");
+  const storedFrames = framesOf("pb484b-film", db);
+  must(JSON.stringify(blueFrames[blueFrames.length - 1].frame.state) ===
+    JSON.stringify(storedFrames[storedFrames.length - 1].frame.state),
+    "(e) the closing frame is not the stored bytes - the film was projected");
+
+  // Both seats read the same fog-off record: the film is not projected per account.
+  const redFilm = filmFor("rp", "pb484b-film", db);
+  eq("(e) red's film start state is the same record",
+    (redFilm.start.sites || []).map((site) => Number(site.id)), [10, 11, 20, 21, 22]);
+  must(JSON.stringify(redFilm.start) === JSON.stringify(raw.start), "(e) red's start state differs from the stored one");
+
+  // The stored blob and digest: unmoved, and the answer is idempotent.
   eq("(e) the digest a replay is verified against is the stored one", blueFilm.final_digest, raw.final_digest);
-  const twice = filmForSeat("bp", "pb484b-film", db);
-  eq("(e) the same read twice is the same answer", twice.start.sites.map((s) => Number(s.id)), blueStart);
+  const twice = filmFor("bp", "pb484b-film", db);
+  eq("(e) the same read twice is the same answer", twice.start.sites.map((s) => Number(s.id)), [10, 11, 20, 21, 22]);
 
   // ---- (d, mutability) the gate is the bit, not a match-wide flag -----------------------------
   // Clearing blue's bit puts the row back off the map, which a set-wide `hidden` flag could not do

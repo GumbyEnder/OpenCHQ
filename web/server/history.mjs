@@ -31,9 +31,6 @@ import { gzipSync, gunzipSync } from "node:zlib";
 import { db as sharedDb, dataRoot } from "./db.mjs";
 // T-031 step 4: the same transition that closes a film also writes the leaderboard rows.
 import { recordResults } from "./results.mjs";
-// PB-484b: the site byte's per-seat known bit, read through the same predicate the live view and the
-// discovery sweep use.
-import { siteKnownTo } from "./discoveries.mjs";
 // PB-488: a film frame is the one payload in which a seat can read the OTHER seat's mission events,
 // so the read path projects each frame for the account that asked for it (see framesFor).
 import { missionEventsForSeat } from "./air.mjs";
@@ -437,12 +434,16 @@ export function framesFor(username, roomId, handle = sharedDb, from = 0, to = Nu
   const hi = Number.isFinite(to) ? Math.max(lo, Number(to)) : lo + 199;
   const capped = Math.min(hi, lo + 199);
   const seat = String(film.blue_user) === String(username) ? "blue" : "red";
-  // PB-484b (PM 12214 §3): a film opens only for the account that sat in it, so a frame is a SEAT
-  // payload and owes the same per-site gate the live map does. The seat's own knowledge is read from
-  // the film's OWN record - the final state's site bytes - so a row that seat never discovered is not
-  // in the film it reads at any round. The stored blob and the digest a replay is verified against do
-  // not move, exactly as PB-488's mission-event projection leaves them.
-  const known = concealedSites(film, seat, handle);
+  // PM 12237 §2 (T-035): A FINISHED FILM IS FOG-OFF. The film view draws every side's ground from
+  // the recorded start state (`web/public/film.mjs` `filmRoomAt` -> `you: null`, so the painter's
+  // fog rule - which keys on a seat - never runs), and the ground is `start.sites` + `start.capitals`.
+  // So the per-seat site/capital gate stops at the LIVE view (`view.mjs forSeat`); it is NOT applied
+  // to a film's start state or to a frame's state. `filmFor` refuses a live match (`ended_at IS NOT
+  // NULL`), which is why "gate only while the match runs" cannot be the door here: a film only exists
+  // once the war is over, and at that point the replay is the one place both sides are drawn
+  // (room 7683 condition 3). The concealed war's per-seat knowledge is a live-map rule; the film is
+  // the record of the war as it was fought.
+  //
   // PB-488 (frodo 12162): `match_rounds` stores the tick's events VERBATIM once, for the whole
   // match, so a frame handed back untouched also hands the defender the attacker's raw draws. The
   // seat that flew a mission keeps roll/roll2; the other seat gets the derived odds and no draws.
@@ -450,88 +451,11 @@ export function framesFor(username, roomId, handle = sharedDb, from = 0, to = Nu
   // replay is verified against - does not move.
   return framesOf(roomId, handle, lo, capped).map((row) => {
     const frame = row && row.frame;
-    if (!frame) return row;
-    const events = Array.isArray(frame.events) ? missionEventsForSeat(frame.events, seat) : frame.events;
-    const eventsMoved = Array.isArray(frame.events)
-      && events.some((event, index) => event !== frame.events[index]);
-    const state = known ? filmStateForSeat(frame.state, seat, known) : frame.state;
-    if (!eventsMoved && state === frame.state) return row;
-    return { ...row, frame: { ...frame, events, state } };
+    if (!frame || !Array.isArray(frame.events)) return row;
+    const events = missionEventsForSeat(frame.events, seat);
+    if (events.every((event, index) => event === frame.events[index])) return row;
+    return { ...row, frame: { ...frame, events } };
   });
-}
-
-// ---- PB-484b: the film's per-seat site gate ------------------------------------------------
-//
-// The film is a seat payload (it opens only for the account that sat in the war), so the same
-// per-site rule the live map obeys applies here: an enemy row reaches the film only when that seat's
-// own known bit is set on the site. "Known" is read off the film's OWN final state, i.e. what that
-// seat had discovered by the end of the war - the per-round discovery round is not stored (a frame
-// carries strengths and owners, and adding a field would move the digest every replay is verified
-// against), so a seat that ever found the site sees it throughout its film and a seat that never
-// found it never sees it at all.
-const CONCEALED_ERA = "9999";
-
-function otherSide(side) {
-  return side === "blue" ? "red" : "blue";
-}
-
-// The ids of the ENEMY sites this seat ever discovered, or null when this film is not a concealed
-// war (the other eras pre-set both known bits at load, so no row is gated there).
-function concealedSites(film, seat, handle = sharedDb) {
-  if (!film || String(film.era) !== CONCEALED_ERA) return null;
-  if (seat !== "blue" && seat !== "red") return null;
-  const row = handle.prepare("SELECT final_state AS blob FROM matches WHERE id = ?").get(String(film.id));
-  const final = row && row.blob ? ungz(row.blob) : null;
-  const enemy = otherSide(seat);
-  const ids = new Set();
-  for (const site of Array.isArray(final && final.sites) ? final.sites : []) {
-    if (!site || site.owner !== enemy) continue;
-    if (siteKnownTo(site, seat)) ids.add(String(site.id));
-  }
-  return ids;
-}
-
-// The enemy capital's point is withheld until the seat found the capital ITSELF - a site discovered
-// elsewhere says nothing about where the enemy's capital is.
-function enemyCapitalFound(state, seat, known) {
-  const point = state && state.capitals ? state.capitals[otherSide(seat)] : null;
-  if (!point) return false;
-  const sites = Array.isArray(state.sites) ? state.sites : [];
-  const site = sites.find((row) => row
-    && Number(row.x) === Number(point.x) && Number(row.y) === Number(point.y));
-  return Boolean(site && site.id !== undefined && known.has(String(site.id)));
-}
-
-function filmStateForSeat(state, seat, known) {
-  if (!state || !known) return state;
-  const enemy = otherSide(seat);
-  const sites = Array.isArray(state.sites)
-    ? state.sites.filter((site) => !site || site.owner !== enemy || known.has(String(site.id)))
-    : state.sites;
-  const found = enemyCapitalFound(state, seat, known);
-  let capitals = state.capitals;
-  if (capitals && !found && capitals[enemy]) {
-    const kept = {};
-    for (const [name, point] of Object.entries(capitals)) if (name !== enemy) kept[name] = point;
-    capitals = kept;
-  }
-  const capitalList = Array.isArray(state.capitalList)
-    ? state.capitalList.filter((entry) => !entry || entry.owner !== enemy || known.has(String(entry.siteId)))
-    : state.capitalList;
-  if (sites === state.sites && capitals === state.capitals && capitalList === state.capitalList) return state;
-  return { ...state, sites, capitals, capitalList };
-}
-
-// The film header + start state, projected for the account that asks for it. Kept beside `filmFor`
-// rather than inside it: `forkFilmOp` reads `filmFor` to rebuild a game from the film, and that fork
-// is a new match built from the recorded setup (manual p.38), not a payload handed back to the seat.
-export function filmForSeat(username, roomId, handle = sharedDb) {
-  const film = filmFor(username, roomId, handle);
-  if (!film) return null;
-  const seat = String(film.blue_user) === String(username) ? "blue" : "red";
-  const known = concealedSites(film, seat, handle);
-  if (!known) return film;
-  return { ...film, start: filmStateForSeat(film.start, seat, known) };
 }
 
 // Real file bytes: the sqlite file and its wal/shm beside it. NOT the platform's allocation number.

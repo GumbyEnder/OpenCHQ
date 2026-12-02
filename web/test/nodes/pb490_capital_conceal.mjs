@@ -30,7 +30,7 @@ import { openMatch } from "../../server/match.mjs";
 import { capitalListOf, forSeat, resultOf } from "../../server/view.mjs";
 import { deltaBetween } from "../../server/lobby.mjs";
 import { logLines } from "../../server/log.mjs";
-import { appendFrame, ensureHistorySchema, filmFor, filmForSeat, finishFilm, startFilm } from "../../server/history.mjs";
+import { appendFrame, ensureHistorySchema, filmFor, finishFilm, framesFor, framesOf, startFilm } from "../../server/history.mjs";
 
 export const name = "pb490_capital_conceal";
 
@@ -137,35 +137,34 @@ export async function run() {
   eq("(f) the seat's end screen lists its own capital only", resultNames(resultOf(ended, "blue")), ["Homeport"]);
   eq("(f) the server's own result is unchanged", resultNames(resultOf(ended)), ["Homeport", "Gorkiy"]);
 
+  // ---- (f, the film) A FINISHED FILM IS FOG-OFF (PM 12237 §2 / T-035) --------------------------
+  // The end screen is a LIVE payload and is gated above. The film is not: it exists only after the
+  // war (`filmFor` requires `ended_at IS NOT NULL`) and the film view paints every side's ground
+  // with `you: null` (`film.mjs filmRoomAt`), so its start state keeps both capitals and its list
+  // names red's. The digest a replay is verified against is the stored one, as always.
   const db = new DatabaseSync(":memory:");
   ensureHistorySchema(db);
   const filmed = board();
+  // The lobby frame's list is what a film packs; with no side the reader is the server's own door and
+  // gets both entries (PB-490's capitalListOf).
+  filmed.capitalList = capitalListOf(filmed);
   const room = { id: "pb490-film", match: filmed, seats: { blue: { username: "bp" }, red: { username: "rp" } } };
   startFilm(room, db);
   filmed.over = true;
   filmed.winner = "red";
   appendFrame(room, [], db);
   finishFilm(room, db);
-  const film = filmForSeat("bp", "pb490-film", db);
-  must(!film.start.capitals || !film.start.capitals.red, "(f) the film's start state locates red's capital");
+  const film = filmFor("bp", "pb490-film", db);
+  eq("(f) the film's start state locates both capitals", Object.keys(film.start.capitals).sort(), ["blue", "red"]);
+  eq("(f) the film's start state keeps red's capital", film.start.capitals.red, { x: 260, y: 90 });
   eq("(f) the film's start state keeps blue's capital", film.start.capitals.blue, { x: 79, y: 44 });
-  const rawFilm = film.start.capitalList;
-  must(!rawFilm || !JSON.stringify(rawFilm).includes("Gorkiy"), "(f) the film's start list names red's capital");
-
-  // A film of a war where blue DID find the capital carries it, and the digest is the stored one.
-  const seenFilm = board();
-  const seenRoom = { id: "pb490-film-found", match: seenFilm, seats: { blue: { username: "bp" }, red: { username: "rp" } } };
-  startFilm(seenRoom, db);
-  // The discovery record the film carries: the capital site's own byte (PB-472's write), not
-  // `match.seen` - a film packs sites, not the view's memory.
-  seenFilm.sites.find((site) => site.id === 20).known = 0x08;
-  seenFilm.over = true;
-  seenFilm.winner = "red";
-  appendFrame(seenRoom, [], db);
-  finishFilm(seenRoom, db);
-  const foundFilm = filmForSeat("bp", "pb490-film-found", db);
-  eq("(f) a found capital is in that seat's film", foundFilm.start.capitals.red, { x: 260, y: 90 });
-  eq("(f) the film digest is the stored digest", foundFilm.final_digest, filmFor("bp", "pb490-film-found", db).final_digest);
+  must(JSON.stringify(film.start.capitalList).includes("Gorkiy"), "(f) the film's start list dropped red's capital");
+  const rawFrames = framesOf("pb490-film", db);
+  const readFrames = framesFor("bp", "pb490-film", db);
+  must(rawFrames.length >= 1, "(f) the film has no frames");
+  eq("(f) the closing frame is the stored bytes, not a projection",
+    JSON.stringify(readFrames[readFrames.length - 1].frame.state),
+    JSON.stringify(rawFrames[rawFrames.length - 1].frame.state));
 
   // ---- (g) no regression outside the concealed start -------------------------------------------
   const open = board("1986");
