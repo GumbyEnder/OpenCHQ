@@ -23,6 +23,7 @@ Ten mutants, one per seam:
   M-7 shoot-down-parity-flipped   an odd failing roll destroys the attacker     -> (f) red
   M-8 defender-always-told        the repelled line loses its sight gate        -> (g) red
   M-9 attacker-reads-own-failure  the attacker is handed the defender's line    -> (e) red
+  M-11 no-engagement-kills         the unready scrambler's no-show destroys it    -> (d) red
 
 Arm (h), the transfer exemption, has NO separate seam: it is the early `mode === "transfer"`
 return at the top of sendMission, and a mutant that moved it would red five other pins before this
@@ -103,6 +104,12 @@ MUTANTS = [
         '        else if (legible(match, side, event)) push("We repelled an air mission", null, key, null, true);',
         '        else if (true) push("We repelled an air mission", null, key, null, true);  // MUTANT M-8: no sight gate',
         "(g)",
+    ),
+    (
+        "M-11-no-engagement-kills-the-interceptor", "web/server/air.mjs",
+        '      result.branch = "dogfight-no-engagement";',
+        '      result.branch = "dogfight-interceptor-lost"; result.killed = "interceptor";  // MUTANT M-11',
+        "(d)",
     ),
     (
         "M-9-attacker-reads-defender-line", "web/server/log.mjs",

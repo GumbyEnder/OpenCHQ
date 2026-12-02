@@ -10,7 +10,10 @@
 //     (:8729) with roll in 0..99, so the chance is local_a - 1 percent and the boundary roll is
 //     100 - local_a EXCLUSIVE: at local_a 10, roll 90 is GREEN and 91 is the first RED.
 //   * local_e < 9 (:8730) takes the dogfight FUN_1ac5_1156 @ 1ac5:1156 (:8830-8855) on roll 0x148a;
-//     ready 50/25/25 across outcomes 1/0/2, unready 50/40/10 (bit 8 clear = not ready).
+//     ready 50/25/25 across both-fly / interceptor-lost / attacker-lost, unready 50/40/10 (bit 8
+//     clear = not ready). The exe's `return 0` covers TWO branches there - the scrambler never
+//     arriving (:8845-8847, no kill) and the interceptor being destroyed (:8849-8851) - so an unready
+//     interceptor's 50 is 25 no-engagement + 25 interceptor-lost, and the port keeps them apart.
 //   * :8732-8745 splits a plain failure: the top local_a/3 of the failing band is a shoot-down (the
 //     roll's parity picks the victim, even or no interceptor = the attacker), the rest ABORT.
 //   * FUN_1ac5_0968 @ 1ac5:0968 (:8501-8521) prints an id in 0xe..0x15, `id ^= 1` for one seat, so
@@ -24,8 +27,8 @@
 //   (b) range: dist^2 100 is found, 101 is not; a non-ready aircraft at dist^2 50 is read as 100;
 //   (c) the type nibble adds exactly 10 - carrier (9) and cruiser (8) only, submarine (7) and the
 //       land kinds take nothing (config map, PORT DECISION);
-//   (d) the dogfight runs at local_e 8 and NOT at 9; and its bands are counted over all 100 rolls at
-//       both readiness states;
+//   (d) the dogfight runs at local_e 8 and NOT at 9; its bands are counted over all 100 rolls at both
+//       readiness states, in FOUR outcomes, so "no engagement" is never graded as a kill;
 //   (e) a flown mission damages the target; a failed one damages nothing and prints the pair;
 //   (f) a shoot-down removes the aircraft the branch names, on the right side;
 //   (g) the defender reads "We repelled an air mission" only when it can see the cell;
@@ -204,16 +207,17 @@ export async function run() {
     eq("(d) and a roll of 0 flies it", resolveAirMission(withRolls(out, [0, 60]), "blue", at, null).branch, "flown");
 
     const count = (ready) => {
-      const tally = { 0: 0, 1: 0, 2: 0 };
+      const tally = { 0: 0, 1: 0, 2: 0, 3: 0 };
       for (let roll = 0; roll < 100; roll++) tally[dogfightOutcome(roll, ready)] += 1;
       return tally;
     };
     // Readiness is the status byte's bit 8: SET means ready, so FUN_1ac5_1156's 0x19 edge is the
-    // UNREADY aircraft's band.
-    eq("(d) a ready interceptor's bands are 50/25/25 across outcomes 1/0/2",
-      count(true), { 0: 25, 1: 50, 2: 25 });
-    eq("(d) an unready interceptor's bands are 50/40/10 - NOT the 35/50/15 this card first carried",
-      count(false), { 0: 50, 1: 40, 2: 10 });
+    // UNREADY aircraft's band. Four outcomes, because the exe's `return 0` is TWO branches: 0 = the
+    // scrambler never arrives (:8845-8847, no kill), 3 = the interceptor is destroyed (:8849-8851).
+    eq("(d) a ready interceptor's bands are 50/25/25 across both-fly / interceptor-lost / attacker-lost",
+      count(true), { 0: 0, 1: 50, 3: 25, 2: 25 });
+    eq("(d) an unready interceptor's bands are 50/40/10, and its 50 is 25 no-engagement + 25 interceptor-lost",
+      count(false), { 0: 25, 3: 25, 1: 40, 2: 10 });
 
     // Each outcome reachable at both readiness states, through the resolver.
     const dog = (readyPiece, roll2) => {
@@ -228,9 +232,18 @@ export async function run() {
     eq("(d) ready, roll2 60: the interceptor is lost and the mission lands",
       dog(readyPlane, 60).branch, "dogfight-interceptor-lost");
     eq("(d) ready, roll2 80: the attacker is lost", dog(readyPlane, 80).branch, "dogfight-attacker-lost");
-    eq("(d) unready, roll2 10: the interceptor is lost", dog(unreadyPlane, 10).branch, "dogfight-interceptor-lost");
+    // :8845-8847 - an UNREADY interceptor's low band kills NOTHING. a31d0a0 called this an
+    // interceptor loss and destroyed a live aircraft; this arm is what keeps that closed.
+    const noShow = dog(unreadyPlane, 10);
+    eq("(d) unready, roll2 10: the scrambler never arrives - mission lands, nobody dies",
+      noShow.branch, "dogfight-no-engagement");
+    eq("(d) unready, roll2 10: no aircraft is destroyed", noShow.killed, null);
+    eq("(d) unready, roll2 10: the mission still damages", noShow.flown, true);
+    eq("(d) unready, roll2 60: the interceptor IS lost in the 50..74 band",
+      dog(unreadyPlane, 60).branch, "dogfight-interceptor-lost");
     eq("(d) unready, roll2 40: both fly", dog(unreadyPlane, 40).branch, "dogfight-aborted");
     eq("(d) unready, roll2 80: the attacker is lost", dog(unreadyPlane, 80).branch, "dogfight-attacker-lost");
+    eq("(d) unready, roll2 90: both fly (the 85..99 tail)", dog(unreadyPlane, 90).branch, "dogfight-aborted");
     eq("(d) a lost interceptor does not fail the mission", dog(readyPlane, 60).flown, true);
   }
 
@@ -346,7 +359,8 @@ export async function run() {
 
   console.log("pb468_air_fail: local_e 101/100/101-bounds and the non-ready doubling; local_a 10 with " +
     "roll 90 green and 91 red; nibble 8/9 add exactly 10; dogfight at dist^2 8 not 9, bands " +
-    "50/25/25 ready and 50/40/10 unready; a failed strike damages nothing and prints " +
+    "50/25/25 ready and 50/40/10 unready (the unready 50 is 25 no-engagement + 25 interceptor-lost, " +
+    "and nothing dies in the first of them); a failed strike damages nothing and prints " +
     "\"Our air mission failed\" / \"We repelled an air mission\" (sight-gated); a shoot-down removes " +
     "the aircraft the branch names; a transfer never fails");
 }
