@@ -252,8 +252,8 @@ function stateOf(unit, round) {
   // published as "idle" for the one round in which its move is the fact a hand-check wants. The
   // predicate is `movedThisRound()` — the same one `visibleEnemy()` uses, so "moved" keeps one
   // definition. `movedRound` is stamped by the walker at move.mjs:1578, by air.mjs:384 for a
-  // flown rider and air.mjs:1053 for a piece, and by satellite.mjs:522 for a satellite that
-  // stepped in its orbit.
+  // flown rider and air.mjs:1080 for a piece (1053 before this commit's launch/odds lines landed
+  // above it), and by satellite.mjs:522 for a satellite that stepped in its orbit.
   if (movedThisRound(unit, { round })) return "moving";
   if (unit.pinned === true) return "pinned";
   if (unit.repairing === true) return "repairing";

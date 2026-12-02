@@ -13,7 +13,7 @@
 // fix from making every unit permanently "moving".
 //
 // The walker's own stamp is the witness: `piece.movedRound` is written at move.mjs:1261 on each
-// real step (and air.mjs:493 for a flown mission), and `movedThisRound()` reads that field.
+// real step (and air.mjs:384 for a flown mission), and `movedThisRound()` reads that field.
 
 import { boardPayload, CELL_W } from "../../server/board.mjs";
 import { openMatch } from "../../server/match.mjs";

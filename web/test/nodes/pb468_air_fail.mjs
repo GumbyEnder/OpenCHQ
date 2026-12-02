@@ -259,6 +259,19 @@ export async function run() {
     eq("(e) a flown strike damages the target", target.strength < 100, true);
     eq("(e) a flown strike prints no failure", arms(hit.events).length, 0);
 
+    // frodo 12138 item 2: the odds ride the LAUNCH and the HIT, not only the failure. Before this,
+    // a mission that flew and hit published no roll at all, so the client payload could not show
+    // that the stream is per match for exactly the case that proves it.
+    const launch = (hit.events || []).find((event) => event && event.type === "strike");
+    must(launch, "(e) the flown strike pushed no launch event");
+    eq("(e) the launch carries the mission's roll", launch.roll, 0);
+    eq("(e) the launch carries the second roll", launch.roll2, 0);
+    eq("(e) the launch carries local_a and local_e", [launch.localA, launch.localE], [10, 101]);
+    const landed = (hit.events || []).find((event) => event && event.type === "strike_hit");
+    must(landed, "(e) the flown strike pushed no strike_hit event");
+    eq("(e) the hit carries the same two rolls", [landed.roll, landed.roll2], [launch.roll, launch.roll2]);
+    eq("(e) the hit carries local_a and local_e", [landed.localA, landed.localE], [10, 101]);
+
     const missedTarget = hull("t1", "red", "tank", AT.x, AT.y);
     // A red infantry one cell from the target cell is the defender's eyes for arm (g).
     const watcher = hull("w1", "red", "infantry", AT.x, AT.y + 1);

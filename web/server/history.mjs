@@ -93,7 +93,10 @@ export function packMatch(match) {
     },
     round: match.round ?? 0,
     clock: match.clock ?? null,
-    seed: match.seed ?? null,
+    // PB-486 (frodo 12138 item 1): the film row's seed is the MATCH's stored seed. `match.seed`
+    // never existed - openMatch stores `capitalSeed` - so every film row written before this carried
+    // `seed: null` and a replay of a rolled era could not reproduce the room's air/nuke streams.
+    seed: match.capitalSeed ?? null,
     // PB-248: a persisted room has to remember that its war is FINISHED. `packMatch` dropped the
     // three end fields, so a room saved after a resignation came back as a live match with a held
     // clock - and the stranded-film repair could not tell a finished war from an abandoned one from

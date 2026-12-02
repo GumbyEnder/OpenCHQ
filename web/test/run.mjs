@@ -246,6 +246,18 @@ function expect401(port) {
 // Every web/test/nodes/*.mjs exports { name, run(ctx) }. Parallel work adds files here, never
 // edits this harness. A throwing module fails the suite.
 async function runNodeTests(ctx) {
+  // PB-486: the node modules are imported into THIS process, and the comment on startServer's
+  // OPENCHQ_AIR_SEED below only covers a SOCKET pin - an in-process lobby (pb316's strike at speed 0,
+  // the film nodes) draws from its room's own 32-bit seed now. Before PB-486 that stream was one
+  // fixed roll per era (1942 opened on 49 and always flew), so a mission-grading node was
+  // deterministic; with a per-match seed it became a coin toss and pb316 reddened about one run in
+  // ten ("the strike did not resolve on the map at speed 0"). The same pin, through the same
+  // two-part gate airRng already enforces (loopback bind + fixture token), is applied to the test
+  // process so the suite keeps the determinism it had. A node that must grade the UNFORCED draw
+  // (pb486_match_seed) clears these three for its arms and restores them.
+  process.env.OPENCHQ_WEB_HOST = "127.0.0.1";
+  process.env.OPENCHQ_TEST_TOKEN = LOCAL_TEST_TOKEN;
+  process.env.OPENCHQ_AIR_SEED = "10359";
   const nodesDir = path.join(root, "web", "test", "nodes");
   let files = [];
   try {

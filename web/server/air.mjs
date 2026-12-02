@@ -511,7 +511,10 @@ function airRng(match) {
     }
     // PB-486: the stream is per MATCH, not per era. `matchSeedOf` reads the seed `openMatch` stored
     // on the match (a room's own 32-bit number), so two fresh 1986 rooms no longer draw the same
-    // first roll. The era fallback only reaches a bare fixture with no seed at all.
+    // first roll. There is no era fallback: `matchSeedOf` returns only a STORED seed, and a match
+    // that has none is a bare test fixture, not a room - it streams on `seedOf("air:")`, the fixture
+    // constant, which arm (g) of pb486_match_seed pins. A room always reaches this line with a seed
+    // (openMatch mints one; rooms.withCapitalSet mints one for a legacy row before any read).
     box.state = seedOf("air:" + String(matchSeedOf(match) ?? "")) >>> 0;
   }
   return box;
@@ -642,6 +645,21 @@ function missionTargetKind(match, side, at) {
     (entry) => entry && Number(entry.x) === x && Number(entry.y) === Number(at.y),
   );
   return site ? String(site.kind ?? "") : null;
+}
+
+// The odds a mission's own draws produced, as the client payload carries them. frodo 12138 item 2:
+// only the FAILED branch published roll/localE/localA, so a mission that flew and HIT could not be
+// read off the wire - exactly the case that proves the stream is per match. The launch event and
+// every hit event carry the same five fields now, so one flown mission is one readable record.
+function airOdds(resolution) {
+  if (!resolution) return {};
+  return {
+    roll: resolution.roll,
+    roll2: resolution.roll2,
+    localE: resolution.localE,
+    localA: resolution.localA,
+    nibble: resolution.nibble,
+  };
 }
 
 // Send one mission. Returns { ok, piece, events } or { error }.
@@ -777,7 +795,9 @@ export function sendMission(match, side, pieceId, mode, target) {
     note: INACTIVE_CAP_NOTE,
   });
   plane.facing = plane.facing ?? null;
-  events.push({
+  // The launch event is pushed BEFORE the mission resolves (its odds do not exist yet, and the exe
+  // writes the launch first), so the object is kept and the odds are stamped onto it below.
+  const launch = {
     type: mission.type,
     side,
     pieceId: plane.id,
@@ -792,13 +812,18 @@ export function sendMission(match, side, pieceId, mode, target) {
     // lands (:8784/:8791), so the order carries none and `bomb_hit` carries the pair.
     note: mission.type === "strike" ? STRIKE_NOTE : mission.type === "bomb" ? null
       : (remaining > 0 ? INACTIVE_CAP_NOTE : REACH_NOTE),
-  });
+  };
+  events.push(launch);
 
   // PB-468 step 2: the mission's own odds come BEFORE any damage lands. The aircraft has already
   // been launched (its inactivity is written above, and the oil is spent - the exe sets the status
   // before it resolves), so a failed mission costs the flight and resolves nothing on the ground.
+  let resolution = null;
   if (mission.type === "strike" || mission.type === "bomb") {
-    const resolution = resolveAirMission(match, side, at, missionTargetKind(match, side, at));
+    resolution = resolveAirMission(match, side, at, missionTargetKind(match, side, at));
+    // frodo 12138 item 2: a flown mission's launch carries its own roll and odds, not just the
+    // failed one's `air_mission_failed` row.
+    Object.assign(launch, airOdds(resolution));
     const shot = resolution.killed === "attacker" ? plane
       : resolution.killed === "interceptor" ? resolution.interceptor : null;
     if (!resolution.flown) {
@@ -898,6 +923,8 @@ export function sendMission(match, side, pieceId, mode, target) {
       cash,
       oil,
       unready: facility ? 0 : bomb.unreadyRounds,
+      // frodo 12138 item 2: the hit carries the odds of the mission that landed it.
+      ...airOdds(resolution),
       round: Number(match.round) || 0,
       // PB-478: which of the exe's two sentences this hit reads. FUN_1ac5_0dbe tests the site type
       // (`local_4 = local_4 & 7; if (local_4 != 5)`, :8779-8795) and posts 0x10 for every kind but
@@ -950,7 +977,7 @@ export function sendMission(match, side, pieceId, mode, target) {
           : String(combat.transportDamageKind);
         const amount = Number(shipDamage[paidKind] ?? 0);
         const hit = applyDamage(target, amount, max);
-        events.push({ type: "strike_hit", side, pieceId: plane.id, target: target.id, domain: "sea", kind: Number(paidKind) || 0, amount, before, strength: hit.after, round: Number(match.round) || 0, note: STRIKE_NOTE });
+        events.push({ type: "strike_hit", side, pieceId: plane.id, target: target.id, domain: "sea", kind: Number(paidKind) || 0, amount, before, strength: hit.after, ...airOdds(resolution), round: Number(match.round) || 0, note: STRIKE_NOTE });
         if (hit.dead) doomed.add(target.id);
       } else {
         // decompiled.c 8795-8814: `(strength >> 1) + 1`, one point under half. The original's bar is
@@ -958,7 +985,7 @@ export function sendMission(match, side, pieceId, mode, target) {
         // the original shifts rather than rounded up to a nicer half.
         const dealt = (Math.floor(before) >> 1) + 1;
         const hit = applyDamage(target, dealt, max);
-        events.push({ type: "strike_hit", side, pieceId: plane.id, target: target.id, domain: target.domain, amount: dealt, before, strength: hit.after, round: Number(match.round) || 0, note: STRIKE_NOTE });
+        events.push({ type: "strike_hit", side, pieceId: plane.id, target: target.id, domain: target.domain, amount: dealt, before, strength: hit.after, ...airOdds(resolution), round: Number(match.round) || 0, note: STRIKE_NOTE });
         if (hit.dead) doomed.add(target.id);
       }
     }
