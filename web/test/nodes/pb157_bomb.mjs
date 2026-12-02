@@ -15,6 +15,7 @@
 
 import { readFileSync } from "node:fs";
 import { openMatch } from "../../server/match.mjs";
+import { resumeWar } from "../../server/peace.mjs";
 import { sendMission, airBriefing } from "../../server/air.mjs";
 import { meterOf, upkeepResources } from "../../server/resources.mjs";
 import { logLines } from "../../server/log.mjs";
@@ -50,6 +51,10 @@ function plane(id, side, x, y) {
 // circle now tests the radius refusal instead of the bombing rule each arm is named for.
 function board() {
   const match = openMatch("1986", []);
+  // PB-491: 1986 opens in the cold war (T-035) and an air mission at peace is now refused
+  // with "Only during war", so this leg leaves the peace the way a seat does before it flies.
+  const war = resumeWar(match, "blue", match.round);
+  if (!war.ok) throw new Error("pb491: this leg could not leave the peace: " + war.error);
   // PB-491: this arm grades a WARTIME order. The 1986 board OPENS in the cold war (openingPeace), and
   // the air door now refuses a mission while it stands, so the war is declared here instead of being
   // left for the gate to answer.
