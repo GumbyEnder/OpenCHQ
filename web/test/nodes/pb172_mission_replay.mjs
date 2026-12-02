@@ -42,11 +42,6 @@ export async function run(ctx) {
   const opening = await sock.wait((m) => m.op === "room" && m.room && m.room.mode === "bot", "bot room");
   const roomId = opening.room.id;
   sock.send({ op: "hold" });
-  // PB-491: a 1986 room opens in the cold war (T-035) and an air mission at peace is refused with
-  // "Only during war", so this leg declares the war through the page's own op before it flies.
-  sock.send({ op: "resume_war" });
-  await sock.wait((m) => m.op === "room" && m.room && m.room.peace && m.room.peace.active === false,
-    "the war is declared");
   // PB-491: a 1986 room OPENS in the cold war and the air door refuses a mission while it stands, so
   // the room declares war before the first order - the same op the War panel sends (PB-245).
   sock.send({ op: "resume_war" });
