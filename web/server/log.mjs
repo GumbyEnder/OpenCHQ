@@ -783,7 +783,11 @@ export function logLines(match, side, events, round) {
         // exe has no id to give a third admiral, and inventing one would be worse than the shape.
         const where = event.name ? " at " + event.name : "";
         const oilSite = event.bombTarget === "oil";
-        const key = "bomb:" + String(event.site) + ":" + String(event.round);
+        // PB-478 gate 12074: the key is the RUN, not the site. A site-scoped key collapsed a
+        // second aircraft's strike on the same site in the same round - PB-194's "already cut
+        // this round" wording and a second, differently-sized city take both vanished before
+        // the page saw them (logview's key dedupe). Siblings key the same way: air:<pieceId>.
+        const key = "bomb:" + String(event.pieceId) + ":" + String(event.round);
         if (mine) {
           const bits = [];
           if (Number(event.cash) > 0) bits.push(billionsText(event.cash) + " taken");

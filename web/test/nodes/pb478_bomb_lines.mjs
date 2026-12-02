@@ -30,13 +30,19 @@
 //   (g) the ORDER event carries no result sentence - the exe prints one only where the run lands;
 //   (h) the literals, read twice: exe_strings.txt :249/:451/:252/:454 and catalogue 0x10..0x13 in
 //       CHQ_unpacked.EXE, anchored on 0x14 = "Our air mission failed";
-//   (i) the row is stable across a rebuild and appears once per render.
+//   (i) the row is stable across a rebuild and appears once per render;
+//   (j) TWO runs on ONE oil field in ONE round keep both rows for the owner (gate 12074: the key is
+//       the run, not the site - a site-scoped key let the page's dedupe eat "already cut this round"),
+//       and `appendLog` from web/public/logview.mjs keeps 2 of 2;
+//   (k) the same for two city runs with different takes (owner's treasury under one strike), so the
+//       second "lost <n>" row is not swallowed either.
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { openMatch } from "../../server/match.mjs";
 import { sendMission } from "../../server/air.mjs";
 import { logLines } from "../../server/log.mjs";
+import { appendLog, emptyLog } from "../../public/logview.mjs";
 
 export const name = "pb478_bomb_lines";
 
@@ -276,8 +282,46 @@ export async function run() {
     eq("(i) and it appears exactly once per render", [JSON.parse(one).length, JSON.parse(two).length], [1, 1]);
   }
 
+  // ---- (j) two runs on one field in one round keep BOTH rows (gate 12074) -------------------------
+  {
+    const m = board();
+    m.pieces.push(plane("blue:plane2", "blue", 80, 40));
+    const first = bombRun(m, { x: 76, y: 42 });
+    const second = sendMission(m, "blue", "blue:plane2", "bomb", { x: 76, y: 42 });
+    must(second.ok, "(j) the second oil run was refused: " + second.error);
+    const seen = lines(m, "red", [...first.result.events, ...second.events]);
+    eq("(j) the owner reads both runs on one field in one round",
+      texts(seen).filter((text) => text.startsWith(OUR_OIL)),
+      [OUR_OIL + " at Baku Field: oil cut next round",
+        OUR_OIL + " at Baku Field: already cut this round"]);
+    const state = emptyLog();
+    appendLog(state, seen);
+    eq("(j) the page keeps 2 of 2 oil rows for that seat",
+      state.lines.filter((line) => String(line.text).startsWith(OUR_OIL)).length, 2);
+  }
+
+  // ---- (k) two city runs with different takes, both rows survive ----------------------------------
+  {
+    const m = board();
+    m.sides.red.cash = 200;   // less than one 0.125b strike, so the second run takes the remainder
+    m.pieces.push(plane("blue:plane2", "blue", 80, 40));
+    const first = bombRun(m, { x: 84, y: 41 });
+    const second = sendMission(m, "blue", "blue:plane2", "bomb", { x: 84, y: 41 });
+    must(second.ok, "(k) the second city run was refused: " + second.error);
+    const seen = lines(m, "red", [...first.result.events, ...second.events]);
+    eq("(k) the owner reads both takes, each with its own figure",
+      texts(seen).filter((text) => text.startsWith(OUR_CITY)),
+      [OUR_CITY + " at Kiev: lost 0.125b, unready 5 rounds",
+        OUR_CITY + " at Kiev: lost 0.075b, unready 5 rounds"]);
+    const state = emptyLog();
+    appendLog(state, seen);
+    eq("(k) the page keeps 2 of 2 city rows for that seat",
+      state.lines.filter((line) => String(line.text).startsWith(OUR_CITY)).length, 2);
+  }
+
   console.log("pb478_bomb_lines: a bombing run reads the exe's 0x10-0x13 pair - \"Enemy city bombed\" / " +
     "\"Our city bombed\" for a city, base or capital, \"Enemy oil site bombed\" / \"Our oil site bombed\" for a " +
     "type-5 field - raider first, owner second, on the bar, untagged, no cell; the invented sentence is gone; " +
-    "a third seat keeps the sight gate; both literals read from the table and the EXE catalogue");
+    "a third seat keeps the sight gate; both literals read from the table and the EXE catalogue; " +
+    "two runs on one site in one round keep both rows");
 }

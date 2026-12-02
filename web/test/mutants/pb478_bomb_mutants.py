@@ -30,6 +30,7 @@ base/capital and oil discriminators; the battery's job is that a token seam bite
   M-6 no-bar                  the raider's line loses the Message Bar marker   -> (a) red
   M-7 cell-added              the line carries the cell                        -> (a) red
   M-8 tag-added               the line carries a warning tag                   -> (a) red
+  M-9 key-back-to-site        the key is the site again (two runs collapse)   -> (j) red
 
 "red as required" means rc != 0 AND the output carries the arm's own label. The clean tree is
 graded first; each mutant is restored byte-for-byte.
@@ -111,6 +112,12 @@ MUTANTS = [
         '          push((oilSite ? "Enemy oil site bombed" : "Enemy city bombed") + where\n'
         '            + (bits.length ? ": " + bits.join(", ") : ""), "raid", key, null, true);  // MUTANT M-8',
         "pb478: (a)",
+    ),
+    (
+        "M-9-key-back-to-site", LOG_MJS,
+        '        const key = "bomb:" + String(event.pieceId) + ":" + String(event.round);',
+        '        const key = "bomb:" + String(event.site) + ":" + String(event.round);  // MUTANT M-9',
+        "pb478: (j)",
     ),
 ]
 
