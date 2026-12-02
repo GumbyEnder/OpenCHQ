@@ -47,7 +47,8 @@ round**, before anything is charged. Together with the monitor's `local_4 < 2` b
    passes of the previous round).
 3. **Income penalty first.** If Out cannot be paid out of available, the unpaid share is taken off
    the *city count* (`local_e`), by 32-bit division at 4735-4740, scaled `3/2` and clipped to the
-   city count for scenario > 3 (2023) at 4737-4739. The penalty percentage is stored for the
+   city count for scenario > 3 — which is 9999 alone, since 2023 is index 3 and the test does not
+   select it — at 4737-4739 (decompiled.c :4737; room 12084). The penalty percentage is stored for the
    monitor at 4744 and a warning is sounded at 4746-4755. **Cities stop producing income.**
 4. **Then the per-unit spend** is applied by the pass loop and by `FUN_15f4_0d7e`:
    - `5` per moving piece per pass (4798),
@@ -80,7 +81,7 @@ in this doc.
 `config/game.json` `resources.fuel`: `reserve 3000`, `reserveCap 10000`, `inPerWell 200`,
 `inMinWells 1`, `outPerCity 50`, `outBase 200`, `moveCostPerKind {infantry 17, tank 29,
 transport 5}`, `airMission 20`, `shipKinds [submarine, cruiser, carrier]`, `freeEras [1918, 1942]`,
-`incomePenaltyEraScale {2023: 1.5}`.
+`incomePenaltyEraScale {9999: 1.5}` (scenario > 3 = 9999 only; decompiled :4737, room 12084).
 
 **DELIBERATE DEVIATION:** the original charges per *pass* (`DS:0x147c` cursor, 11 passes/round at
 speed 1). The remake has no pass cursor, so one cell entered costs one pass's charge. Per-round
