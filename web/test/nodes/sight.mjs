@@ -210,7 +210,18 @@ export async function run(ctx) {
   expect(fail, found.capitals.red && found.capitals.red.x === SEATS.red.x, "seeing the capital did not reveal it");
   expectPresent(fail, found, "red:patrol", "an enemy next to the revealed capital");
   expect(fail, found.notes.length === 0, "the concealment note outlived the sighting: " + JSON.stringify(found.notes));
-  expect(fail, found.sites.some((site) => site.id === "redWell"), "the reveal did not restore the enemy's sites");
+  // PB-484b (PM 12214 §3): the reveal is PER SITE. Seeing the capital stops hiding the capital and
+  // its pieces, but an enemy site this seat's own sweep has not marked stays out - the exe gates each
+  // row on `site[0x1102] & (side*8 + 8)` (decompiled.c:31820-31828 in the painter, :8409 in the site
+  // list), never on "the capital has been seen". This line used to assert the wholesale rule.
+  expect(fail, !found.sites.some((site) => site.id === "redWell"),
+    "PB-484b: the reveal restored an enemy site the seat never discovered");
+  // ...and the seat's own known bit is what puts that row on the map.
+  hiddenMatch.sites.find((site) => site.id === "redWell").known = 0x08;
+  const swept = forSeat(hiddenMatch, "blue");
+  expect(fail, swept.sites.some((site) => site.id === "redWell"),
+    "PB-484b: a site carrying the seat's own known bit is still missing from the map");
+  hiddenMatch.sites.find((site) => site.id === "redWell").known = 0;
   expectAbsent(fail, found, "red:army", "an enemy army still out of sight after the reveal");
 
   // the sighting is remembered: the scout walks away and the side stays known
