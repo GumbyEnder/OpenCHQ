@@ -119,6 +119,18 @@
     `SYSTEMS.md`/`MOVEMENT.md`/
     `COMBAT.md` are kept as the 2026-11-11 wording they were written under.
 
+**Measured, 2026-12-02 (`0x1102` bits 4:3 in the concealed era).** In era index 4 (????, the port's `9999`),
+bits 4:3 are the per-seat "known" bits, and they are the once-only memory of the sight sweep
+(`PB-471`, room 12012/12013):
+- `FUN_188b_06f6` @ `188b:06f6` refuses a site whose viewer bit is already set: `param_4 != 1 ||
+  (b & (param_5 * 8 + 8)) == 0` (`:6780`) — blue tests `0x08`, red `0x10`.
+- The sweep `FUN_1c0d_08e4` @ `1c0d:08e4` writes exactly that bit at `:9392` (`0x40 >> 3` / `0x80 >> 3`).
+- Both callers of the sweep sit inside `if (3 < *(uint*)0x19e)` (`:9146`/`:9153`, `:4823`/`:4824`), so
+  the whole branch exists only in era index 4. `DS:0x19e` is the era index (`ERA_SETUP.md`: 1918=0,
+  1942=1, 1986=2, 2023=3, ????=4); a live 1986 session read `0x19e = 2` and the line never fired.
+- The loader's `or byte [bx+0x1102], 0x18` at `20b1:0c13` (eras < 3, next section) is why the fixed
+  years open with both bits already set; `????` does not take that write.
+
 **Known site types** (from strings): `capital`, `city`, `oilfield`, `docks`, `base`, `ocean`, `plain`, `forest`, `mountain`, `desert`, `jungle`, `polar`, `wasteland`.
 
 **Known cities** (from strings): Washington, Moscow, London, Paris, Berlin, Tokyo, Beijing, Cairo, New York, Los Angeles, Chicago, Houston, Denver, Boston, Atlanta, Detroit, Seattle, St Louis, Toronto, Mexico City, Caracas, Rio de Janeiro, Havana, Buenos Aires, Madrid, Lisbon, Rome, Warsaw, Prague, Budapest, Vienna, Stockholm, Oslo, Copenhagen, Helsinki, Leningrad, Gorkiy, Novosibirsk, Kharkov, Smolensk, Sevastopol, Archangel, Istanbul, Jerusalem, Tehran, Baghdad, Riyadh, Cairo, Khartoum, Johannesburg, Lagos, Nairobi, Dakar, Algiers, Casablanca, Bamako, Timbuktu, Mogadishu, Addis Ababa, Mombasa, Dar es Salaam, Dar es Salaam, Kinshasa, Brazzaville, Luanda, Windhoek, Maputo, Beira, Lourenco Marques, Durban, Port Elizabeth, Cape Town, Bloemfontein, Pretoria, Salisbury, Lusaka, Ndola, Kitwe, Dar es Salaam, Zanzibar, Mombasa, Nairobi, Kampala, Dodoma, Arusha, Mogadishu, Hargeisa, Berbera, Bosaso, Kismayo, Merca, Brava, Barawa, Marka, Afgooye, Beledweyne, Jowhar, Baidoa, Bardera, Kismayo, Luanda, Benguela, Lobito, Namibe, Moçâmedes, Huambo, Kuito, Cabinda, Soyo, N'zeto, M'banza-Kongo, Malanje, Uíge, Luena, Lichinga, Nampula, Quelimane, Tete, Chimoio, Manica, Beira, Inhambane, Xai-Xai, Maputo, Matola, Marracuene, Boane, Manhiça, Moamba, Namaacha, Matutuíne, Chókwè, Govuro, Machanga, Pebane, Chókwè, Xai-Xai, Inhambane, Vilankulo, Chandungua, Massangana, Govuro, Machanga, Pebane, Chókwè.

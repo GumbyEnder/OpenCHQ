@@ -119,6 +119,11 @@ export function packMatch(match) {
   const siteOwners = { blue: [], red: [] };
   const sitesUnready = [];
   const siteReadyRounds = {};
+  // PB-472: the per-seat "known" mark is site byte 0x1102's low bits (blue 0x08, red 0x10), the
+  // original's own once-only memory for the concealed era's sight sweep. The site record carries it
+  // as `known`; without this map a save/load would rebuild every site clean and the sentence would
+  // fire again on the next round. Only non-zero masks are written.
+  const siteKnown = {};
   // PB-124: which sites the room HAS is part of the delta, not a property of the board. Without
   // it the restore asked the era and every room came back as that era's whole roster - 1918 lost
   // all 150 docks and 9 wells and gained 59 cities the year does not hold, which is a refused hull
@@ -135,6 +140,8 @@ export function packMatch(match) {
       siteReadyRounds[String(site.id)] = Math.floor(readyRound);
       sitesUnready.push(site.id);
     }
+    const known = Number(site.known);
+    if (Number.isFinite(known) && known > 0) siteKnown[String(site.id)] = Math.floor(known);
   }
   return {
     ...rest,
@@ -142,6 +149,7 @@ export function packMatch(match) {
     siteOwners,
     sitesUnready,
     siteReadyRounds,
+    siteKnown,
     // PB-381: whether the match ever DECIDED its owners, written as a row fact rather than inferred.
     // A match saved before economy.seedOwners first ran (lobby/setup/round-0) says false, and the
     // loader must not hand it back marked as seeded. In this build every room's match is seeded at the
@@ -163,13 +171,17 @@ export function unpackMatch(packed) {
   // PB-381: NOT marked. A row without `siteOwners` is either a pre-T-001 row or a match saved before
   // its owners were ever decided; both have to be seeded, and the marker would stop it.
   if (!packed.siteOwners && Array.isArray(packed.sites)) return withCapitalSet(migrateMatch({ ...packed }));
-  const { siteOwners, sitesUnready, siteIds, sites, ...rest } = packed;
+  const { siteOwners, sitesUnready, siteIds, sites, siteKnown, ...rest } = packed;
   const owners = new Map();
   for (const side of SIDES) {
     for (const id of (siteOwners && siteOwners[side]) || []) owners.set(String(id), side);
   }
   const unready = new Set(((sitesUnready || [])).map((id) => String(id)));
   const readyRounds = packed.siteReadyRounds && typeof packed.siteReadyRounds === "object" ? packed.siteReadyRounds : {};
+  // PB-472: the concealed era's per-seat known bits, keyed by site id. A row written before the map
+  // existed has no marks, which is the honest reading of that row: nothing was recorded.
+  const knownMasks = siteKnown && typeof siteKnown === "object" ? siteKnown : {};
+
   const rebuilt = [];
   // PB-124: a row that recorded its membership rebuilds exactly that list, in that order, with the
   // era's static half (including `type`) on every id the era roster names. Ids the era roster does
@@ -189,10 +201,12 @@ export function unpackMatch(packed) {
     // the next round rather than staying unready forever, so a loaded room can produce again.
     const legacy = unready.has(key) && !Number.isFinite(Number(readyRounds[key]));
     const readyRound = legacy ? (Number(rest.round) || 0) + 1 : Number(readyRounds[key]);
+    const known = Number(knownMasks[key]);
     rebuilt.push({
       ...base,
       owner,
       ...(Number.isFinite(readyRound) && readyRound > 0 ? { readyRound } : {}),
+      ...(Number.isFinite(known) && known > 0 ? { known: Math.floor(known) } : {}),
     });
   }
   const match = migrateMatch({ ...rest, sites: rebuilt });

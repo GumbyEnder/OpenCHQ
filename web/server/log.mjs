@@ -16,6 +16,7 @@ import { resourceSpec } from "./resources.mjs";
 import { forSeat } from "./view.mjs";
 import { engageRange2, squaredDistance } from "./combat.mjs";
 import { peaceActive } from "./peace.mjs";
+import { discoverSites } from "./discoveries.mjs";
 import { actKey } from "../public/acts.mjs";
 
 const SIDES = ["blue", "red"];
@@ -899,6 +900,14 @@ export function logLines(match, side, events, round) {
     });
   }
   match.sightSeen[side] = [...seenIds];
+
+  // PB-472: the sight sweep's other sentence. FUN_1c0d_08e4 (:9380-9419) reveals what a piece's
+  // sweep finds and, for an enemy site, posts "We discovered " + its subtype (0xf3 + 0xf4..0xf7,
+  // catalogue DS:0x5052). MEASURED: both callers sit inside `3 < *(uint*)0x19e` (decompiled.c
+  // :9146/:9153 and :4823/:4824), so it fires only in era index 4, the concealed start; the once-only
+  // mark is the site's own 0x1102 known bit (:9392 writes it, :6780 filters it). Fired from HERE
+  // because this builder already runs per seat against that seat's own sight; see discoveries.mjs.
+  discoverSites(match, side, push);
 
   // PB-452a: "Our carrier engaged". The original carries the string "Our carrier engaged in the "
   // (exe_strings.txt:450), and the manual explains it at p.44 l.1280: "Don't ignore 'Carrier
