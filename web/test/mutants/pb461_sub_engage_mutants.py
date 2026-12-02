@@ -10,16 +10,19 @@ web/test/nodes/pb461_sub_engage.mjs grades the producer on a real 1942 board:
   (d) the level gate: painted at 3, hidden at 2/1/0, and the strip names it at 3;
   (e) the short form: no "in the", no digits, no place clause;
   (f) the peace gate: a cold-war contact raises nothing;
-  (g) one boat, two enemies in range: ONE line, and singular.
+  (g) TWO of our boats engaged in one round: ONE line, exactly "Our sub engaged" (PM 11896/11900 -
+      the exe has no plural, so the port prints the singular once whatever the count);
+  (h) one boat, two enemies in range: ONE line, and singular.
 
-Seven mutants:
+Eight mutants:
   M-1 dangling-in-the       the line prints the exe's trailing "in the"     -> (a) red
   M-2 untagged              the line loses its warning tag                  -> (d) red
   M-3 no-engagement-memory  every round warns again                         -> (b) red
   M-4 any-ship-is-a-sub     a cruiser in the same slot also warns           -> (c) red
   M-5 cell-from-the-enemy   the line's cell is the enemy's, not our sub's    -> (a) red
-  M-6 pair-counted-plural   one boat with two foes reads "Our subs engaged" -> (g) red
+  M-6 plural-literal        the line reads "Our subs engaged"               -> (a) red
   M-7 peace-ignored         a cold-war contact warns                        -> (f) red
+  M-8 one-line-per-boat     two boats engaged push two rows                 -> (g) red
 
 "red as required" means rc != 0 AND the output carries the arm's own sentence. The clean tree is
 graded first; each mutant is restored byte-for-byte.
@@ -42,8 +45,8 @@ RUNNER = "web/test/run-one-node.mjs"
 MUTANTS = [
     (
         "M-1-dangling-in-the", "web/server/log.mjs",
-        'text: engagedSubs.length === 1 ? "Our sub engaged" : "Our subs engaged",',
-        'text: engagedSubs.length === 1 ? "Our sub engaged in the " : "Our subs engaged in the ",  // MUTANT M-1',
+        'text: "Our sub engaged",',
+        'text: "Our sub engaged in the ",  // MUTANT M-1',
         "(a)",
     ),
     (
@@ -71,16 +74,22 @@ MUTANTS = [
         "(a)",
     ),
     (
-        "M-6-pair-counted-plural", "web/server/log.mjs",
-        "        engaged.set(String(sub.id), sub);",
-        '        engaged.set(String(sub.id) + ":" + String(foe.id), sub);  // MUTANT M-6',
-        "(g)",
+        "M-6-plural-literal", "web/server/log.mjs",
+        'text: "Our sub engaged",',
+        'text: "Our subs engaged",  // MUTANT M-6',
+        "(a)",
     ),
     (
         "M-7-peace-ignored", "web/server/log.mjs",
         "  if (submarines.length && !peaceActive(match)) {",
         "  if (submarines.length) {  // MUTANT M-7",
         "(f)",
+    ),
+    (
+        "M-8-one-line-per-boat", "web/server/log.mjs",
+        "    const engagedSubs = [...engaged.values()];\n    if (engagedSubs.length) {\n      const first = engagedSubs[0];",
+        "    const engagedSubs = [...engaged.values()];\n    for (const one of engagedSubs) {  // MUTANT M-8\n      const first = one;",
+        "(g)",
     ),
 ]
 

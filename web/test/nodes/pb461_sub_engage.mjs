@@ -153,25 +153,49 @@ export async function run(ctx) {
   const coldLines = logLines(cold, "blue", [], cold.round);
   expect(engagedLines(coldLines).length === 0, "(f) a peacetime sub beside a carrier raised an engagement warning");
 
-  // ---- G. one boat, two enemies: one line, singular --------------------------------------------
+  // ---- G. two of our boats engage in one round: ONE line, exactly the singular ------------------
+  // PM 11896/11900: the exe has "Our sub engaged" and no plural, so two boats in contact in the
+  // same round must not become "Our subs engaged" or two rows. One line, the exe's own words.
   const pair = warMatch("1942", matchSites("1942"));
   seedOwners(pair);
   pair.clock = "running";
   pair.pieces = [
-    seaPiece("blue:sub:461g", "blue", "submarine", at.x, at.y),
+    seaPiece("blue:sub:461g1", "blue", "submarine", at.x, at.y),
     seaPiece("red:carrier:461g", "red", "carrier", at.x + 2, at.y),
-    seaPiece("red:cruiser:461g", "red", "cruiser", at.x, at.y + 2),
+    seaPiece("blue:sub:461g2", "blue", "submarine", at.x + 8, at.y),
+    seaPiece("red:cruiser:461g", "red", "cruiser", at.x + 6, at.y),
   ];
   const pairTick = tickMatch(pair);
   const pairLines = engagedLines(logLines(pair, "blue", pairTick.events, pair.round));
-  expect(pairLines.length === 1, "(g) one sub in range of two enemies produced " + pairLines.length +
-    " lines, not one: " + JSON.stringify(pairLines));
+  expect(pairLines.length === 1, "(g) two boats engaging in one round produced " + pairLines.length +
+    " sub lines, not one: " + JSON.stringify(pairLines));
   expect(String(pairLines[0].text) === "Our sub engaged",
-    "(g) one sub in range of two enemies reads " + JSON.stringify(pairLines[0].text) + ", not the singular");
+    "(g) two boats engaging in one round reads " + JSON.stringify(pairLines[0].text) +
+    ", not the original's singular");
+  const pairCell = [Number(pairLines[0].x), Number(pairLines[0].y)];
+  expect(JSON.stringify(pairCell) === JSON.stringify([at.x, at.y]) ||
+    JSON.stringify(pairCell) === JSON.stringify([at.x + 8, at.y]),
+    "(g) the two-boat line sits on " + pairCell + ", which is neither of our submarines");
+
+  // ---- H. one boat, two enemies in range: still ONE line, still singular -----------------------
+  const swarm = warMatch("1942", matchSites("1942"));
+  seedOwners(swarm);
+  swarm.clock = "running";
+  swarm.pieces = [
+    seaPiece("blue:sub:461h", "blue", "submarine", at.x, at.y),
+    seaPiece("red:carrier:461h", "red", "carrier", at.x + 2, at.y),
+    seaPiece("red:cruiser:461h", "red", "cruiser", at.x, at.y + 2),
+  ];
+  const swarmTick = tickMatch(swarm);
+  const swarmLines = engagedLines(logLines(swarm, "blue", swarmTick.events, swarm.round));
+  expect(swarmLines.length === 1, "(h) one sub in range of two enemies produced " + swarmLines.length +
+    " lines, not one: " + JSON.stringify(swarmLines));
+  expect(String(swarmLines[0].text) === "Our sub engaged",
+    "(h) one sub in range of two enemies reads " + JSON.stringify(swarmLines[0].text) + ", not the singular");
 
   console.log(
     "pb461_sub_engage: \"" + engaged1[0].text + "\" once on cell " + engaged1[0].x + "," + engaged1[0].y +
       " tagged " + engaged1[0].tag + ", silent at levels 2/1/0, re-raised on return; cruiser control silent; " +
-      "two foes still one singular line"
+      "two boats in one round still one singular line; one boat in range of two foes still one singular line"
   );
 }

@@ -912,9 +912,14 @@ export function logLines(match, side, events, round) {
   //
   // Memory lives on the match for the same reason carrierSeen does (room.match is replaced every
   // tick and a Set serialises to {} through the save), keyed by the PAIR and rebuilt each round:
-  // a contact warns ONCE, and warns again only after it has actually broken for a round. The set
-  // is keyed by SUB ID, not by pair count, so one boat in range of two enemies is still one
-  // submarine and one line ("Our sub engaged", not "Our subs engaged").
+  // a contact warns ONCE, and warns again only after it has actually broken for a round.
+  //
+  // SINGULAR, ALWAYS (PM 11896/11900): the exe carries only "Our sub engaged in the "
+  // (exe_strings.txt:457, table index 216) and no plural form anywhere, so the port does not
+  // invent one. Two of our boats engaged in the same round print ONE line, exactly
+  // "Our sub engaged" - the message is about the engagement, not a census of our submarines - and
+  // one boat in range of two enemies is likewise one line. The collection below is a Map keyed by
+  // SUB ID so a single boat is never counted twice; the emit is once per round per seat.
   if (!match.subSeen || typeof match.subSeen !== "object" || Array.isArray(match.subSeen)) {
     match.subSeen = {};
   }
@@ -941,7 +946,8 @@ export function logLines(match, side, events, round) {
       lines.push({
         round: turn,
         key: "sub:" + engagedSubs.map((unit) => String(unit.id)).sort().join("+") + ":" + turn,
-        text: engagedSubs.length === 1 ? "Our sub engaged" : "Our subs engaged",
+        // PM 11896: the singular, once, whatever the count - the exe has no plural for this line.
+        text: "Our sub engaged",
         // PB-461 AC: the level-3 rung. The same "engaged" tag PB-452a put on the carrier warning,
         // so showsLineAt keeps it at 3 and silences it at 2, 1 and 0 - never a second threshold.
         tag: "engaged",
