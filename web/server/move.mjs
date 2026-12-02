@@ -508,6 +508,16 @@ export function issueOrder(match, side, pieceId, toX, toY) {
   const plan = planOrder(match, side, pieceId, toX, toY);
   if (!plan || plan.error) return plan || { error: "The order was refused." };
   const piece = match.pieces.find((unit) => unit.id === pieceId);
+  // PB-492 (PM 12202 §3, card 0x00a): a second order REPLACES the piece's stored path, and the
+  // original says so once per replacement - catalogue[0x00a] = "Previous command discarded" (decoded
+  // from CHQ_unpacked.EXE in the node pin; it sits in the order-refusal block of ids 0x001-0x00b, the
+  // same handler family as "Too far" 0x00b and "Only during war" 0x009). The line belongs to the
+  // seat that gave the order, once, and only when there WAS a command to discard: a first order to a
+  // standing piece has none, and the empty-path stop below replaces one too, so it counts.
+  // `planOrder` refuses an order onto the piece's own cell outright (PB-191), so a stored path is only
+  // ever replaced by a NEW one - the card's condition, no second door to think about.
+  const discarded = Array.isArray(piece.path) && piece.path.length > 0
+    && Array.isArray(plan.path) && plan.path.length > 0;
   // A new order ends digging, repairing and pinning (Manual p.22: a move order loses entrench;
   // a pinned unit stands until it is re-ordered). The preview never writes these.
   if (piece.entrenched === true) piece.entrenched = false;
@@ -515,10 +525,13 @@ export function issueOrder(match, side, pieceId, toX, toY) {
   if (piece.pinned === true) piece.pinned = false;
   piece.stillRounds = 0;
   piece.fightRounds = 0;
+  const announce = discarded
+    ? [{ type: "previous_command_discarded", side, pieceId: piece.id, round: Number(match.round) || 0 }]
+    : [];
   if (!plan.path.length) {
     piece.path = [];
     piece.pace = 1;
-    return { ok: true, path: [], rounds: 0 };
+    return { ok: true, path: [], rounds: 0, discarded, events: announce };
   }
   piece.path = plan.path;
   piece.pace = Math.max(1, Number(plan.path[0].pace) || 1);
@@ -531,6 +544,8 @@ export function issueOrder(match, side, pieceId, toX, toY) {
     ok: true,
     path: plan.path.map((step) => ({ ...step })),
     rounds: plan.rounds,
+    discarded,
+    events: announce,
     // PB-346: the ack fields ride through the real order exactly as the preview reported them.
     seaSteps: Number(plan.seaSteps) || 0,
     crossing: plan.crossing === true,

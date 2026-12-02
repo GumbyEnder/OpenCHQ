@@ -1715,7 +1715,8 @@ export function createLobby() {
     if (!Array.isArray(events) || !events.length) return null;
     const sides = new Set();
     for (const event of events) {
-      if (event && (event.type === "destination_set" || event.type === "transfer")) {
+      if (event && (event.type === "destination_set" || event.type === "transfer"
+        || event.type === "previous_command_discarded")) {
         if (event.side === "blue" || event.side === "red") sides.add(event.side);
         continue;
       }
@@ -2098,10 +2099,14 @@ export function createLobby() {
         domain: sat ? "sat" : (moving && moving.domain) || null,
         // PB-346: the ack has to be able to tell a march from a crossing.
         seaSteps: Number(result.seaSteps) || 0,
-        crossing: result.crossing === true };
+        crossing: result.crossing === true,
+        // PB-492: the order replaced a stored command, so the seat is told once - the same event the
+        // Log renders, delivered at the order through the shared helper (PB-316/PB-322).
+        discarded: result.discarded === true };
       peer.send(reply);
       rememberReply(username, message.id, reply);
     }
+    if (Array.isArray(result.events) && result.events.length) deliverSeatLog(room, result.events);
     return { ok: true };
   }
 
