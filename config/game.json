@@ -369,8 +369,8 @@
         "1942"
       ],
       "incomePenaltyEraScale": {
-        "_comment": "FUN_15f4_0664 4737: for scenario index > 3 (2023) the unpaid share is scaled 3/2 before it is taken off the city count.",
-        "2023": 1.5
+        "_comment": "FUN_15f4_0664 4737 (PB-479): `if (3 < *(uint *)0x19e)` scales the UNPAID share by `* 3 >> 1` before it is taken off the city count. The scaled quantity is the fuel-shortage debt, not income. 0x19e is the setup's scenario index, 0-based - the start-cash override two screens up reads `0x19e < 2` for 1918 and 1942 (:4690), and the port's own order is [1918,1942,1986,2023,9999] - so `> 3` names 9999 alone. The key was \"2023\" (index 3, which the test does NOT select) and the concealed year got none of it.",
+        "9999": 1.5
       },
       "displayDivisor": 125,
       "blocksMovement": true,
