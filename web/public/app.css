@@ -494,6 +494,8 @@ body.in-match .modeflag { display: inline-block; }
   z-index: 71;
   max-width: min(720px, calc(100% - 32px));
   text-align: center;
+  /* PB-465: the seat's end sentences sit on their own line and the shared fact sentence underneath. */
+  white-space: pre-line;
 }
 
 .result:empty {
