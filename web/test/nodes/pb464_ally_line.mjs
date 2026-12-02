@@ -14,7 +14,8 @@
 //   (b) a gift that flips nothing, and the hostile -> neutral step, print no ally line at all and keep
 //       today's "aid reached <city>"/"(its nation went neutral)" wording;
 //   (c) the old parenthetical tail this build invented is gone from every file under web/;
-//   (d) only the receiving seat sees the ally line; the other seat reads nothing for this gift;
+//   (d) only the receiving seat sees the ally line; the other seat reads ITS OWN sentence instead -
+//       "The enemy got a crony" (PB-473, which amends the silence this arm first carried);
 //   (e) the log is re-buildable: two renders of the same event batch are identical (no state written);
 //   (f) the string table itself, when OPENCHQ_DATA is mounted: entry 628 is "We gained an ally" with no
 //       trailing space.
@@ -159,10 +160,13 @@ export async function run() {
   }
   eq("(c) no file under web/ still carries " + JSON.stringify(OLD), hits, []);
 
-  // ---- (d) only the receiving seat sees it --------------------------------------------------------
+  // ---- (d) the other seat reads ITS OWN sentence, not the payer's --------------------------------
+  // PB-473 amends what this arm first carried (the other seat stayed silent): the exe tells it.
   const foe = texts(logLines(allied.match, "red", allied.events, allied.match.round));
   eq("(d) the other seat reads no ally line", foe.filter((text) => text === ALLY).length, 0);
-  eq("(d) the other seat reads no aid line at all for a small nation's gift",
+  eq("(d) the other seat reads the exe's own line for an ally gain (PB-473)",
+    foe.filter((text) => text === "The enemy got a crony").length, 1);
+  eq("(d) the other seat reads no 'aid reached' line and no PB-236 announcement for this step",
     foe.filter((text) => /^aid reached |reports receiving foreign aid/.test(text)), []);
 
   // ---- (e) re-buildable ---------------------------------------------------------------------------

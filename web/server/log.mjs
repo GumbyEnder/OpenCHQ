@@ -705,6 +705,31 @@ export function logLines(match, side, events, round) {
             const step = event.turned === "neutral" ? " (its nation went neutral)" : "";
             push("aid reached " + (event.name || "a city") + step);
           }
+        } else if (event.turned === "allied") {
+          // PB-473: the OTHER seat's twin of that sentence, and it exists in the original. PM 11948
+          // amends PB-464 AC (d), which kept this seat silent.
+          //
+          // THE BRANCH. FUN_1eb5_156a @ 1eb5:156a (decompiled.c 12268-12401) resolves one aid step;
+          // its own seat test is at :12387-12398 - the admiral whose id is 0xdb02 gets message 0xe2,
+          // every other seat gets 0xe3, both through FUN_259b_055e (:12391 / :12397) with a 0 token
+          // where the argument would be, so neither sentence takes one.
+          //
+          // THE STRINGS. The message catalogue is the word table at DS:0x5052, read by the bar
+          // renderer at :18942 (`*(int *)(iVar1 * 2 + 0x5052)` is a segment offset into the table at
+          // 3f2b). Decoded from CHQ_unpacked.EXE this turn (seg 3f2b base = file 0x328b0, from
+          // 3f2b:4e12 "We discovered " and 3f2b:4215 "Our air mission failed"): 0xe2 -> 0x4cd1
+          // data/exe_strings.txt:628 `We gained an ally` (PB-464, the acting seat) and 0xe3 -> 0x4ce3
+          // :583 `The enemy got a crony` (this seat). Same adjacent-id seat pair as 0x14/0x15, the
+          // air mission's own two sentences.
+          //
+          // THE SHAPE, identical to PB-464's line: the literal, Message Bar + Log, untagged, and NO
+          // cell - the exe composes no argument, the sentence names no place, and a cell here would
+          // pin a city on a line the other seat is not guaranteed to see.
+          //
+          // PORT DECISION: this REPLACES the PB-236 announcement for this one step instead of
+          // stacking on it. One act, one sentence, and the sentence the code prints is this one; a
+          // gift that only banks a step, and the hostile -> neutral step, keep PB-236 as it was.
+          push("The enemy got a crony", null, null, null, true);
         } else if (largeNation(event) && legible(match, side, event)) {
           // PB-236 (manual p.30: "only large countries make it known that they have received
           // foreign aid"). A gift into a nation at or above the size cut is public, and the line
