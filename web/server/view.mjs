@@ -483,6 +483,9 @@ export function forSeat(match, side, now = Date.now(), chat = null, showCommon =
   // keeps its own copy of the round length is a second source of truth for a tunable.
   return {
     pieces, routes, sites, capitals, capitalList, seat, opponent, notes, alarm, over, winner, result, unscreened,
+    // PB-465: the seat's own end sentences (exe literals), first the resignation if this war ended by
+    // one, then the outcome. Empty while the war runs.
+    end: endLinesFor(match, side),
     // PB-376: the ground a nuke turned to wasteland, so the page paints what the attrition rule
     // reads. Empty for a room no strike has touched.
     wasteland: wastelandList(match),
@@ -561,6 +564,39 @@ export function resultOf(match) {
     capitals: capitalListOf(match),
     round: Number.isInteger(match.round) ? match.round : null,
   };
+}
+
+// PB-465 (PM 11913): the original's own end sentences, one set per seat. The unpacked exe's string
+// table carries all four as whole sentences with no argument, so the port prints them verbatim:
+//   data/exe_strings.txt:631 "We resigned"            :445 "Opponent resigned"
+//                      :632 "We triumphed over villainy!"   :453 "Our noble quest was lost!"
+// Written once, here, so the end banner and the Log row cannot disagree - the same reason
+// `resultNote` exists.
+export const END_SENTENCES = Object.freeze({
+  resigned: "We resigned",
+  opponentResigned: "Opponent resigned",
+  triumphed: "We triumphed over villainy!",
+  lost: "Our noble quest was lost!",
+});
+
+// What THIS seat reads when the war ends, in the order it reads it. A resignation names the act
+// first and the outcome second (PM 11913: "the resign line comes first, then the outcome line").
+// A cease fire has no winner (PB-200), so it gets no outcome sentence at all: the shared fact
+// sentence from `resultNote` is the whole of that ending, and inventing a winner there would be a
+// second rule. A spectator gets nothing - `isSeat` is the gate, and the non-seat branch of `forSeat`
+// carries no `end` key at all, so a watcher's payload is byte-identical to what it was.
+export function endLinesFor(match, side) {
+  if (!isSeat(side)) return [];
+  const result = resultOf(match);
+  if (!result) return [];
+  const lines = [];
+  if (result.reason === "resignation" && result.by) {
+    lines.push(result.by === side ? END_SENTENCES.resigned : END_SENTENCES.opponentResigned);
+  }
+  if (result.winner === "blue" || result.winner === "red") {
+    lines.push(result.winner === side ? END_SENTENCES.triumphed : END_SENTENCES.lost);
+  }
+  return lines;
 }
 
 // The one sentence that ended the match, written once on the server so the end screen and the log

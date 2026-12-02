@@ -125,7 +125,9 @@ export function run(ctx) {
   if (/\bsay\(/.test(sayResultCode)) fail("sayResult() still writes the expiring flash");
   // PB-199 adds a fourth branch (a resignation named from result.reason), so the count moved 3 -> 4:
   // the arm is "every branch routes to the result line", not "there are three of them".
-  if ((sayResult.match(/flashLine\.result\(/g) || []).length !== 4) {
+  // PB-465 adds a fifth branch (the seat's own end sentences above the shared note), so the count
+  // moved 4 -> 5. The arm stays "every branch routes to the result line", not "there are four".
+  if ((sayResult.match(/flashLine\.result\(/g) || []).length !== 5) {
     fail("sayResult() does not route every branch to the result line");
   }
 

@@ -163,7 +163,11 @@ export async function run(ctx) {
   // country leaks nothing a seat could not read off the site row. It is one table per snapshot, not
   // a per-site copy, and it carries no position, count or flag.
   // wasteland (PB-376) is the public burned-ground list; it names cells, not hidden units.
-  expect(fail, topKeys === "alarm,capitalList,capitals,chat,countries,notes,opponent,over,ownership,peace,pieces,result,roundSeconds,routes,satellites,seat,sites,unscreened,wasteland,winner", "the view shape changed: " + topKeys);
+  // end (PB-465, PM 11913) is this SEAT's own end sentences - the exe literals "We resigned" /
+  // "Opponent resigned" then "We triumphed over villainy!" / "Our noble quest was lost!". It is empty
+  // while the war runs, it never carries the other seat's line, and the non-seat branch has no such
+  // key at all (pb465_end_sentences arm (e) pins that half).
+  expect(fail, topKeys === "alarm,capitalList,capitals,chat,countries,end,notes,opponent,over,ownership,peace,pieces,result,roundSeconds,routes,satellites,seat,sites,unscreened,wasteland,winner", "the view shape changed: " + topKeys);
   for (const piece of reachView.pieces) {
     for (const key of ["hidden", "visible", "concealed", "seen"]) {
       expect(fail, !(key in piece), "a piece carries a '" + key + "' flag: " + JSON.stringify(piece));
