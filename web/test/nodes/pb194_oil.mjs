@@ -65,6 +65,7 @@ const BERTHS = [{ x: 81, y: 40 }, { x: 81, y: 41 }];
 
 function board() {
   const match = openMatch("1986", []);
+  match.airRng = { state: 10359 };  // PB-468: grades the flown path, not the odds
   match.clock = "running";
   match.round = 10;
   match.sides.blue.cash = 50000;

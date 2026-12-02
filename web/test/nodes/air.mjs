@@ -21,6 +21,7 @@ function plane(id, side, x, y) {
 
 function freshMatch() {
   const match = openMatch("1986", []);
+  match.airRng = { state: 10359 };  // PB-468: grades the flown path, not the odds
   match.clock = "running";
   match.sites = [
     { id: 10, name: "New York", x: 80, y: 40, kind: "city", owner: "blue" },

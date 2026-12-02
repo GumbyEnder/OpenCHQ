@@ -482,6 +482,15 @@ function airRng(match) {
   if (!match.airRng || typeof match.airRng !== "object") match.airRng = {};
   const box = match.airRng;
   if (!Number.isInteger(box.state)) {
+    // A host that runs the SUITE spawns its server with OPENCHQ_AIR_SEED, so a socket pin that
+    // grades a mission's damage is not a coin toss. It is honoured only beside OPENCHQ_TEST_TOKEN,
+    // the same local-only gate PB-422 put on the test account, so a production host cannot change
+    // the game's odds from the environment by accident.
+    const forced = Number(process.env.OPENCHQ_AIR_SEED);
+    if (Number.isInteger(forced) && process.env.OPENCHQ_TEST_TOKEN) {
+      box.state = forced >>> 0;
+      return box;
+    }
     const base = match.capitalSeed === undefined || match.capitalSeed === null ? match.era : match.capitalSeed;
     box.state = seedOf("air:" + String(base === undefined || base === null ? "" : base)) >>> 0;
   }

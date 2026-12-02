@@ -20,5 +20,9 @@ export function atWar(match) {
 
 // A fixture's match, already at war. Same arguments as openMatch.
 export function warMatch(era, sites, options) {
-  return atWar(openMatch(era, sites, options));
+  const match = atWar(openMatch(era, sites, options));
+  // PB-468 step 2: a fixture that grades what an air mission DOES fixes the air stream to two zero
+  // rolls - a mission can now fail, and these pins grade the damage, not the odds.
+  match.airRng = { state: 10359 };
+  return match;
 }

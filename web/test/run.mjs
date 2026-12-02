@@ -107,6 +107,10 @@ function startServer(port) {
         // PB-422: the suite's server holds a fixture token so a node pin can prove the registration
         // route writes the test-account marker (and refuses a token it does not hold). Local only.
         OPENCHQ_TEST_TOKEN: LOCAL_TEST_TOKEN,
+        // PB-468 step 2: a mission can now fail, so the suite's server pins the air stream to two
+        // zero rolls. A socket pin that asserts a mission's damage is then not a coin toss, and
+        // pb468_air_fail grades the odds directly (unforced) in the same run.
+        OPENCHQ_AIR_SEED: "10359",
         // Short pings in the suite: three ping intervals still fit inside a test, while the
         // production default (15 s) is asserted separately.
         OPENCHQ_WS_PING_MS: "300",

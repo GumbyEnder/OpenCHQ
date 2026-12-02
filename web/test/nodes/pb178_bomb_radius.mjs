@@ -56,6 +56,7 @@ function match(pieces, sites, extra = {}) {
     era: "1986",
     pieces,
     sites: [HOME, ...sites],
+    airRng: { state: 10359 },  // PB-468: grades the radius, not the mission's odds
     capitals: {},
     sides: { blue: { cash: 4000 }, red: { cash: 4000 } },
     ...extra,

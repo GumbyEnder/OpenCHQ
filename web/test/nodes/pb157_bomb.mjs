@@ -50,6 +50,7 @@ function plane(id, side, x, y) {
 // circle now tests the radius refusal instead of the bombing rule each arm is named for.
 function board() {
   const match = openMatch("1986", []);
+  match.airRng = { state: 10359 };  // PB-468: grades the flown path, not the odds
   match.clock = "running";
   match.round = 10;
   match.sides.blue.cash = 50000;

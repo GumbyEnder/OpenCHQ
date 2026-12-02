@@ -42,6 +42,7 @@ function matchOf(pieces, extra = {}) {
     sites: [],
     capitals: {},
     sides: { blue: {}, red: {} },
+    airRng: { state: 10359 },  // PB-468: a mission can fail; these arms grade damage, not odds
     foughtRound: -1,
     over: false,
     winner: null,
