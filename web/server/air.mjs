@@ -14,6 +14,9 @@ import { applyDamage, ensureStrength, squaredDistance } from "./combat.mjs";
 // mission outcome reads the same seeded stream every other rolled rule on a match reads.
 import { draw, matchSeedOf, seedOf } from "./rng.mjs";
 import { readyRoundOf } from "./readiness.mjs";
+// PB-491: the cold war refuses an air mission ("Only during war"), so this module reads the same
+// peace fact the lobby and the view read - one predicate, not a second reading of `match.peace`.
+import { peaceActive } from "./peace.mjs";
 import { queueOilLoss } from "./resources.mjs";
 import { resourceSpec, spendOil, oilUsesReserve } from "./resources.mjs";
 // PB-300: the refusals below name a piece the way a player reads it ("Tank 2"), never by its wire key.
@@ -697,6 +700,21 @@ export function missionEventsForSeat(events, seat) {
 // Send one mission. Returns { ok, piece, events } or { error }.
 export function sendMission(match, side, pieceId, mode, target) {
   if (String(mode) === "transfer") return transferPlane(match, side, pieceId, target);
+  // PB-491 (PM 12202 §3, card 0x009 "Only during war"; caller scope quoted in the node test):
+  // THE ORIGINAL REFUSES AN AIR MISSION WHILE THE COLD WAR STANDS. FUN_1ac5_0390 @ 1ac5:0390 - the
+  // target-click handler, entered from the click dispatcher at :9848 with the armed mission piece in
+  // param_1 - refuses before it touches oil or the aircraft's readiness:
+  //   * :8305-8308  `if (*(int *)0x1478 != 0) { uVar1 = 0xba; goto LAB_1ac5_04f7; }` -> the bar,
+  //                 catalogue[0xba] = "air missions during war only";
+  //   * :8399       `uVar1 = 9` into FUN_1eb5_000c with the armed mission piece -> catalogue[0x09]
+  //                 = "Only during war".
+  // 0x1478 is the mode word (`0xc8cc & 0x7f`): 0 only in a running wartime game, 2 in the cold war
+  // (RE_E4 §2), so `!= 0` is "the war is not on". The card names 0x009, so that is the line the port
+  // prints; the 0xba half is the same refusal on the bar in the exe and is named here so no reader
+  // thinks it was missed. A TRANSFER is not a mission (it is the aircraft's own rebase, and the
+  // original's peacetime transfer is a legal order - PB-245 AC5), so it keeps its own door above.
+  // The refusal is the exe's: before the plane, the oil and the target, so it costs NOTHING.
+  if (match && !match.over && peaceActive(match)) return { error: "Only during war" };
   // PB-296b: the drop is a mission - mode "drop" names the aircraft in pieceId and the infantry in
   // target.load - so the page's one mission door carries it and the lobby needs no second op.
   if (String(mode) === "drop") {
