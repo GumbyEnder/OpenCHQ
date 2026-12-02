@@ -42,6 +42,11 @@ export async function run(ctx) {
   const opening = await sock.wait((m) => m.op === "room" && m.room && m.room.mode === "bot", "bot room");
   const roomId = opening.room.id;
   sock.send({ op: "hold" });
+  // PB-491: a 1986 room OPENS in the cold war and the air door refuses a mission while it stands, so
+  // the room declares war before the first order - the same op the War panel sends (PB-245).
+  sock.send({ op: "resume_war" });
+  const war = await sock.wait((m) => m.op === "room" || m.op === "error", "hostilities began");
+  if (war.op === "error") fail("pb172: resume_war was refused: " + JSON.stringify(war));
 
   // ---- one aircraft, bought and placed through the same frames the page sends -----------------
   sock.send({ op: "placement", kind: "aircraft" });

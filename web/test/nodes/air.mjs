@@ -21,6 +21,10 @@ function plane(id, side, x, y) {
 
 function freshMatch() {
   const match = openMatch("1986", []);
+  // PB-491: this arm grades a WARTIME order. The 1986 board OPENS in the cold war (openingPeace), and
+  // the air door now refuses a mission while it stands, so the war is declared here instead of being
+  // left for the gate to answer.
+  match.peace = { ...(match.peace || {}), active: false, coldWar: false };
   match.airRng = { state: 10359 };  // PB-468: grades the flown path, not the odds
   match.clock = "running";
   match.sites = [
@@ -127,6 +131,8 @@ export async function run(ctx) {
     // `restricted` cells across x=319/0 is INSIDE and one more is outside.
     const W = 320;
     const seam = openMatch("1986", []);
+    // PB-491: the same wartime declaration as freshMatch - this arm flies a strike.
+    seam.peace = { ...(seam.peace || {}), active: false, coldWar: false };
     seam.clock = "running";
     seam.sites = [
       { id: 20, name: "Seam Base", x: 2, y: 40, kind: "city", owner: "blue" },
