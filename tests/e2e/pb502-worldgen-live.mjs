@@ -194,11 +194,20 @@ for (const row of rows) {
     break;
   }
 }
+// A short sample is a red arm, not a quiet pass: the clock catch above swallows a stall, so a run
+// that only saw r0..r9 would otherwise print OK for "flat over 10 rows".
+if (rows.length < ROUNDS + 1) {
+  problems.push("sampled " + rows.length + " rows, expected " + (ROUNDS + 1) + " (r0..r" + ROUNDS + ")");
+}
 if (problems.length) {
   console.error("PB502_LIVE_FAIL " + problems.join(" | "));
 } else {
   console.log("PB502_LIVE_OK r0 1 site/blue-only capitals, oil 10000 200/200, held flat over " + rows.length + " rows");
 }
+// The verdict must reach the runner as an rc: `live-with-token.sh` maps the leg's own rc through,
+// and a FAIL that exits 0 reads green in the LEG line (room 12326, item 6). process.exitCode, not
+// process.exit(), so the page still closes below.
+process.exitCode = problems.length ? 1 : 0;
 
 await page.click("#quitBtn").catch(() => {});
 await browser.close();
