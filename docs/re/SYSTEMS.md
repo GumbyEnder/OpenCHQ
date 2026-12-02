@@ -209,7 +209,12 @@
 - `STARTING MONEY` string
 - `(billion)` string — money unit
 - `(bil$)` string — money abbreviation
-- `0x148e` — divided by 40 for turn pacing, likely income-related
+- `0x148e` — the acting seat's TREASURY (cash), in 40-unit steps (= 1/25 billion each): divided by
+  40 it is whole billions. It is money, not an income modifier and not turn pacing — `decompiled.c`
+  :3264 divides it for the AI's cash floor, `FUN_1eb5_02b6` :11269-11270 unpacks it as one 16-bit
+  word per side (0x148e = record 0, 0x1490 = record 1), and `FUN_23aa_0cba` :17204-17215 is the only
+  incremental writer (debits price*40 at :3324/:3441, credits n*40 at :4773). Named in PB-481
+  (room 12124). The separate per-side word `0x1446` is the oil/income accumulator — do not conflate.
 - `0xc3b6`, `0xc3b7`, `0xc3b8`, `0xc3ba` — percentage calculations for economy
 - `0x2e16` = turn_budget_table — 10 entries, controls turn pacing
 

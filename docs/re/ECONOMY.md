@@ -69,19 +69,28 @@ So the order is **income → movement → aircraft**, and the effects are cumula
 
 ## Ships
 
-The manual (p.36) says ships use no oil. In the code every moving piece pays the `5` base through
-`0d7e(5)` at 4798, and sea kinds (5/6 in the allowance table, `DS:0x19a2` for their pace) take no
-per-kind allowance on top. Whether a live sea move order actually reaches that charge is
-**UNVERIFIED** — no sea leg was driven. The remake follows the manual and charges ships nothing;
-this is recorded in `config/game.json` as `shipKinds` and named as the one code-vs-manual conflict
-in this doc.
+The manual (p.36, and p.27's "ships use none") says ships use no oil. In the code every moving
+piece pays the `5` base through `0d7e(5)` at 4798, and sea kinds (5/6 in the allowance table,
+`DS:0x19a2` for their pace) take no per-kind allowance on top. Whether a live sea move order
+reaches that charge is no longer **UNVERIFIED**: RE-E5 MEASURED it in DOSBox 1986 Blue — ordering
+one submarine one leg raised Out 1812 -> 1817 and cut that round's reserve delta by exactly 5
+(capture `docs/re/evidence/re5/`, numbers in `docs/re/ECONOMY_RE.md`). The running code contradicts
+the manual, so the code wins: **the remake charges ships the 5 base.** `moveCostByKind` has no ship
+entry, so `oilCostPerCell` (`web/server/resources.mjs`) falls through to `moveCostPerCell` = 5, and
+`web/test/nodes/t033_oil.mjs:240` pins it. `config/game.json` `resources.fuel.shipKinds` is `[]`
+**on purpose** — it was the free-ship exemption list, so empty is the "no exemption" state; the
+`_shipNote` field carries the capture. Ships are free only in 1918/1942, where the reserve is
+rewritten every round (`oilUsesReserve` false), not by exemption. This is the doc's one
+code-vs-manual conflict, and the code side is the remake's behaviour.
 
 ## What the remake runs
 
-`config/game.json` `resources.fuel`: `reserve 3000`, `reserveCap 10000`, `inPerWell 200`,
-`inMinWells 1`, `outPerCity 50`, `outBase 200`, `moveCostPerKind {infantry 17, tank 29,
-transport 5}`, `airMission 20`, `shipKinds [submarine, cruiser, carrier]`, `freeEras [1918, 1942]`,
-`incomePenaltyEraScale {9999: 1.5}` (scenario > 3 = 9999 only; decompiled :4737, room 12084).
+`config/game.json` `resources.fuel`: `reserve 3000`, `reserveCap 10000`, `reserveFloor 40`,
+`inPerWell 200`, `inMinWells 1`, `outPerCity 50`, `outBase 200`, `perPiece 2`,
+`moveCostByKind {infantry 17, tank 29, transport 5}` with `moveCostPerCell 5` as the no-entry
+fallback (that fallback is what a ship pays — see §Ships), `airMission 20`, `shipKinds []` (empty
+on purpose, the free-ship exemption list), `freeEras [1918, 1942]`, `incomePenaltyEraScale {9999:
+1.5}` (scenario > 3 = 9999 only; decompiled :4737, room 12084).
 
 **DELIBERATE DEVIATION:** the original charges per *pass* (`DS:0x147c` cursor, 11 passes/round at
 speed 1). The remake has no pass cursor, so one cell entered costs one pass's charge. Per-round

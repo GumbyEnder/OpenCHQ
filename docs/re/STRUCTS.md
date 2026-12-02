@@ -74,7 +74,7 @@
 | `0x1446` | 2 | `uint` | `?` | FUN_1000_0000 |
 | `0x144a` | 2 | `uint` | `?` | FUN_107e_3b5e — used in multi-player AI scoring |
 | `0x1452` | 2 | `uint` | `?` | FUN_107e_3b5e — used in multi-player AI scoring |
-| `0x148e` | 2 | `uint` | `?` | FUN_107e_3bd0 — divided by `0x28` (40) for turn pacing |
+| `0x148e` | 2 | `uint` | `seat treasury (40-unit steps)` | The acting seat's cash, one 16-bit word per side (0x148e record 0, 0x1490 record 1); `decompiled.c:3264` divides by `0x28` for whole billions, `FUN_23aa_0cba` :17204-17215 is the only incremental writer. Money — **not** an income modifier and not turn pacing (PB-481, room 12124) |
 | `0x1550` | 2 | `uint` | `?` | FUN_1000_0000 |
 | `0x157e` | 2 | `int` | `time_left` | Countdown in 1/64 s units: `0x1dde` (7646) is the panel's `2:00.0`, `0x4aab` (19115) the long round, `0xffff` = stopped. Measured 2026-11-12 (T-008, `docs/re/MOVEMENT.md`). The old `money` name was wrong — money lives elsewhere in the `0x148e` family. |
 | `0x1986` | 2 | `uint` | `?` | FUN_107e_4616 — used as offset into site array |
