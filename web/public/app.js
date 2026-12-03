@@ -1562,8 +1562,13 @@ function transferLoaderPick(piece) {
 }
 
 // PB-296b: the same one-slot staged door for a PARADROP - "pick the infantry, then the destination"
-// (PM 9855 §4). The printed page adds no range or entrenchment rule to a drop, so this asks only for
-// one of your infantry; the server owns land/enemy-city/enemy-unit, carrier and readiness.
+// (PM 9855 §4). PB-540: the pick is NOT free any more. Manual p.25 puts the loader within three
+// spaces of the air unit's start point and p.22 says the infantry must be non-moving, and the exe
+// tests both on this click (`FUN_188b_0216(click, plane) < 9` and the type nibble settling to 1 -
+// decompiled.c:9819-9840), so the page can only OFFER an infantry that passes them; an ineligible
+// one is answered with the sentence instead of being armed. The server refuses both again on its
+// own, so the rule is true for any client. The metric is the exe's: SQUARED Euclidean with x-wrap
+// over the board width, not the chebyshev the transfer picker uses.
 function dropLoaderPick(piece) {
   if (!piece || piece.kind !== "infantry" || piece.side !== (room && room.you)) return false;
   if (String(pendingLoad) === String(piece.id)) {
@@ -1571,8 +1576,26 @@ function dropLoaderPick(piece) {
     say("Drop cleared: the next click sends an empty paradrop.");
     return true;
   }
+  if (Array.isArray(piece.path) && piece.path.length > 0) {
+    say("That infantry is moving. A paradrop needs one that is standing still.");
+    return true;
+  }
+  const briefing = ((room && room.seat && room.seat.air) || []).find((plane) => plane.id === selected.id);
+  const limit = briefing && Number.isFinite(Number(briefing.dropCells)) ? Number(briefing.dropCells) : 0;
+  if (limit > 0) {
+    const width = viewForCanvas().boardW;
+    const span = Math.abs(wrapX(Number(selected.x), width) - wrapX(Number(piece.x), width));
+    const dx = Math.min(span, width - span);
+    const dy = Math.abs(Number(selected.y) - Number(piece.y));
+    if (dx * dx + dy * dy >= limit * limit) {
+      say("That infantry is " + Math.sqrt(dx * dx + dy * dy).toFixed(1) + " spaces from the aircraft's"
+        + " start; a drop needs one within " + limit + ".");
+      return true;
+    }
+  }
   pendingLoad = String(piece.id);
-  say("Dropping " + pieceLabel(piece.id) + ": now pick a land cell that is not an enemy city or unit.");
+  say("Dropping " + pieceLabel(piece.id) + ": now pick a land cell inside the restricted radius that"
+    + " is not an enemy city or unit.");
   return true;
 }
 

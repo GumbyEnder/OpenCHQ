@@ -307,9 +307,13 @@ export async function run(ctx) {
     plane.domain = "air";
     plane.inactiveUntil = 0;
     const match = matchOf([foot, plane]);
-    const drop = paradrop(match, "blue", "blue:f", { x: 70, y: 44 }, "blue:p");
+    // PB-540: the drop cell is inside the aircraft's restricted circle. It was (70,44), ten cells
+    // west and four south of the plane - a drop the exe's own FUN_1ac5_0390 range gate refuses
+    // (`FUN_188b_0216(plane, cell) <= 0xc704`). This arm grades the LOSS, so it moves with the rule
+    // instead of pinning a cell the rule now forbids.
+    const drop = paradrop(match, "blue", "blue:f", { x: 82, y: 42 }, "blue:p");
     if (drop.error) fail("the paradrop was refused: " + drop.error);
-    if (foot.x !== 70 || foot.y !== 44) fail("the infantry did not land on the drop cell");
+    if (foot.x !== 82 || foot.y !== 42) fail("the infantry did not land on the drop cell");
     if (!near(foot.strength, cfg.maxStrength * (1 - cfg.paradropLoss))) {
       fail("a paradrop did not cost paradropLoss: " + foot.strength);
     }

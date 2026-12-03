@@ -146,6 +146,24 @@ function chebyshev(a, b) {
   return Math.max(wrap, Math.abs(Number(a.y) - Number(b.y)));
 }
 
+// PB-540 (PM 12720): the EXE's air distance is SQUARED EUCLIDEAN with the map's x-wrap - not
+// Chebyshev and not Manhattan. calculate_distance @ 107e:0044 (:472-488) and its twin
+// FUN_188b_0216 @ 188b:0216 (:6499-6515) are byte-for-byte the same test: |dx| > 0xa0 (160) is
+// un-wrapped by adding 0x140 (320 cells = CELL_W) to the nearer point, then the caller gets
+// dx*dx + dy*dy. Every air gate compares that SQUARE against a SQUARE, so both levers below are
+// squares: the loader pick is the literal 9 (dist^2 < 9, i.e. strictly under three spaces) and the
+// target circle is 0xc704 = 0xe3e4^2 (FUN_20b1_16c8 @ 20b1:16c8, :13806-13813).
+// The older air orders in this file (strike/bomb target gate, the loaded transfer's loader pick)
+// still measure in chebyshev; the exe refutes that for the same circle, and that is filed as its
+// own correction - this card does not silently rewrite orders it was not given.
+export const DROP_CELLS = 3;
+function paces(a, b) {
+  const dx = Math.abs(Number(a.x) - Number(b.x));
+  const wrap = Math.min(dx, CELL_W - dx);
+  const dy = Math.abs(Number(a.y) - Number(b.y));
+  return wrap * wrap + dy * dy;
+}
+
 // A mission has to be flown from somewhere: a friendly city, base or capital (the same berth list a
 // transfer accepts), or the cell a friendly carrier stands on. Manual printed p.22 names exactly
 // those: cities, bases and aircraft carriers. This used to accept a `dock`/`docks` site and ANY
@@ -219,6 +237,10 @@ export function airBriefing(match, side) {
       // ships with the briefing for the same reason the circles do - the page picks a loader and
       // must test the printed rule, not keep a second copy of it.
       loadCells: LOAD_CELLS,
+      // PB-540: the same number for a DROP's infantry pick. Manual p.25 puts the loader "within
+      // three spaces of the air unit's start point"; the exe's pick path is one function for both
+      // orders (:9819-9840), so the page tests the one figure here in the exe's own metric.
+      dropCells: DROP_CELLS,
       // True when a friendly carrier holds the plane's own cell: a carrier-based plane can fly no
       // loaded transfer (the same sentence). The page needs it to say why before the click.
       carrierBased: basedOnCarrier(match, side, plane),
@@ -1138,12 +1160,46 @@ export function paradrop(match, side, pieceId, cell, planeId) {
   const remaining = inactiveRounds(plane, match.round);
   if (remaining > 0) return { error: `That aircraft is inactive for ${remaining} more rounds.` };
 
+  // PB-540 (PM 12720): manual p.22 says the infantry must be NON-MOVING, and p.25 puts the loader
+  // "within three spaces of the air unit's start point". Both are the exe's own test as measured at
+  // the shared aircraft pick path (:9819-9840): with an aircraft selected (0xe97c), a click on your
+  // own unit attaches it to the plane's hold (0xc812) only when `FUN_188b_0216(click, plane) < 9`
+  // AND the unit's type nibble settles to 1 - the nibble is forced to 2 when the unit carries a
+  // destination (`0x426 != 0x1b6`) or has `0xcae & 4` set, i.e. when it is MOVING, and 2 fails the
+  // `== 1` test with "Can't air transport" (0xd3). No entrenchment bit is read on that path, so a
+  // drop does NOT require entrenched - that clause belongs to the loaded transfer's own sentence.
+  // A far infantry is not attached at all, which is why the drop reached live 84 cells away.
+  if (Array.isArray(piece.path) && piece.path.length > 0) {
+    return { error: "A paradrop needs an infantry that is standing still; that one is moving." };
+  }
+  const away = paces(plane, piece);
+  if (away >= DROP_CELLS * DROP_CELLS) {
+    return {
+      error: "A paradrop needs an infantry within " + DROP_CELLS + " spaces of the aircraft's start"
+        + " (that one is " + Math.sqrt(away).toFixed(1) + " spaces away).",
+    };
+  }
+
   const x = Number(cell && cell.x);
   const y = Number(cell && cell.y);
   if (!Number.isInteger(x) || !Number.isInteger(y) || y < 0 || y > 135) return { error: "The drop cell is off the map." };
   const wx = ((x % CELL_W) + CELL_W) % CELL_W;
   if (overWater(wx, y)) {
     return { error: "A paradrop lands on land only; that cell is water." };
+  }
+  // PB-540 (PM 12720): the destination must lie inside the RESTRICTED air radius (manual p.25's
+  // small circle). Measured in the exe at FUN_1ac5_0390 @ 1ac5:0390 (:8296-8345): the drop order is
+  // posted only when `FUN_188b_0216(plane station, cell) <= local_16`, and local_16 is 0xc704 -
+  // the squared restricted radius, 15 in eras 2 and 3 (1942, 1986) and 10 elsewhere, set by
+  // FUN_20b1_16c8 :13806-13813. Where an infantry is attached, that same function narrows the
+  // effective circle from the maximum (0xe2a8^2 = 100^2 / 70^2) down to 0xc704 (:8278), which is the
+  // loaded/mission circle PB-178 already models here as air.restrictedReach. The compare is
+  // inclusive in the original, so this one is too.
+  const circle = restrictedReach();
+  if (circle > 0 && paces(plane, { x: wx, y }) > circle * circle) {
+    return {
+      error: "That cell is outside the aircraft's restricted air radius (" + circle + " cells).",
+    };
   }
   const site = (match.sites || []).find((entry) => entry && Number(entry.x) === wx && Number(entry.y) === y);
   if (site && site.owner && site.owner !== side) {
