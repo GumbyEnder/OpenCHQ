@@ -446,7 +446,7 @@ export async function run(ctx) {
     const plane = { id: "blue:plane", side: "blue", domain: "air", kind: "aircraft", x: 80, y: 44, path: [], pace: 1 };
     const home = { id: "home", name: "Testville", kind: "city", owner: "blue", x: 80, y: 44 };
     // PB-468: the strike must LAND for these arms, so the air stream is fixed to two zero rolls.
-    const match = { round: 1, pieces: [plane, target], sites: [home], capitals: {}, sides: {}, airRng: { state: 10359 } };
+    const match = { era: "1986", round: 1, pieces: [plane, target], sites: [home], capitals: {}, sides: {}, airRng: { state: 10359 } };
     const result = sendMission(match, "blue", "blue:plane", "strike", { x: target.x, y: target.y });
     must(!result.error, "s6 the strike was refused: " + result.error);
     return target;
@@ -478,7 +478,7 @@ export async function run(ctx) {
     const plane = { id: "blue:plane", side: "blue", domain: "air", kind: "aircraft", x: 80, y: 44, path: [], pace: 1 };
     const home = { id: "home", name: "Testville", kind: "city", owner: "blue", x: 80, y: 44 };
     const hull = piece("red:" + kind, "red", kind, 85, 44);
-    const match = { round: 1, pieces: [plane, hull], sites: [home], capitals: {}, sides: {}, airRng: { state: 10359 } };
+    const match = { era: "1986", round: 1, pieces: [plane, hull], sites: [home], capitals: {}, sides: {}, airRng: { state: 10359 } };
     const seen = [];
     for (let i = 0; i < 4; i += 1) {
       match.round = Number(match.round) + 1;

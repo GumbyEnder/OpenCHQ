@@ -36,7 +36,7 @@ function land(id, side, x, y, extra = {}) {
 }
 
 function match(pieces) {
-  return { round: 1, foughtRound: -1, pieces, capitals: {}, sites: [], sides: {} };
+  return { era: "1986", round: 1, foughtRound: -1, pieces, capitals: {}, sites: [], sides: {} };
 }
 
 // A cruiser whose transport flag was written by move.mjs, not by this file's fixture factory.

@@ -94,7 +94,7 @@
       "transport": [
         "ocean"
       ],
-      "manualConflict": "MANUAL/EXE CONFLICT (PB-480), known and deliberate: the manual (p.21) lists lake as sea and says units cross water by transport. The exe wins. Class 3 is not water to the walker (FUN_16ee_0728 :5425-5570: mode 5 has no class ceiling and no embark/cargo field; the cell is counted in 0xe7fa, class > 2 = land, never in 0xe7fb), and its route byte at DS:0x011C is 0 for class 3, the same as plain. So lake is one beat and never makes a piece cargo; move.mjs isWater (id <= 2) already agreed that class 3 is not water. Re-adding \"lake\" here restores the port's old 2-beat deviation, which was a port decision wearing a measured tag, never a leg.",
+      "manualConflict": "MANUAL/EXE CONFLICT (PB-480), known and deliberate: the manual (p.21) lists lake as sea and says units cross water by transport. The exe wins. Class 3 is not water to the walker (FUN_16ee_0728 :5425-5570: mode 5 has no class ceiling and no embark/cargo field; the cell is counted in 0xe7fb (class > 2 = land), never in 0xe7fa (class <= 2 = water)), and its route byte at DS:0x011C is 0 for class 3, the same as plain. So lake is one beat and never makes a piece cargo; move.mjs isWater (id <= 2) already agreed that class 3 is not water. Re-adding \"lake\" here restores the port's old 2-beat deviation, which was a port decision wearing a measured tag, never a leg.",
       "refused": [
         "wasteland"
       ],

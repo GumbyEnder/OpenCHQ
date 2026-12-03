@@ -89,7 +89,7 @@ export async function run() {
     t.ok("the refusal says why (the bot has no chat surface)", /bot/i.test(refused.error));
 
     // --- never to a spectator -------------------------------------------------------------------
-    const match = { pieces: [], routes: {}, sites: [], capitals: { blue: null, red: null }, round: 3 };
+    const match = { era: "1986", pieces: [], routes: {}, sites: [], capitals: { blue: null, red: null }, round: 3 };
     const seatView = forSeat(match, "blue", Date.now(), { side: "red", text: "secret", html: "secret" });
     const spectatorView = forSeat(match, null, Date.now(), { side: "red", text: "secret", html: "secret" });
     t.eq("a seat view carries the message", seatView.chat && seatView.chat.text, "secret");

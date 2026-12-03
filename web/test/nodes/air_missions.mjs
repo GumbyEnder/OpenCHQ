@@ -28,7 +28,7 @@ const SITE = { id: "home", name: "Home", kind: "city", owner: "blue", x: 80, y: 
 function match(pieces, extra = {}) {
   // PB-468: a mission can fail; these arms grade the mission's price and shape, so the air stream
   // is fixed to two zero rolls.
-  return { round: 1, pieces, sites: [SITE], capitals: {}, sides: {}, airRng: { state: 10359 }, ...extra };
+  return { era: "1986", round: 1, pieces, sites: [SITE], capitals: {}, sides: {}, airRng: { state: 10359 }, ...extra };
 }
 
 export const name = "air_missions";

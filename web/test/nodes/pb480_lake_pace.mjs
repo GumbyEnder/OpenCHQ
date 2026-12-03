@@ -1,7 +1,8 @@
 // pb480_lake_pace — a lake cell is ordinary ground for the walker (PB-480).
 //
 // The exe: FUN_16ee_0728 :5425-5570 (mode 5) has no class ceiling and no embark/cargo field, the
-// cell is counted in 0xe7fa (class > 2 = land), and the route byte at DS:0x011C is 0 for class 3 -
+// cell is counted in 0xe7fb (class > 2 = land), never in 0xe7fa (class <= 2 = water), and the route
+// byte at DS:0x011C is 0 for class 3 -
 // the same as plain. So a tank walks a lake at one beat and is never cargo. The port charged it
 // two beats because config.terrain.crawlPace.transport listed "lake" (a port decision wearing a
 // measured tag; the measured transport legs only ever ran on ocean). PB-480 drops that entry.

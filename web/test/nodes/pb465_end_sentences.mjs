@@ -137,14 +137,14 @@ export async function run() {
     }
 
     // ---- (c) a decided war by capitals ---------------------------------------------------------
-    const decided = { over: true, winner: "red", round: 12, pieces: [], sites: [], winReason: { kind: "capitals", siteId: 1, name: "London", round: 12 } };
+    const decided = { era: "1986", over: true, winner: "red", round: 12, pieces: [], sites: [], winReason: { kind: "capitals", siteId: 1, name: "London", round: 12 } };
     eq("(c) the loser reads the lost quest", endLinesFor(decided, "blue"), [LOST]);
     eq("(c) the winner reads the triumph", endLinesFor(decided, "red"), [TRIUMPHED]);
     eq("(c) a capital win prints no resign line",
       endLinesFor(decided, "red").includes(RESIGNED), false);
 
     // ---- (d) a cease fire has no winner, so no outcome sentence ---------------------------------
-    const truce = { over: true, winner: null, round: 7, pieces: [], sites: [], winReason: { kind: "ceasefire", by: "blue", round: 7 } };
+    const truce = { era: "1986", over: true, winner: null, round: 7, pieces: [], sites: [], winReason: { kind: "ceasefire", by: "blue", round: 7 } };
     eq("(d) the offerer reads no end sentence", endLinesFor(truce, "blue"), []);
     eq("(d) the answerer reads no end sentence", endLinesFor(truce, "red"), []);
     mustNote(truce);
@@ -153,7 +153,7 @@ export async function run() {
     const watched = forSeat(decided, null);
     eq("(e) a spectator's view carries no end key", Object.prototype.hasOwnProperty.call(watched, "end"), false);
     eq("(e) a spectator's view is unchanged in shape", typeof watched.seat, "object");
-    const botRoom = { over: true, winner: "blue", round: 5, pieces: [], sites: [], winReason: { kind: "capitals", siteId: 1, name: "London", round: 5 } };
+    const botRoom = { era: "1986", over: true, winner: "blue", round: 5, pieces: [], sites: [], winReason: { kind: "capitals", siteId: 1, name: "London", round: 5 } };
     eq("(e) the human seat of a bot war still reads its own lines", forSeat(botRoom, "blue").end, [TRIUMPHED]);
     eq("(e) the bot's own side reads the loss", forSeat(botRoom, "red").end, [LOST]);
 
@@ -165,7 +165,7 @@ export async function run() {
       eq("(f) no end sentence has a leading space: " + JSON.stringify(line), /^\s/.test(line), false);
     }
     for (const side of ["blue", "red"]) {
-      for (const line of endLinesFor({ over: true, winner: "blue", winReason: { kind: "resignation", side: "red", round: 3 }, round: 3, pieces: [], sites: [] }, side)) {
+      for (const line of endLinesFor({ era: "1986", over: true, winner: "blue", winReason: { kind: "resignation", side: "red", round: 3 }, round: 3, pieces: [], sites: [] }, side)) {
         eq("(f) every emitted line is one of the four: " + JSON.stringify(line), ALL.includes(line), true);
       }
     }

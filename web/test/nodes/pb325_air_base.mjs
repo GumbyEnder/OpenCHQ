@@ -28,7 +28,7 @@ function plane(id, side, x, y) {
 const site = (id, name, kind, owner, x, y) => ({ id, name, kind, owner, x, y });
 
 function matchWith(sites, pieces) {
-  return { sites, pieces, round: 0, clock: "running" };
+  return { sites, pieces, era: "1986", round: 0, clock: "running" };
 }
 
 export async function run(ctx) {

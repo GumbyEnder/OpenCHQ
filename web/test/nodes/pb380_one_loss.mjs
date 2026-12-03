@@ -145,7 +145,7 @@ export async function run() {
   must(twoDeaths[0].piece !== twoDeaths[1].piece, "(n4-two-deaths) the two lines name one piece");
 
   // ---- n5: a kill out of sight is not consumed --------------------------------------------
-  const fogMatch = { sites: [], pieces: [], round: 0, lossTold: {}, sightSeen: {} };
+  const fogMatch = { era: "1986", sites: [], pieces: [], round: 0, lossTold: {}, sightSeen: {} };
   const hidden = { type: "destroyed", side: "red", pieceId: "red:infantry:903", kind: "infantry", x: 300, y: 10, round: 50 };
   const blind = logLines(fogMatch, "blue", [hidden], 50).filter((line) => LOSS.test(String(line.text || "")));
   must(blind.length === 0, "(n5-fog) a kill out of sight was reported: " + JSON.stringify(blind.map((line) => line.text)));

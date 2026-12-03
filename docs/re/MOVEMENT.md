@@ -474,6 +474,28 @@ returns `0xff` *and* water cells were counted *and* the piece's kind is `< 7`.
 **Read as: the original permits a one-cell water crossing inside a land leg, at extra cost.** That
 agrees with the 209 one-wet-step routes the remake planned at `6c1c396`.
 
+### PB-536 re-read (2026-12-03): the counter mapping, quoted
+
+The claim "a lake cell is land to the walker" rests on one expression, and it is worth quoting
+rather than paraphrasing - this file said it one way and the shipped `config/game.json`
+`terrain.crawlPace.manualConflict` note said the opposite until PB-536 corrected it:
+
+    pcVar1 = (char *)((2 < uVar2) + 0xe7fa);   // decompiled.c:5474, :5514, :5547 (0728); :6162 (15d4)
+    *pcVar1 = *pcVar1 + '\x01';
+
+`(2 < class)` evaluates to 0 or 1, so class **<= 2** increments `0xe7fa` and class **> 2** increments
+`0xe7fb`. A class-3 lake is therefore counted as land. The caller's fallback test reads `0xe7fa`
+only - `FUN_107e_543a` `@107e:543a` (`:4235`): `local_4 == 0xff && *(char*)0xe7fa != 0 && kind < 7` -
+so a lake cell can never make that condition true, and one lake cell cannot truncate a land order to
+the nearest reachable cell. The ring scan then ranks candidates by `plan + 0xe7fb * 2`
+(`FUN_16ee_09dc` `:5623` / `:5637`), the same land weight the corridor walker charges.
+
+**PB-536 verdict: a land unit walks a one-cell inland lake on foot, at the plain pace.** The manual
+(p.21, lake = Full Sea, cross by transport) loses to the exe. The port already ships the exe's answer
+(PB-480: `lake` out of `crawlPace.transport`, one beat, `isWater` id <= 2). The 0.5/round a tank
+loses while standing on a lake is `combat.attritionPerRound.lake`, the labelled per-round stand-in
+(D-024), not a crossing penalty.
+
 ### The live leg (2026-11-13, closed)
 
 The remaining doubt was "a claim about the planner, not about what a unit does when it reaches the

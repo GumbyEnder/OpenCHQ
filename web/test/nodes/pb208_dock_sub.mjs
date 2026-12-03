@@ -44,6 +44,7 @@ function dockFight(subStrength) {
     round: 12,
     foughtRound: -1,
     over: false,
+    era: "1986",
     sites: [DOCK],
     pieces: [
       piece("blue:submarine:1", "blue", DOCK.x, DOCK.y, { domain: "sea", kind: "submarine", strength: subStrength }),
@@ -129,7 +130,7 @@ export async function run(ctx) {
   // fix would be "every fight line is free", which is a fog leak.
   {
     const match = {
-      round: 40, foughtRound: -1, over: false, sites: [],
+      round: 40, foughtRound: -1, over: false, sites: [], era: "1986",
       pieces: [piece("blue:infantry:9", "blue", 40, 100, { kind: "infantry" })],
     };
     const far = { x: 300, y: 20 };
