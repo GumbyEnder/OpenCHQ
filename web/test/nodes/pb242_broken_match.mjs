@@ -28,7 +28,7 @@ import { boardPayload, TERRAIN } from "../../server/board.mjs";
 import { openMatch } from "../../server/match.mjs";
 import { resetRules, rules } from "../../server/rules.mjs";
 import { useTool } from "../../server/late.mjs";
-import { NUKE_HOME_UNKNOWN, nukeTarget, resolvedCapitals } from "../../server/nukestrike.mjs";
+import { NUKE_HOME_UNKNOWN, nukeTarget, resolvedCapitals, shieldedCapital } from "../../server/nukestrike.mjs";
 import { NO_REGION, regionAt } from "../../server/territory.mjs";
 
 export const name = "pb242_broken_match";
@@ -85,20 +85,15 @@ function fixture(payload) {
   return match;
 }
 
-// A NO_REGION ocean cell outside every capital ring, so the ring refusal cannot preempt the branch
-// under test, and the water relaxation is what makes it aimable on an intact match.
+// A NO_REGION ocean cell outside every capital shield, so the shield refusal cannot preempt the
+// branch under test, and the water relaxation is what makes it aimable on an intact match.
 function seaCell(match, payload) {
-  const capitals = resolvedCapitals(match).list;
-  const ring = Number(rules().nukes.exclusion);
   for (let y = MARGIN; y < 136 - MARGIN; y += 1) {
     for (let x = MARGIN; x < CELL_W - MARGIN; x += 1) {
       if (regionAt(x, y) !== NO_REGION) continue;
       if (terrainAt(payload.cells, x, y) !== "ocean") continue;
-      let near = false;
-      for (const cap of capitals) {
-        if (Math.abs(cap.x - x) <= ring && Math.abs(cap.y - y) <= ring) near = true;
-      }
-      if (near) continue;
+      // PB-514: the shield's own predicate, not a box.
+      if (shieldedCapital(match, { x, y })) continue;
       return { x, y, terrain: "ocean" };
     }
   }

@@ -43,7 +43,8 @@ export function blastRadius() {
 }
 
 // A square radius: the archive's own blast art is drawn around a cell, and every tool that reads a
-// radius in this build (capital exclusion, satellite pass) counts cells in both axes. The X axis
+// radius in this build (the kill zone, the satellite pass) counts cells in both axes. The capital
+// shield is the exception: FUN_2dfc_13b4 reads a squared tile distance, not a box (PB-514). The X axis
 // follows the port's cylinder (PB-391), the Y axis does not.
 export function inSquare(at, cell, radius) {
   if (!at || !cell) return false;

@@ -27,8 +27,8 @@ import { openMatch } from "../../server/match.mjs";
 import { priceOf, resetRules, rules } from "../../server/rules.mjs";
 import { useTool } from "../../server/late.mjs";
 import {
-  NUKE_HOME_COUNTRY, NUKE_HOME_UNKNOWN, capitalText, cellCountry, homeCountriesOf, nukeTarget,
-  resolvedCapitals,
+  CAPITAL_SHIELD_TEXT, NUKE_HOME_COUNTRY, NUKE_HOME_UNKNOWN, cellCountry, homeCountriesOf,
+  nukeTarget, resolvedCapitals, shieldedCapital,
 } from "../../server/nukestrike.mjs";
 import { NO_REGION, regionAt, regionSites } from "../../server/territory.mjs";
 
@@ -98,19 +98,14 @@ function fixture() {
 // A NO_REGION cell of one terrain class, outside every capital ring (so the ring refusal cannot
 // preempt the branch under test) and with a full kill square on the board.
 function noRegionCell(match, payload, wanted) {
-  const capitals = resolvedCapitals(match).list;
-  const ring = Number(rules().nukes.exclusion);
   const margin = 3;
   for (let y = margin; y < 136 - margin; y += 1) {
     for (let x = margin; x < CELL_W - margin; x += 1) {
       if (regionAt(x, y) !== NO_REGION) continue;
       const t = terrainAt(payload.cells, x, y);
       if (!wanted(t)) continue;
-      let near = false;
-      for (const cap of capitals) {
-        if (Math.abs(cap.x - x) <= ring && Math.abs(cap.y - y) <= ring) near = true;
-      }
-      if (near) continue;
+      // PB-514: the shield's own predicate, so "outside every capital" cannot drift from the rule.
+      if (shieldedCapital(match, { x, y })) continue;
       return { x, y, terrain: t };
     }
   }
@@ -121,17 +116,11 @@ function noRegionCell(match, payload, wanted) {
 // must keep refusing, and the spot a mapping-gap fixture is built on.
 function landCellCountry(match, payload) {
   const home = homeCountriesOf(match, "blue") || new Set();
-  const capitals = resolvedCapitals(match).list;
-  const ring = Number(rules().nukes.exclusion);
   for (let y = 3; y < 133; y += 1) {
     for (let x = 3; x < 317; x += 1) {
       const t = terrainAt(payload.cells, x, y);
       if (!t || WATER.has(t)) continue;
-      let near = false;
-      for (const cap of capitals) {
-        if (Math.abs(cap.x - x) <= ring && Math.abs(cap.y - y) <= ring) near = true;
-      }
-      if (near) continue;
+      if (shieldedCapital(match, { x, y })) continue;
       const here = cellCountry(match, x, y);
       if (!here || here.country === null) continue;
       if (home.has(here.country)) continue;
@@ -263,18 +252,12 @@ export async function run(ctx) {
       const { match } = fixture();
       const home = homeCountriesOf(match, "blue");
       must(home && home.size, "Blue's home set did not resolve");
-      const capitals = resolvedCapitals(match).list;
-      const ring = Number(rules().nukes.exclusion);
       let spot = null;
       for (let y = 3; y < 133 && !spot; y += 1) {
         for (let x = 3; x < 317 && !spot; x += 1) {
           const t = terrainAt(payload.cells, x, y);
           if (!t || WATER.has(t)) continue;
-          let near = false;
-          for (const cap of capitals) {
-            if (Math.abs(cap.x - x) <= ring && Math.abs(cap.y - y) <= ring) near = true;
-          }
-          if (near) continue;
+          if (shieldedCapital(match, { x, y })) continue;
           const here = cellCountry(match, x, y);
           if (here && here.country !== null && home.has(here.country)) spot = { x, y, country: here.country };
         }
@@ -289,14 +272,10 @@ export async function run(ctx) {
     // Arms 1-5 sample one cell of each class. This arm walks every NO_REGION cell on the board, so
     // "the allow-arm pins the water residue" is the whole class and not a sample. It also measures
     // where the two rules meet: the capital ring is read ABOVE the relaxation in nukeTarget, so the
-    // sea cells inside an exclusion box must still refuse with the ring's own sentence.
+    // sea cells inside the shield must still refuse with the shield's own sentence.
     {
       const { match } = fixture();
-      const capitals = resolvedCapitals(match).list;
-      const ring = Number(rules().nukes.exclusion);
-      const inRing = (x, y) => capitals.find(
-        (cap) => Math.abs(cap.x - x) <= ring && Math.abs(cap.y - y) <= ring,
-      ) || null;
+      const inRing = (x, y) => shieldedCapital(match, { x, y });
       const census = {
         total: 0, noRegion: 0, water: 0, waterAimed: 0, waterRung: 0, land: 0, landRefused: 0,
         ocean: 0, shallows: 0, docks: 0, other: 0,
@@ -313,7 +292,7 @@ export async function run(ctx) {
           else census.other += 1;
           const aim = nukeTarget(match, "blue", { x, y });
           if (inRing(x, y)) {
-            if (aim.error !== capitalText(ring)) wrong.push({ x, y, terrain, ring: aim });
+            if (aim.error !== CAPITAL_SHIELD_TEXT) wrong.push({ x, y, terrain, ring: aim });
             if (sea) census.waterRung += 1;
             continue;
           }
@@ -344,9 +323,12 @@ export async function run(ctx) {
         "every water residue cell outside a capital ring aims, and names the terrain it read",
         census.waterAimed, census.water,
       );
+      // PB-514: the shield is the exe's five-tile squared rule, not the retired 2-cell box, so the
+      // count rose from 4 to 28 on the same board - measured here, not reworded. The arm's point is
+      // unchanged: the shield is read ABOVE the water relaxation, so no sea cell inside it is aimed.
       eq(
-        "the sea cells inside a capital exclusion ring still refuse by the ring",
-        census.waterRung, 4,
+        "the sea cells inside a capital shield still refuse by the shield",
+        census.waterRung, 28,
       );
       eq("the land residue is 10 cells, every one of them lake", census.land, 10);
       eq(
