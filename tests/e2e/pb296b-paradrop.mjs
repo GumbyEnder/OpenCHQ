@@ -293,9 +293,15 @@ try {
         // the rules this leg grades. dist^2 <= 81 keeps the cell inside nine spaces, provably inside
         // a ten-cell circle.
         if (paces2({ x, y }, boughtAir.piece) > 81) continue;
-        if (terrainNameAt(x, y) === null) continue;
-        if ((dropCell)) break;
-        if (terrainNameAt(x, y) === "ocean" || terrainNameAt(x, y) === "lake") continue;
+        const ground = terrainNameAt(x, y);
+        if (ground === null) continue;
+        // PB-543: the drop lands on DRY ground by the SERVER's sea class, not by a name list of our
+        // own. paradrop() calls overWater(), which is `terrain id <= 2` (move.mjs WATER_MAX_ID:
+        // ocean, docks, shallows), so a shallows cell is refused. The first cut of this leg excluded
+        // only "ocean" and "lake" and picked 83,129 shallows on LIVE - the room was at war, the frame
+        // was right, and the drop died on "lands on land only": a map-seed flake that graded as a
+        // product failure. Mirror the product's class exactly.
+        if (ground === "ocean" || ground === "docks" || ground === "shallows") continue;
         dropCell = { x, y };
       }
     }
