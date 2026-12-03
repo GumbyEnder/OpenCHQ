@@ -10,8 +10,11 @@ Rows:
                         turned away instead of transferring                     -> a
                         (PM 12583 s3 AC (c): restoring the :305 gate must red (a))
   M-2-reset-not-add     the charge overwrites `round + cost` instead of adding to what the plane
-                        already owes                                          -> a + b
-                        (proves (a)'s 13 and (b)'s 10 are graded by the add, not by the charge)
+                        already owes                                          -> a
+                        (proves (a)'s 5-left -> 13 is graded by the ADD, not by the charge. Only 'a'
+                        can print: the node fails fast on the first mismatch, and the 2-left -> 10
+                        half is graded by M-3's cap row. Wording fixed per frodo 12596 s5 / PM
+                        12598 s2; no arm changes.)
   M-3-cap-dropped       the 15 cap is removed (remaining + cost, uncapped)     -> b
                         (12 + 8 must be 15, not 20)
 
