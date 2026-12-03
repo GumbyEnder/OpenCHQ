@@ -39,11 +39,12 @@ import { tickMatch } from "../../server/tick.mjs";
 import { forSeat } from "../../server/view.mjs";
 import { packMatch, unpackMatch } from "../../server/rooms.mjs";
 import {
-  CAPITAL_MIN_UNITS,
+  CAPITAL_MIN_DIST2,
   CENTRE_COUNT,
   CENTRE_RADIUS_UNITS,
   CITY_IDS,
   SITE_COUNT,
+  distanceSquared,
   distanceUnits,
   generateWorld,
 } from "../../server/worldgen.mjs";
@@ -159,10 +160,11 @@ export async function run() {
       .map((site) => Number(site.id)).sort((a, b) => a - b));
   eq("c", match.capitals.blue, { x: Number(blueSite.x), y: Number(blueSite.y) });
   eq("c", match.capitals.red, { x: Number(redSite.x), y: Number(redSite.y) });
-  // The exe's separation: red's capital is more than 0x5db (1499) units from blue's (054c:16912).
-  must("c", distanceUnits(match.capitals.blue, match.capitals.red) >= CAPITAL_MIN_UNITS,
-    "the two capitals are " + distanceUnits(match.capitals.blue, match.capitals.red) +
-    " units apart, under the measured " + CAPITAL_MIN_UNITS);
+  // The exe's separation: red's capital is more than 0x5db (1499) SQUARED tiles from blue's
+  // (054c:16912, uVar9 = FUN_188b_0216's dx*dx+dy*dy). PB-511: the metric, not a converted one.
+  must("c", distanceSquared(match.capitals.blue, match.capitals.red) > CAPITAL_MIN_DIST2,
+    "the two capitals are " + distanceSquared(match.capitals.blue, match.capitals.red) +
+    " squared tiles apart, at or under 0x5db = " + CAPITAL_MIN_DIST2);
   // The generated set did not come through capitals.mjs's roll: at this seed that door answers
   // `source: "rolled"`. A build that falls back to it reds here even when the two cells coincide.
   eq("c", capitalSetFor(CONCEALED, match.sites, 7).source, "rolled");

@@ -5,9 +5,10 @@
 //
 // Why this node exists: each of these claims cost a disassembly read to establish, and each one is
 // the kind of comment that gets trimmed as "obvious" six months later.
-//   (a) 0x5db is a SQUARED distance. 1499 is 38.7^2 tiles, not 1499 linear units, and the port's
-//       linear UNITS_PER_TILE model turns it into 50 tiles - the note is what stops the next reader
-//       from "confirming" the port's stronger separation against the exe.
+//   (a) 0x5db is a SQUARED distance. 1499 is 38.7^2 tiles, not 1499 linear units. PB-511 moved the
+//       capital rule onto that metric (distanceSquared); the centre rule keeps the linear 30-unit
+//       spelling because sqrt(900) = 30 exactly. The note is what stops the next reader from
+//       "confirming" a converted bound against the exe.
 //   (b) two things the port deliberately does NOT copy: the <0x10 capital score check at
 //       16913-16917, and the 0x15 map restart at 16930 (unreachable: the 0x40 draw bound always
 //       falls through).
@@ -42,18 +43,17 @@ export function run() {
   const tiles = Math.sqrt(0x5db);
   must(tiles > 38.7 && tiles < 38.8, "sqrt(0x5db) is " + tiles.toFixed(4) + ", not 38.7 tiles");
   must(Math.sqrt(900) === 30, "900 is not 30^2 tiles, so the squared reading of the header fails");
-  must(/1499 = 38\.7\^2 tiles/.test(worldgen),
-    "worldgen's CAPITAL_MIN_UNITS comment does not say 1499 is 38.7^2 tiles");
+  must(/export const CAPITAL_MIN_DIST2 = 0x5db;/.test(worldgen),
+    "worldgen's capital bound is no longer the exe's 0x5db (PB-511)");
   must(/0x5db = 1499 is a SQUARED distance, about 38\.7 tiles/.test(worldgen),
     "worldgen's header does not say 0x5db = 1499 is a squared distance of about 38.7 tiles");
   must(/both constants read as SQUARED distances/.test(worldgen),
     "worldgen's DISTANCE note does not call both exe constants squared distances");
   must(/sqrt\(1499\) = 38\.7 tiles/.test(worldgen),
     "worldgen's DISTANCE note does not derive 38.7 tiles from 1499");
-  must(/STRICTER than the exe's/.test(worldgen),
-    "worldgen does not say the port's capital separation is stricter than the exe's");
-  // the card is notes-only: the constants themselves must not have moved
-  must(/export const CAPITAL_MIN_UNITS = 0x5db;/.test(worldgen), "CAPITAL_MIN_UNITS is no longer 0x5db");
+  must(/the exe's own squared metric \(distanceSquared\)/.test(worldgen),
+    "worldgen's DISTANCE note does not say the capital rule now uses the exe's own squared metric");
+  // PB-511 moved the capital rule's spelling; the centre rule's linear one must not have moved
   must(/export const UNITS_PER_TILE = 30;/.test(worldgen), "UNITS_PER_TILE is no longer 30");
   must(/export const CENTRE_RADIUS_UNITS = 900;/.test(worldgen), "CENTRE_RADIUS_UNITS is no longer 900");
 
@@ -81,5 +81,5 @@ export function run() {
   must(/the match holds no \$\{side\} seat/.test(opening),
     "opening_dispositions does not fail when a side has no seat on the match");
 
-  console.log("    pb504 notes: 0x5db = 1499 = 38.7^2 tiles; score check <0x10 skipped; 0x15 restart unreachable; 1eb5:03FB 0x1DDE noted; 9999 seats read from match.capitalSet");
+  console.log("    pb504 notes: 0x5db = 1499 = 38.7^2 tiles (capital rule now on distanceSquared, PB-511); score check <0x10 skipped; 0x15 restart unreachable; 1eb5:03FB 0x1DDE noted; 9999 seats read from match.capitalSet");
 }

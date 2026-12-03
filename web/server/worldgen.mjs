@@ -29,14 +29,15 @@
 // 85-134 tiles apart with ids and cells rolling fresh every launch.
 //
 // SPECIFICATION CHOICES, all marked because the exe does not settle them:
-//  - DISTANCE. FUN_188b_0216's metric is UNVERIFIED, but both constants read as SQUARED distances
-//    in tile units: 900 is exactly 30^2 and the two measured launches' closest centre pair is 30.6
-//    and 31.9 tiles, which a squared `dx*dx + dy*dy >= 900` reproduces. So 0x5db = 1499 is
-//    sqrt(1499) = 38.7 tiles, not 1499 units of a linear metric. PB-504 fixes this header, not the
-//    code: the module still counts one tile as 30 linear units (UNITS_PER_TILE), which turns 900
-//    into 30 tiles by arithmetic luck and 1499 into 50 tiles instead of 38.7 - the port's capital
-//    separation is therefore STRICTER than the exe's. Making the comparison squared is a behaviour
-//    change and needs its own card.
+//  - DISTANCE. FUN_188b_0216 (decompiled.c 6496-6519) returns dx*dx + dy*dy in TILE coordinates, with
+//    one horizontal wrap: when |dx| > 0xa0 (160) it adds 0x140 (320 = the map's width) to one x before
+//    squaring (6503-6516), so both constants read as SQUARED distances: the centre rule tests
+//    `uVar7 < 900` (16888) and the capital rule tests `0x5db < uVar9` (16912). 900 is exactly 30^2,
+//    so the centre bound is 30 tiles in either spelling and this module keeps its linear 30-unit test
+//    there (the wrap seam is the only place the two spellings can differ, and the centre rule is not
+//    this card). 1499 is NOT a round tile count: sqrt(1499) = 38.7 tiles, so the capital rule now uses
+//    the exe's own squared metric (distanceSquared) instead of the old linear 1499/30 = 50-tile bound
+//    (PB-511).
 //  - CENTRE ORDER. 054c picks the lowest score from FUN_23aa_088a, which needs the original's
 //    movement-cost function; the port has no equivalent, so the twelve centres are chosen by
 //    farthest-point sampling from a seeded first city under the measured >=900 separation. The
@@ -63,12 +64,15 @@ export const SITE_COUNT = 0x54;
 export const CITY_IDS = 0x40;
 export const OIL_FIRST_ID = 0x40;
 
-// FUN_188b_0216's separations. PB-504: both exe constants are SQUARED distances in tile units
-// (see the header's DISTANCE note); the port still compares them against a linear
-// UNITS_PER_TILE metric, which is why 900 lands on 30 tiles and 1499 lands on 50, not 38.7.
+// FUN_188b_0216 units per map tile (see the header note on DISTANCE): the centre rule's linear
+// spelling. sqrt(900) = 30 exactly, so this is the exe's bound absent the wrap seam.
 export const UNITS_PER_TILE = 30;
-export const CENTRE_RADIUS_UNITS = 900;   // 054c:16888 (= 30^2 tiles)
-export const CAPITAL_MIN_UNITS = 0x5db;   // 054c:16912 (1499 = 38.7^2 tiles)
+export const CENTRE_RADIUS_UNITS = 900;   // 054c:16888, compared as a SQUARED distance
+// PB-511: the capital rule uses the exe's own metric, not a converted one. 0x5db = 1499 is a squared
+// tile distance (sqrt = 38.717 tiles), and FUN_188b_0216 wraps x by the map width past half of it.
+export const CAPITAL_MIN_DIST2 = 0x5db;   // 054c:16912 (1499)
+export const MAP_WIDTH_TILES = 0x140;     // FUN_188b_0216:6510-6513 (320)
+export const MAP_WRAP_THRESHOLD = 0xa0;   // FUN_188b_0216:6508 (160 = half the width)
 export const CENTRE_COUNT = 12;           // 054c:16871 (0xc)
 export const CAPITAL_DRAWS = 0x40;        // 054c:16907 (0x40 draws before red settles)
 export const CAPITAL_RESTARTS = 0x15;     // 054c:16927 (0x15 map restarts)
@@ -82,6 +86,22 @@ export function distanceUnits(a, b) {
   const dx = Number(a.x) - Number(b.x);
   const dy = Number(a.y) - Number(b.y);
   return Math.hypot(dx, dy) * UNITS_PER_TILE;
+}
+
+// FUN_188b_0216 @ 188b:0216, verbatim: dx*dx + dy*dy in tiles, after one horizontal wrap. The exe
+// compares the RAW result to 900 (16888) and 0x5db (16912); it never takes a square root.
+export function distanceSquared(a, b) {
+  let ax = Number(a.x);
+  let bx = Number(b.x);
+  const ay = Number(a.y);
+  const by = Number(b.y);
+  if (Math.abs(bx - ax) > MAP_WRAP_THRESHOLD) {
+    if (ax < bx) ax += MAP_WIDTH_TILES;
+    else bx += MAP_WIDTH_TILES;
+  }
+  const dx = ax - bx;
+  const dy = ay - by;
+  return dx * dx + dy * dy;
 }
 
 function cellAt(board, x, y) {
@@ -189,7 +209,8 @@ export function generateWorld(seed, board = boardPayload()) {
     centres.push(site.id);
   }
 
-  // 054c:16900-16923 — blue draws a city, red a city more than 1499 units away.
+  // 054c:16900-16923 — blue draws a city, red a city more than 0x5db SQUARED tiles away (16912:
+  // `0x5db < uVar9` where uVar9 is FUN_188b_0216's dx*dx+dy*dy, wrap included).
   const pool = sites.filter((site) => site.type === 4);
   const blue = pool[Math.floor(random() * pool.length) % pool.length] || null;
   let red = null;
@@ -197,7 +218,7 @@ export function generateWorld(seed, board = boardPayload()) {
     for (let n = 0; n < CAPITAL_DRAWS && n < pool.length * 4; n++) {
       const pick = pool[Math.floor(random() * pool.length) % pool.length];
       if (pick === blue) continue;
-      if (distanceUnits(pick, blue) < CAPITAL_MIN_UNITS) continue;
+      if (distanceSquared(pick, blue) <= CAPITAL_MIN_DIST2) continue;
       red = pick;
       break;
     }
@@ -206,7 +227,7 @@ export function generateWorld(seed, board = boardPayload()) {
       // the farthest legal city is the deterministic fallback rather than an empty seat.
       red = pool
         .filter((site) => site !== blue)
-        .sort((a, b) => distanceUnits(b, blue) - distanceUnits(a, blue))[0] || null;
+        .sort((a, b) => distanceSquared(b, blue) - distanceSquared(a, blue))[0] || null;
     }
   }
   if (blue) {
