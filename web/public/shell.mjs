@@ -74,9 +74,12 @@ function paintedSide(side) {
 }
 
 // The peace portion. `width === null` is the full sentence (the title); otherwise the card rule.
+// PB-507: the counter is the server's own M:SS.d label (units / 63.717), never a round count the
+// page derives - the exe counts DS:0x157E in real time, so the strip prints its clock.
 function peaceText(peace, tier, width) {
-  const left = Math.max(0, Math.trunc(Number(peace.remaining) || 0));
-  const counter = left > 0 ? (left === 1 ? "1 round left" : left + " rounds left") : "";
+  const label = String(peace.label || "0:00.0");
+  const counting = Number(peace.units) > 0;
+  const counter = counting ? label + " left" : "";
   if (peace.coldWar) {
     if (tier >= 4) return "";
     if (width === null) return "cold war, " + (counter || "war may resume");
@@ -86,7 +89,7 @@ function peaceText(peace, tier, width) {
   if (width !== null && width <= STRIP_CEASEFIRE_WIDTH) return "cease-fire";
   if (!counter) return width === null ? "cease-fire, war may resume" : "cease-fire";
   if (tier >= 2) return "cease-fire";
-  if (tier >= 1) return "cease-fire, " + left;
+  if (tier >= 1) return "cease-fire, " + label;
   return "cease-fire, " + counter;
 }
 

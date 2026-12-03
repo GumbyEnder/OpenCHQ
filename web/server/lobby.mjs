@@ -9,7 +9,7 @@ import { entrench, issueOrder, launchStartingDestinations, planOrder, repair, se
 import { missionEventsForSeat, sendMission } from "./air.mjs";
 import { orderEscort } from "./escort.mjs";
 import { AID_HELD_MID_WAR, answerCeasefire, CEASEFIRE_NOTE, nukeStatus, toolOpensWhileHeld, toolsForEra, useTool } from "./late.mjs";
-import { peaceActive, peaceOf, resumeWar } from "./peace.mjs";
+import { peaceActive, peaceOf, resumeWar, stepPeace } from "./peace.mjs";
 import { buy, peacePay, seedOwners } from "./economy.mjs";
 import { friendlySites, maskBase64, placementMask } from "./placement.mjs";
 import { logLines } from "./log.mjs";
@@ -2360,6 +2360,23 @@ export function createLobby() {
     }
     for (const room of rooms.values()) {
       if (!room.match || room.match.over || room.clock !== "running" || isLayoutRoom(room)) continue;
+      // PB-507: the mandatory-peace window is a REAL-TIME clock (DS:0x157E in the original), so it
+      // is stepped here - ABOVE the speed-0 branch below, on purpose: PB-495 measured the exe's
+      // countdown running at 59.17 units/s with the game paused, and the card makes that leak the
+      // behaviour to copy rather than a bug to fix. `stamp === null` is the suite's old
+      // one-call-one-round shape, which carries no wall clock, so it leaves the window alone.
+      if (stamp !== null && peaceActive(room.match)) {
+        stepPeace(room.match, stamp, true);
+        // The counter has to move on the page, not only in the room. A whole frame is sent every
+        // 20 rounds (100 s at the shipped speed), so a 129.6 s window would paint two values and
+        // freeze between them. One frame a second while a window counts is the intel pass's own
+        // cost class (it samples at 250 ms), and it stops when the window reaches zero.
+        const lastPeaceSend = Number(room.peaceSentAt) || 0;
+        if (stamp - lastPeaceSend >= 1000) {
+          room.peaceSentAt = stamp;
+          tellRoom(room);
+        }
+      }
       // PB-158: a running intel pass is sampled faster than the round clock (250 ms), because
       // the bar crosses the board in 15.85 s while a round at the shipped speed is 5 s. Only a
       // room with an armed pass pays this cost, and the span sent is still the bar's own.

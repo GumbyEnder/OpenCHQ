@@ -3766,9 +3766,11 @@ const DIALOG_PAINTERS = {
     definition(dl, "Clock", room.clock || "—");
     definition(dl, "Round", String(room.round));
     if (controls.peace) {
-      const left = Math.max(0, Math.trunc(Number(peace.remaining) || 0));
+      // PB-507: the counter is the server's own M:SS.d label (units / 63.717), the exe's display
+      // rate. The page never derives a deadline, and the window is no longer counted in rounds.
+      const label = String(peace.label || "0:00.0");
       definition(dl, peace.coldWar ? "Cold war" : "Cease-fire",
-        left > 0 ? left + (left === 1 ? " round of mandatory peace left" : " rounds of mandatory peace left")
+        Number(peace.units) > 0 ? label + " of mandatory peace left"
           : "the mandatory peace has elapsed");
     }
     body.append(dl);

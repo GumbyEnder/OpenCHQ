@@ -356,25 +356,27 @@ export function readinessRules() {
 }
 
 // PB-245: peacetime (manual printed p.31-32). Two numbers the page never prints, and neither of
-// them is invented here. `mandatoryRounds` is keyed by scenario because p.31 says the length is
-// "pre-set ... depending upon the scenario"; a scenario with no key has no mandatory window, and a
-// test that needs one sets it in the config it loads rather than relying on a default.
+// them is invented here. PB-507 replaced the UNVERIFIED round count with the MEASURED wall clock:
+// `mandatoryUnits` is keyed by scenario because the exe seeds DS:0x157E per scenario (7646 in 1986,
+// 19115 in 2023, none in 1942), `unitsPerSecond` is the decrement measured live (59.17), and
+// `displayUnitsPerSecond` is the readout's own divisor (63.717 = 59.17 / 0.926, the display's
+// measured 0.926x rate). A scenario with no key has no window at all.
 export function peaceRules() {
   const block = rules().peace || {};
-  const whole = (value, fallback) => {
-    const n = Number(value);
-    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
-  };
-  const raw = block.mandatoryRounds;
-  const rounds = {};
+  const raw = block.mandatoryUnits;
+  const units = {};
   if (raw && typeof raw === "object") {
     for (const [scenario, value] of Object.entries(raw)) {
       if (String(scenario).startsWith("_")) continue;
       const n = Number(value);
       if (!Number.isFinite(n) || n < 0) continue;
-      rounds[String(scenario)] = Math.floor(n);
+      units[String(scenario)] = Math.floor(n);
     }
   }
+  const positive = (value) => {
+    const n = Number(value);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
   // T-035 (RE-E4 §2): peacetime income is a flat amount PER TICK at a fixed tick rate, measured in
   // the original - `FUN_15f4_0cdc @ 15f4:0cdc` pays a flat 10 money units per call, and capture A's
   // +20/s is two calls a second. It is NOT a multiplier over the wartime payday: the cold war runs
@@ -386,7 +388,9 @@ export function peaceRules() {
   // (500,000 port units) - the cold-war tick has a ceiling, unlike the clamped payday.
   const cap = Number(block.cashPerTickCap);
   return {
-    mandatoryRounds: rounds,
+    mandatoryUnits: units,
+    unitsPerSecond: positive(block.unitsPerSecond),
+    displayUnitsPerSecond: positive(block.displayUnitsPerSecond),
     cashPerTick: Number.isFinite(perTick) && perTick > 0 ? perTick : 0,
     ticksPerSecond: Number.isFinite(ticks) && ticks > 0 ? ticks : 0,
     cashPerTickCap: Number.isFinite(cap) && cap > 0 ? cap : null,

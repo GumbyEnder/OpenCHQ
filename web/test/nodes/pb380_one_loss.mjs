@@ -42,7 +42,9 @@ function seededMatch(era) {
   const sites = (boardPayload() || {}).sites || [];
   const match = openMatch(era, sites, { seed: 1 });
   if (peaceActive(match)) {
-    const until = Math.max(Number(match.round) || 0, Number(match.peace && match.peace.untilRound) || 0);
+    // PB-507: the window is real time, so this fixture spends it rather than reaching it by round.
+    match.peace.units = 0;
+    const until = Math.max(Number(match.round) || 0, 0);
     const out = resumeWar(match, "blue", until);
     if (out && out.error) throw new Error("pb380: could not leave the cold war: " + out.error);
     match.round = until;

@@ -80,8 +80,9 @@ export async function run(ctx) {
   // allows - not by flipping the flag by hand.
   const match = openMatch("1986", []);
   match.clock = "running";
-  const opensUntil = Number(match.peace && match.peace.untilRound) || 0;
-  match.round = Math.max(3, opensUntil);
+  // PB-507: the window is real time now; the fixture spends it instead of reaching it by round.
+  match.peace.units = 0;
+  match.round = Math.max(3, Number(match.round) || 0);
   const war = resumeWar(match, "blue", match.round);
   if (war && war.error) fail("the fixture could not leave the opening cold war: " + war.error);
 
