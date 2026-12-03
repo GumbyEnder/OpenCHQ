@@ -149,7 +149,15 @@ const ERA_KEYS = ["1918", "1942", "1986", "2023", "9999"];
 
 function eraKeyOf(match) {
   const raw = String((match && match.era) ?? "1986");
-  return ERA_KEYS.includes(raw) ? raw : "1986";
+  if (!ERA_KEYS.includes(raw)) {
+    // PB-540 rider (PM 12753 §5): every creation path clamps through eraOf() - match.mjs:85/135/220,
+    // lobby.mjs:1082/1191/1504, and invite rows are eraOf(era) at :1504 - so an unknown era can only
+    // arrive from a post-creation write. The old fallback handed such a room 1986's circles without a
+    // word, which is how a stand-in survives. Name the raw value and let the caller's arm assert it.
+    throw new Error("air.mjs eraKeyOf: unknown era " + JSON.stringify(raw)
+      + " (known: " + ERA_KEYS.join(", ") + ")");
+  }
+  return raw;
 }
 
 // A circle is a CELL COUNT in config and a SQUARE in every comparison below (`paces` returns dist^2,
