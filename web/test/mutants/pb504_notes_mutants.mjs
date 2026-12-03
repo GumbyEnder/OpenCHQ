@@ -27,13 +27,14 @@ const md5 = (buffer) => createHash("md5").update(buffer).digest("hex");
 
 const MUTANTS = [
   {
-    // (a) the constant comment: back to a bare 1499, which is the linear reading the card fixes
-    id: "M-1-min-units-linear",
+    // (a) the constant itself: a decimal guess in place of the exe's 0x5db (PB-511 re-anchor; the
+    // old bare-"1499" comment form is now the SHIPPED wording, so the pin moved to the value)
+    id: "M-1-capital-constant-decimal",
     file: WORLDGEN,
-    from: "// 054c:16912 (1499 = 38.7^2 tiles)",
-    to: "// 054c:16912 (1499)",
+    from: "export const CAPITAL_MIN_DIST2 = 0x5db;   // 054c:16912 (1499)",
+    to: "export const CAPITAL_MIN_DIST2 = 1500;   // 054c:16912 (1499)",
     node: NOTES_NODE,
-    expect: "the arithmetic arm (1499 is 38.7^2 tiles, not 1499 units)",
+    expect: "the capital-bound arm (0x5db = 1499 is the exe's squared floor, not a decimal guess)",
   },
   {
     // (a) the derivation itself: the port's own 50-tile figure presented as the exe's
