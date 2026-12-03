@@ -50,8 +50,8 @@ MUTANTS = [
     ),
     (
         "M-3-suppressed", APP,
-        'if (event.note && (!ownMission || event.type === "transfer")) say(String(event.note));',
-        'if (event.note && !ownMission) say(String(event.note)); // MUTANT M-3: PB-324 suppresses a transfer again',
+        "const keepNote = ACK_NOTE_KEEPS.has(String(event.type));",
+        "const keepNote = false; // MUTANT M-3: PB-324 suppresses a transfer again",
         ["d"],
     ),
 ]

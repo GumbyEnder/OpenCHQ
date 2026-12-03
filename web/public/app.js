@@ -232,6 +232,25 @@ function sendOrder(payload) {
 // missioned frame would replace "Selection cleared." on the hint under the map. The note still
 // reaches the Log through PB-316's at-the-order delivery, so suppressing the flash loses no audit.
 const missionSettled = new Set();
+// PB-532: the suppression above is only safe for a note the seat can read somewhere else. This is
+// the AUDITED list of mission-ack event types whose note is the ONLY carrier of its sentence - no
+// Log line says it, so the bar must. Read it as data, not as a favour to one ticket; the node
+// pb532_ack_survivors pins the list against a measured table and each entry has its own mutant.
+//   transfer          PB-528. "Rebases to <berth>; unready N more rounds." The Log says only
+//                     "a unit transferred"; the berth and the wait exist nowhere else.
+//   paradrop          A drop writes NO Log line at all (logLines returns 0 rows for the event), so
+//                     "the infantry pays its strength cost" is on the bar or nowhere.
+//   cap_while_inactive  A CAP flown while away stacks its rounds. logLines has no case for the
+//                     event; the seat reads "an aircraft scrambled", never the stacking.
+// Deliberately NOT in the set, with the measured reason:
+//   strike / strike_hit  the Log's "an aircraft flew a strike" carries the note's whole sentence;
+//                        strike_hit repeats that same note and adds no fact of its own.
+//   destroyed            the Log names the loss ("an enemy unit was destroyed ...").
+//   bomb / bomb_hit      no note; the Log prints cash/oil and the unready rounds.
+//   scramble             a fresh one's note is the standing reach rule (the Air door prints it);
+//                        an inactive one's note is the SAME string as cap_while_inactive's in the
+//                        same ack, so the sentence still reaches the bar through that row.
+const ACK_NOTE_KEEPS = new Set(["transfer", "paradrop", "cap_while_inactive"]);
 function settleOrder(id) {
   if (id === undefined || id === null) return;
   orderWatch.settle(id);
@@ -5313,12 +5332,12 @@ function connect() {
         missionSettled.has(String(message.id));
       // What a command actually did, in the server's own words.
       for (const event of message.events || []) {
-        // PB-528: a transfer has no `missioned` sentence of its own to protect, and this note is the
-        // only place the player is told where the plane went and how long it is unready. Under
-        // PB-324's suppression a successful transfer left the bar showing the PREVIOUS line (the buy,
-        // or the range refusal from the leg before), so it read as though the transfer had failed.
-        // Test the event, not just the mission id: every other mission keeps the suppression.
-        if (event.note && (!ownMission || event.type === "transfer")) say(String(event.note));
+        // PB-528 + PB-532: a note whose sentence the Log does NOT carry must reach the bar even
+        // when this ack settles the seat's own mission; ACK_NOTE_KEEPS is the audited set (see its
+        // declaration). Every other mission keeps PB-324's suppression, because the Log's own line
+        // already says what its note said.
+        const keepNote = ACK_NOTE_KEEPS.has(String(event.type));
+        if (event.note && (!ownMission || keepNote)) say(String(event.note));
         if (event.type && event.reveals !== undefined) noteLog([{ round: event.round, text: String(event.note || event.type) }]);
         // My own intel scan: run the measured sweep (Q51). The satellite pass keeps the quiet,
         // instant reveal it already had -- the original's satellite did not shade the map.

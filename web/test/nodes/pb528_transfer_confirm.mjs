@@ -124,8 +124,16 @@ export async function run() {
     const end = source.indexOf('} else if (message.op === "delta") {');
     ok(start >= 0 && end > start, "d: the ack branch is not where this pin expects it");
     const body = source.slice(start, end);
-    ok(/event\.note && \(!ownMission \|\| event\.type === "transfer"\)/.test(body),
+    // PB-532: the exemption is no longer an inline comparison; it is the audited named set.
+    // The claim is unchanged - a transfer's note survives PB-324's suppression - so this arm now
+    // reads the set the loop consults instead of the expression that used to spell it out.
+    const setDecl = /const ACK_NOTE_KEEPS = new Set\(\[([^\]]*)\]\);/.exec(source);
+    ok(setDecl, "d: the named ack-note exemption set is not declared");
+    ok(/"transfer"/.test(setDecl[1]), "d: the named exemption set does not keep a transfer's note");
+    ok(/ACK_NOTE_KEEPS\.has\(String\(event\.type\)\)/.test(body),
       "d: the ack branch does not let a transfer's note through PB-324's suppression");
+    ok(/event\.note && \(!ownMission \|\| keepNote\)/.test(body),
+      "d: the ack branch stopped consulting the exemption for this event");
     // The suppression itself must survive for every other mission kind: the guard is the pair.
     ok(/missionSettled\.has\(String\(message\.id\)\)/.test(body),
       "d: the own-mission suppression was dropped entirely");

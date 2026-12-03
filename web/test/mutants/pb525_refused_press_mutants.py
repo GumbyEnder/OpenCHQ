@@ -78,7 +78,7 @@ def main():
     rc, clean = run_suite()
     missing = [n for n in NODES if ("node test ok: " + n) not in clean]
     if rc == 0 and not missing and "WEB_OK" in clean:
-        rows.append(("clean", "PASS(three nodes ok, WEB_OK)", clean))
+        rows.append(("clean", "PASS(%d nodes ok, WEB_OK)" % len(NODES), clean))
     else:
         rows.append(("clean", "FAIL(rc=%s, missing=%s)" % (rc, ",".join(missing) or "none"), clean))
         for row_name, verdict, body in rows:
