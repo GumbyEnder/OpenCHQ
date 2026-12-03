@@ -677,6 +677,14 @@ export function logLines(match, side, events, round) {
           : "; " + killed.length + " recon satellites destroyed"));
         break;
       }
+      case "peace_elapsed":
+        // PB-521 (c): the cold war's counter reached zero. PORT TEXT - the archive's catalogue
+        // (modern/extracted/data/exe_strings.txt) names "Cold War" (id 203) as a label and has no
+        // expiry message. Both seats read the same neutral sentence: the window expired, which is a
+        // public fact, and the ONE seat that presses Begin Hostilities gets the "you began
+        // hostilities" line above.
+        push("the mandatory peace has run out; either side may begin hostilities");
+        break;
       case "ceasefire": // an event written before PB-200: the old tool accepted on the spot
         if (mine) push("cease fire accepted; the war is over");
         break;

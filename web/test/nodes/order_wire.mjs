@@ -274,6 +274,12 @@ export async function run(ctx) {
     // One round of the shipped clock takes the step.
     const roundMs = Math.max(1, Number(ctx.config.roundSeconds) || 5) * 1000;
     mark = sock.box.length;
+    // PB-521: a 1986 bot room opens at peace and only a human press starts the war.
+    let pressedMark = sock.box.length;
+    sock.send({ op: "resume_war" });
+    await sock.wait((m) => m.op === "room" && m.room && m.room.id === roomId && m.room.peace && m.room.peace.active === false,
+      "hostilities began", pressedMark);
+    mark = sock.box.length;
     sock.send({ op: "run" });
     await waitUntil(sock.box, mark, (m) => m.op === "room" && m.room && m.room.id === roomId &&
       m.room.round >= 1, "a round ran", roundMs + 4000, fail);

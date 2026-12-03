@@ -59,6 +59,9 @@ export async function run(ctx) {
       if (!room || room.error) fail("could not open a bot room for " + user + ": " + JSON.stringify(room));
       // Full frames every tick: the gate's tick count is read from the round in the room view.
       gate.handle(user, { op: "fullframes", on: true });
+      // PB-521: the bot no longer opens the war, so the fixture presses Begin Hostilities.
+      const pressed = gate.handle(user, { op: "resume_war" });
+      if (!pressed || pressed.error) fail("could not begin hostilities for " + user + ": " + JSON.stringify(pressed));
       const runResult = gate.handle(user, { op: "run" });
       if (!runResult || runResult.error) fail("could not start the clock for " + user + ": " + JSON.stringify(runResult));
       const speedResult = gate.handle(user, { op: "speed", speed: Number(speed) });

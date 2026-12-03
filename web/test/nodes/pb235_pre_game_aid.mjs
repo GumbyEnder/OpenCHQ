@@ -174,6 +174,10 @@ export async function run(ctx) {
     socket.send({ op: "speed", speed: 6 });
     await answerAfter(from, (m) => m.op === "room" && m.room && Number(m.room.speed) === 6, "speed 6");
     from = mark();
+    // PB-521: the cold war ends on a human press, so the fixture presses before it runs rounds.
+    socket.send({ op: "resume_war" });
+    await answerAfter(from, (m) => m.op === "room" || m.op === "error", "hostilities began");
+    from = mark();
     socket.send({ op: "run" });
     await ctx.waitUntil(socket.box, from, (m) => m.op === "room" && m.room && Number(m.room.round) >= 1,
       "a round ran", 20000);

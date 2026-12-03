@@ -261,6 +261,8 @@ export async function run(ctx) {
     a.send({ op: "bot", era: "1986", side: "blue" });
     let room = await waitRoom(a, (r) => Boolean(r), "the bot room opened");
     a.send({ op: "speed", speed: 6 });
+    // PB-521: the bot no longer opens the war; a round only runs after the human press.
+    await sendWait(a, { op: "resume_war" }, (m) => m.op === "room" || m.op === "error", "hostilities began");
     a.send({ op: "run" });
     await waitRound(a, 1, "one round played");
     // `await sendWait(...).room` would await a PROPERTY of the promise (member access binds first),

@@ -63,6 +63,9 @@ function openBotRoom(gate, sent, me, side) {
   const frame = sent.filter((m) => m.op === "room").pop();
   const id = frame && frame.room ? frame.room.id : null;
   if (!id) throw new Error("PB-250 fixture: the bot room never sent a room frame");
+  // PB-521: a 1986 bot room opens at peace and only a human press starts the war.
+  const press = gate.handle(me, { op: "resume_war" });
+  if (!press || press.error) throw new Error("PB-250 fixture: the press was refused: " + (press && press.error));
   const run = gate.handle(me, { op: "run" });
   if (!run || run.error) throw new Error("PB-250 fixture: the clock did not start: " + (run && run.error));
   const t0 = Date.now();

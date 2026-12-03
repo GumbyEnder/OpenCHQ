@@ -2366,7 +2366,18 @@ export function createLobby() {
       // behaviour to copy rather than a bug to fix. `stamp === null` is the suite's old
       // one-call-one-round shape, which carries no wall clock, so it leaves the window alone.
       if (stamp !== null && peaceActive(room.match)) {
+        const left = peaceOf(room.match).units;
         stepPeace(room.match, stamp, true);
+        // PB-521 (c): the counter reaching zero ARMS the press, it does not take it (PB-517 arms 1-2),
+        // so the player has to be told the war is theirs to start. One line, once per match, into the
+        // same pendingEvents buffer the peace branch below hands to the log: the fact is public
+        // (the window expired, nobody broke it), so both seats read the same sentence.
+        // PORT TEXT: the archive's catalogue (modern/extracted/data/exe_strings.txt) carries "Cold
+        // War" (id 203) as a label and no expiry message, so this wording is the port's own.
+        if (left > 0 && peaceOf(room.match).units <= 0) {
+          if (!Array.isArray(room.match.pendingEvents)) room.match.pendingEvents = [];
+          room.match.pendingEvents.push({ type: "peace_elapsed", round: room.match.round });
+        }
         // The counter has to move on the page, not only in the room. A whole frame is sent every
         // 20 rounds (100 s at the shipped speed), so a 129.6 s window would paint two values and
         // freeze between them. One frame a second while a window counts is the intel pass's own
@@ -2436,32 +2447,21 @@ export function createLobby() {
             );
           }
         }
-        // PB-245b: a bot seat in the cold war begins hostilities as soon as the mandatory counter
-        // allows it (p.31 "after that, either player can start the war"). Without this a 1986/2023
-        // bot game would open at peace and never leave it - enemy invisible, oil frozen, no fight -
-        // which is a broken game rather than a faithful one. The launch runs here too, so a HUMAN
-        // seat's starting destinations fire when the BOT is the one who presses the button.
-        //
-        // PB-250: the cold war is the only peace a bot breaks. The counter is spent from round 0 in
-        // the shipped config (no mandatory length), so a bot that accepted a truce would otherwise
-        // re-declare the war in the very next tick and the accept would read as a no-op. A cease
-        // fire is a question the bot answered; having said yes, it keeps its word.
-        const standing = peaceOf(room.match);
-        if (standing && standing.active && standing.coldWar && standing.canResume) {
-          const declared = resumeWar(room.match, side, room.match.round);
-          if (declared && !declared.error) {
-            queueEvents(room, declared.events);
-            const launch = launchStartingDestinations(room.match);
-            if (launch.events.length) queueEvents(room, launch.events);
-            if (!Array.isArray(room.botActions)) room.botActions = [];
-            room.botActions.push({ round: Number(room.match.round) + 1, type: "hostilities" });
-            if (room.botActions.length > 10) room.botActions = room.botActions.slice(-10);
-          }
-        }
+        // PB-521 (a): a bot seat does NOT press Begin Hostilities, in 1986 or 2023. PB-517 measured
+        // the original with the human idle in two 1986 rooms: the counter ran out at ~128 s and the
+        // board then sat at TIME LEFT 0:00.0 for 9 minutes with 0 RED ORDER and 0 MOVE on either
+        // side. Manual p.31's "after that, either player CAN start the war by pressing Begin
+        // Hostilities/Cease Fire" is the whole rule - the counter ARMS the press, it does not take
+        // it. PM 12538: canResume is necessary, never sufficient. So the cold war now ends only when
+        // a HUMAN presses the button, which is resumeWarOp's own path (and that path launches the
+        // starting destinations for both seats). The PB-245b block that declared here was a product
+        // judgment the archive contradicts; PB-250's truce reasoning goes with it, because no bot
+        // declares at all now. Evidence: host-ops/openchq/pb517/evidence/arm{1,2}-watch.log.
         let issued = [];
         // T-035 (RE-E4): no round runs in the cold war, so a bot seat issues no orders there either -
-        // a queued destination would pile up against a round that never comes. The hostilities
-        // declaration just above still runs, because that is how a cold war ends.
+        // a queued destination would pile up against a round that never comes. PB-521 removed the one
+        // thing that used to run here (the bot's own hostilities declaration); the cold war now ends
+        // only on a human press, so this gate has no exception left.
         if (!peaceActive(room.match)) {
           try {
             issued = botOrders(room.match, side) || [];

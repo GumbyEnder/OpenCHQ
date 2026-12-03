@@ -66,6 +66,11 @@ export async function run(ctx) {
   must(first.op === "room", "the first frame must be the whole room");
   let state = first.room;
 
+  // PB-521: a 1986 bot room opens at peace and only a human press starts the war, so there is no
+  // round - and no delta - until the fixture presses Begin Hostilities.
+  sock.send({ op: "resume_war" });
+  await sock.wait((m) => m.op === "room" && m.room && m.room.peace && m.room.peace.active === false,
+    "hostilities began");
   sock.send({ op: "run" });
   const beat = Number(ctx.config.roundSeconds) || 5;
   const deadline = Date.now() + beat * 1000 * 8 + 4000;
