@@ -158,7 +158,8 @@ async function finishWar(sock, side, era, fail) {
   const room = await waitRoom(sock, (value) => Boolean(value), "the bot room opened", mark);
   sock.send({ op: "speed", speed: 6 });
   // PB-521: the cold war ends on a human press; the bot no longer declares for itself.
-  await sendWait(sock, { op: "resume_war" }, (m) => m.op === "room" || m.op === "error", "hostilities began");
+  await sendWait(sock, { op: "resume_war" },
+    (m) => m.op === "room" && m.room && m.room.peace && m.room.peace.active === false, "hostilities began");
   const runFrom = sock.box.length;
   sock.send({ op: "run" });
   await waitRound(sock, 3, "the war ran three rounds", runFrom);
