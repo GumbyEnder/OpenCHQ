@@ -29,9 +29,10 @@ function missionCosts() {
   const air = (rules() && rules().air) || {};
   const strike = Number(air.strikeRounds);
   const patrol = Number(air.patrolRounds);
-  // A transfer's round cost is UNVERIFIED (air.transferRoundsSource): the manual names the sites a
-  // plane may transfer to, never a price in rounds. 0 is read from config like the other two, so
-  // the assumption is tunable in one place instead of being written into this module.
+  // A transfer's round cost is MEASURED (PB-526): FUN_1ac5_09c4 @ 1ac5:09c4 pushes 8 into
+  // FUN_1c0d_0cb4 at :8567, the same nibble add the strike uses. The manual prints no number, so
+  // this key is the recovered one; 0 is still read as "no charge" so the value stays tunable in
+  // one place instead of being written into this module.
   const transfer = Number(air.transferRounds);
   // Manual p.25 (l.777): a CAP flown while the aircraft is still inactive is LESS EFFECTIVE, but the
   // amount was never recovered (decompiled.c has no air path at all) and a scramble resolves no
@@ -246,8 +247,9 @@ export function airBriefing(match, side) {
           note: "Pick an infantry to drop, then a land cell that is not an enemy city or unit. The aircraft stays home and goes unready for " + costs.strike + " rounds." },
         // A transfer rebases the plane instead of flying a mission (manual p.22: "Air units may
         // only be transferred to cities, bases, and aircraft carriers"). Its round cost comes from
-        // config and is UNVERIFIED (air.transferRoundsSource): the manual never prints one.
-        { mode: "transfer", label: "Transfer", rounds: costs.transfer, allowed: left === 0 },
+        // config (air.transferRounds = 8, MEASURED at FUN_1ac5_09c4 :8567). PB-526: the exe has no
+        // readiness gate, so an unready plane is still offered the transfer and the charge stacks.
+        { mode: "transfer", label: "Transfer", rounds: costs.transfer, allowed: true },
       ].filter((mission) => mission.allowed && (mission.mode === "transfer" || mission.rounds > 0)),
     };
   });
@@ -260,9 +262,9 @@ export function airBriefing(match, side) {
 //
 // The range is the same stand-in `air.reach` the missions use, because the original's transfer
 // range was not recovered (air.reachSource, UNMEASURED); every refusal says so. The round cost is
-// air.transferRounds, UNVERIFIED (air.transferRoundsSource) - the manual prints no number, so the
-// file's figure is a stand-in recorded in Q50, not a recovered rule. How many aircraft may base on
-// one site is Q50's first sub-item and is deliberately NOT capped here.
+// air.transferRounds = 8, MEASURED at FUN_1ac5_09c4 :8567 (PB-526), and it ADDS to any unready the
+// plane already carries, capped at 15. How many aircraft may base on one site is Q50's first
+// sub-item and is deliberately NOT capped here.
 export const TRANSFER_NOTE = "Transfer. The aircraft rebases to the base you pick.";
 export const TRANSFER_LOADED_NOTE = "Transfer. The infantry rides with the aircraft and both land at the base you pick.";
 
@@ -272,6 +274,12 @@ export const TRANSFER_LOADED_NOTE = "Transfer. The infantry rides with the aircr
 // page's, not a recovered number: config/game.json has no key for it (nothing in the archive reads
 // one), so it is carried here WITH its citation instead of inventing a lever no producer reads.
 export const LOAD_CELLS = 3;
+
+// PB-526: the exe's unready nibble is capped at 0xF. FUN_1c0d_0cb4 adds n to the low nibble of
+// piece[0x13a0] and clamps it (decompiled.c:4822-4833: the pass decrements once per round and sets
+// the ready bit at 0; the add side caps at 15). A transfer's charge therefore never pushes the wait
+// past 15 rounds, and never shortens it.
+export const UNREADY_CAP = 15;
 
 // A plane is carrier-based when a friendly carrier holds the cell it starts on. The berth search
 // already treats that cell as a legal home (baseFor), so this asks the same question the page's
@@ -301,8 +309,10 @@ export function transferPlane(match, side, pieceId, target) {
   if (!plane) return { error: "No such aircraft" + pieceEcho(pieceId) + "." };
   if (plane.side !== side) return { error: "That aircraft belongs to " + plane.side + "." };
   if (!isAircraft(plane)) return { error: "Only an aircraft is transferred." };
-  const remaining = inactiveRounds(plane, match.round);
-  if (remaining > 0) return { error: `That aircraft is inactive for ${remaining} more rounds.` };
+  // PB-526 (PM 12583 s3): the exe has NO readiness gate on a transfer. FUN_1ac5_09c4 @ 1ac5:09c4
+  // validates owner, target site side and range, then charges the plane (decompiled.c:8567); the
+  // old refusal here was the port's own invention and is removed. An unready plane may transfer and
+  // the charge STACKS onto the unready it already carries.
 
   const x = Number(target && target.x);
   const y = Number(target && target.y);
@@ -386,12 +396,17 @@ export function transferPlane(match, side, pieceId, target) {
     rider.entrenched = false;
     rider.movedRound = Number(match.round) || 0;
   }
-  // The round cost is charged from config, like the missions': the figure is a stand-in tagged
-  // UNVERIFIED (air.transferRoundsSource), and the printed page's "the air unit becomes unready"
-  // means a 0 there is a deficit, not a free order. A non-zero value charges the plane; this module
-  // hard-codes neither a free transfer nor a price.
+  // PB-526: ADD the cost to the unready the plane already carries, capped at 15, exactly as
+  // FUN_1c0d_0cb4 does with the 0x13a0 nibble (`FUN_1ac5_09c4 :8567` pushes 8; the nibble add is
+  // decompiled.c:4822-4833, cap 0xF). Overwriting `round + cost` would have let a transfer SHORTEN
+  // an unready plane's wait. The figure is config's air.transferRounds (8, MEASURED - see the
+  // source note); this module hard-codes neither a free transfer nor a price.
   const cost = missionCosts().transfer;
-  if (cost > 0) plane.inactiveUntil = (Number(match.round) || 0) + cost;
+  if (cost > 0) {
+    const now = Number(match.round) || 0;
+    const remaining = inactiveRounds(plane, now);
+    plane.inactiveUntil = now + Math.min(UNREADY_CAP, remaining + cost);
+  }
   return {
     ok: true,
     piece: plane,

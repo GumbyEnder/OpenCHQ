@@ -3,10 +3,12 @@
 //   (a) a mission leaves the unit inactive for its cost in rounds (air.strikeRounds, 8);
 //   (b) CAP (patrol) costs air.patrolRounds (4);
 //   (c) an INACTIVE unit may still fly CAP, and that CAP ADDS its cost to what the unit owes;
-//   (d) an inactive unit may fly NO other mission - strike, bomb and transfer are all refused;
+//   (d) an inactive unit may fly NO other MISSION - strike and bomb are refused. A TRANSFER is not a
+//       mission: the exe's FUN_1ac5_09c4 has no readiness gate, so it is allowed and its 8 rounds ADD
+//       (PB-526, PM 12583 s3);
 //   (e) the BRIEFING offers exactly what the server accepts: a ready plane lists every mission, an
-//       inactive one lists CAP alone with the added rounds, and the manual's "less effective" clause
-//       rides on a config lever labelled UNVERIFIED (no number invented in code).
+//       inactive one lists CAP and the transfer (PB-526) with the added rounds, and the manual's
+//       "less effective" clause rides on a config lever labelled UNVERIFIED (no number invented in code).
 //
 // Costs are read from config, never typed here: air.strikeRounds/air.patrolRounds are the booklet's
 // 8 and 4 and the file wins (air.mjs missionCosts). The pin asserts the ORDERINGS and the refusals,
@@ -21,6 +23,8 @@
 //   (b) patrol priced as a strike                          -> CAP reads 8, not 4
 //   (c) the inactive guard runs before the mode is known   -> CAP is refused (this is the deviation)
 //   (d) the inactive guard dropped entirely                -> a strike flies while inactive
+//       (PB-526: the transfer is deliberately OUTSIDE that guard - the exe has none - so (d) grades
+//        strike/bomb's refusal and the transfer's allowed-and-stacked charge separately)
 import { warMatch } from "../wartime.mjs";
 import { matchSites } from "../../server/board.mjs";
 import { seedOwners } from "../../server/economy.mjs";
@@ -103,21 +107,38 @@ export async function run(ctx) {
     console.log("pb293 arm (b) ok at l.773-777: CAP costs " + patrolCost + " rounds against a strike's " + strikeCost);
   }
 
-  // ---- (d) l.773-777: an inactive unit flies NO other mission ---------------------------------
-  // Checked before (c) so the record carries the refusals even when (c) reds.
+  // ---- (d) l.773-777: an inactive unit flies NO other MISSION ---------------------------------
+  // PB-526 (PM 12583 s3): a TRANSFER is not a mission. The exe's FUN_1ac5_09c4 has no readiness
+  // gate, so a transfer is allowed while inactive and its cost ADDS. Strike and bomb stay refused.
   {
     const { match, plane } = setup();
     fly(match, plane, "strike");
     const refused = {};
-    for (const mode of ["strike", "bomb", "transfer"]) {
+    for (const mode of ["strike", "bomb"]) {
       const result = fly(match, plane, mode);
       refused[mode] = result.error ? "refused" : "ACCEPTED";
       if (!result.error) {
         fail("pb293 (d) l.773-777: '" + mode + "' was accepted while the plane owed "
-          + inactiveRounds(plane, match.round) + " rounds - only CAP may fly (producer: web/server/air.mjs:280-281)");
+          + inactiveRounds(plane, match.round) + " rounds - only CAP and a transfer may go while inactive"
+          + " (producer: web/server/air.mjs sendMission's readiness gate)");
       }
     }
-    console.log("pb293 arm (d) ok at l.773-777: strike/bomb/transfer all refused while inactive (" + JSON.stringify(refused) + ")");
+    const owed = inactiveRounds(plane, match.round);
+    const untilBefore = Number(plane.inactiveUntil);
+    const move = fly(match, plane, "transfer");
+    if (move.error) {
+      fail("pb293 (d) PB-526: a transfer was refused while the plane owed " + owed + " rounds: "
+        + JSON.stringify(move.error) + "; the exe's FUN_1ac5_09c4 has no readiness gate");
+    }
+    const transferCost = Number(rules().air.transferRounds);
+    const want = match.round + Math.min(15, owed + transferCost);
+    if (Number(plane.inactiveUntil) !== want) {
+      fail("pb293 (d) PB-526: a transfer while inactive set until " + plane.inactiveUntil + " from "
+        + untilBefore + "; it must ADD its " + transferCost + " rounds (cap 15), so " + want + " was expected");
+    }
+    refused.transfer = "allowed, +" + (Number(plane.inactiveUntil) - untilBefore);
+    console.log("pb293 arm (d) ok at l.773-777: strike/bomb refused while inactive, transfer allowed and stacked ("
+      + JSON.stringify(refused) + ")");
   }
 
   // ---- (c) l.773-777: an inactive unit MAY fly CAP, and it ADDS the CAP cost -------------------
@@ -178,13 +199,16 @@ export async function run(ctx) {
       fail("pb293 (e): the briefing says " + line.roundsLeft + " rounds left where the server charges " + owed);
     }
     const offered = (line.missions || []).map((mission) => mission.mode).join(",");
-    if (offered !== "patrol") {
-      fail("pb293 (e) l.777: an inactive plane's briefing still offers " + JSON.stringify(offered)
-        + "; the server refuses every mission but CAP, so the page must not offer them (producer: airBriefing's"
-        + " `allowed` filter)");
+    // PB-526: the exe has no readiness gate on a transfer, so an inactive plane's menu is CAP and
+    // the transfer - exactly what the server now accepts.
+    if (offered !== "patrol,transfer") {
+      fail("pb293 (e) l.777: an inactive plane's briefing offers " + JSON.stringify(offered)
+        + "; the server accepts CAP and the transfer while inactive, so the page must offer those two"
+        + " (producer: airBriefing's `allowed` filter)");
     }
     const capMission = line.missions[0];
     if (capMission.allowed !== true) fail("pb293 (e): the offered CAP is not marked allowed");
+    if (line.missions[1].mode !== "transfer") fail("pb293 (e): the second offered mode is not the transfer");
     if (!capMission.note || !/adds /.test(capMission.note)) {
       fail("pb293 (e): the inactive CAP carries no added-rounds note (" + JSON.stringify(capMission.note) + ")");
     }
@@ -215,7 +239,8 @@ export async function run(ctx) {
     if (Number(event.effectiveness) !== factor) {
       fail("pb293: the event's effectiveness " + event.effectiveness + " is not the config lever " + factor);
     }
-    console.log("pb293 arm (e) ok: an inactive briefing lists CAP alone (allowed, adds " + patrolCost
-      + " rounds), the server flies it, and the reduced-effectiveness lever is config's " + factor + " (UNVERIFIED)");
+    console.log("pb293 arm (e) ok: an inactive briefing lists CAP and the transfer (both allowed; CAP adds "
+      + patrolCost + " rounds), the server flies them, and the reduced-effectiveness lever is config's "
+      + factor + " (UNVERIFIED)");
   }
 }
