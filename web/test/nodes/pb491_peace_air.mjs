@@ -69,8 +69,13 @@ function infantry(id, side, x, y) {
 }
 
 // A cold war: `peace.active` is the same fact the lobby, the view and (now) the air door read.
+// PB-507 replaced the round deadline with a real-time unit count, so the shape here is the one
+// peaceOf() returns: a dealt 1986 cold war holds the era's seeded window (`7646` units = 2:00.0 at
+// the display rate), a war holds no window at all.
 function peace(active) {
-  return { active, coldWar: active, since: 0, untilRound: 6, by: null, brokenBy: null };
+  return active
+    ? { active: true, coldWar: true, since: 0, units: 7646, seconds: 120, label: "2:00.0", by: null, brokenBy: null }
+    : { active: false, coldWar: false, since: 0, units: 0, seconds: 0, label: "0:00.0", by: null, brokenBy: null };
 }
 
 function match(extra = {}) {
