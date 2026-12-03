@@ -874,7 +874,13 @@ export function siteUnderPiece(sites, piece, cell, boardW) {
 export function siteInspectText(site, round) {
   if (!site) return "";
   const name = String(site.name || "A site");
-  const head = name + " — " + siteKindLabel(site) + ", " + siteOwnerLabel(site) + ".";
+  // PB-515: the inspect line takes the same fold as the hover (PB-510). The archive's own oil
+  // sentence already says the kind - "An oilfield in S Africa" - so printing "— oil field" after it
+  // says the noun twice. Only a LEADING match counts, so "Mexico City" keeps its city tag and a
+  // placeholder ("Site") keeps the kind. This is the same predicate, not a second one: the two
+  // surfaces cannot drift apart again.
+  const kind = siteKindLabel(site);
+  const head = name + (labelSaysKind(name, kind) ? "" : " — " + kind) + ", " + siteOwnerLabel(site) + ".";
   if (!siteProduces(site)) {
     return head + " No production timer.";
   }
