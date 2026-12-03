@@ -626,7 +626,10 @@ export function answerCeasefire(match, side, accept) {
   return {
     ok: true,
     accepted: true,
-    peace: { active: peace.active, since: peace.since, untilRound: peace.untilRound },
+    // PB-507: the window is a real-time count. A cease fire agreed during a war carries no
+    // mandatory units (the seed is armed once, when the scenario is dealt), so this pair reads
+    // zero and war may resume at once - which is the card's "never re-arm".
+    peace: { active: peace.active, since: peace.since, units: peace.units },
     events: [{ type: "ceasefire_accepted", side, by: read.by, round, note: CEASEFIRE_NOTE }],
   };
 }

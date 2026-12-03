@@ -36,7 +36,7 @@ import { fileURLToPath } from "node:url";
 import { openMatch } from "../../server/match.mjs";
 import { matchSites } from "../../server/board.mjs";
 import { answerCeasefire, useTool } from "../../server/late.mjs";
-import { mandatoryRoundsFor, peaceOf, resumeWar } from "../../server/peace.mjs";
+import { mandatoryUnitsFor, peaceOf, resumeWar } from "../../server/peace.mjs";
 import { atWar } from "../wartime.mjs";
 import { TRANSFER_AT_WAR, TRANSFER_NEUTRAL, transferPiece } from "../../server/move.mjs";
 import { inactiveRounds } from "../../server/air.mjs";
@@ -67,8 +67,11 @@ function ok(value, label) {
 const here = path.dirname(fileURLToPath(import.meta.url));
 const shippedPath = path.resolve(here, "..", "..", "..", "config", "game.json");
 
-// The two unprinted numbers, set explicitly for this file only.
-const MANDATORY = { "1986": 3, "2023": 2 };
+// PB-507: the window is DS:0x157E units, seeded per scenario. Set explicitly for this file only -
+// the shipped values are the exe's (7646 / 19115) and are asserted separately below.
+const MANDATORY = { "1986": 7646, "2023": 19115 };
+const UNITS_PER_SECOND = 59.17;
+const DISPLAY_UNITS_PER_SECOND = 63.717;
 // T-035: the unprinted cash rule is a flat per-tick amount at a fixed tick rate (RE-E4), so the
 // arms below set both explicitly instead of leaning on the shipped figures.
 const PER_TICK = 2500;
@@ -78,7 +81,14 @@ function withPeaceConfig(fn) {
   const shipped = JSON.parse(readFileSync(shippedPath, "utf8"));
   const dir = mkdtempSync(path.join(tmpdir(), "openchq-pb245-"));
   const file = path.join(dir, "game.json");
-  shipped.peace = { ...(shipped.peace || {}), mandatoryRounds: { ...MANDATORY }, cashPerTick: PER_TICK, ticksPerSecond: TICKS_PER_SECOND };
+  shipped.peace = {
+    ...(shipped.peace || {}),
+    mandatoryUnits: { ...MANDATORY },
+    unitsPerSecond: UNITS_PER_SECOND,
+    displayUnitsPerSecond: DISPLAY_UNITS_PER_SECOND,
+    cashPerTick: PER_TICK,
+    ticksPerSecond: TICKS_PER_SECOND,
+  };
   writeFileSync(file, JSON.stringify(shipped, null, 2));
   const before = process.env.OPENCHQ_CONFIG;
   process.env.OPENCHQ_CONFIG = file;
@@ -91,9 +101,8 @@ function withPeaceConfig(fn) {
   }
 }
 
-// PB-245b: 1986/2023 open in the cold war (p.31), so a fixture that needs a WAR leaves it at the
-// round it is about to use (the shipped config prints no length; this file's config sets 3/2, and
-// `atWar` uses the scenario's own untilRound, so the war starts where the counter reaches zero).
+// PB-245b: 1986/2023 open in the cold war (p.31), so a fixture that needs a WAR leaves it. PB-507
+// made that window real time, so `atWar` declares it spent rather than advancing rounds to its end.
 function fresh(era = "1986", round = 3) {
   const match = openMatch(era, matchSites(era));
   match.clock = "running";
@@ -122,7 +131,12 @@ export async function run() {
   {
     const shipped = JSON.parse(readFileSync(shippedPath, "utf8"));
     const block = shipped.peace || {};
-    eq(block.mandatoryRounds, {}, "the shipped config prints no mandatory length (p.31 prints none)");
+    // PB-507: the length is no longer printed-nowhere. The exe seeds DS:0x157E per scenario and
+    // PB-495 measured both seeds, so the shipped block must carry exactly those.
+    eq(block.mandatoryUnits, { "1986": 7646, "2023": 19115 }, "the shipped seeds are the exe's 0x1DDE and 0x4AAB");
+    eq(block.unitsPerSecond, 59.17, "the shipped decrement is the measured 59.17 units/s");
+    eq(block.displayUnitsPerSecond, 63.717, "the readout divisor is the measured 0.926x display rate");
+    eq(Object.hasOwn(block, "mandatoryRounds"), false, "the retired round-count window is gone from the config");
     // T-035 / RE-E4: the rate is no longer unmeasured. The shipped block carries the measured
     // per-tick amount and tick rate, and must NOT carry the retired multiplier.
     eq(block.cashPerTick, 250, "the shipped peacetime tick is 250 port units (10 original units x 1000/40)");
@@ -134,32 +148,33 @@ export async function run() {
     // ---- AC1: the state, both seats, and the counter's own gate ---------------------------
     {
       const match = opening("1986", 3);
-      // PB-245b: 1986 now OPENS in the cold war (p.31), so this arm leaves it first - with the same
-      // config length it is testing (3), at the round that length is reached - and only then agrees
-      // a truce. The state under test below is the agreed cease-fire, not the opening cold war.
+      // PB-245b: 1986 now OPENS in the cold war (p.31), so this arm leaves it first and only then
+      // agrees a truce. The state under test below is the agreed cease-fire, not the opening cold
+      // war; PB-507 makes that window real time, so the fixture spends it here (a fixture that
+      // grades the window itself is pb507_peaceclock).
       eq(peaceOf(match).coldWar, true, "a fresh 1986 match opens in the cold war (PB-245b)");
+      eq(peaceOf(match).units, 7646, "1986 opens holding the exe's 0x1DDE seed");
+      eq(peaceOf(match).label, "2:00.0", "the counter prints 2:00.0 at the deal (7646 / 63.717)");
+      match.peace.units = 0;
       const leave = resumeWar(match, "blue", 3);
       ok(leave && leave.ok, "the opening cold war can be left: " + JSON.stringify(leave && leave.error));
       eq(peaceOf(match).active, false, "a match that has left the peace is not at peace");
       truceAccepted(match);
       eq(match.over, false, "an accepted cease fire does not end the match");
       eq(match.winner, null, "an accepted cease fire names no winner");
-      eq(mandatoryRoundsFor(match), MANDATORY["1986"], "the mandatory length comes from config, per scenario");
+      eq(mandatoryUnitsFor(match), MANDATORY["1986"], "the mandatory seed comes from config, per scenario");
       const blue = forSeat(match, "blue");
       const red = forSeat(match, "red");
       eq([blue.peace.active, red.peace.active], [true, true], "both seats read peace");
       eq([blue.over, red.over], [false, false], "both seats read over:false");
       eq([blue.winner, red.winner], [null, null], "both seats read winner:null");
-      eq([blue.peace.untilRound, red.peace.untilRound], [6, 6], "both seats read the same deadline (round 3 + config 3)");
-      eq(blue.peace.canResume, false, "resume is refused while the counter is running");
+      // PB-507 AC (c): a cease fire agreed during a war arms NO window - the seed is spent once, at
+      // the deal, and "never re-arm" is the card's word for it. Both seats read the same zero.
+      eq([blue.peace.units, red.peace.units], [0, 0], "an agreed cease fire carries no mandatory units");
+      eq([blue.peace.canResume, red.peace.canResume], [true, true], "with no window, Begin Hostilities is legal at once");
 
-      const early = resumeWar(match, "blue", 5);
-      ok(early.error, "resume before the mandatory peace elapsed is refused");
-      eq(early.remaining, 1, "the refusal names the rounds still to run");
-      eq(peaceOf(match).active, true, "a refused resume leaves the peace standing");
-
-      const late = resumeWar(match, "blue", 6);
-      ok(late && late.ok, "resume is legal on the round the counter reaches zero: " + JSON.stringify(late && late.error));
+      const late = resumeWar(match, "blue", 4);
+      ok(late && late.ok, "resume is legal at once on a cease fire: " + JSON.stringify(late && late.error));
       eq(peaceOf(match).active, false, "resume clears the peace");
       eq(peaceOf(match).brokenBy, "blue", "the state names the side that broke it");
       eq(late.events[0].type, "peace_broken", "resume emits the peace_broken event");

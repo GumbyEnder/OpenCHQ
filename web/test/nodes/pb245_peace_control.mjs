@@ -60,13 +60,21 @@ const shippedPath = path.resolve(here, "..", "..", "..", "config", "game.json");
 const appPath = path.resolve(here, "..", "..", "public", "app.js");
 const lobbyPath = path.resolve(here, "..", "..", "server", "lobby.mjs");
 
-const MANDATORY = { "1986": 3 };
+// PB-507: the mandatory window is DS:0x157E units, seeded per scenario and counted in real time.
+const MANDATORY = { "1986": 7646 };
+const UNITS_PER_SECOND = 59.17;
+const DISPLAY_UNITS_PER_SECOND = 63.717;
 
 function withPeaceConfig(fn) {
   const shipped = JSON.parse(readFileSync(shippedPath, "utf8"));
   const dir = mkdtempSync(path.join(tmpdir(), "openchq-pb245ctl-"));
   const file = path.join(dir, "game.json");
-  shipped.peace = { ...(shipped.peace || {}), mandatoryRounds: { ...MANDATORY } };
+  shipped.peace = {
+    ...(shipped.peace || {}),
+    mandatoryUnits: { ...MANDATORY },
+    unitsPerSecond: UNITS_PER_SECOND,
+    displayUnitsPerSecond: DISPLAY_UNITS_PER_SECOND,
+  };
   writeFileSync(file, JSON.stringify(shipped, null, 2));
   const before = process.env.OPENCHQ_CONFIG;
   process.env.OPENCHQ_CONFIG = file;
@@ -89,6 +97,14 @@ function truceAcceptedAt(round) {
   const accept = answerCeasefire(match, "red", true);
   ok(accept && !accept.error, "the fixture could not accept the cease fire: " + JSON.stringify(accept && accept.error));
   ok(match.peace && match.peace.active === true, "the fixture did not enter peace");
+  return match;
+}
+
+// PB-507: a 1986 deal, untouched: the opening cold war with its live counter.
+function openingColdWar() {
+  const match = openMatch("1986", matchSites("1986"));
+  match.clock = "running";
+  match.round = 0;
   return match;
 }
 
@@ -137,69 +153,74 @@ function pageControlArms(source, label) {
   // The counter must read the SERVER's remaining count, not a deadline recomputed on the page.
   ok(/definition\(dl, peace\.coldWar \? "Cold war" : "Cease-fire"/.test(source),
     label + ": the War panel prints no peace counter");
-  ok(/const left = Math\.max\(0, Math\.trunc\(Number\(peace\.remaining\) \|\| 0\)\);/.test(
+  ok(/const label = String\(peace\.label \|\| "0:00\.0"\);/.test(
     source.slice(source.indexOf("war(body)"), source.indexOf("log(body)"))),
-    label + ": the War panel recomputes the counter instead of reading peace.remaining");
+    label + ": the War panel recomputes the counter instead of reading the server's label");
 }
 
 export async function run(ctx) {
   withPeaceConfig(() => {
     // ---- 1: the counter refuses, and names what is left --------------------------------
     {
-      const match = truceAcceptedAt(3);
+      // PB-507: the window belongs to the OPENING cold war (a cease fire arms none), so this arm
+      // presses against the deal's own counter - the state a player actually meets at round 0.
+      const match = openingColdWar();
       const blue = forSeat(match, "blue");
-      eq(blue.peace.remaining, 3, "the counter starts at the config's length (3)");
+      eq(blue.peace.units, 7646, "the counter starts at the config's seed (0x1DDE)");
+      eq(blue.peace.label, "2:00.0", "the counter prints the exe's 2:00.0");
       eq(blue.peace.canResume, false, "the seat reads canResume:false while the counter runs");
-      const early = resumeWar(match, "blue", 5);
+      const early = resumeWar(match, "blue", 0);
       ok(early.error, "a press before the counter elapsed was allowed");
       ok(/mandatory peace has not elapsed/i.test(early.error), "the refusal does not name the rule: " + early.error);
       // frodo 9250 A2: the sentence the War panel shows must carry the digits, not just the rule.
-      // This exact eq is what reds when peace.mjs drops the count (frodo's F3 survived without it).
-      eq(early.error, "The mandatory peace has not elapsed: 1 round(s) remain.",
-        "the refusal's sentence, count included");
-      eq(early.remaining, 1, "the refusal does not name the rounds remaining");
+      // PB-507 keeps that promise in the display unit: the clock, not a round count.
+      eq(early.error, "The mandatory peace has not elapsed: 2:00.0 left.",
+        "the refusal's sentence, clock included");
+      eq(early.remaining, "2:00.0", "the refusal does not name the time remaining");
       eq(peaceOf(match).active, true, "a refused press left the peace standing");
       eq(peaceOf(match).brokenBy, null, "a refused press named a breaker");
-      eq(peaceOf(match).coldWar, false, "an agreed cease fire is not a cold war");
+      eq(peaceOf(match).coldWar, true, "the counter this arm presses against is the cold war's");
     }
 
     // ---- 2: at the counter it is legal, and each seat reads its own sentence ------------
     {
-      const match = truceAcceptedAt(3);
-      const at = resumeWar(match, "blue", 6);
+      const match = openingColdWar();
+      match.peace.units = 0;
+      const at = resumeWar(match, "blue", 0);
       ok(at && at.ok, "a press at the counter was refused: " + JSON.stringify(at && at.error));
       eq(peaceOf(match).active, false, "the press did not end the peace");
       eq(peaceOf(match).brokenBy, "blue", "the state does not name the side that broke it");
 
-      const mineLines = logLines(match, "blue", at.events, 6).map((line) => line.text);
-      const foeLines = logLines(match, "red", at.events, 6).map((line) => line.text);
+      const mineLines = logLines(match, "blue", at.events, 0).map((line) => line.text);
+      const foeLines = logLines(match, "red", at.events, 0).map((line) => line.text);
       eq(mineLines, ["you began hostilities; the war is on again"], "the acting seat's line");
       eq(foeLines, ["Blue has broken the peace: the war is on again."], "the other seat's line");
       ok(!foeLines.some((text) => /^you began/.test(text)), "the other seat is told it broke the peace");
       ok(!mineLines.some((text) => /broken the peace/i.test(text)), "the acting seat reads the accusation against itself");
 
       // The other direction, so the sentence is the breaker's and not a hard-coded "Blue".
-      const match2 = truceAcceptedAt(3);
-      const redAt = resumeWar(match2, "red", 6);
+      const match2 = openingColdWar();
+      match2.peace.units = 0;
+      const redAt = resumeWar(match2, "red", 0);
       ok(redAt && redAt.ok, "the red seat could not press Begin Hostilities");
-      eq(logLines(match2, "red", redAt.events, 6).map((line) => line.text),
+      eq(logLines(match2, "red", redAt.events, 0).map((line) => line.text),
         ["you began hostilities; the war is on again"], "the red actor's line");
-      eq(logLines(match2, "blue", redAt.events, 6).map((line) => line.text),
+      eq(logLines(match2, "blue", redAt.events, 0).map((line) => line.text),
         ["Red has broken the peace: the war is on again."], "the blue seat's line names Red");
     }
 
     // ---- 4: the strip prints the counter ------------------------------------------------
     {
       const base = { era: "1986", you: "blue", clock: "running", round: 4, over: false };
-      const withCounter = stripInfoParts({ ...base, peace: { active: true, remaining: 2, coldWar: false } })
+      const withCounter = stripInfoParts({ ...base, peace: { active: true, units: 127.434, label: "0:02.0", coldWar: false } })
         .map((part) => part.text);
-      ok(withCounter.includes("cease-fire, 2 rounds left"), "the strip does not print the counter: " + JSON.stringify(withCounter));
-      const elapsed = stripInfoParts({ ...base, peace: { active: true, remaining: 0, coldWar: false } })
+      ok(withCounter.includes("cease-fire, 0:02.0 left"), "the strip does not print the counter: " + JSON.stringify(withCounter));
+      const elapsed = stripInfoParts({ ...base, peace: { active: true, units: 0, label: "0:00.0", coldWar: false } })
         .map((part) => part.text);
       ok(elapsed.includes("cease-fire, war may resume"), "the strip does not say the war may resume: " + JSON.stringify(elapsed));
-      const oneLeft = stripInfoParts({ ...base, peace: { active: true, remaining: 1, coldWar: false } })
+      const oneLeft = stripInfoParts({ ...base, peace: { active: true, units: 63.717, label: "0:01.0", coldWar: false } })
         .map((part) => part.text);
-      ok(oneLeft.includes("cease-fire, 1 round left"), "the strip's singular reads wrong: " + JSON.stringify(oneLeft));
+      ok(oneLeft.includes("cease-fire, 0:01.0 left"), "the strip's last second reads wrong: " + JSON.stringify(oneLeft));
       const atWar = stripInfoParts({ ...base, peace: null }).map((part) => part.text);
       ok(!atWar.some((text) => /cease-fire|cold war/.test(text)), "a war still prints a peace counter: " + JSON.stringify(atWar));
     }
@@ -319,7 +340,7 @@ export async function run(ctx) {
     const peaceA = await fullRoom(a, (room) => room.peace && room.peace.active === true, "alice's peace");
     // The shipped config prints no mandatory length, so the counter is 0 here and the press is
     // legal at once; that is exactly the live case the control exists for.
-    eq(peaceA.room.peace.remaining, 0, "the shipped config's counter is not 0");
+    eq(peaceA.room.peace.units, 0, "an agreed cease fire still arms a window");
     eq(peaceA.room.peace.canResume, true, "the press is refused under the shipped config");
 
     // Press Begin Hostilities: the op the button sends.

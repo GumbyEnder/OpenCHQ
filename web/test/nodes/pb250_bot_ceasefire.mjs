@@ -111,8 +111,10 @@ export async function run() {
     t.eq("PB-250 AC3: the accepted truce is the SAME peace two humans get",
       [blueRoom.peace.active, blueRoom.peace.by, blueRoom.peace.coldWar, blueRoom.peace.canResume, accepted.over],
       [true, "blue", false, true, false]);
-    t.ok("PB-250: the shipped config's mandatory window ([]) is already spent, so no forced wait stands",
-      Number(blueRoom.peace.untilRound) <= Number(blueRoom.peace.since), JSON.stringify(blueRoom.peace));
+    // PB-507: the window is units now, and a cease fire agreed during a war arms none - the seed is
+    // spent once, at the deal. "No forced wait stands" is exactly units 0.
+    t.ok("PB-250: an agreed cease fire arms no mandatory window, so no forced wait stands",
+      Number(blueRoom.peace.units) === 0, JSON.stringify(blueRoom.peace));
     t.eq("PB-250 AC3: the proposer gets the server's own peace sentence, not a second wording",
       blueRoom.note, CEASEFIRE_NOTE);
     // The bot seat has no reader, so the room's log carries the HUMAN seat's line; the bot's own

@@ -47,13 +47,14 @@ function war1986(extra = {}) {
     round: 0,
     clock: "held",
     speed: 1,
-    peace: { active: true, remaining: 0, coldWar: true },
+    // PB-507: the counter is the server's M:SS.d label over DS:0x157E units (units / 63.717).
+    peace: { active: true, units: 0, label: "0:00.0", coldWar: true },
     ...extra,
   };
 }
 
 function ceaseFire(extra = {}) {
-  return war1986({ round: 12, clock: "running", peace: { active: true, remaining: 3, coldWar: false }, ...extra });
+  return war1986({ round: 12, clock: "running", peace: { active: true, units: 191.151, label: "0:03.0", coldWar: false }, ...extra });
 }
 
 function over1986(extra = {}) {
@@ -75,7 +76,7 @@ export async function run() {
   // ---- 1. the default is the full sentence, byte for byte --------------------------------
   {
     eq(stripInfo(war1986()), "1986 · blue · round 0 · held · cold war, war may resume", "the full 1986 line");
-    eq(stripInfo(ceaseFire()), "1986 · blue · round 12 · running · cease-fire, 3 rounds left", "the full cease-fire line");
+    eq(stripInfo(ceaseFire()), "1986 · blue · round 12 · running · cease-fire, 0:03.0 left", "the full cease-fire line");
     eq(stripInfo(over1986()), "1986 · blue · round 12 · running · blue won (Moscow, round 12)", "the full win line");
     eq(stripInfo({ mode: "layout", era: "1986", you: "blue", round: 0, clock: "held", peace: war1986().peace }),
       "1986 · blue · layout · round 0 · held", "the layout line");
@@ -107,23 +108,23 @@ export async function run() {
 
   // ---- 4. cease-fire: count over 1100, condition only at 1100 and below -------------------
   ok(STRIP_CEASEFIRE_WIDTH === 1100, "the ruled width is 1100");
-  eq(painted(ceaseFire(), 1440), "1986 · blue · round 12 · running · cease-fire, 3 rounds left", "cease-fire @1440");
-  eq(painted(ceaseFire(), 1280), "1986 · blue · round 12 · running · cease-fire, 3 rounds left", "cease-fire @1280");
+  eq(painted(ceaseFire(), 1440), "1986 · blue · round 12 · running · cease-fire, 0:03.0 left", "cease-fire @1440");
+  eq(painted(ceaseFire(), 1280), "1986 · blue · round 12 · running · cease-fire, 0:03.0 left", "cease-fire @1280");
   eq(painted(ceaseFire(), 1100), "1986 · blue · round 12 · running · cease-fire", "cease-fire @1100");
   eq(painted(ceaseFire(), 1024), "1986 · blue · round 12 · running · cease-fire", "cease-fire @1024");
-  ok(/cease-fire, 3 rounds left/.test(stripInfo(ceaseFire())), "the title keeps the counter at 1024");
-  eq(painted(ceaseFire({ peace: { active: true, remaining: 1, coldWar: false } }), 1024),
-    "1986 · blue · round 12 · running · cease-fire", "a singular counter is title-only at 1024");
-  ok(/cease-fire, 1 round left/.test(stripInfo(ceaseFire({ peace: { active: true, remaining: 1, coldWar: false } }))),
-    "the title keeps a singular counter");
-  eq(painted(ceaseFire({ peace: { active: true, remaining: 0, coldWar: false } }), 1280),
+  ok(/cease-fire, 0:03.0 left/.test(stripInfo(ceaseFire())), "the title keeps the counter at 1024");
+  eq(painted(ceaseFire({ peace: { active: true, units: 63.717, label: "0:01.0", coldWar: false } }), 1024),
+    "1986 · blue · round 12 · running · cease-fire", "the last second is title-only at 1024");
+  ok(/cease-fire, 0:01.0 left/.test(stripInfo(ceaseFire({ peace: { active: true, units: 63.717, label: "0:01.0", coldWar: false } }))),
+    "the title keeps the last second");
+  eq(painted(ceaseFire({ peace: { active: true, units: 0, label: "0:00.0", coldWar: false } }), 1280),
     "1986 · blue · round 12 · running · cease-fire", "a zero counter paints no number");
-  ok(/cease-fire, war may resume/.test(stripInfo(ceaseFire({ peace: { active: true, remaining: 0, coldWar: false } }))),
+  ok(/cease-fire, war may resume/.test(stripInfo(ceaseFire({ peace: { active: true, units: 0, label: "0:00.0", coldWar: false } }))),
     "a zero counter keeps war-may-resume in the title");
 
   // ---- 5. the ladder shortens the suffix only, in the ruled order ------------------------
   {
-    eq(texts(ceaseFire(), { width: 1280, tier: 1 }).at(-1), "cease-fire, 3", "tier 1 drops the unit");
+    eq(texts(ceaseFire(), { width: 1280, tier: 1 }).at(-1), "cease-fire, 0:03.0", "tier 1 drops the word, keeps the clock");
     eq(texts(ceaseFire(), { width: 1280, tier: 2 }).at(-1), "cease-fire", "tier 2 drops the count");
     eq(texts(ceaseFire(), { width: 1280, tier: 4 }).at(-1), "running", "tier 4 drops the peace copy");
     eq(texts(war1986(), { width: 1280, tier: 3 }).at(-1), "cold war", "a cold war is already at the floor (t3)");

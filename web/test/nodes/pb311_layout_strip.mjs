@@ -35,7 +35,8 @@ function layoutRoom(extra = {}) {
     you: "blue",
     round: 0,
     clock: "held",
-    peace: { active: true, canResume: true, coldWar: true },
+    // PB-507: the counter is the server's M:SS.d label over DS:0x157E units, not a round count.
+    peace: { active: true, canResume: true, coldWar: true, units: 0, label: "0:00.0" },
     ...extra,
   };
 }
@@ -47,7 +48,7 @@ function warRoom(extra = {}) {
     you: "blue",
     round: 0,
     clock: "held",
-    peace: { active: true, remaining: 0, coldWar: true },
+    peace: { active: true, units: 0, label: "0:00.0", coldWar: true },
     ...extra,
   };
 }
@@ -73,9 +74,9 @@ export async function run() {
 
   // ---- 2. the peace block is skipped, not merely zeroed --------------------------------
   // A layout whose peace row carries live-looking numbers must still say nothing about peace: the
-  // fix is the layout branch, not the `remaining > 0` sub-branch.
+  // fix is the layout branch, not the `units > 0` sub-branch.
   {
-    const withCounter = layoutRoom({ peace: { active: true, remaining: 5, coldWar: false } });
+    const withCounter = layoutRoom({ peace: { active: true, units: 7646, label: "2:00.0", coldWar: false } });
     const line = stripInfo(withCounter);
     if (FORBIDDEN.test(line)) fail("a layout with a live counter still prints it: " + line);
     if (!/\blayout\b/.test(line)) fail("a layout does not name itself: " + line);
@@ -95,14 +96,14 @@ export async function run() {
 
   // ---- 4. the counter still rides a war ------------------------------------------------
   {
-    const war = warRoom({ round: 3, clock: "running", peace: { active: true, remaining: 0, coldWar: false } });
+    const war = warRoom({ round: 3, clock: "running", peace: { active: true, units: 0, label: "0:00.0", coldWar: false } });
     eq(stripInfo(war), "1986 · blue · round 3 · running · cease-fire, war may resume", "a war's elapsed cease-fire");
-    const counter = warRoom({ peace: { active: true, remaining: 2, coldWar: false } });
-    if (!stripInfo(counter).includes("cease-fire, 2 rounds left")) {
+    const counter = warRoom({ peace: { active: true, units: 127.434, label: "0:02.0", coldWar: false } });
+    if (!stripInfo(counter).includes("cease-fire, 0:02.0 left")) {
       fail("a war's counter is gone: " + stripInfo(counter));
     }
-    const oneLeft = warRoom({ peace: { active: true, remaining: 1, coldWar: true } });
-    if (!stripInfo(oneLeft).includes("cold war, 1 round left")) {
+    const oneLeft = warRoom({ peace: { active: true, units: 63.717, label: "0:01.0", coldWar: true } });
+    if (!stripInfo(oneLeft).includes("cold war, 0:01.0 left")) {
       fail("a war's singular counter is gone: " + stripInfo(oneLeft));
     }
     const atWar = warRoom({ peace: null });

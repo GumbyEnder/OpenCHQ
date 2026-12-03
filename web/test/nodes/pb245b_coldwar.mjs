@@ -36,7 +36,7 @@ import { forSeat } from "../../server/view.mjs";
 import { logLines } from "../../server/log.mjs";
 import {
   COLD_WAR_ERAS,
-  mandatoryRoundsForEra,
+  mandatoryUnitsForEra,
   openingPeace,
   peaceOf,
   resumeWar,
@@ -72,15 +72,25 @@ function ok(value, label) {
 const here = path.dirname(fileURLToPath(import.meta.url));
 const shippedPath = path.resolve(here, "..", "..", "..", "config", "game.json");
 
-// The two unprinted numbers, set explicitly for the arms that need them (p.31 prints neither).
-const MANDATORY = { "1986": 3, "2023": 2 };
+// PB-507: the window is DS:0x157E units, seeded per scenario. Set explicitly for the arms that need
+// a live window; the shipped values (7646 / 19115) are asserted against the config below.
+const MANDATORY = { "1986": 7646, "2023": 19115 };
+const UNITS_PER_SECOND = 59.17;
+const DISPLAY_UNITS_PER_SECOND = 63.717;
 
 function withPeaceConfig(fn, mandatory = MANDATORY) {
   const shipped = JSON.parse(readFileSync(shippedPath, "utf8"));
   const dir = mkdtempSync(path.join(tmpdir(), "openchq-pb245b-"));
   const file = path.join(dir, "game.json");
   // T-035: the money tick replaced the retired multiplier; these files set it explicitly.
-  shipped.peace = { ...(shipped.peace || {}), mandatoryRounds: { ...mandatory }, cashPerTick: 250, ticksPerSecond: 2 };
+  shipped.peace = {
+    ...(shipped.peace || {}),
+    mandatoryUnits: { ...mandatory },
+    unitsPerSecond: UNITS_PER_SECOND,
+    displayUnitsPerSecond: DISPLAY_UNITS_PER_SECOND,
+    cashPerTick: 250,
+    ticksPerSecond: 2,
+  };
   writeFileSync(file, JSON.stringify(shipped, null, 2));
   const before = process.env.OPENCHQ_CONFIG;
   process.env.OPENCHQ_CONFIG = file;
@@ -162,12 +172,17 @@ export async function run() {
   // ---- the shipped file still invents no length -------------------------------------------
   {
     const shipped = JSON.parse(readFileSync(shippedPath, "utf8"));
-    eq(shipped.peace && shipped.peace.mandatoryRounds, {}, "the shipped config prints no mandatory length (p.31 prints none)");
+    eq(shipped.peace && shipped.peace.mandatoryUnits, { "1986": 7646, "2023": 19115 },
+      "the shipped seeds are the exe's 0x1DDE and 0x4AAB (PB-507)");
+    eq(Object.hasOwn(shipped.peace || {}, "mandatoryRounds"), false, "the retired round-count window is gone");
     eq([...COLD_WAR_ERAS], ["1986", "2023"], "p.31 names exactly 1986 and 2023 for the cold war");
   }
 
   // ---- AC1: 1986 and 2023 open at peace; both seats read it; the counter is the config ------
-  {
+  // PB-507: the counter's values are the CONFIG's, so this loop supplies the exe's seeds instead
+  // of inheriting whatever file the runner handed the process (the suite clears the window so its
+  // wartime legs do not wait two minutes).
+  withPeaceConfig(() => {
     // AC5 sits in the same loop on purpose: the two older scenarios must be the ONLY absence.
     for (const era of ["1918", "1942", "1986", "2023"]) {
       const match = fresh(era);
@@ -180,9 +195,11 @@ export async function run() {
       eq([blue.over, red.over], [false, false], era + ": the cold war is not an ending");
       eq(match.round, 0, era + ": the deal is round 0");
       if (!cold) continue;
-      // The shipped config prints no length: no forced wait, and the counter says zero.
-      eq(blue.peace.remaining, 0, era + ": with config {} there is no mandatory wait");
-      eq(blue.peace.canResume, true, era + ": with config {} Begin Hostilities is legal at round 0");
+      // PB-507: the shipped config now ARMS the exe's own seed, so the cold war opens holding
+      // units and Begin Hostilities is gated until the counter reaches zero.
+      eq(blue.peace.units, era === "1986" ? 7646 : 19115, era + ": the counter opens at the exe's seed");
+      eq(blue.peace.label, era === "1986" ? "2:00.0" : "5:00.0", era + ": the readout opens at the exe's display value");
+      eq(blue.peace.canResume, false, era + ": the counter holds Begin Hostilities while it runs");
       eq(blue.peace.coldWar, true, era + ": the page can label it the cold war");
       eq(blue.peace.by, null, era + ": nobody proposed this peace - the scenario started it");
     }
@@ -190,17 +207,15 @@ export async function run() {
     for (const era of ["1986", "2023"]) {
       withPeaceConfig(() => {
         const match = fresh(era);
-        eq(mandatoryRoundsForEra(era), MANDATORY[era], era + ": the mandatory length is read from config");
+        eq(mandatoryUnitsForEra(era), MANDATORY[era], era + ": the mandatory seed is read from config");
         const seat = forSeat(match, "blue");
-        eq(seat.peace.remaining, MANDATORY[era], era + ": the counter shows the config's rounds at round 0");
+        eq(seat.peace.units, MANDATORY[era], era + ": the counter holds the config's units at round 0");
         eq(seat.peace.canResume, false, era + ": the counter holds Begin Hostilities while it runs");
       });
     }
     // A scenario the config names but p.31 does not: the length does not open a cold war.
-    withPeaceConfig(() => {
-      eq(openingPeace("1942"), null, "a config length cannot open a scenario p.31 never named");
-    });
-  }
+    eq(openingPeace("1942"), null, "a config length cannot open a scenario p.31 never named");
+  });
 
   withPeaceConfig(() => {
     // ---- AC2: the counter gate, both seats, and the one line to the other seat --------------
@@ -208,11 +223,13 @@ export async function run() {
       const match = fresh("1986");
       const early = resumeWar(match, "blue", 0);
       ok(early.error, "Begin Hostilities at round 0 is refused while the counter runs");
-      eq(early.remaining, MANDATORY["1986"], "the refusal names the rounds left");
+      eq(early.remaining, "2:00.0", "the refusal names the time left, in the exe's display unit");
       eq(peaceOf(match).active, true, "a refused Begin Hostilities changes nothing");
 
-      const late = resumeWar(match, "red", MANDATORY["1986"]);
-      ok(late && late.ok, "Begin Hostilities is legal the round the counter reaches zero: " + JSON.stringify(late && late.error));
+      // PB-507: the gate is the counter, not the round. Spend the window as the server's beat does.
+      match.peace.units = 0;
+      const late = resumeWar(match, "red", 0);
+      ok(late && late.ok, "Begin Hostilities is legal once the counter reaches zero: " + JSON.stringify(late && late.error));
       eq(peaceOf(match).active, false, "the war is on again");
       eq(peaceOf(match).brokenBy, "red", "the state names the side that began hostilities");
       const event = late.events[0];
@@ -303,10 +320,10 @@ export async function run() {
       const redDone = setStartingDestination(match, "red", redPiece.id, redTarget.x, redTarget.y);
       eq(redDone.error, undefined, "the other seat may set one too: " + redDone.error);
 
-      // This block carries the config's length (3 rounds), so the press lands on the round the
-      // counter reaches zero - the same gate AC2 measures, reused here so the launch is not a
-      // special case that only works when the peace never held.
-      match.round = MANDATORY["1986"];
+      // This block carries a live window, so the press spends it here - the same gate AC2 measures,
+      // reused so the launch is not a special case that only works when the peace never held.
+      match.peace.units = 0;
+      match.round = 0;
       const begin = resumeWar(match, "blue", match.round);
       ok(begin && begin.ok, "the war begins once the counter has elapsed: " + JSON.stringify(begin && begin.error));
       const launch = launchStartingDestinations(match);

@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { connect, createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -291,7 +291,9 @@ async function runNodeTests(ctx) {
 }
 
 export function makeContext(base, port, options = {}) {
-  const config = JSON.parse(readFileSync(path.join(root, "config", "game.json"), "utf8"));
+  // The suite server may be running a fixture config (PB-507's suite config clears the peace
+  // window); ctx.config must be the file the server actually reads, not the shipped default.
+  const config = JSON.parse(readFileSync(process.env.OPENCHQ_CONFIG || path.join(root, "config", "game.json"), "utf8"));
   const dir = options.dataDir || dataDir();
   let serial = 0;
   return {
@@ -330,6 +332,20 @@ async function main() {
   const port = await choosePort();
   if (port === 8787) fail("refusing port 8787");
   if (dataDir().includes(".local/share/openchq")) fail("test data dir is the real account database");
+  // PB-507: the shipped config now ARMS the mandatory peace window - 1986 opens with 7646 units
+  // that spend over 129.6 s of wall time, 2023 with 19115 over five minutes - and the cold war runs
+  // no round. The suite's socket legs are about WARTIME rounds and cannot wait two minutes for a
+  // war to open, so this suite config clears the window: a room deals at war, exactly as the
+  // pre-PB-507 shipped config did. The window itself is graded against the SHIPPED config by
+  // web/test/nodes/pb507_peaceclock.mjs and by tests/e2e/pb507-peaceclock-live.mjs on a served
+  // build; a caller that sets OPENCHQ_CONFIG (a gate's fixture) keeps its own file.
+  if (!process.env.OPENCHQ_CONFIG) {
+    const shipped = JSON.parse(readFileSync(path.join(root, "config", "game.json"), "utf8"));
+    shipped.peace = { ...(shipped.peace || {}), mandatoryUnits: {} };
+    const suiteConfig = path.join(dataDir(), "suite-game.json");
+    writeFileSync(suiteConfig, JSON.stringify(shipped, null, 2));
+    process.env.OPENCHQ_CONFIG = suiteConfig;
+  }
   await startServer(port);
   const base = "http://127.0.0.1:" + port;
 
