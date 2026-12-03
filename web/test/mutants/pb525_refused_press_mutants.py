@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
 """PB-525 mutant battery - a refused Begin Hostilities press must red on the sentence, not the clock.
 
-Subject: pb205_save_slots, pb235_pre_game_aid and pb305_film_to_game. These three press the war open
-across the wire, so they cannot be driven by run-one-node (that runner has no server behind it by
-design). The battery therefore runs the SUITE twice - clean, then with one mutant - and grades the
-three node lines out of the run that produced them.
+Subject: pb172_mission_replay, pb205_save_slots, pb235_pre_game_aid and pb305_film_to_game. These four
+press the war open across the wire, so they cannot be driven by run-one-node (that runner has no server
+behind it by design). The battery therefore runs the SUITE twice - clean, then with one mutant - and
+grades the four node lines out of the run that produced them.
 
 Rows:
-  clean        the untouched tree: all three nodes print `node test ok` and the suite is WEB_OK
+  clean        the untouched tree: all four nodes print `node test ok` and the suite is WEB_OK
+  M-1/pb172,
   M-1/pb205,
   M-1/pb235,
   M-1/pb305    the peace window never runs out, so the server refuses every press with its own
                sentence. Each node must FAIL naming that sentence ("The mandatory peace has not
-               elapsed"), and none of the three may fail with the wait's own "missing" (a timeout),
+               elapsed"), and none of the four may fail with the wait's own "missing" (a timeout),
                which is exactly what the card forbids.
+
+PB-172's rider (PM 12671 s4): that node used to wait for ANY room frame after the press, so the stale
+opening frame satisfied it and a refused press only surfaced later as an air-door refusal. It now waits
+for a frame indexed after the press whose peace.active is false, or for the server's own refusal.
 
 Usage:  python3 web/test/mutants/pb525_refused_press_mutants.py [--worktree PATH] [--log PATH]
 The tree must be clean before and after; the mutant is restored byte-for-byte.
@@ -33,7 +38,7 @@ if not (ROOT_DIR / "web").is_dir():
     print("not a worktree: " + str(ROOT_DIR))
     sys.exit(64)
 
-NODES = ["pb205_save_slots", "pb235_pre_game_aid", "pb305_film_to_game"]
+NODES = ["pb172_mission_replay", "pb205_save_slots", "pb235_pre_game_aid", "pb305_film_to_game"]
 PEACE = "web/server/peace.mjs"
 
 # The window never empties, so resumeWar takes its own refusal path and hands back its own sentence.

@@ -44,9 +44,20 @@ export async function run(ctx) {
   sock.send({ op: "hold" });
   // PB-491: a 1986 room OPENS in the cold war and the air door refuses a mission while it stands, so
   // the room declares war before the first order - the same op the War panel sends (PB-245).
+  // PM 12671 s4: the wait is for the STATE the press produces, not for any room frame. Without `from`
+  // the opening room frame (peace still active, sent before the press) satisfies it, so a press the
+  // server refused while the mandatory window still stood was only noticed later, as an air-door
+  // refusal - the wrong sentence on the wrong step. This wait may accept only a frame indexed AFTER
+  // the press whose peace.active is false; the server's own refusal is caught here and named.
+  const fromPress = sock.box.length;
   sock.send({ op: "resume_war" });
-  const war = await sock.wait((m) => m.op === "room" || m.op === "error", "hostilities began");
-  if (war.op === "error") fail("pb172: resume_war was refused: " + JSON.stringify(war));
+  const war = await sock.wait((m) =>
+    (m.op === "room" && m.room && m.room.peace && m.room.peace.active === false)
+    || (m.op === "error" && /mandatory peace/i.test(String(m.error || ""))),
+  "hostilities began", fromPress);
+  if (war.op === "error" || !(war.room && war.room.peace && war.room.peace.active === false)) {
+    fail("pb172: resume_war was refused: " + JSON.stringify(war));
+  }
 
   // ---- one aircraft, bought and placed through the same frames the page sends -----------------
   sock.send({ op: "placement", kind: "aircraft" });
