@@ -17,6 +17,8 @@
 //
 // Measured over the real HTTP/WS surface against the suite's own server.
 
+import { mandatoryUnitsForEra } from "../../server/peace.mjs";
+
 export const name = "pb304_layouts";
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1], [2, 0], [0, 2], [-2, 0], [0, -2]];
@@ -139,8 +141,19 @@ export async function run(ctx) {
     // counter is the peace window's real-time unit count (peace.units, PB-507), not a round-based
     // deadline; a layout room's beat does not spend it, so the two reads below agree. This line
     // records them rather than asserting a sixth arm.
+    //
+    // PB-509: it reads 0 HERE because this suite clears peace.mandatoryUnits (run.mjs:344, PM 12404
+    // s2(1)) so its socket legs deal at war without a two-minute wait - not because a layout room is
+    // a special case. On a served build the sandbox and a real war both seed 1986 at 7646 (2:00.0).
+    // The arm below pins the value to the RUNNING config's seed, so "0" can never be read as the
+    // product's; pb509_layout_peace grades the shipped 7646 and the saved-layout door.
     console.log("pb304 peace counter in layout mode: " + peaceBefore + " -> "
       + JSON.stringify(room.peace ?? null) + " (round " + room.round + ")");
+    if (!room.peace || room.peace.active !== true ||
+        Number(room.peace.units) !== Number(mandatoryUnitsForEra(room.era))) {
+      fail("pb304 (d): the sandbox's peace is not the config seed: " + JSON.stringify(room.peace) +
+        " vs " + mandatoryUnitsForEra(room.era));
+    }
     const cashAfter = Number(room.seat && room.seat.cash);
     if (cashAfter !== cashBefore) {
       fail("pb304 (d): the sandbox purse moved from " + cashBefore + " to " + cashAfter + " while held");
