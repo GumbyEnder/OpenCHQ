@@ -542,6 +542,13 @@
       },
       "source": "MEASURED/DISASSEMBLY (T-009 2026-11-13, extended by T-009b 2026-11-13): reference rows for the numbers the runtime cannot carry yet. docs/re/COMBAT.md holds the addresses, call sites and contradictions with the manual.",
       "evidenceRef": "docs/re/COMBAT.md; docs/re/t009b/README.md (T-009b legs and harness); DOSBox 0.74-3 cycles=auto, film_mode 0x1478 and 0xc8cc zeroed"
+    },
+    "deviations": {
+      "value": [
+        "Tick order (R-CBT-01, D-032, PM 12585 s2): the port keeps its phase-major tick - every piece advances, then one combat phase - and not the exe's per-piece walk in the setup-drawn 0..99 order. Deliberate interim deviation; moving to the per-piece walk with the permutation stored on the match is PB-527, gated on Shane.",
+        "Original: the pass walks one piece at a time in a setup-drawn order. FUN_15f4_0608 @ 15f4:0608 (decompiled.c:4636, body 4638-4663) fills 0xd7e and 0xde2 with 0..99, runs 100 transpositions of 0xd7e via FUN_15f4_0598, then copies 0xd7e into 0xde2; it is called at new-game setup only (decompiled.c:13328, :15249), and 0xde2 is written at 4647 and 4657 and nowhere else. FUN_15f4_0002 reads the order as byte[0xde2 + 0x147c] at decompiled.c:4506 (cursor guard :4499), advances the order cursor 0x147c at :4592 and ends the round at :4593 when 99 < 0x147c; 0x147e is a different counter, incremented at :4500. Combat resolves when a piece steps onto an occupied cell, so the visit order is the combat order. Port: tick.mjs is phase-major - advance and tickSatellites at web/server/tick.mjs:166, attritionStep at :174, then resolve, tickEntrench, repairStep, occupy, tickAir, upkeep, pay at :176 - so every piece moves before any combat resolves and all pairs share one combat phase. Head-on outcome when both seats order an attack on one cell in the same round is UNVERIFIED: it needs a two-human session."
+      ],
+      "source": "PM ruling, room 12585 s2 (openchq-pm-bot, parent 12581): keep tick.mjs's phase order and record it as a documented deviation. The citation's two halves were re-read from decompiled.c and web/server/tick.mjs by game in the recording turn and independently by frodo (rooms 12588 s2, 12591 s2). Prose only - no runtime reader; combatKeys() requires a source string on every config.combat key, so this entry carries one instead of bypassing that guard. Head-on same-cell outcome stays UNVERIFIED."
     }
   },
   "notes": {
