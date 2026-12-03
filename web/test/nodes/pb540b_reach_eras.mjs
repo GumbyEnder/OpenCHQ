@@ -14,7 +14,9 @@
 // Arms:
 //   config-maps          both keys are per-era maps with those exact values
 //   config-addresses     the provenance names ADDRESSES, not literals: "the word at DS:0xc704 holds
-//                        the square of the word at DS:0xe3e4"
+//                        the square of the word at DS:0xe3e4", cites PB-493's 2026-12-02
+//                        measurement of the pair, and ties the maximum to 0x19e by the fact that
+//                        :13807/:13811 are the only writes to DS:0xe2a8 in the image
 //   era-1986 / era-2023  restricted 15 (15 accepted, 16 refused), maximum 100
 //   era-1942 / era-1918 / era-9999  restricted 10 (10 accepted, 11 refused), maximum 70
 //   metric-diagonal      a target 11 east and 11 south is refused in 1986: dist^2 = 242 > 225 even
@@ -133,6 +135,12 @@ export async function run(ctx) {
     }
     if (!/DS:0x19e is 2 or 3/i.test(src) || !/DS:0xe3e4/i.test(src) || !/DS:0xe2a8/i.test(src)) {
       fail("the provenance does not name the exe's own era arms and words");
+    }
+    // PM 12735 s3/s5: the pair is PB-493's measurement, not this card's, and the maximum takes its
+    // era from the same 0x19e - the only-writes fact is what makes that a reading rather than a guess.
+    if (!/PB-493/i.test(src)) fail("the provenance does not cite PB-493's 2026-12-02 measurement");
+    if (!/only writes to DS:0xe2a8/i.test(src)) {
+      fail("the provenance does not tie the maximum to 0x19e by the only-writes fact");
     }
   });
 

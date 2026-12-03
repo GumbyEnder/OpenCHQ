@@ -121,11 +121,26 @@ export function isAircraft(piece) {
 // "maximum air radius"; a mission target and a drop destination lie inside the smaller "restricted
 // air radius", and only an UNLOADED transfer may use the maximum one.
 //
-// FUN_20b1_16c8 @ 20b1:16c8 (decompiled.c:13801-13813) writes the word at DS:0xe3e4 and the word at
-// DS:0xe2a8 when the scenario is chosen: 15 and 100 when DS:0x19e is 2 or 3, otherwise 10 and 0x46
-// (70). The word at DS:0xc704 holds the square of the word at DS:0xe3e4. DS:0x19e is the era index
-// in ERAS order - 0=1918, 1=1942, 2=1986, 3=2023, 4=9999 (docs/re/B3_CAPITALS.md:56, measured
-// against the turn-0 RAM) - so the larger circles belong to 1986 and 2023.
+// FUN_20b1_16c8 @ 20b1:16c8 (decompiled.c:13801-13813) writes both words from ONE index, in one
+// if-block: :13806-13807 write 15 to DS:0xe3e4 and 100 to DS:0xe2a8 when DS:0x19e is 2 or 3;
+// :13810-13811 write 10 and 0x46 (70) otherwise, i.e. for indexes 0, 1 and 4. :13807 and :13811 are
+// the ONLY writes to DS:0xe2a8 in the image, so the maximum takes its era from that same 0x19e and
+// from no second index - no era can pair a 15 circle with a 70 maximum or a 10 circle with a 100 one.
+// :13813 then writes DS:0xc704 := DS:0xe3e4 squared. DS:0x19e is the era index in ERAS order -
+// 0=1918, 1=1942, 2=1986, 3=2023, 4=9999 (docs/re/ERA_SETUP.md:149-152; B3_CAPITALS.md:56;
+// economy.mjs:843; discoveries.mjs:23-24; match.mjs:25) - so 15/100 belongs to 1986 and 2023.
+// PB-493 measured this pair on 2026-12-02, a day before this card opened ("0xc704 = 0xe3e4^2 written
+// at :13813 = 225 in 1986/2023 (0x19e 2/3), 100 in 1918/1942/9999"); the 6 this key carried was
+// already refuted in that same note. The stand-in outlived its own refutation by one day - the fresh
+// half of the change is the per-era wiring, not the numbers.
+//
+// The two caps are WARTIME caps and that is a second clause, not a property of the radius:
+// :8278-8283 sets both 0xe2a8^2 and 0xc704 to 0xfde9 (65001) when DS:0x1478 != 0, and :8305-8308
+// then bars the order with catalogue 0xba; the inclusive compare is :8312. PB-500's scope note binds
+// this lane: the 0x00b gate lives in the air/paradrop/transport designation lane only. The port
+// discharges the lift earlier - sendMission's PB-491 war gate refuses a drop while the cold war
+// stands, before this circle is read - so the drop's destination check is war-only by that named
+// clause; if that gate ever moves, the 65001 lift moves with it.
 //
 // config/game.json carries both keys as per-era maps. The era ALWAYS comes from match.era: a static
 // number would hand 9999 a 1986 circle, which is how the old stand-in 6 got in. An unknown era falls
@@ -1228,6 +1243,10 @@ export function paradrop(match, side, pieceId, cell, planeId) {
   // is attached that same function narrows the effective circle from the maximum (the word at
   // DS:0xe2a8 squared: 100^2 / 70^2) down to 0xc704 (:8278), which is the loaded/mission circle
   // PB-178 models as air.restrictedReach. The compare is inclusive in the original, so this one is too.
+  // It is also a WARTIME cap and that is a second clause: :8278-8283 lifts local_16 to 0xfde9 (65001)
+  // when DS:0x1478 != 0, and :8305-8308 bars the order with catalogue 0xba. The port never reaches
+  // this line in the cold war - sendMission's PB-491 war gate refuses the drop first - so the drop's
+  // destination check is war-only by that named clause (PB-500's scope note), not by the radius.
   const circle = restrictedReach(match);
   if (circle > 0 && paces(plane, { x: wx, y }) > circle * circle) {
     return {
