@@ -897,6 +897,20 @@ export function siteInspectText(site, round) {
 // standing alone all answer "" : the unit hover has its own line and must not be shadowed.
 const HOVER_SITE_KINDS = new Set(["city", "capital", "base", "oil field", "dock"]);
 
+// PB-510: does the label already say the kind? "Oil field" says "oil field"; the exe's own oil
+// sentence, "An oilfield in S Africa", says it too - the article and the space are typography,
+// not a second noun. Only a LEADING match counts, so "Mexico City" keeps its city tag.
+function kindWords(text) {
+  return String(text || "").toLowerCase().replace(/[^a-z]/g, "");
+}
+
+function labelSaysKind(label, kind) {
+  const want = kindWords(kind);
+  if (!want) return false;
+  const said = kindWords(label);
+  return said === want || said.startsWith(want) || said.startsWith("a" + want) || said.startsWith("an" + want);
+}
+
 export function siteHoverLine(site, seat, names) {
   if (!site) return "";
   const kind = siteKindLabel(site);
@@ -916,10 +930,13 @@ export function siteHoverLine(site, seat, names) {
   const mine = String(seat || "").toLowerCase();
   const held = owner === "blue" || owner === "red";
   const who = !held ? "neutral" : (mine === "blue" || mine === "red") ? (owner === mine ? "you" : "enemy") : owner;
-  // The kind is dropped when the label IS the kind ("Oil field — China — neutral"), so one site
-  // cannot say the same word twice on a line the player has to read at a glance.
+  // The kind is dropped when the label ALREADY SAYS the kind ("Oil field — China — neutral"), so
+  // one site cannot say the same word twice on a line the player has to read at a glance. PB-510:
+  // since PB-503 an oil field's label is the exe's own sentence, "An oilfield in S Africa", which
+  // is not literally "oil field" and so used to append the tag and repeat the noun. Compare the
+  // words, not the spacing: a label that contains the kind's letters in order is the kind's word.
   const parts = [label];
-  if (kind.toLowerCase() !== label.toLowerCase()) parts.push(kind);
+  if (!labelSaysKind(label, kind)) parts.push(kind);
   if (nation) parts.push(nation);
   parts.push(who);
   return parts.join(" — ");
