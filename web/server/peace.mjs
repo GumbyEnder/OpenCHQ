@@ -22,6 +22,13 @@
 // `peace.mandatoryUnits` / `unitsPerSecond` / `displayUnitsPerSecond`; no 47.x-per-second figure
 // survives in this module (PB-507 AC, PM 12352/12360).
 //
+// PB-504 NOTE, UNVERIFIED, and deliberately not copied: the exe has a SECOND seed path beside the
+// era-branching one. FUN_1eb5_039e @ 1eb5:03FB hardcodes 0x1DDE (decompiled.c:11320) in the
+// one-player start and tests no era, so a 2023 one-player game may leave that path holding 1986's
+// 7646 instead of 0x4AAB. The port seeds from the scenario on every path (mandatoryUnitsForEra),
+// which is a PORT DECISION; it stays UNVERIFIED until a 2023 DOSBox run reads DS:0x157E on the
+// one-player start (PB-495 report, room 12346).
+//
 // p.31 also sets what peace does to the rest of the round, and each of those hooks asks this
 // module first: production does not make a city unready, a side neither uses nor generates oil,
 // cash keeps accruing, enemy troops are invisible except to an Intel Scan, and transfers are

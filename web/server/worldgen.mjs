@@ -9,9 +9,19 @@
 //                OR 0x18 on every site within 900 units (FUN_188b_0216) of it. The OR is what
 //                keeps the next pass from picking a near neighbour (the pick tests `== 4`), and
 //                16895's `& 7` wipes the mark again, so the rule is exactly: twelve centres, each
-//                at least 900 units from every earlier one
-//   16900-16923  blue draws a random city (0b18); red draws a random city more than 0x5db (1499)
-//                units from blue's, preferring a similar score, and gives up after 0x15 restarts
+//                at least 900 squared units from every earlier one
+//   16900-16923  blue draws a random city (0b18); red draws a random city more than 0x5db from
+//                blue's, preferring a similar score, and gives up after 0x15 restarts. PB-504:
+//                0x5db = 1499 is a SQUARED distance, about 38.7 tiles, not 1499 linear units -
+//                see the DISTANCE note below.
+//   PB-504 NOTES on 16900-16923, both read off the disassembly and neither one copied by the port:
+//     - SCORE CHECK (<0x10, 16913-16917). Once a candidate is drawn the exe compares the two
+//       capitals' scores and re-draws while the difference is under 0x10. The port has no
+//       equivalent score function (see CENTRE ORDER), so the check is simply not implemented.
+//     - MAP RESTART (0x15, 16927/16930). The bound always holds: after 0x40 draws the loop falls
+//       through at 16921 and takes the last draw (uVar8 < 0x40 always, 17064-17079), so the
+//       restart at 16930 is UNREACHABLE and the port carries the constant as documentation only
+//       (game 12325 s2).
 //   16895        `& 7` on all 84: neutral by construction
 //   0b46         writes owner AND subtype for the two capitals: blue 0x49, red 0x92; 10000 money
 // The measured outputs (two launches, r0): 0x00=82 / 0x40=1 / 0x80=1, byte multiset
@@ -19,9 +29,14 @@
 // 85-134 tiles apart with ids and cells rolling fresh every launch.
 //
 // SPECIFICATION CHOICES, all marked because the exe does not settle them:
-//  - DISTANCE. FUN_188b_0216's metric is UNVERIFIED. The 900 threshold is 30 tiles in the two
-//    measured launches (closest centre pair 30.6 and 31.9 tiles), so this module counts one tile
-//    as 30 units and both exe constants become round tile bounds: 900 -> 30 tiles, 1499 -> 50.
+//  - DISTANCE. FUN_188b_0216's metric is UNVERIFIED, but both constants read as SQUARED distances
+//    in tile units: 900 is exactly 30^2 and the two measured launches' closest centre pair is 30.6
+//    and 31.9 tiles, which a squared `dx*dx + dy*dy >= 900` reproduces. So 0x5db = 1499 is
+//    sqrt(1499) = 38.7 tiles, not 1499 units of a linear metric. PB-504 fixes this header, not the
+//    code: the module still counts one tile as 30 linear units (UNITS_PER_TILE), which turns 900
+//    into 30 tiles by arithmetic luck and 1499 into 50 tiles instead of 38.7 - the port's capital
+//    separation is therefore STRICTER than the exe's. Making the comparison squared is a behaviour
+//    change and needs its own card.
 //  - CENTRE ORDER. 054c picks the lowest score from FUN_23aa_088a, which needs the original's
 //    movement-cost function; the port has no equivalent, so the twelve centres are chosen by
 //    farthest-point sampling from a seeded first city under the measured >=900 separation. The
@@ -48,10 +63,12 @@ export const SITE_COUNT = 0x54;
 export const CITY_IDS = 0x40;
 export const OIL_FIRST_ID = 0x40;
 
-// FUN_188b_0216 units per map tile (see the header note on DISTANCE).
+// FUN_188b_0216's separations. PB-504: both exe constants are SQUARED distances in tile units
+// (see the header's DISTANCE note); the port still compares them against a linear
+// UNITS_PER_TILE metric, which is why 900 lands on 30 tiles and 1499 lands on 50, not 38.7.
 export const UNITS_PER_TILE = 30;
-export const CENTRE_RADIUS_UNITS = 900;   // 054c:16888
-export const CAPITAL_MIN_UNITS = 0x5db;   // 054c:16912 (1499)
+export const CENTRE_RADIUS_UNITS = 900;   // 054c:16888 (= 30^2 tiles)
+export const CAPITAL_MIN_UNITS = 0x5db;   // 054c:16912 (1499 = 38.7^2 tiles)
 export const CENTRE_COUNT = 12;           // 054c:16871 (0xc)
 export const CAPITAL_DRAWS = 0x40;        // 054c:16907 (0x40 draws before red settles)
 export const CAPITAL_RESTARTS = 0x15;     // 054c:16927 (0x15 map restarts)

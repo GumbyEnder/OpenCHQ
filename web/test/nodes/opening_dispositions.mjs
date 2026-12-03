@@ -17,6 +17,8 @@
 //   - round 0 capital owners equal the era file's own bytes;
 //   - round 1 capital owners are identical to round 0 - one pass with no orders re-owns nothing;
 //   - a file era's two seats are capitals that side owns;
+//   - a rolled or generated era's two seats are the pair the MATCH holds (match.capitalSet), not
+//     the archive fallback eraSeats() returns when the file has no rows (PB-504);
 //   - no opening piece stands on a capital held by the other side.
 // And for 1942 specifically: 60 pieces, 0 missing / 0 different against the data file, dug-in
 // infantry carrying the remake's own entrenched flag.
@@ -64,6 +66,22 @@ function diffOwners(era, before, after) {
       fail(`${era}: capital ${key} changed owner on one no-orders pass (${before[key]} -> ${after[key]})`);
     }
   }
+}
+
+// PB-504: a year with no subtype-1/2 row in the era file does not seat the archive pair. 2023 rolls
+// its two capitals and 9999 generates its board, and each keeps that pair on match.capitalSet.list,
+// keyed by the side that drew it. eraSeats() falls back to SEATS (Washington/Moscow) whenever the
+// file has no rows, so asking it here printed seats the match does not start from - the 9999 line
+// read Washington/Moscow while the room opened at Detroit/Smolensk.
+function matchSeats(match) {
+  const out = {};
+  for (const capital of (match.capitalSet && match.capitalSet.list) || []) {
+    const side = capital && (capital.owner === "blue" || capital.owner === "red")
+      ? capital.owner
+      : capital && capital.drawnBy;
+    if (side === "blue" || side === "red") out[side] = capital;
+  }
+  return out;
 }
 
 function fresh(era) {
@@ -130,15 +148,14 @@ export async function run() {
       const want = row.owner === "blue" || row.owner === "red" ? row.owner : null;
       if (got !== want) fail(`${era}: capital ${row.id} opens ${got}, the file says ${want}`);
     }
-    // 2. the seats are the era's own capitals, and no opening piece stands on enemy ground.
-    const seats = eraSeats(era, match.sites);
-    if (rows.length) {
-      for (const side of ["blue", "red"]) {
-        const seat = seats[side];
-        const site = match.sites.find((place) => Number(place.id) === Number(seat.siteId));
-        if (!site) fail(`${era}: the ${side} seat is not a site`);
-        if (site.owner !== side) fail(`${era}: the ${side} seat ${site.name} is owned by ${site.owner}`);
-      }
+    // 2. the seats are the seats THIS match holds, and no opening piece stands on enemy ground.
+    const seats = rows.length ? eraSeats(era, match.sites) : matchSeats(match);
+    for (const side of ["blue", "red"]) {
+      const seat = seats[side];
+      if (!seat) fail(`${era}: the match holds no ${side} seat`);
+      const site = match.sites.find((place) => Number(place.id) === Number(seat.siteId));
+      if (!site) fail(`${era}: the ${side} seat is not a site`);
+      if (site.owner !== side) fail(`${era}: the ${side} seat ${site.name} is owned by ${site.owner}`);
     }
     for (const unit of match.pieces) {
       const site = match.sites.find(
