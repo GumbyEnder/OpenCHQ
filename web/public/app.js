@@ -1540,15 +1540,19 @@ function transferLoaderPick(piece) {
   }
   const briefing = ((room && room.seat && room.seat.air) || []).find((plane) => plane.id === selected.id);
   const width = viewForCanvas().boardW;
+  // PB-540 commit 2: the loader pick is the exe's square metric (FUN_188b_0216), the same one the
+  // drop picker uses - chebyshev here would let a diagonal loader the server refuses look legal.
   const span = Math.abs(wrapX(Number(selected.x), width) - wrapX(Number(piece.x), width));
-  const awayCells = Math.max(Math.min(span, width - span), Math.abs(Number(selected.y) - Number(piece.y)));
+  const dx = Math.min(span, width - span);
+  const dy = Math.abs(Number(selected.y) - Number(piece.y));
+  const square = dx * dx + dy * dy;
   const limit = briefing && Number.isFinite(Number(briefing.loadCells)) ? Number(briefing.loadCells) : 0;
   if (briefing && briefing.carrierBased === true) {
     say("A carrier-based aircraft cannot make a loaded transfer. Pick a friendly city, base or carrier cell to fly it empty.");
     return true;
   }
-  if (limit > 0 && awayCells > limit) {
-    say("That infantry is " + awayCells + " cells from the aircraft's start; a loader must be within " + limit + ".");
+  if (limit > 0 && square >= limit * limit) {
+    say("That infantry is " + Math.sqrt(square).toFixed(1) + " cells from the aircraft's start; a loader must be within " + limit + ".");
     return true;
   }
   if (piece.entrenched !== true) {
@@ -1568,7 +1572,7 @@ function transferLoaderPick(piece) {
 // decompiled.c:9819-9840), so the page can only OFFER an infantry that passes them; an ineligible
 // one is answered with the sentence instead of being armed. The server refuses both again on its
 // own, so the rule is true for any client. The metric is the exe's: SQUARED Euclidean with x-wrap
-// over the board width, not the chebyshev the transfer picker uses.
+// over the board width - the same metric the transfer picker now uses (PB-540 commit 2).
 function dropLoaderPick(piece) {
   if (!piece || piece.kind !== "infantry" || piece.side !== (room && room.you)) return false;
   if (String(pendingLoad) === String(piece.id)) {

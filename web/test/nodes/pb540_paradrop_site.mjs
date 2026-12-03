@@ -13,12 +13,11 @@
 //    a click on your own unit attaches it (0xc812) only when FUN_188b_0216(click, plane) < 9, a
 //    STRICT compare, so 8 rides and 9 does not.
 //  * THE RADIUS. FUN_1ac5_0390 @ 1ac5:0390 (:8296-8345) posts the drop order only when
-//    FUN_188b_0216(plane station, cell) <= 0xc704, and 0xc704 holds 0xe3e4^2, with 0xe3e4 = 15 in
-//    eras 2 and 3 (1942, 1986) and 10 elsewhere (FUN_20b1_16c8 @ 20b1:16c8, :13806-13813). Where an
-//    infantry is attached that function narrows the circle from the maximum 0xe2a8^2 (100^2 / 70^2)
-//    to 0xc704 (:8278). The port models the small circle as air.restrictedReach, so THIS card gates
-//    the drop with that same lever and leaves the measured 15/10 as a separate correction (it would
-//    move every strike and bomb too).
+//    FUN_188b_0216(plane station, cell) <= 0xc704, and 0xc704 holds the square of the word at
+//    DS:0xe3e4, with that word = 15 when the era index DS:0x19e is 2 or 3 (1986, 2023) and 10
+//    otherwise (FUN_20b1_16c8 @ 20b1:16c8, :13806-13813). Where an infantry is attached that
+//    function narrows the circle from the maximum (the word at DS:0xe2a8 squared: 100^2 / 70^2) to
+//    0xc704 (:8278). The port models the small circle as air.restrictedReach, resolved per era.
 //  * NON-MOVING. The same pick forces the unit's type nibble to 2 when it carries a destination
 //    (0x426 != 0x1b6) or has 0xcae bit 4, and 2 fails the `== 1` gate with catalogue[0xd3] "Can't
 //    air transport".
@@ -95,7 +94,8 @@ export async function run(ctx) {
       reds.push("arm " + label + ": " + (err && err.message ? err.message : String(err)));
     }
   };
-  const circle = Math.floor(Number(config && config.air && config.air.restrictedReach)) || 0;
+  const circle = Math.floor(Number(config && config.air && config.air.restrictedReach
+    && config.air.restrictedReach["1986"])) || 0;
 
   // ---- (a) an infantry more than three spaces from the plane is refused -------------------------
   arm("(a) loader-within-three p.25", () => {
@@ -169,8 +169,8 @@ export async function run(ctx) {
     // first cell past the circle and assert the radius refusal precedes the water one by choosing
     // the water arm separately. The refusal must name the radius either way.
     let far = null;
-    for (let y = 30; y < 50 && !far; y += 1) {
-      for (let x = 70; x < 95; x += 1) {
+    for (let y = 25; y < 56 && !far; y += 1) {
+      for (let x = 60; x < 112; x += 1) {
         const dx = x - 80;
         const dy = y - 40;
         if (dx * dx + dy * dy <= circle * circle) continue;

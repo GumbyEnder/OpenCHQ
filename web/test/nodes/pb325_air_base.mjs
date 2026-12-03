@@ -34,7 +34,7 @@ function matchWith(sites, pieces) {
 export async function run(ctx) {
   const { fail } = ctx;
   const air = rules().air || {};
-  const reach = Number(air.reach);
+  const reach = Number((air.reach || {})["1986"]);
   if (!(reach > 0)) fail("no aircraft reach is configured, so no base can be resolved");
   if (reach < 10) fail("this pin needs a reach of at least 10 to place its strips: " + reach);
 

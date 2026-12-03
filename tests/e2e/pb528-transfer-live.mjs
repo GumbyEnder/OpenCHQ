@@ -126,7 +126,7 @@ async function armTransfer(plane) {
   return String(sel) === String(plane.id);
 }
 
-// A friendly, NAMED site inside the transfer's stand-in reach, read from the room rather than guessed.
+// A friendly, NAMED site inside the transfer's measured reach, read from the room rather than guessed.
 // The berth must be a DIFFERENT cell from the plane's own: clicking the cell the plane already sits on
 // is the carry-infantry path (the bar answers "pick an infantry to carry"), not a rebase, so a leg that
 // picked its own capital would grade the wrong order - and could even pass a no-op move as a transfer.
@@ -138,7 +138,9 @@ async function berthFor(plane) {
     const air = ((r.seat || {}).air || []).find((p) => String(p.id) === String(id));
     const reach = Number(air && air.reach) || 0;
     const wrap = (x) => ((x % 320) + 320) % 320;
-    const dist = (a, b) => Math.max(Math.abs(wrap(a.x) - wrap(b.x)), Math.abs(a.y - b.y));
+    // PB-540 commit 2: the server's circle is squared Euclidean (FUN_188b_0216), so the berth pick
+    // must use Euclidean distance too - a chebyshev-picked diagonal berth would be refused.
+    const dist = (a, b) => Math.hypot(wrap(a.x) - wrap(b.x), wrap(a.y) - wrap(b.y));
     const at = { x: air ? air.x : 0, y: air ? air.y : 0 };
     const mine = (r.sites || []).filter((s) => s && s.owner === r.you && s.name
       && /city|base|capital/i.test(String(s.kind)));

@@ -200,14 +200,14 @@ try {
   // PB-178b: a bombing run's target must lie inside the restricted air radius (config/game.json ->
   // air.restrictedReach, manual p.25), so this leg's fixture has two distance decisions in it: the
   // BERTH (chosen before the piece exists, so its circle comes from config) and the TARGET (graded
-  // against the radius the aircraft's own brief ships). Both use the board's own wrap: a Chebyshev
-  // distance that takes the short way round in x.
+  // against the radius the aircraft's own brief ships). PB-540 commit 2: the circle is per era and
+  // the exe measures EUCLIDEAN distance with x-wrap, so the fixture uses the same metric.
   const CONFIG_AIR = JSON.parse(readFileSync(path.join(root, "config", "game.json"), "utf8")).air || {};
-  const FIXTURE_CIRCLE = Math.floor(Number(CONFIG_AIR.restrictedReach)) || 6;
+  const FIXTURE_CIRCLE = Math.floor(Number((CONFIG_AIR.restrictedReach || {})[ERA])) || 15;
   const WIDTH = Number(await page.evaluate(() => (window.__chq.boardWidth ? window.__chq.boardWidth() : 320)).catch(() => 320)) || 320;
   const awayOn = (a, b) => {
     const dx = Math.abs(Number(a.x) - Number(b.x));
-    return Math.max(Math.min(dx, Math.abs(WIDTH - dx)), Math.abs(Number(a.y) - Number(b.y)));
+    return Math.hypot(Math.min(dx, Math.abs(WIDTH - dx)), Math.abs(Number(a.y) - Number(b.y)));
   };
   const restrictedFor = (view, id) => {
     const brief = ((view.seat && view.seat.air) || []).find((p) => String(p.id) === String(id));

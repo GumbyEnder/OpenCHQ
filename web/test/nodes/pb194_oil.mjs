@@ -110,7 +110,7 @@ export async function run() {
     if (siteCells.has(berth.x + "," + berth.y)) fail("the berth is a site cell, not a ring cell");
     eq("the berth stands beside its own city", gap(berth, CITY), 1);
     eq("the field is on a type-5 facility", FIELD.type, 5);
-    eq("the field is 5 cells from the berth (inside the restricted 6)", gap(berth, FIELD), 5);
+    eq("the field is 5 cells from the berth (inside the restricted radius)", gap(berth, FIELD), 5);
     const brief = airBriefing(match, "blue")[0];
     const bomb = brief && brief.missions && brief.missions.find((mission) => mission.mode === "bomb");
     if (!bomb) fail("the aircraft briefing offers no bombing run from a legal berth");

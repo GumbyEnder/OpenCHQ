@@ -51,7 +51,7 @@ mkdirSync(OUT, { recursive: true });
 const CONFIG = JSON.parse(readFileSync(path.join(root, "config", "game.json"), "utf8"));
 const AIR = CONFIG.air || {};
 const TRANSFER_ROUNDS = Number(AIR.transferRounds);
-const RESTRICTED = Number(AIR.restrictedReach);
+const RESTRICTED = Number((AIR.restrictedReach || {})[ERA]);
 const LOAD_CELLS = 3; // the printed page's radius; air.mjs carries the same constant
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

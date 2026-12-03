@@ -76,12 +76,13 @@ export async function run() {
 
   // --- reach: a mission needs somewhere to fly from -----------------------------------------
   {
-    // Far from any friendly city or ship: the briefing says so, and the order is refused.
-    const far = match([plane("p1", "blue", 300, 120)]);
+    // Far from any friendly city or ship: 150 cells in x after the wrap, 91 in y, past the 1986
+    // maximum of 100. (300,120) was exactly 100 through the wrap once the measured reach landed.
+    const far = match([plane("p1", "blue", 250, 135)]);
     const [briefing] = airBriefing(far, "blue");
     eq("a plane out of reach has no base", briefing.canFly, false);
     eq("the briefing prints no invented base", briefing.base, null);
-    const refused = sendMission(far, "blue", "p1", "strike", { x: 300, y: 120 });
+    const refused = sendMission(far, "blue", "p1", "strike", { x: 250, y: 133 });
     if (!refused.error) fail("a mission was flown with no base in reach");
 
     // The same plane beside its own city can fly.
@@ -134,7 +135,7 @@ export async function run() {
   // are what keeps this node measuring the radius it is named for: the band reds on the boundary
   // and the edge proves the boundary is inclusive.
   {
-    const restricted = Math.floor(Number(air.restrictedReach));
+    const restricted = Math.floor(Number((air.restrictedReach || {})["1986"]));
     if (!(restricted > 0)) fail("config has no restricted air radius");
 
     const band = match([plane("band", "blue", 80, 44)]);
@@ -152,7 +153,7 @@ export async function run() {
 
     // Patrol keeps the open range: a decision, pinned so a later change has to red here.
     const cap = match([plane("cap", "blue", 80, 44)]);
-    const far = sendMission(cap, "blue", "cap", "patrol", { x: 80 + Number(air.reach), y: 44 });
+    const far = sendMission(cap, "blue", "cap", "patrol", { x: 80 + Number((air.reach || {})["1986"]), y: 44 });
     if (far.error) fail("a patrol is supposed to keep the open range: " + far.error);
   }
 

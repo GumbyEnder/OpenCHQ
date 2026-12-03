@@ -32,7 +32,7 @@ function board() {
   match.sites = [
     { id: 10, name: "New York", x: 80, y: 40, kind: "city", type: 4, owner: "blue" },
     { id: 11, name: "Near Base", x: 83, y: 43, kind: "base", type: 3, owner: "blue" },
-    { id: 12, name: "Far Base", x: 88, y: 40, kind: "base", type: 3, owner: "blue" },
+    { id: 12, name: "Far Base", x: 96, y: 40, kind: "base", type: 3, owner: "blue" },
     { id: 13, name: "Kiev", x: 85, y: 45, kind: "city", type: 4, owner: "red" },
   ];
   match.capitals = { blue: { x: 80, y: 40 }, red: { x: 85, y: 45 } };
@@ -74,8 +74,8 @@ export async function run(ctx) {
     }
   };
   const air = rules().air || {};
-  const restricted = Number(air.restrictedReach);
-  const reach = Number(air.reach);
+  const restricted = Number((air.restrictedReach || {})["1986"]);
+  const reach = Number((air.reach || {})["1986"]);
 
   // ---- (a) a loaded transfer carries the infantry to the destination -----------------------------
   arm("(a) loaded-transfer-carries p.25", () => {
@@ -112,13 +112,19 @@ export async function run(ctx) {
       fail("the refusal for a loader 4 cells away does not name the 3-cell rule: " + refused.error);
     }
     if (outsider.x !== 84 || outsider.y !== 40) fail("the refused loaded transfer moved the loader");
-    // control: exactly 3 cells is inside the rule.
+    // control: 8 spaces-squared (2,2) is inside the exe's strict `dist^2 < 9` pick.
     const edge = board();
-    const inside = infantry("blue:inf:b2", 83, 40);
+    const inside = infantry("blue:inf:b2", 82, 42);
     edge.pieces.push(inside);
     const ok = sendMission(edge, "blue", "blue:air:296", "transfer", { x: 83, y: 43, load: inside.id });
-    if (ok.error) fail("a loader exactly 3 cells from the start was refused: " + ok.error);
+    if (ok.error) fail("a loader at dist^2 = 8 was refused: " + ok.error);
     if (inside.x !== 83 || inside.y !== 43) fail("the control loader did not land with the plane");
+    // boundary: dist^2 = 9 exactly is NOT inside; the exe's compare is strict < 9, not <=.
+    const exact = board();
+    const nine = infantry("blue:inf:b3", 83, 40);
+    exact.pieces.push(nine);
+    const refusedNine = sendMission(exact, "blue", "blue:air:296", "transfer", { x: 83, y: 43, load: nine.id });
+    if (!refusedNine.error) fail("a loader at exactly dist^2 = 9 was loaded; the exe's pick is strict < 9");
   });
 
   // ---- (c) the loader must be entrenched --------------------------------------------------------
@@ -151,10 +157,11 @@ export async function run(ctx) {
     const match = board();
     const rider = infantry("blue:inf:d", 81, 41);
     match.pieces.push(rider);
-    // Far Base sits 8 cells from the plane's start: outside the restricted 6, inside the max 10.
-    const refused = sendMission(match, "blue", "blue:air:296", "transfer", { x: 88, y: 40, load: rider.id });
+    // Far Base sits 16 cells from the plane's start: outside the restricted 15, inside the max 100
+    // (1986's measured pair). The fixture moves with the rule - an 8-cell base is now inside 15.
+    const refused = sendMission(match, "blue", "blue:air:296", "transfer", { x: 96, y: 40, load: rider.id });
     if (!refused.error) {
-      fail("a LOADED transfer to a base " + (88 - 80) + " cells away was ACCEPTED; a loaded transfer's"
+      fail("a LOADED transfer to a base " + (96 - 80) + " cells away was ACCEPTED; a loaded transfer's"
         + " destination must lie inside the restricted air radius (" + restricted + "), and only an"
         + " unloaded transfer may use the maximum (" + reach + ")");
     }
@@ -162,9 +169,9 @@ export async function run(ctx) {
     if (rider.x !== 81 || rider.y !== 41) fail("the refused loaded transfer moved the infantry");
     // control: the same destination, unloaded, is inside air.reach and must be accepted.
     const empty = board();
-    const ok = sendMission(empty, "blue", "blue:air:296", "transfer", { x: 88, y: 40 });
+    const ok = sendMission(empty, "blue", "blue:air:296", "transfer", { x: 96, y: 40 });
     if (ok.error) fail("an UNLOADED transfer inside the maximum radius was refused: " + ok.error);
-    if (planeOf(empty).x !== 88) fail("the unloaded control transfer did not rebase the plane");
+    if (planeOf(empty).x !== 96) fail("the unloaded control transfer did not rebase the plane");
   });
 
   // ---- (e) a carrier-based plane makes no loaded transfer ---------------------------------------

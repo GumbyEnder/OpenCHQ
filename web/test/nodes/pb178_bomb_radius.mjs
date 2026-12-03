@@ -67,14 +67,20 @@ export const name = "pb178_bomb_radius";
 
 export async function run() {
   const air = rules().air || {};
-  const restricted = Number(air.restrictedReach);
-  const maximum = Number(air.reach);
+  const ERA = "1986";
+  const restricted = Number((air.restrictedReach || {})[ERA]);
+  const maximum = Number((air.reach || {})[ERA]);
 
-  // --- 1. both circles, and both labelled as port values -------------------------------------
-  ok("config carries air.restrictedReach", Number.isFinite(restricted) && restricted > 0, String(air.restrictedReach));
-  ok("config carries the maximum air.reach", Number.isFinite(maximum) && maximum > 0, String(air.reach));
+  // --- 1. both circles, and both labelled as measured -----------------------------------------
+  ok("config carries air.restrictedReach", Number.isFinite(restricted) && restricted > 0, String(restricted));
+  ok("config carries the maximum air.reach", Number.isFinite(maximum) && maximum > 0, String(maximum));
   ok("the restricted radius is the SMALLER circle", restricted < maximum, restricted + " vs " + maximum);
-  ok("restrictedReach carries its own provenance", /UNVERIFIED/i.test(String(air.restrictedReachSource || "")),
+  ok("both circles are per-era maps", air.restrictedReach && typeof air.restrictedReach === "object"
+    && air.reach && typeof air.reach === "object"
+    && ["1918", "1942", "1986", "2023", "9999"].every((e) => Number((air.restrictedReach || {})[e]) > 0
+      && Number((air.reach || {})[e]) > 0),
+  JSON.stringify(air.restrictedReach));
+  ok("restrictedReach carries its own provenance", /MEASURED/i.test(String(air.restrictedReachSource || "")),
     String(air.restrictedReachSource || "").slice(0, 60));
   ok("the summary note names both circles", /restrictedReach/.test(String((rules().notes || {}).air || "")));
 

@@ -414,13 +414,18 @@ export function restrictedTargetRefusal(piece, target, restricted, max, boardW, 
   const cells = Math.floor(Number(restricted));
   if (!piece || !target || !Number.isFinite(cells) || cells <= 0) return null;
   const width = Number(boardW) > 0 ? Number(boardW) : 320;
+  // PB-540 commit 2: the exe's circle test is SQUARED Euclidean with x-wrap (FUN_188b_0216), so the
+  // page must not round a diagonal corner into the circle with chebyshev. Compare dist^2 to cells^2.
   const dx = Math.abs(Number(piece.x) - Number(target.x));
   const wrap = Math.min(dx, Math.abs(width - dx));
-  const away = Math.max(wrap, Math.abs(Number(piece.y) - Number(target.y)));
-  if (!Number.isFinite(away) || away <= cells) return null;
+  const dy = Math.abs(Number(piece.y) - Number(target.y));
+  const square = wrap * wrap + dy * dy;
+  if (!Number.isFinite(square) || square <= cells * cells) return null;
+  const away = Math.sqrt(square);
+  const shown = Number.isInteger(away) ? String(away) : away.toFixed(1);
   const far = Math.floor(Number(max));
   const what = String(mode) === "strike" ? "an air strike" : "a bombing run";
-  return "That target is " + away + " cells from the aircraft; " + what
+  return "That target is " + shown + " cells from the aircraft; " + what
     + " must be inside the restricted air radius ("
     + cells + " cells). Only a transfer may use the maximum radius ("
     + (Number.isFinite(far) && far > 0 ? far + " cells" : "a longer one") + ").";

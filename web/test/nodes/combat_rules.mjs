@@ -271,7 +271,7 @@ export async function run(ctx) {
   {
     const city = { id: 10, name: "Home", x: 80, y: 40, kind: "city", owner: "blue" };
     const plane = { id: "blue:air:1", side: "blue", domain: "air", kind: "aircraft", x: 80, y: 40, path: [], pace: 1 };
-    // PB-188: the restricted air radius (6 cells) gates a strike, so the target sits inside it.
+    // PB-188: the restricted air radius (15 cells in 1986) gates a strike, so the target sits inside it.
     const land = unit("red:l", "red", "infantry", 85, 44);
     const landMatch = matchOf([plane, land], { sites: [city] });
     const strike = sendMission(landMatch, "blue", "blue:air:1", "strike", { x: 85, y: 44 });
@@ -307,10 +307,9 @@ export async function run(ctx) {
     plane.domain = "air";
     plane.inactiveUntil = 0;
     const match = matchOf([foot, plane]);
-    // PB-540: the drop cell is inside the aircraft's restricted circle. It was (70,44), ten cells
-    // west and four south of the plane - a drop the exe's own FUN_1ac5_0390 range gate refuses
-    // (`FUN_188b_0216(plane, cell) <= 0xc704`). This arm grades the LOSS, so it moves with the rule
-    // instead of pinning a cell the rule now forbids.
+    // PB-540: the drop cell is inside the aircraft's restricted circle. It is (82,42), eight
+    // squared cells from the plane. This arm grades the LOSS, so the cell is chosen to stay legal
+    // under the MEASURED circle (15 in 1986/2023, 10 elsewhere), not to pin a distance.
     const drop = paradrop(match, "blue", "blue:f", { x: 82, y: 42 }, "blue:p");
     if (drop.error) fail("the paradrop was refused: " + drop.error);
     if (foot.x !== 82 || foot.y !== 42) fail("the infantry did not land on the drop cell");

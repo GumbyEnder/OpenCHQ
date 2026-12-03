@@ -301,18 +301,21 @@ export async function run(ctx) {
     // hull are both refusals now, and the carrier - the manual's third berth - still works.
     const flyer = { id: "blue:aircraft:32", side: "blue", domain: "land", kind: "aircraft", x: 60, y: 99, strength: 20, maxStrength: 20 };
     const nearDock = { id: 6, name: "Sparrow Dock", x: 62, y: 100, kind: "dock", owner: "blue" };
-    const dockOnly = matchWith([nearDock, INLAND], [flyer]);
+    // PB-540 commit 2: the 1986 maximum is 100 cells, so INLAND (59 cells away) is inside it now.
+    // The "no berth in reach" fixture needs a friendly city that is genuinely past the maximum.
+    const FAR = { id: 7, name: "Omsk", x: 250, y: 10, kind: "city", owner: "blue" };
+    const dockOnly = matchWith([nearDock, FAR], [flyer]);
     const fromDock = sendMission(dockOnly, "blue", "blue:aircraft:32", "patrol");
     if (!fromDock.error) fail("a mission was flown from a friendly dock");
     if (!/within reach/.test(fromDock.error)) fail("the refusal did not name the reason: " + fromDock.error);
     eq("F: the briefing says the dock is not a mission base", airBriefing(dockOnly, "blue")[0].canFly, false);
 
     const cruiser = { id: "blue:cruiser:32", side: "blue", domain: "sea", kind: "cruiser", x: 61, y: 99, strength: 60, maxStrength: 60 };
-    const fromCruiser = sendMission(matchWith([INLAND], [flyer, { ...cruiser }]), "blue", "blue:aircraft:32", "patrol");
+    const fromCruiser = sendMission(matchWith([FAR], [flyer, { ...cruiser }]), "blue", "blue:aircraft:32", "patrol");
     if (!fromCruiser.error) fail("a mission was flown from a cruiser");
 
     const carrier = { id: "blue:carrier:32", side: "blue", domain: "sea", kind: "carrier", x: 61, y: 99, strength: 60, maxStrength: 60 };
-    const carrierMatch = matchWith([INLAND], [flyer, carrier]);
+    const carrierMatch = matchWith([FAR], [flyer, carrier]);
     eq("F: a friendly carrier is a mission base (manual p.22)",
       airBriefing(carrierMatch, "blue")[0].canFly, true);
     const fromCarrier = sendMission(carrierMatch, "blue", "blue:aircraft:32", "patrol");

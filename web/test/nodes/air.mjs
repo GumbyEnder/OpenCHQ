@@ -39,7 +39,7 @@ export async function run(ctx) {
   const air = rules().air || {};
   if (Number(air.strikeRounds) !== 8) fail("a strike must cost 8 rounds, the booklet count: " + air.strikeRounds);
   if (Number(air.patrolRounds) !== 4) fail("a scramble must cost 4 rounds, the booklet count: " + air.patrolRounds);
-  if (!(Number(air.reach) > 0)) fail("no aircraft reach is configured");
+  if (!(Number((air.reach || {})["1986"]) > 0)) fail("no aircraft reach is configured");
 
   // --- a strike near a friendly city: allowed, and the aircraft goes inactive for 8 -----
   const match = freshMatch();
@@ -81,10 +81,12 @@ export async function run(ctx) {
 
   // --- a mission with no base in reach is refused ------------------------------------
   const far = freshMatch();
-  const lonely = plane("blue:air", "blue", 300, 120);
+  // Far from any friendly city or ship: 150 cells in x after the wrap, 95 in y, past the 1986
+  // maximum of 100. (300,120) was exactly 100 through the wrap once the measured reach landed.
+  const lonely = plane("blue:air", "blue", 250, 135);
   far.pieces = [lonely];
   far.round = 5;
-  const refused = sendMission(far, "blue", "blue:air", "strike", { x: 300, y: 118 });
+  const refused = sendMission(far, "blue", "blue:air", "strike", { x: 250, y: 133 });
   if (!refused.error) fail("an aircraft struck with no city, dock or ship within reach");
   if (!/within reach/.test(refused.error)) fail("the refusal did not name the reason: " + refused.error);
   if (inactiveRounds(lonely, far.round) !== 0) fail("a refused mission still cost flying time");
@@ -95,8 +97,8 @@ export async function run(ctx) {
   // records rather than leaves implicit: the wrap seam counts as distance, and a patrol keeps the
   // open range because a scramble defaults to the aircraft's own cell.
   {
-    const restricted = Math.floor(Number(air.restrictedReach));
-    const maximum = Math.floor(Number(air.reach));
+    const restricted = Math.floor(Number((air.restrictedReach || {})["1986"]));
+    const maximum = Math.floor(Number((air.reach || {})["1986"]));
     if (!(restricted > 0)) fail("no restricted air radius is configured, so PB-188 cannot be measured");
     if (!(maximum > restricted)) fail("the maximum radius must be larger than the restricted one: " + maximum + " vs " + restricted);
 

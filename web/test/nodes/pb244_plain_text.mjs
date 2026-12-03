@@ -177,14 +177,14 @@ export async function run() {
   // sweep touched is checked at the key that owns it.
   const config = JSON.parse(readFileSync(root + "../config/game.json", "utf8"));
   const wants = [
-    ["air.reachSource", config.air && config.air.reachSource, /UNMEASURED|STAND-IN/],
+    ["air.reachSource", config.air && config.air.reachSource, /MEASURED/],
     // PB-526: the transfer's price is no longer a stand-in. FUN_1ac5_09c4 :8567 charges 8, so this
     // key must carry the MEASURED tag and its citation - its doubt did not evaporate, it was settled.
     ["air.transferRoundsSource", config.air && config.air.transferRoundsSource, /MEASURED/],
     // PB-293: the manual's "a CAP flown while inactive is less effective" has no recovered amount.
     // The factor is a config lever and this is where its provenance is required to live.
     ["air.inactivePatrolFactorSource", config.air && config.air.inactivePatrolFactorSource, /UNVERIFIED/],
-    ["air.restrictedReachSource", config.air && config.air.restrictedReachSource, /UNVERIFIED|STAND-IN/],
+    ["air.restrictedReachSource", config.air && config.air.restrictedReachSource, /MEASURED/],
     ["blast.source", config.blast && config.blast.source, /STAND-IN|NOT recovered|not recovered|UNVERIFIED/],
     ["satellite.note", config.satellite && config.satellite.note, /STAND-IN|UNMEASURED|UNVERIFIED/],
     ["resources.steel.choice", config.resources && config.resources.steel && config.resources.steel.choice, /non-original/],

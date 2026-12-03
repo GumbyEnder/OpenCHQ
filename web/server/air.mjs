@@ -117,19 +117,41 @@ export function isAircraft(piece) {
   return layerOf(piece) === "air";
 }
 
-function airReach() {
-  const value = Number((rules().air || {}).reach);
+// PB-540 commit 2: the manual's TWO circles (p.25) are MEASURED and PER ERA. `reach` is the larger
+// "maximum air radius"; a mission target and a drop destination lie inside the smaller "restricted
+// air radius", and only an UNLOADED transfer may use the maximum one.
+//
+// FUN_20b1_16c8 @ 20b1:16c8 (decompiled.c:13801-13813) writes the word at DS:0xe3e4 and the word at
+// DS:0xe2a8 when the scenario is chosen: 15 and 100 when DS:0x19e is 2 or 3, otherwise 10 and 0x46
+// (70). The word at DS:0xc704 holds the square of the word at DS:0xe3e4. DS:0x19e is the era index
+// in ERAS order - 0=1918, 1=1942, 2=1986, 3=2023, 4=9999 (docs/re/B3_CAPITALS.md:56, measured
+// against the turn-0 RAM) - so the larger circles belong to 1986 and 2023.
+//
+// config/game.json carries both keys as per-era maps. The era ALWAYS comes from match.era: a static
+// number would hand 9999 a 1986 circle, which is how the old stand-in 6 got in. An unknown era falls
+// to 1986, the same default eraOf() uses elsewhere.
+const ERA_KEYS = ["1918", "1942", "1986", "2023", "9999"];
+
+function eraKeyOf(match) {
+  const raw = String((match && match.era) ?? "1986");
+  return ERA_KEYS.includes(raw) ? raw : "1986";
+}
+
+// A circle is a CELL COUNT in config and a SQUARE in every comparison below (`paces` returns dist^2,
+// and the exe's 0xc704 holds 0xe3e4 squared). 0 means "no circle configured" and keeps the old
+// no-gate behaviour, so a malformed config cannot silently start refusing orders.
+function airCircle(key, match) {
+  const table = (rules().air || {})[key];
+  const value = Number(table && typeof table === "object" ? table[eraKeyOf(match)] : table);
   return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
 }
 
-// PB-178: the manual's TWO circles (p.25). `reach` above is the larger "maximum air radius"; a
-// mission target has to lie inside the smaller "restricted air radius", and only an UNLOADED
-// transfer may use the maximum one. Both sizes are UNVERIFIED port values (air.restrictedReachSource):
-// the archive's aircraft range was never recovered. 0 keeps the key optional, which is the old
-// behaviour (no target gate), so a config without it cannot silently start refusing orders.
-function restrictedReach() {
-  const value = Number((rules().air || {}).restrictedReach);
-  return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+export function airReach(match) {
+  return airCircle("reach", match);
+}
+
+export function restrictedReach(match) {
+  return airCircle("restrictedReach", match);
 }
 
 // The counts the badge shows: rounds left before this aircraft can fly again.
@@ -146,22 +168,29 @@ function chebyshev(a, b) {
   return Math.max(wrap, Math.abs(Number(a.y) - Number(b.y)));
 }
 
-// PB-540 (PM 12720): the EXE's air distance is SQUARED EUCLIDEAN with the map's x-wrap - not
-// Chebyshev and not Manhattan. calculate_distance @ 107e:0044 (:472-488) and its twin
-// FUN_188b_0216 @ 188b:0216 (:6499-6515) are byte-for-byte the same test: |dx| > 0xa0 (160) is
+// PB-540 commit 2: every air distance the exe compares with a circle is SQUARED EUCLIDEAN with the
+// map's x-wrap - not Chebyshev and not Manhattan. calculate_distance @ 107e:0044 (:472-488) and its
+// twin FUN_188b_0216 @ 188b:0216 (:6499-6515) are byte-for-byte the same test: |dx| > 0xa0 (160) is
 // un-wrapped by adding 0x140 (320 cells = CELL_W) to the nearer point, then the caller gets
-// dx*dx + dy*dy. Every air gate compares that SQUARE against a SQUARE, so both levers below are
-// squares: the loader pick is the literal 9 (dist^2 < 9, i.e. strictly under three spaces) and the
-// target circle is 0xc704 = 0xe3e4^2 (FUN_20b1_16c8 @ 20b1:16c8, :13806-13813).
-// The older air orders in this file (strike/bomb target gate, the loaded transfer's loader pick)
-// still measure in chebyshev; the exe refutes that for the same circle, and that is filed as its
-// own correction - this card does not silently rewrite orders it was not given.
+// dx*dx + dy*dy. Every gate compares that SQUARE against a SQUARE, so both levers below are squares:
+// the loader pick is the literal 9 (dist^2 < 9, i.e. strictly under three spaces) and the target
+// circle is 0xc704, the square of the word at DS:0xe3e4 (FUN_20b1_16c8 @ 20b1:16c8, :13806-13813).
+// The berth search (baseFor) is the one place chebyshev survives: FUN_107e_4140 is the exe's
+// five-ring scan of the map, and a ring is a chebyshev band, not a 0216 circle compare. Every gate
+// this card owns - strike/bomb target, transfer destination and loader, drop destination and loader -
+// now measures in `paces`.
 export const DROP_CELLS = 3;
 function paces(a, b) {
   const dx = Math.abs(Number(a.x) - Number(b.x));
   const wrap = Math.min(dx, CELL_W - dx);
   const dy = Math.abs(Number(a.y) - Number(b.y));
   return wrap * wrap + dy * dy;
+}
+
+// A distance^2 printed for a player: whole cells when the square is exact, one decimal otherwise.
+function cellDistance(square) {
+  const cells = Math.sqrt(Number(square) || 0);
+  return Number.isInteger(cells) ? String(cells) : cells.toFixed(1);
 }
 
 // A mission has to be flown from somewhere: a friendly city, base or capital (the same berth list a
@@ -171,8 +200,10 @@ function paces(a, b) {
 // fly from a base that capture does not treat as an air strip, and from a hull the manual never
 // names. Both are gone; the shared list is the point.
 function baseFor(match, side, from) {
-  const reach = airReach();
+  const reach = airReach(match);
   if (reach <= 0) return null;
+  // The berth bound stays chebyshev ON PURPOSE: FUN_107e_4140 is the exe's five-ring scan, and a
+  // ring is a chebyshev band. The circle gates below are the 0216 compares, and they use `paces`.
   const candidate = (cell) => cell && chebyshev(from, cell) <= reach;
   // PB-325: the berth is a RULE, not the first site the array happens to list. An aircraft's base
   // is the strip it is standing on; failing that, the nearest friendly strip that can hold it, with
@@ -212,8 +243,8 @@ function lowerSiteId(a, b) {
 // so the page cannot disagree with what the server charges.
 export function airBriefing(match, side) {
   const costs = missionCosts();
-  const reach = airReach();
-  const restricted = restrictedReach();
+  const reach = airReach(match);
+  const restricted = restrictedReach(match);
   const planes = (match && Array.isArray(match.pieces) ? match.pieces : [])
     .filter((piece) => piece && piece.side === side && isAircraft(piece));
   return planes.map((plane) => {
@@ -282,11 +313,11 @@ export function airBriefing(match, side) {
 // facility cell, or the cell a friendly carrier stands on. A ground or sea piece already on that
 // cell does not block the transfer: the air layer is separate from the ground one (T-021).
 //
-// The range is the same stand-in `air.reach` the missions use, because the original's transfer
-// range was not recovered (air.reachSource, UNMEASURED); every refusal says so. The round cost is
-// air.transferRounds = 8, MEASURED at FUN_1ac5_09c4 :8567 (PB-526), and it ADDS to any unready the
-// plane already carries, capped at 15. How many aircraft may base on one site is Q50's first
-// sub-item and is deliberately NOT capped here.
+// The range is the measured `air.reach` the missions use (PB-540 commit 2: 100 cells in 1986/2023,
+// 70 in 1918/1942/9999, the word at DS:0xe2a8 in FUN_20b1_16c8), resolved from match.era. The round
+// cost is air.transferRounds = 8, MEASURED at FUN_1ac5_09c4 :8567 (PB-526), and it ADDS to any
+// unready the plane already carries, capped at 15. How many aircraft may base on one site is Q50's
+// first sub-item and is deliberately NOT capped here.
 export const TRANSFER_NOTE = "Transfer.";
 export const TRANSFER_LOADED_NOTE = "Transfer. The infantry rides with the aircraft.";
 // PB-528 (PM 12606): the accepted transfer used to answer with a sentence that named neither the
@@ -373,10 +404,10 @@ export function transferPlane(match, side, pieceId, target) {
     if (basedOnCarrier(match, side, plane)) {
       return { error: "A carrier-based aircraft cannot make a loaded transfer." };
     }
-    const away = chebyshev(plane, rider);
-    if (away > LOAD_CELLS) {
+    const away = paces(plane, rider);
+    if (away >= LOAD_CELLS * LOAD_CELLS) {
       return { error: "The infantry must be within " + LOAD_CELLS + " cells of the aircraft's start"
-        + " (it is " + away + ")." };
+        + " (it is " + cellDistance(away) + ")." };
     }
     if (rider.entrenched !== true) {
       return { error: "The infantry must be entrenched before it can be loaded." };
@@ -404,11 +435,13 @@ export function transferPlane(match, side, pieceId, target) {
   }
 
   // PB-178 + p.25: only an UNLOADED transfer may use the maximum radius. A loaded one is held to the
-  // restricted circle; `restrictedReach()` reading 0 means the config carries no circle at all, and
-  // the gate then falls back to `reach` rather than silently refusing every loaded order.
-  const reach = airReach();
-  const circle = loaded ? (restrictedReach() || reach) : reach;
-  if (circle > 0 && chebyshev(plane, { x: wx, y }) > circle) {
+  // restricted circle; a 0 means the config carries no circle at all, and the gate then falls back to
+  // `reach` rather than silently refusing every loaded order. PB-540 commit 2: the exe compares
+  // FUN_188b_0216's SQUARE with 0xc704, so this gate measures in `paces`, not chebyshev.
+  const reach = airReach(match);
+  const circle = loaded ? (restrictedReach(match) || reach) : reach;
+  const away = paces(plane, { x: wx, y });
+  if (circle > 0 && away > circle * circle) {
     if (loaded) {
       return { error: "That site is outside the loaded transfer's restricted radius (" + circle + " cells)." };
     }
@@ -848,19 +881,19 @@ export function sendMission(match, side, pieceId, mode, target) {
   // must be performed" and a strike is a mission. The gate sits AFTER the bombing run's
   // kind/owner/emptiness tests and BEFORE the oil or the plane is touched, so a far click costs the
   // player nothing. Patrol keeps the open range on purpose: it is the defensive scramble and
-  // already defaults to the aircraft's own cell, so gating it would stack a second unverified
-  // assumption on the unverified 6. Measured from the aircraft's own cell - its strip while it is
-  // on the ground - and wrap-aware, like every other distance on this board.
+  // already defaults to the aircraft's own cell. PB-540 commit 2: the exe compares the SQUARE from
+  // FUN_188b_0216 with 0xc704, so the gate measures in `paces`; the old chebyshev reading let a
+  // diagonal click round a corner into the circle.
   if (mission.type === "bomb" || mission.type === "strike") {
-    const restricted = restrictedReach();
+    const restricted = restrictedReach(match);
     if (restricted > 0) {
       const wx = ((at.x % CELL_W) + CELL_W) % CELL_W;
-      const away = chebyshev(plane, { x: wx, y: at.y });
-      if (away > restricted) {
-        const max = airReach();
+      const away = paces(plane, { x: wx, y: at.y });
+      if (away > restricted * restricted) {
+        const max = airReach(match);
         const what = mission.type === "strike" ? "an air strike" : "a bombing run";
         return {
-          error: "That target is " + away + " cells from the aircraft; " + what
+          error: "That target is " + cellDistance(away) + " cells from the aircraft; " + what
             + " must be inside the restricted air radius (" + restricted
             + " cells). Only a transfer may use the maximum radius (" + max
             + " cells).",
@@ -1189,13 +1222,13 @@ export function paradrop(match, side, pieceId, cell, planeId) {
   }
   // PB-540 (PM 12720): the destination must lie inside the RESTRICTED air radius (manual p.25's
   // small circle). Measured in the exe at FUN_1ac5_0390 @ 1ac5:0390 (:8296-8345): the drop order is
-  // posted only when `FUN_188b_0216(plane station, cell) <= local_16`, and local_16 is 0xc704 -
-  // the squared restricted radius, 15 in eras 2 and 3 (1942, 1986) and 10 elsewhere, set by
-  // FUN_20b1_16c8 :13806-13813. Where an infantry is attached, that same function narrows the
-  // effective circle from the maximum (0xe2a8^2 = 100^2 / 70^2) down to 0xc704 (:8278), which is the
-  // loaded/mission circle PB-178 already models here as air.restrictedReach. The compare is
-  // inclusive in the original, so this one is too.
-  const circle = restrictedReach();
+  // posted only when `FUN_188b_0216(plane station, cell) <= local_16`, and local_16 is 0xc704 - the
+  // square of the word at DS:0xe3e4, which FUN_20b1_16c8 :13806-13813 sets to 15 when the era index
+  // DS:0x19e is 2 or 3 (1986, 2023 - docs/re/B3_CAPITALS.md:56) and 10 otherwise. Where an infantry
+  // is attached that same function narrows the effective circle from the maximum (the word at
+  // DS:0xe2a8 squared: 100^2 / 70^2) down to 0xc704 (:8278), which is the loaded/mission circle
+  // PB-178 models as air.restrictedReach. The compare is inclusive in the original, so this one is too.
+  const circle = restrictedReach(match);
   if (circle > 0 && paces(plane, { x: wx, y }) > circle * circle) {
     return {
       error: "That cell is outside the aircraft's restricted air radius (" + circle + " cells).",

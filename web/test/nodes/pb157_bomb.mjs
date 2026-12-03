@@ -44,7 +44,7 @@ function plane(id, side, x, y) {
 // (the fixture used to park `capitals.red` on Kiev, which made "bomb an enemy city" and "bomb a
 // capital" the same click).
 //
-// PB-178: Red's sites live INSIDE the restricted air radius of Blue's strip (default 6 cells), as
+// PB-178: Red's sites live INSIDE the restricted air radius of Blue's strip (15 cells in 1986), as
 // the manual's rule (p.25) requires of a mission target. Before that rule the fixture could park
 // them 100 cells away because nothing measured distance at all; a fixture that aims outside the
 // circle now tests the radius refusal instead of the bombing rule each arm is named for.
