@@ -33,7 +33,7 @@ function layoutRoom() {
     mode: "layout",
     clock: "held",
     round: 0,
-    peace: { active: true, since: 0, untilRound: 0, remaining: 0, canResume: true, coldWar: true },
+    peace: { active: true, since: 0, units: 0, seconds: 0, label: "0:00.0", canResume: true, coldWar: true },
   };
 }
 
@@ -42,7 +42,7 @@ function warRoom(active) {
     mode: "bot",
     clock: "running",
     round: 3,
-    peace: { active, since: 0, untilRound: 4, remaining: 1, canResume: true, coldWar: true },
+    peace: { active, since: 0, units: 0, seconds: 0, label: "0:00.0", canResume: active, coldWar: true },
   };
 }
 

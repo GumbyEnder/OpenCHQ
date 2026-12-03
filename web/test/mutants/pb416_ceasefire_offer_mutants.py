@@ -61,7 +61,7 @@ MUTANTS = [
     (
         "M-2-accept-never-enters-peace", "web/server/late.mjs",
         '  const peace = enterPeace(match, read.by, round);',
-        '  const peace = { active: false, since: null, untilRound: null }; // MUTANT M-2: the acceptance never enters the peace',
+        '  const peace = { active: false, since: null, units: 0, label: "0:00.0" }; // MUTANT M-2: the acceptance never enters the peace',
         ["(b) an accepted offer puts both seats at peace with the counter started",
          "(b) the War panel prints the started peace counter"],
     ),

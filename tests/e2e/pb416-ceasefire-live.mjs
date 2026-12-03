@@ -266,6 +266,20 @@ async function main() {
     await blue.evaluate((id) => window.__chq.room().id === id, roomId) &&
     await red.evaluate((id) => window.__chq.room().id === id, roomId), String(roomId));
 
+  // PB-507 (frodo 12411): a dealt 1986 match opens in the mandatory peace - 7646 units, ~129 s of
+  // wall clock at ~59.17 units/s - and the War panel keeps Begin Hostilities disabled until the
+  // counter reads zero ("The mandatory peace has not elapsed yet."). This leg was written when the
+  // cold war could be left at once, so post-PB-507 it died here before reaching its own arms. Spend
+  // the window with the clock running, then press a live control instead of a dead one.
+  const windowStarted = Date.now();
+  await setClock(blue, "running");
+  const windowSpent = await softWait(blue, () => {
+    const p = window.__chq.room().peace;
+    return Boolean(p && p.active === true && p.canResume === true);
+  }, null, { timeout: 240000, polling: 500 });
+  console.log("PB507_WINDOW " + (windowSpent ? "spent" : "TIMEOUT") + " after " + (Date.now() - windowStarted) +
+    " ms wall; peace=" + JSON.stringify(await blue.evaluate(() => window.__chq.room().peace)));
+
   // -- wartime: red leaves the cold war through the War panel's own control -----------------------
   await red.click('.navbtn[data-dialog="war"]');
   await red.waitForSelector("#dialogBody", { timeout: 10000 });
@@ -543,10 +557,19 @@ async function main() {
     // (b) the accepted offer is a peace with a started counter, and the match is not over.
     const pb = peaceBlue.room.peace || {};
     const pr = peaceRed.room.peace || {};
+    // PB-507 (frodo 12411): the window is a real-time unit count now, so `untilRound` is gone from
+    // peaceOf(). `Number.isFinite(Number(undefined))` is false but the old arm compared the field
+    // against itself and could only read "undefined equals undefined"; grade what a seat actually
+    // reads - `units` as a present number and `label` as the counter string the page prints - on
+    // each seat, then require the two seats to agree on both.
+    const clockShape = /^\d+:\d\d\.\d$/;
+    const counterOk = (p) => typeof p.units === "number" && Number.isFinite(p.units) &&
+      typeof p.label === "string" && clockShape.test(p.label);
     mark("(b) an accepted offer puts both seats at peace with the counter started",
       pb.active === true && pr.active === true && pb.by === "blue" && pr.by === "blue" &&
       peaceBlue.room.over === false && peaceRed.room.over === false &&
-      Number.isFinite(Number(pb.since)) && Number.isFinite(Number(pb.untilRound)) && pb.canResume === true,
+      Number.isFinite(Number(pb.since)) && counterOk(pb) && counterOk(pr) &&
+      pb.units === pr.units && pb.label === pr.label && pb.canResume === true,
       JSON.stringify({ blue: pb, red: pr, over: [peaceBlue.room.over, peaceRed.room.over], acceptRound }));
 
     // The War panel prints the counter the server sent (the same row the PB-245b leg pins).
@@ -611,8 +634,11 @@ async function main() {
   await ctxBlue.close();
   await ctxRed.close();
   await browser.close();
-  if (child) child.kill();
+  // PB-416 local mode: the end echo fetches /api/version from BASE, and in local mode BASE is the
+  // server this leg spawned. Killing the child first made every local run RED with
+  // E_BUILD_UNREADABLE even at 21/21 checks - the echo graded a process, not the build.
   const sameBuild = await echoEnd("PB416_E2E", BASE, START_BUILD);
+  if (child) child.kill();
   process.exit(legMarker("PB416_E2E", evidence, sameBuild));
 }
 
