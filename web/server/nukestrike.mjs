@@ -339,14 +339,12 @@ export function nukeTarget(match, side, target) {
       terrain: here && here.region === NO_REGION ? terrainName(cell.x, cell.y) : null,
     };
   }
-  if (home.has(here.country)) {
-    const named = countryName(here.country);
-    return {
-      error: NUKE_HOME_COUNTRY,
-      country: here.country,
-      name: named || null,
-    };
-  }
+  // PB-522: a second `home.has(here.country)` test stood here and could never run. The 0xDB arm
+  // above already returned on the same predicate, and the guard just above it has established
+  // `here && here.country !== null`, so this copy was dead code - two statements of one rule, and
+  // only the first reachable. Removed so the home-country rule has exactly one home in this file;
+  // the fall-through is the legal aim and nothing else. The node and the battery that grade the
+  // ORDER (pb516_refusal_order, pb516_order_mutants) are untouched and still green.
   return { ok: true, cell, homeGuard: true };
 }
 
