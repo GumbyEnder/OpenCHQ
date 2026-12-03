@@ -17,8 +17,10 @@
 //   (b) the text and the constant: the sentence is the archive's verbatim line, the threshold is
 //       0x19, and the briefing derives five tiles from it.
 //   (c) the boundary: d^2 = 24 is inside (proven on the metric - no integer cell pair sums to 24),
-//       d^2 = 25 is legal at two lattice offsets, own and enemy capitals both shield, and the wrap
-//       seam is part of the distance (a capital at x=2 shields x=318).
+//       d^2 = 25 is legal at two lattice offsets, every capital shields its own cell, and the wrap
+//       seam is part of the distance (a capital at x=2 shields x=318). PB-516 put the home-country
+//       refusal ABOVE the shield, so the firer's own capital is proven on the helper and its aim
+//       reads the 0xDB sentence.
 //   (d) nothing is spent: a shielded aim through useTool leaves cash, the fired counter and the
 //       detonation count untouched.
 //
@@ -30,8 +32,8 @@ import { kitBriefing, nukeStatus, useTool } from "../../server/late.mjs";
 import { nukeState } from "../../server/nukes.mjs";
 import { distanceSquared } from "../../server/worldgen.mjs";
 import {
-  CAPITAL_SHIELD_DIST2, CAPITAL_SHIELD_TEXT, NUKE_NEEDS_CELL, nukeTarget, resolvedCapitals,
-  shieldedCapital,
+  CAPITAL_SHIELD_DIST2, CAPITAL_SHIELD_TEXT, NUKE_HOME_COUNTRY, NUKE_NEEDS_CELL, nukeTarget,
+  resolvedCapitals, shieldedCapital,
 } from "../../server/nukestrike.mjs";
 import { assertShippedNukesArmed } from "./_nuke_default.mjs";
 
@@ -112,7 +114,12 @@ export async function run() {
     const enemy = match.capitals.red;
     const own = match.capitals.blue;
     eq("c", nukeTarget(match, "blue", { x: enemy.x, y: enemy.y }).error, CAPITAL_SHIELD_TEXT);
-    eq("c", nukeTarget(match, "blue", { x: own.x, y: own.y }).error, CAPITAL_SHIELD_TEXT);
+    // PB-516: the own capital shields its own cell, but an AIM on that cell reads the home sentence
+    // first - the exe's id-8 arm grades 0xDB before 0xDC (FUN_2dfc_0d6e). Coverage proven on the
+    // helper; the sentence proven through the aim.
+    must("c", shieldedCapital(match, { x: own.x, y: own.y }) !== null,
+      "the own capital is not shielded at its own cell");
+    eq("c", nukeTarget(match, "blue", { x: own.x, y: own.y }).error, NUKE_HOME_COUNTRY);
     must("c", shieldedCapital(match, { x: enemy.x + 4, y: enemy.y + 2 }) !== null,
       "a d^2 = 20 cell (4,2) is outside the shield");
     eq("c", nukeTarget(match, "blue", { x: enemy.x + 4, y: enemy.y + 2 }).error, CAPITAL_SHIELD_TEXT);

@@ -294,8 +294,6 @@ export function nukeTarget(match, side, target) {
   if (radius === null) return { error: NUKE_RADIUS_UNKNOWN };
   // PB-514: the missile's capital shield, above the charge, so a refusal costs 0. The archive's
   // own line is the whole message, and the 5-tile rule is strict (see CAPITAL_SHIELD_DIST2).
-  const shield = shieldedCapital(match, cell);
-  if (shield) return { error: CAPITAL_SHIELD_TEXT, capital: { x: shield.x, y: shield.y, side: shield.side } };
   // b(ii) fails closed (PM 8963): a match that cannot name its capitals, a set that did not fully
   // resolve, a home-country set that came back empty, and a cell the territory map cannot name all
   // refuse and charge 0 rather than reading "I could not tell" as "not home ground". Every one of
@@ -306,6 +304,21 @@ export function nukeTarget(match, side, target) {
     return { error: NUKE_HOME_UNKNOWN, capitals: { declared: capitals.declared, complete: capitals.complete, resolved: home ? home.size : 0 } };
   }
   const here = cellCountry(match, cell.x, cell.y);
+  // PB-516: the exe's id-8 arm tests the cell's HOME COUNTRY (catalogue 0xDB) before the capital
+  // shield (0xDC) and the per-side lead count (0x146e) - FUN_2dfc_0d6e, decompiled.c 25330-25346.
+  // So a cell that is both home ground and inside a capital's five tiles reads the home sentence,
+  // which is what the archive prints; the shield is graded only where home does not already refuse.
+  if (here && here.country !== null && home.has(here.country)) {
+    const named = countryName(here.country);
+    return {
+      error: NUKE_HOME_COUNTRY,
+      country: here.country,
+      name: named || null,
+    };
+  }
+  // The shield stays above the sea shortcut: a fleet inside a capital's five tiles is refused too.
+  const shield = shieldedCapital(match, cell);
+  if (shield) return { error: CAPITAL_SHIELD_TEXT, capital: { x: shield.x, y: shield.y, side: shield.side } };
   // PB-242 (frodo 8985 §1, PM 8991 §2): NO_REGION + WATER is not an unknown country. Water belongs
   // to no country, so no home-country rule can reach it and a fleet at sea is a legal aim - which is
   // the point of a sea aim. NO_REGION + land is still unknown (every such cell on this map is lake),

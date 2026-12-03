@@ -251,8 +251,13 @@ export async function run(ctx) {
       const own = match.capitals.blue;
       eq("the enemy capital shields its own cell",
         nukeTarget(match, "blue", { x: enemy.x, y: enemy.y }).error, CAPITAL_SHIELD_TEXT);
-      eq("the firer's OWN capital shields its own cell too",
-        nukeTarget(match, "blue", { x: own.x, y: own.y }).error, CAPITAL_SHIELD_TEXT);
+      // PB-516: the firer's own capital still SHIELDS its own cell, but an aim on that cell now
+      // reads the HOME sentence first - the exe grades 0xDB before 0xDC (FUN_2dfc_0d6e). The
+      // shield's own coverage is proven on the helper, which is where the rule lives.
+      must(shieldedCapital(match, { x: own.x, y: own.y }) !== null,
+        "the firer's own capital is not shielded at its own cell");
+      eq("the firer's OWN capital is refused by home ground first (PB-516)",
+        nukeTarget(match, "blue", { x: own.x, y: own.y }).error, NUKE_HOME_COUNTRY);
       eq("a cell at d^2 = 20 is refused", nukeTarget(match, "blue", { x: enemy.x + 4, y: enemy.y + 2 }).error, CAPITAL_SHIELD_TEXT);
       must(shieldedCapital(match, { x: enemy.x + 4, y: enemy.y + 2 }) !== null, "the shield lost a d^2 = 20 cell");
       eq("the shield does NOT cover (5,0) = d^2 25", shieldedCapital(match, { x: enemy.x + 5, y: enemy.y }), null);

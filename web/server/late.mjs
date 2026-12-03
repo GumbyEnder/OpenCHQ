@@ -774,8 +774,11 @@ export function useTool(match, side, tool, target) {
   }
 
   if (name === "nuke") {
-    const status = nukeStatus(match, side);
-    if (!status.allowed) return { error: status.reason };
+    // PB-516: the exe's refusal order is home country (0xDB) -> capital shield (0xDC) -> lead count
+    // (0x146e): FUN_2dfc_0d6e, decompiled.c 25330-25346. Both aim refusals come out of nukeTarget, so
+    // the lead check sits BELOW it - with a full lead, a shield and home ground all true the seat
+    // reads the home sentence, and with a full lead and a shield it reads the shield. Nothing is
+    // charged on any path: charge() is still below both.
     // PB-230: the refusals, all above the charge and each with its own sentence - the capital shield
     // (ABM, DECODED in PB-514: squared tile distance < 0x19 from any capital, either side's), the
     // firer's OWN home country ("even if it's been invaded"), and the two above. A refused aim
@@ -788,6 +791,8 @@ export function useTool(match, side, tool, target) {
     if (aim.error) {
       return { error: aim.error, country: aim.country, name: aim.name, reason: aim.reason ?? null, terrain: aim.terrain ?? null };
     }
+    const status = nukeStatus(match, side);
+    if (!status.allowed) return { error: status.reason };
     const at = aim.cell;
     const paid = charge(match, side, name);
     if (paid.error) return paid;
