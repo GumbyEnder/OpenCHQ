@@ -12,6 +12,9 @@ Rows:
   M-2-line-dropped      the expiry transition never queues its line, so the window runs out in
                         silence                                           -> c
                         (proves arm (c) is graded by the line, not by the state)
+  M-3-launch-dropped    the press no longer calls launchStartingDestinations, so a human's
+                        starting destination is consumed nowhere         -> b
+                        (PM 12547 s1 item 4: launch coverage is pinned)
 
 Usage:  python3 web/test/mutants/pb521_coldwar_mutants.py [--worktree PATH] [--log PATH]
 The tree must be clean before and after; each mutant is restored byte-for-byte.
@@ -56,6 +59,14 @@ MUTANTS = [
         "        if (left > 0 && peaceOf(room.match).units <= 0) {",
         "        if (false && left > 0 && peaceOf(room.match).units <= 0) { // MUTANT M-2: no expiry line",
         ["c"],
+    ),
+    (
+        "M-3-launch-dropped", LOBBY,
+        "    const launch = launchStartingDestinations(room.match);\n"
+        "    if (launch.events.length) queueEvents(room, launch.events);",
+        "    const launch = { events: [] }; // MUTANT M-3: the press does not launch starting destinations\n"
+        "    if (launch.events.length) queueEvents(room, launch.events);",
+        ["b"],
     ),
 ]
 

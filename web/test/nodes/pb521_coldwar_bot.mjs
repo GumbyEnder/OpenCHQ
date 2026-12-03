@@ -14,6 +14,9 @@
 //   c  the counter reaching zero prints no line, so the player is never told the war is theirs
 //   d  a room past expiry does not stay at peace for 50 round intervals, and the one human press is
 //      not the thing that starts the war (2023 arm)
+//   b  a starting destination set during the peace is not launched by the press: the piece keeps
+//      the cell it was set from instead of walking its path on the first wartime round, and the
+//      bot seat is not live either
 //   f  report arm: the bot issues orders and pieces move during the cold war (the exe moved nothing)
 //
 // The lobby writes rooms to SQLite, so this node points OPENCHQ_WEB_DATA at a throwaway directory
@@ -217,9 +220,136 @@ async function drive(era, tag, arm) {
   }
 }
 
+// ---- (b) launch coverage, PM 12547 s1 item 4 ------------------------------------------------
+//
+// The deleted bot-declare block was the only path that launched a HUMAN seat's starting
+// destinations when the bot pressed. `resumeWarOp` launches for both seats, but no fixture pinned
+// it: a 1986 bot room, the human sets a starting destination, the window runs out, the human
+// presses, and on the first wartime round the launched piece walks its path and the bot seat moves
+// too. The destination is stored during the peace and is NOT an order: it is still unwalked after
+// 50 idle round intervals, and the press is what turns it into a path.
+async function driveLaunch(era, tag) {
+  const arm = "b";
+  const dir = mkdtempSync(path.join(tmpdir(), "openchq-pb521-launch-" + tag + "-"));
+  const saved = process.env.OPENCHQ_WEB_DATA;
+  process.env.OPENCHQ_WEB_DATA = dir;
+  try {
+    const { createLobby } = await import("../../server/lobby.mjs");
+    const gate = createLobby();
+    const user = "pb521_launch_" + tag;
+    const peer = fakePeer();
+    gate.join(user, peer);
+    const opened = gate.handle(user, { op: "bot", era, side: "blue" });
+    if (!opened || opened.error) fail(arm + ": could not open a " + era + " bot room: " + JSON.stringify(opened));
+    gate.handle(user, { op: "fullframes", on: true });
+
+    const latestRoom = () => {
+      const frames = peer.box.filter((message) => message && message.op === "room" && message.room);
+      if (!frames.length) fail(arm + ": the seat received no room frame at all");
+      return frames[frames.length - 1].room;
+    };
+
+    // A peacetime starting destination, set through the page's own op and only during the peace.
+    const first = latestRoom();
+    const candidates = (first.pieces || []).filter((p) => p.side === "blue" && p.domain !== "air");
+    ok(candidates.length > 0, arm + ": the human seat has no non-air piece to give a destination");
+    const offsets = [[3, 0], [-3, 0], [0, 3], [0, -3], [2, 2], [-2, 2], [2, -2], [-2, -2], [4, 0], [0, 4]];
+    let chosen = null;
+    for (const piece of candidates) {
+      for (const [dx, dy] of offsets) {
+        const to = { x: piece.x + dx, y: piece.y + dy };
+        const reply = gate.handle(user, { op: "destination", piece: piece.id, to });
+        if (reply && reply.ok) { chosen = { id: piece.id, from: { x: piece.x, y: piece.y }, to }; break; }
+      }
+      if (chosen) break;
+    }
+    ok(chosen, arm + ": no starting destination could be set on the " + era + " human seat");
+    const own = () => {
+      const piece = (latestRoom().pieces || []).find((p) => p.id === chosen.id);
+      if (!piece) fail(arm + ": the human's piece left the seat's own frame");
+      return piece;
+    };
+    const afterSet = own();
+    eq(afterSet.destination, chosen.to, arm + ": the seat does not read back its own destination");
+    eq(afterSet.path, [], arm + ": setting a destination queued an order while the peace stood");
+
+    const speedReply = gate.handle(user, { op: "speed", speed: 6 });
+    if (!speedReply || speedReply.error) fail(arm + ": could not set speed 6: " + JSON.stringify(speedReply));
+    const roundMs = Math.max(140, Math.round(Number(speedReply.roundSeconds || 0.5) * 1000));
+    const started = gate.handle(user, { op: "run" });
+    if (!started || started.error) fail(arm + ": could not start the clock: " + JSON.stringify(started));
+
+    let stamp = Date.now() + 1000;
+    let beats = 0;
+    while (beats < 400 && latestRoom().peace && latestRoom().peace.active === true) {
+      const units = Number(latestRoom().peace.units);
+      if (!(units > 0)) break;
+      stamp += BEAT_MS;
+      gate.tickRooms(stamp);
+      beats += 1;
+    }
+    ok(beats < 400, arm + ": the " + era + " window never reached zero in " + beats + " beats");
+    const expired = latestRoom();
+    ok(expired.peace && expired.peace.active === true, arm + ": the peace ended with nobody pressing anything");
+    eq(Number(expired.peace.units), 0, arm + ": the counter did not stop at zero");
+
+    // 50 idle round intervals past expiry: still stored, still unwalked, still where it was.
+    for (let round = 0; round < 50; round++) {
+      stamp += roundMs;
+      gate.tickRooms(stamp);
+    }
+    const held = own();
+    eq(held.destination, chosen.to, arm + ": the stored destination did not survive the cold war");
+    eq(held.path, [], arm + ": the destination became an order before the human pressed");
+    eq([held.x, held.y], [chosen.from.x, chosen.from.y], arm + ": the piece moved during the cold war");
+
+    // The human press: the stored destination becomes a real order for the launching seat.
+    const roomId = latestRoom().id;
+    const beforePress = new Map(gate.debugRoom(roomId).pieces.map((p) => [p.id, p.side + ":" + p.x + "," + p.y]));
+    const press = gate.handle(user, { op: "resume_war" });
+    ok(press && press.ok === true, arm + ": the human press with a destination set was refused: " + JSON.stringify(press));
+    const pressed = own();
+    eq(pressed.destination, null, arm + ": the launch did not consume the stored destination");
+    ok(Array.isArray(pressed.path) && pressed.path.length > 0,
+      arm + ": the press did not launch the human's starting destination into a path");
+    const firstStep = pressed.path[0];
+
+    // First wartime round: the launched piece takes its first step and the bot seat moves as well.
+    const roundAtPress = Number(latestRoom().round);
+    let warRound = null;
+    for (let tick = 0; tick < 4 && warRound === null; tick++) {
+      stamp += roundMs;
+      gate.tickRooms(stamp);
+      const dump = gate.debugRoom(roomId);
+      if (Number(dump.round) > roundAtPress) warRound = dump;
+    }
+    ok(warRound, arm + ": no round ran after the press");
+    const now = warRound.pieces.find((p) => p.id === chosen.id);
+    ok(now, arm + ": the launched piece vanished from the server dump");
+    eq([now.x, now.y], [firstStep.x, firstStep.y], arm + ": the launched piece did not take its first step on the first wartime round");
+    const moved = warRound.pieces.filter((p) => beforePress.has(p.id) && beforePress.get(p.id) !== p.side + ":" + p.x + "," + p.y);
+    const movedBlue = moved.filter((p) => p.side === "blue");
+    const movedRed = moved.filter((p) => p.side === "red");
+    ok(movedBlue.length > 0, arm + ": no human piece moved on the first wartime round");
+    ok(movedRed.length > 0, arm + ": the bot seat did not move on the first wartime round, so the war is not live for it");
+
+    console.log(
+      arm + ": " + era + " launch coverage: destination " + chosen.id + " " + JSON.stringify(chosen.from) +
+      " -> " + JSON.stringify(chosen.to) + ", held " + beats + " beats + 50 round intervals unwalked;" +
+      " press -> path " + pressed.path.length + " steps, round " + warRound.round + " moved blue=" +
+      movedBlue.length + " red=" + movedRed.length
+    );
+  } finally {
+    if (saved === undefined) delete process.env.OPENCHQ_WEB_DATA;
+    else process.env.OPENCHQ_WEB_DATA = saved;
+    try { rmSync(dir, { recursive: true, force: true }); } catch { /* a leftover temp dir is not a failure */ }
+  }
+}
+
 export async function run() {
   await withShippedPeace(async () => {
     await drive("1986", "cw1986", "a");
     await drive("2023", "cw2023", "d");
+    await driveLaunch("1986", "cw1986");
   });
 }
