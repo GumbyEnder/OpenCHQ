@@ -239,7 +239,18 @@ export async function run(ctx) {
   eq("the answerer's match stays open", Boolean(peaceB.room.over), false);
   const peaceA = await ctx.waitUntil(a.box, markA, (m) => m.op === "room" && m.room && m.room.peace && m.room.peace.active === true, "alice's peace state", 8000);
   eq("the proposer's match stays open", Boolean(peaceA.room.over), false);
-  eq("both seats read the same deadline", peaceA.room.peace.untilRound, peaceB.room.peace.untilRound);
+  // PB-507: the peace window is a real-time unit count, not a round deadline. `untilRound` is gone,
+  // and `eq(undefined, undefined)` passed as "both seats read the same deadline"; grade the two
+  // fields a seat actually reads, and require each to be present before comparing them.
+  for (const [who, frame] of [["alice", peaceA], ["bob", peaceB]]) {
+    const peace = (frame && frame.room && frame.room.peace) || {};
+    if (!Number.isFinite(peace.units)) fail(who + "'s peace state carries no unit count: " + JSON.stringify(peace));
+    if (typeof peace.label !== "string" || !/^\d+:\d\d\.\d$/.test(peace.label)) {
+      fail(who + "'s peace state carries no counter label: " + JSON.stringify(peace));
+    }
+  }
+  eq("both seats read the same units left", peaceA.room.peace.units, peaceB.room.peace.units);
+  eq("both seats read the same counter label", peaceA.room.peace.label, peaceB.room.peace.label);
   if (a.box.slice(markA).some((m) => m.op === "over")) fail("an accepted cease fire sent an over frame");
   if (b.box.slice(markB).some((m) => m.op === "over")) fail("an accepted cease fire sent the answerer an over frame");
 

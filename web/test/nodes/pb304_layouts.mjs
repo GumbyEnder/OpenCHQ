@@ -136,9 +136,9 @@ export async function run(ctx) {
     await sleep(1600);
     room = lastRoom(sock);
     // pm 10035 item 6: the 1986 cold-war counter must not advance while the sandbox is open. The
-    // counter is round-based (peace.remaining = untilRound - round), so with the round pinned at 0
-    // and the tick skipping a layout room it cannot move; this line records the two reads rather
-    // than asserting a sixth arm.
+    // counter is the peace window's real-time unit count (peace.units, PB-507), not a round-based
+    // deadline; a layout room's beat does not spend it, so the two reads below agree. This line
+    // records them rather than asserting a sixth arm.
     console.log("pb304 peace counter in layout mode: " + peaceBefore + " -> "
       + JSON.stringify(room.peace ?? null) + " (round " + room.round + ")");
     const cashAfter = Number(room.seat && room.seat.cash);
