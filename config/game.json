@@ -451,8 +451,8 @@
       "source": "STAND-IN as a per-round rate. Measured: +10 per eligible pass, every other pass, on an own site whose terrain is docks/capital/base/city/oilfield, clamped at 100 (live leg 40 -> 50). Per-round depends on the speed, so it stays a reference row: measured.combat.repairPerPass."
     },
     "paradropLoss": {
-      "value": 0.25,
-      "source": "Manual p.50 l.1453 prints the figure: \"when an airdrop is made in WWII or later scenarios, the infantry loses 25% of its strength.\" p.22 l.686 and p.25 rule 3 l.794 carry the rule itself (\"minor combat loss\" / \"lose strength\") and print no number, so both are cited and only p.50 owns the 25%. 0.25 is the lever, not a per-era recovered value: p.50 scopes it to WWII or later, so 1918 is UNVERIFIED here and no separate 1918 figure is invented. Second witness, in-repo and readable at this sha: docs/REA_PASS.md:116, \"a paradrop costs the infantry 25 per cent of its strength\", under \"The manual, read while the game was up, prints these and they are therefore sources rather than stand-ins.\" (PB-296b's source line moved off p.50; PM 9924 s3 restored it; the REA_PASS citation is frodo 9929 s3b.)"
+      "value": 0.2,
+      "source": "DECODED (PB-542, PM ruling (a)). decompiled.c:8646 in FUN_1ac5_0afc is the whole rule: strength = S - trunc(S/5), i.e. 20 per cent of the CURRENT strength, rounded DOWN, with NO era branch. The lever is 0.2 because that is the exe's 1/5; the application is an integer trunc, so the bar moves in whole points - 100 -> 80, 50 -> 40, 24 -> 20, 9 -> 8, 4 -> 4 - and a 4-strength drop pays nothing. KNOWN DIFFERENCE, RECORDED: manual p.50 l.1453 prints 25 per cent \"when an airdrop is made in WWII or later scenarios\". The exe beats the page and this port follows the exe, so the port loses 20 per cent in EVERY era, 1918 included (p.50 scoped its 25 per cent to WWII+, so the page had no 1918 figure either; docs/REA_PASS.md:116 quotes p.50's 25 per cent and is therefore the page's number, not this one). p.22 l.686 and p.25 rule 3 carry the qualitative rule (\"minor combat loss\") and print no number."
     },
     "bombardFloor": {
       "value": 0.2,

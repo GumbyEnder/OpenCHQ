@@ -28,7 +28,8 @@
 //   3. clicking the infantry sends NO order and arms it as the load;
 //   4. clicking a land cell puts exactly ONE mission frame on the wire,
 //      {mode:"drop", to:{x,y,load:<infantry>}};
-//   5. the infantry lands there at 100 - 100 x combat.paradropLoss, the aircraft does not move, and
+//   5. the infantry lands there at 100 - trunc(100 x combat.paradropLoss) (PB-542: the exe's
+//      decompiled.c:8646, S - trunc(S/5)), the aircraft does not move, and
 //      its AWAY cell reads the strike-priced rounds - graded only after the seat frame carries all
 //      three effects (position, strength, readiness), not on the first frame after the click.
 import { spawn } from "node:child_process";
@@ -365,7 +366,9 @@ try {
   // page reads back carries the landed position, the strength cost and the aircraft's new
   // readiness. Waiting on the position alone left the other two reads racing the push, which is the
   // shape the old 18/3 hid behind a refusal that never moved anything.
-  const expected = Number((100 - 100 * LOSS).toFixed(2));
+  // PB-542: the exe's step is S - trunc(S/5), so a full bar lands on 80 exactly and a whole 20 is
+  // what the event carries. Grading a rounded float here would hide the very drift the card closed.
+  const expected = 100 - Math.trunc(Number((100 * LOSS).toFixed(6)));
   await page.waitForFunction(({ inf, plane, cell, want }) => {
     const room = window.__chq.room();
     const foot = (room.pieces || []).find((x) => x.id === inf);
@@ -378,9 +381,9 @@ try {
   const planeEnd = (cur.pieces || []).find((p) => p.id === planeId) || null;
   mark("the infantry lands on the drop cell", Boolean(infEnd) && infEnd.x === dropCell.x && infEnd.y === dropCell.y,
     infEnd ? infEnd.x + "," + infEnd.y : "gone");
-  mark("the drop costs config's paradropLoss (p.25 rule 3, a stand-in)",
+  mark("the drop costs S - trunc(S/5) (PB-542: decompiled.c:8646, not p.50's 25%)",
     Boolean(infEnd) && Number(infEnd.strength) === expected,
-    infEnd ? "strength " + infEnd.strength + " (100 - " + (100 * LOSS) + " = " + expected + ")" : "gone");
+    infEnd ? "strength " + infEnd.strength + " (100 - trunc(100 x " + LOSS + ") = " + expected + ")" : "gone");
   mark("the aircraft stays home (p.25 rule 2)",
     Boolean(planeEnd) && planeEnd.x === planeBefore.x && planeEnd.y === planeBefore.y,
     planeEnd ? planeEnd.x + "," + planeEnd.y : "gone");

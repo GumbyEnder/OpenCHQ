@@ -299,7 +299,7 @@ export async function run(ctx) {
     if (seaMatch.pieces.some((piece) => piece.id === "red:s")) fail("four strikes did not sink the cruiser");
   }
 
-  // --- AC11: paradrop costs a quarter ------------------------------------------------------
+  // --- AC11: paradrop costs the exe's fifth (PB-542: S - trunc(S/5)) ------------------------
   {
     const foot = unit("blue:f", "blue", "infantry", 80, 40);
     // PB-296b: the drop is a mission, so it names the aircraft that flies it (p.25 rule 2).
@@ -313,8 +313,11 @@ export async function run(ctx) {
     const drop = paradrop(match, "blue", "blue:f", { x: 82, y: 42 }, "blue:p");
     if (drop.error) fail("the paradrop was refused: " + drop.error);
     if (foot.x !== 82 || foot.y !== 42) fail("the infantry did not land on the drop cell");
-    if (!near(foot.strength, cfg.maxStrength * (1 - cfg.paradropLoss))) {
-      fail("a paradrop did not cost paradropLoss: " + foot.strength);
+    // PB-542: the cost is an integer trunc of the config lever, not a float product, so a full bar
+    // lands on a whole point (100 -> 80) and a test can read the bar instead of a tolerance.
+    const owed = cfg.maxStrength - Math.trunc(Number((cfg.maxStrength * cfg.paradropLoss).toFixed(6)));
+    if (!near(foot.strength, owed)) {
+      fail("a paradrop did not cost paradropLoss (S - trunc(S/5) = " + owed + "): " + foot.strength);
     }
   }
 

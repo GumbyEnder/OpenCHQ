@@ -1171,9 +1171,11 @@ export function sendMission(match, side, pieceId, mode, target) {
   return { ok: true, piece: plane, events };
 }
 
-// A paradrop costs the infantry 25% of the strength it had before the drop (config combat.paradropLoss:
-// Manual p.50 l.1453 prints the 25%; p.22 l.686 and p.25 rule 3 carry the rule and print no number;
-// docs/REA_PASS.md:116 in this repo carries the figure as a manual-sourced number, not a stand-in).
+// A paradrop costs the infantry 20% of the strength it had before the drop (config combat.paradropLoss).
+// PB-542 (PM ruling (a)): the EXE owns this number, not the page. decompiled.c:8646 in FUN_1ac5_0afc is
+// strength = S - trunc(S/5) - a fifth of the CURRENT strength, rounded down, with no era branch. The
+// manual prints 25% for WWII+ (p.50 l.1453); the exe beats the page and the port follows the exe, and
+// that gap is recorded in combat.paradropLoss.source rather than smoothed over.
 // PB-296b: the drop is a MISSION
 // - a plane flies it - so the order names the aircraft, and p.25's rules apply to it:
 //   (1) on land, not on an enemy city or an enemy unit;
@@ -1278,8 +1280,12 @@ export function paradrop(match, side, pieceId, cell, planeId) {
   const combat = combatRules();
   const max = combat.maxStrength;
   const before = ensureStrength(piece, max);
-  const loss = Number((before * combat.paradropLoss).toFixed(2));
-  piece.strength = Math.max(0, Number((before - loss).toFixed(2)));
+  // PB-542 (PM ruling (a)): the exe's arithmetic, not the page's. decompiled.c:8646 computes
+  // strength = S - trunc(S/5) - 20 per cent of the CURRENT strength, rounded down, and the bar moves
+  // in whole points (100 -> 80, 24 -> 20, 9 -> 8, 4 -> 4). toFixed(6) strips the float's last-bit
+  // noise before the trunc, so 45 x 0.2 = 9.000000000000002 cannot cost 9.000000000000002 points.
+  const loss = Math.trunc(Number((before * combat.paradropLoss).toFixed(6)));
+  piece.strength = before - loss;
   piece.x = wx;
   piece.y = y;
   piece.path = [];

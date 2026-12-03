@@ -2,8 +2,9 @@
 //
 //   (1) on land, not on an enemy city or an enemy unit;
 //   (2) the plane stays home and goes unready;
-//   (3) the infantry takes a minor loss - config combat.paradropLoss (0.25), a STAND-IN for a page
-//       that prints no number.
+//   (3) the infantry takes a minor loss - config combat.paradropLoss, DECODED at PB-542:
+//       decompiled.c:8646 is S - trunc(S/5), a fifth of the current strength (the page's 25% is the
+//       recorded known difference).
 //
 // ...and the same sentence's last clause: "A carrier-based plane can do neither a loaded transfer nor
 // a paradrop."
@@ -188,15 +189,18 @@ export async function run(ctx) {
     const cell = landCell(match);
     const order = paradrop(match, "blue", rider.id, cell, PLANE);
     if (order.error) fail("a plain paradrop onto empty land was refused: " + order.error);
-    const expected = Number((100 - 100 * loss).toFixed(2));
+    // PB-542: the exe's step is S - trunc(S/5), so a 100-strength drop lands at 80 and the event
+    // carries a whole 20. The ladder (100/50/24/9/4) is graded by pb542_paradrop_loss.
+    const expectedLoss = Math.trunc(Number((100 * loss).toFixed(6)));
+    const expected = 100 - expectedLoss;
     if (Number(rider.strength) !== expected) {
-      fail("the infantry landed at strength " + rider.strength + ", not 100 - 100 x config paradropLoss "
-        + loss + " = " + expected);
+      fail("the infantry landed at strength " + rider.strength + ", not S - trunc(S/5) = 100 - trunc(100 x "
+        + loss + ") = " + expected);
     }
     const event = (order.events || []).find((entry) => entry.type === "paradrop");
     if (!event) fail("the paradrop emitted no event");
-    else if (Number(event.loss) !== Number((100 * loss).toFixed(2))) {
-      fail("the event carries loss " + event.loss + ", not " + Number((100 * loss).toFixed(2)));
+    else if (Number(event.loss) !== expectedLoss) {
+      fail("the event carries loss " + event.loss + ", not trunc(100 x " + loss + ") = " + expectedLoss);
     }
     if (String(event && event.planeId) !== PLANE) fail("the drop event does not name the aircraft that flew it");
     if (rider.entrenched === true) fail("the arrived infantry still reads entrenched");
@@ -230,15 +234,23 @@ export async function run(ctx) {
     }
   });
 
-  // ---- the loss provenance names the page that prints the number ------------------------------
-  // PM 9924 §3 supersedes 9860 §4: p.50 l.1453 prints the 25%, while p.22 l.686 and p.25 rule 3
-  // carry the rule and print no figure. Both are cited, only p.50 owns the number, and the era gap
-  // (p.50 says "WWII or later") stays UNVERIFIED rather than being filled with an invented 1918 value.
-  arm("(o) loss-source p.50 for the number, p.22/p.25 r3 for the rule", () => {
+  // ---- the loss provenance: the exe owns the number, the page's 25% is a recorded difference ---
+  // PB-542 (PM ruling (a)): decompiled.c:8646 beats manual p.50. The source must name the address
+  // and the function, must still cite p.50 (and p.22 / p.25 for the qualitative rule), and must SAY
+  // that the page's 25% is the known difference rather than a number the port follows.
+  arm("(o) loss-source 8646 owns the number, p.50's 25% is the recorded gap", () => {
     const entry = (ctx.config && ctx.config.combat && ctx.config.combat.paradropLoss) || {};
     const source = String(entry.source || "");
-    if (!/UNMEASURED|UNVERIFIED/.test(source)) {
-      fail("combat.paradropLossSource does not carry its UNVERIFIED/UNMEASURED tag: " + JSON.stringify(source));
+    if (!/DECODED/.test(source)) {
+      fail("combat.paradropLossSource does not claim the decode: " + JSON.stringify(source));
+    }
+    if (!/8646/.test(source) || !/FUN_1ac5_0afc/.test(source)) {
+      fail("combat.paradropLossSource does not cite decompiled.c:8646 in FUN_1ac5_0afc: "
+        + JSON.stringify(source));
+    }
+    if (!/trunc\(S\/5\)/.test(source)) {
+      fail("combat.paradropLossSource does not carry the exe's arithmetic S - trunc(S/5): "
+        + JSON.stringify(source));
     }
     if (!/p\.50/.test(source)) {
       fail("combat.paradropLossSource does not cite p.50, the page that prints the 25%: "
@@ -248,8 +260,8 @@ export async function run(ctx) {
       fail("combat.paradropLossSource does not keep p.22 / p.25 for the qualitative rule: "
         + JSON.stringify(source));
     }
-    if (!/WWII|1918/.test(source)) {
-      fail("combat.paradropLossSource does not name the era gap p.50 leaves open: "
+    if (!/KNOWN DIFFERENCE/i.test(source) || !/25/.test(source)) {
+      fail("combat.paradropLossSource does not record the manual's 25% as a KNOWN DIFFERENCE: "
         + JSON.stringify(source));
     }
   });
