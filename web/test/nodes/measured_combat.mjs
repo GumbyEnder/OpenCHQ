@@ -6,6 +6,8 @@
 //   - the per-round rates get "measured" without D-017    -> attrition/repair claim a figure that
 //     depends on the speed setting, so the label lies
 //   - the 0x1956 range matrix is re-read as cell counts   -> the thresholds are SQUARED distances
+//   - the phase-major tick deviation is deleted           -> the UNVERIFIED head-on sentence loses
+//     its owner (PB-530 pins it; PB-527 deletes pin and deviation together)
 //
 // The numbers come from a live read of the running original and from CHQ_unpacked.EXE on
 // 2026-11-13 (DOSBox 0.74-3, cycles=auto). Evidence: docs/re/COMBAT.md.
@@ -44,6 +46,19 @@ export async function run(ctx) {
         fail("config.combat." + key + " is labelled MEASURED without an evidenceRef");
       }
     }
+  }
+
+  // --- the phase-major tick deviation stays on the record (D-032, PB-530) --------------------
+  // Read the parsed block directly. combatKeys() enumerates config.combat, so a deleted key leaves
+  // the loop above instead of failing it — which is the hole this pin closes. Match value[] only:
+  // "UNVERIFIED" also sits in deviations.source, so an entry-wide match stays green on an entry
+  // whose value[] was emptied. PB-527 deletes this pin and the deviation together if Shane picks
+  // option A, which is why the message names both.
+  const deviations = block.deviations;
+  const headOnPinned = !!deviations && Array.isArray(deviations.value)
+    && deviations.value.some((line) => /Head-on outcome when both seats order an attack on one cell in the same round is UNVERIFIED/.test(String(line)));
+  if (!headOnPinned) {
+    fail("config.combat.deviations no longer records the UNVERIFIED head-on outcome (D-032; PB-527 deletes the pin with the deviation)");
   }
 
   // --- the per-round rates are still stand-ins until the pacing ruling ----------------------
