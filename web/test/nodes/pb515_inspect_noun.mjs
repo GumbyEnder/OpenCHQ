@@ -18,9 +18,13 @@
 //       No production timer.
 //   (e) the HOVER still folds on the same predicate (PB-510 regression guard on the shared helper).
 //   (f) no site answers "".
+//   (g) the player-visible aiming sentence names the capital's ABM shield, not the retired "ring"
+//       (frodo 12505 s4 (i), PM 12506 s3 (i)).
 //
 // Mutant battery: web/test/mutants/pb510_515_noun_fold_mutants.py (M-1 drops the inspect fold, M-2
-// drops the hover fold, M-3 narrows the predicate to an exact match).
+// drops the hover fold, M-3 narrows the predicate to an exact match, M-4 puts the ring back in the
+// aiming sentence).
+import { readFileSync } from "node:fs";
 import { siteHoverLine, siteInspectText } from "../../public/command.mjs";
 
 export const name = "pb515_inspect_noun";
@@ -120,7 +124,21 @@ export function run() {
     must("f", inspect(undefined) === "", "an undefined site says something");
   }
 
+  // (g) the aiming sentence names the shield. PB-514 made the refusal the archive's own 0xDC text
+  // ("Capital protected by abm system"); the hint still sold the retired 2-cell box as a "ring", and
+  // nothing pinned it (frodo 12505 s4 i). Read the served page source, not a copy of the sentence.
+  {
+    const src = readFileSync(new URL("../../public/app.js", import.meta.url), "utf8");
+    const hit = src.match(/const NUKE_PICK_HINT = "([^"]*)";/);
+    must("g", Boolean(hit), "the page has no NUKE_PICK_HINT constant");
+    const hint = hit ? hit[1] : "";
+    must("g", /a capital's ABM shield/.test(hint),
+      "the aiming sentence does not name the capital's ABM shield: " + JSON.stringify(hint));
+    must("g", !/capital's ring/.test(hint),
+      "the aiming sentence still calls the shield a ring: " + JSON.stringify(hint));
+  }
+
   console.log("pb515_inspect_noun ok: oil sentence carries one noun (" + JSON.stringify(inspect(OIL)) +
     "), city/capital/base/blank-oil still tagged, \"Mexico City\" keeps its tag, readiness sentences intact, " +
-    "hover still single-noun");
+    "hover still single-noun, aiming sentence names the ABM shield");
 }

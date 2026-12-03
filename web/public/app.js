@@ -2755,9 +2755,11 @@ const AID_PICK_HINT = "Foreign aid: pick the city you want to sway - an enemy's 
 
 // PB-229: a nuke is aimed the same way - arm, then click the ground. It is ONE click, not a purchase
 // then a spend: the 10b leaves the pool only when the launch is ACCEPTED, so an aim the player
-// abandons with Escape never spends and needs no refund path. The three refusals (a capital's ring,
-// the firer's own home country, the three-launch lead) come back as the server's own sentences.
-const NUKE_PICK_HINT = "Nuke: pick the ground you want to hit. The price leaves your pool only when the launch is accepted; a capital's ring, your own home country and the three-launch lead are refused. Escape cancels.";
+// abandons with Escape never spends and needs no refund path. The three refusals (a capital's ABM
+// shield, the firer's own home country, the three-launch lead) come back as the server's own sentences.
+// PB-515: the ring is the retired model's word for it - the archive's refusal is 0xDC "Capital
+// protected by abm system", so the player-visible hint names the shield, not the box.
+const NUKE_PICK_HINT = "Nuke: pick the ground you want to hit. The price leaves your pool only when the launch is accepted; a capital's ABM shield, your own home country and the three-launch lead are refused. Escape cancels.";
 
 const TOOL_PICK_HINT = { aid: AID_PICK_HINT, nuke: NUKE_PICK_HINT };
 const TOOL_PICK_OFF = { aid: "Foreign aid off.", nuke: "Nuke off." };

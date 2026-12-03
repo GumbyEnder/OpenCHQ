@@ -15,6 +15,9 @@ Rows (the declared red set is the arm label the node's first failing line names)
   M-3-exact-only        labelSaysKind narrowed to `said === want`               -> a
                         (the shared predicate, not the call site: the fold stops tolerating the
                         article and the missing space, so both surfaces regress together)
+  M-4-hint-ring         NUKE_PICK_HINT says "a capital's ring" again            -> g
+                        (the retired 2-cell box in a player-visible sentence; the pin reads the
+                        page source, so the hint cannot drift back without a red)
 
 Each mutant is one textual edit, restored from the bytes read before the run and md5-checked after.
 
@@ -57,6 +60,12 @@ MUTANTS = [
         '  return said === want || said.startsWith(want) || said.startsWith("a" + want) || said.startsWith("an" + want);',
         "  return said === want; // MUTANT M-3: the predicate is narrowed to an exact match",
         ["a"],
+    ),
+    (
+        "M-4-hint-ring", "web/public/app.js",
+        'const NUKE_PICK_HINT = "Nuke: pick the ground you want to hit. The price leaves your pool only when the launch is accepted; a capital\'s ABM shield, your own home country and the three-launch lead are refused. Escape cancels.";',
+        'const NUKE_PICK_HINT = "Nuke: pick the ground you want to hit. The price leaves your pool only when the launch is accepted; a capital\'s ring, your own home country and the three-launch lead are refused. Escape cancels."; // MUTANT M-4: the ring is back',
+        ["g"],
     ),
 ]
 
