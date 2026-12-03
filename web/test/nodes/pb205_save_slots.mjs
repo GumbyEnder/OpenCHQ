@@ -80,6 +80,18 @@ async function sendWait(sock, message, pred, label) {
   ));
 }
 
+// PB-525: the press to begin the war is asserted on the REPLY, not on a clock. A room frame that
+// shows peace.active===false is the pass; an error frame ends the wait at once and the failure is
+// the server's own sentence. Without this the wait could only ever time out, so a mutant that
+// refuses the press would red as "missing" after 15 s and never name the refusal.
+async function pressWar(sock, label) {
+  const frame = await sendWait(sock, { op: "resume_war" },
+    (m) => (m.op === "room" && m.room && m.room.peace && m.room.peace.active === false) || m.op === "error",
+    label);
+  if (frame.op === "error") throw new Error("pb205: the press was refused: " + frame.error);
+  return frame;
+}
+
 async function waitRoom(sock, pred, label, from = 0) {
   const start = Date.now();
   while (Date.now() - start < 15000) {
@@ -262,8 +274,7 @@ export async function run(ctx) {
     let room = await waitRoom(a, (r) => Boolean(r), "the bot room opened");
     a.send({ op: "speed", speed: 6 });
     // PB-521: the bot no longer opens the war; a round only runs after the human press.
-    await sendWait(a, { op: "resume_war" },
-      (m) => m.op === "room" && m.room && m.room.peace && m.room.peace.active === false, "hostilities began");
+    await pressWar(a, "hostilities began");
     a.send({ op: "run" });
     await waitRound(a, 1, "one round played");
     // `await sendWait(...).room` would await a PROPERTY of the promise (member access binds first),
@@ -382,8 +393,7 @@ export async function run(ctx) {
     // A 1986 room opens in the COLD WAR and no round runs while it is standing (T-035): since
     // PB-521 no seat may declare for itself, in a bot room or a two-human one, so a human presses.
     const warMark = a.box.length;
-    await sendWait(a, { op: "resume_war" },
-      (m) => m.op === "room" && m.room && m.room.peace && m.room.peace.active === false, "hostilities began");
+    await pressWar(a, "hostilities began");
     await waitRoom(a, (r) => Boolean(r) && r.id === twoRoomId, "the two-human room after hostilities", warMark);
     a.send({ op: "speed", speed: 6 });
     const roundMark = a.box.length;

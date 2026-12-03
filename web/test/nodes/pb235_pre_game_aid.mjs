@@ -175,9 +175,12 @@ export async function run(ctx) {
     await answerAfter(from, (m) => m.op === "room" && m.room && Number(m.room.speed) === 6, "speed 6");
     from = mark();
     // PB-521: the cold war ends on a human press, so the fixture presses before it runs rounds.
+    // PB-525: the reply is asserted, not waited out. An error frame ends the wait at once with the
+    // server's own sentence, so a refused press reds on the refusal and never on the clock.
     socket.send({ op: "resume_war" });
-    await answerAfter(from, (m) => m.op === "room" && m.room && m.room.peace && m.room.peace.active === false,
-      "hostilities began");
+    const press = await answerAfter(from, (m) => (m.op === "room" && m.room && m.room.peace && m.room.peace.active === false)
+      || m.op === "error", "hostilities began");
+    if (press.op === "error") throw new Error("pb235: the press was refused: " + press.error);
     from = mark();
     socket.send({ op: "run" });
     await ctx.waitUntil(socket.box, from, (m) => m.op === "room" && m.room && Number(m.room.round) >= 1,
