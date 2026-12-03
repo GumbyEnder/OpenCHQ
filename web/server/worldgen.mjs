@@ -27,13 +27,19 @@
 //    farthest-point sampling from a seeded first city under the measured >=900 separation. The
 //    composition and the separation are measured; which of two eligible cities goes first is a
 //    port decision, recorded in docs/re/ERA_PHASE_B_SPEC.md.
-//  - NAMES. The exe's generated sites have none. "City N" / "Oil N" is this build's label so the
-//    inspect line and the Log have something to print; nothing keys on it.
+//  - NAMES. The exe has no name FIELD on a generated site, but it names every site it prints by
+//    id: catalogue token 0x02e + id, the 64-entry table at DS:0x4400 (PB-503, frodo 12368 s2). So
+//    ids 0..63 take that table's name - "Archangel".."Moscow", the exe's own "Orland" included -
+//    and ids 64..83, which the table does not cover, take the exe's oil-field sentence "An
+//    oilfield in <country>" with no ordinal and no "Oil N"/"City N"/site_NN anywhere. The nation is
+//    read off the ground under the cell (placecountry.mjs), never invented.
 //  - DOCKS. 054c places no docks and the port paints docks only beside asset-list port towns, so a
 //    generated board has none. Berths at sea are therefore absent in 9999 (follow-up, PB-502 note).
 import { CELL_W, CELL_H, boardPayload } from "./board.mjs";
 import { mulberry32, seedOf } from "./rng.mjs";
 import { siteKindOf } from "./sitetype.mjs";
+import { oilSiteName, siteNameOf } from "./sitenames.mjs";
+import { countryAtCell } from "./placecountry.mjs";
 
 export const CONCEALED_ERA = "9999";
 
@@ -96,11 +102,13 @@ function takeCell(random, board, used) {
   return null;
 }
 
-function record(id, x, y, type) {
+function record(id, x, y, type, board) {
   const city = id < CITY_IDS;
   const site = {
     id,
-    name: city ? "City " + (id + 1) : "Oil " + (id - CITY_IDS + 1),
+    // PB-503: the id's own name from the exe's table, or the exe's oil-field sentence with the
+    // nation under the cell. Nothing here keys on the string; it is what the original prints.
+    name: city ? siteNameOf(id) : oilSiteName(countryAtCell(x, y, board)),
     x,
     y,
     kind: city ? "city" : "facility",
@@ -132,7 +140,7 @@ export function generateWorld(seed, board = boardPayload()) {
   for (let id = 0; id < SITE_COUNT; id++) {
     const cell = takeCell(random, board, used);
     if (!cell) return { sites, capitals, centres, seed, error: "no land" };
-    sites.push(record(id, cell.x, cell.y, id < CITY_IDS ? 4 : 5));
+    sites.push(record(id, cell.x, cell.y, id < CITY_IDS ? 4 : 5, board));
   }
 
   const cities = sites.filter((site) => site.type === 4);

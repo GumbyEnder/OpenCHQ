@@ -14,7 +14,7 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { boardPayload, fontPayload, resolveDataRoot } from "../web/server/board.mjs";
+import { boardPayload, baseTerrainCells, fontPayload, resolveDataRoot } from "../web/server/board.mjs";
 import { laneGraph } from "../web/server/lanes.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -30,6 +30,15 @@ if (!root) {
 const board = boardPayload();
 if (!Array.isArray(board.cells) || board.cells.length !== board.width * board.height) {
   console.error("BAKE_FAILED: board payload is missing its cells");
+  process.exit(1);
+}
+
+// PB-503: tmap.bin before buildGrid painted site ink. Read through board.mjs so there is one
+// decoder; a missing base is fatal here, because world.json without baseRuns would ship a concealed
+// board with the classic board's city ink on it.
+const baseCells = baseTerrainCells();
+if (!Array.isArray(baseCells) || baseCells.length !== board.width * board.height) {
+  console.error("BAKE_FAILED: the raw terrain grid (tmap.bin) did not decode");
   process.exit(1);
 }
 
@@ -86,6 +95,10 @@ const world = {
   wells: board.wells,
   runEncoding: "terrain:[code,count]* for width*height cells, row-major",
   terrainRuns: runs(board.cells),
+  // PB-503: tmap.bin BEFORE buildGrid painted any site ink. The concealed era's generated board
+  // draws its own 84 markers, so it starts from the archive's terrain codes alone; a host with no
+  // extract reads these runs (board.mjs baseCells) instead of shipping tmap.bin.
+  baseRuns: baseCells ? runs(baseCells) : null,
   // The recovered sea-lane table, as plain numbers. The public host has no executable to read,
   // so without this every ship order answers "No sea lane reaches that cell".
   lanes: {

@@ -354,23 +354,53 @@ function bundledWorld() {
   }
 }
 
-function unbundle(world) {
-  if (!world || !Array.isArray(world.terrainRuns)) return null;
+// A run-encoded grid ("[code,count]*", row-major) back to whole cells, or null when it does not
+// cover the board exactly. One reader, so a bake that loses a cell cannot half-load.
+function runsToCells(runs) {
+  if (!Array.isArray(runs)) return null;
   const total = CELL_W * CELL_H;
   const cells = new Array(total);
   let at = 0;
-  for (const run of world.terrainRuns) {
+  for (const run of runs) {
     if (!Array.isArray(run) || run.length !== 2) return null;
     const [value, count] = run;
     for (let i = 0; i < count && at < total; i++) cells[at++] = value;
   }
-  if (at !== total) return null;
+  return at === total ? cells : null;
+}
+
+// PB-503: the terrain grid with NO site ink on it - tmap.bin as the archive wrote it (only the
+// terrain codes; the city, capital, dock and facility codes are painted by buildGrid, they are not
+// in the file). The concealed era's generated board is built on this grid, because its 84 sites are
+// the room's random cells and the classic board's 407 city cells belong to a board it does not play.
+function baseCellsFromRoot(root) {
+  try {
+    const raw = readFileSync(path.join(root, "data", "tmap.bin"));
+    if (raw.length < CELL_H * ROW_STRIDE) return null;
+    const grid = makeGrid(raw);
+    const cells = new Array(CELL_W * CELL_H);
+    for (let y = 0; y < CELL_H; y++) {
+      for (let x = 0; x < CELL_W; x++) cells[y * CELL_W + x] = grid.at(x, y);
+    }
+    return cells;
+  } catch {
+    return null;
+  }
+}
+
+function unbundle(world) {
+  if (!world || !Array.isArray(world.terrainRuns)) return null;
+  const cells = runsToCells(world.terrainRuns);
+  if (!cells) return null;
   return {
     source: "bundled",
     width: world.width || CELL_W,
     height: world.height || CELL_H,
     stride: world.stride || ROW_STRIDE,
     cells,
+    // PB-503: the terrain before any site ink was painted (baseRuns, baked from tmap.bin). The
+    // concealed era draws its own 84 markers on this grid instead of the classic board's sites.
+    baseCells: Array.isArray(world.baseRuns) ? runsToCells(world.baseRuns) : null,
     sites: Array.isArray(world.sites) ? world.sites : [],
     wells: Array.isArray(world.wells) ? world.wells : [],
     capitals: world.capitals || { blue: { ...SEATS.blue }, red: { ...SEATS.red } },
@@ -391,6 +421,14 @@ export function bundledBoard() {
 // path to the extract: those stay on this machine.
 export function boardPayload(env = process.env, era = "1986") {
   return withEraKinds(withEraCapitals(boardPayloadRaw(env)), era);
+}
+
+// PB-503: the raw terrain grid (no site ink), for tools/bake_world.mjs and for a caller that wants
+// the concealed era's base. Null when there is no extract on this machine - the bundled board
+// carries the same grid as world.baseRuns and unbundle() reads it there.
+export function baseTerrainCells(env = process.env) {
+  const root = resolveDataRoot(env);
+  return root ? baseCellsFromRoot(root) : null;
 }
 
 // PB-364: every site travels with the word the manual uses for it, resolved through the SAME era
@@ -465,6 +503,7 @@ function boardPayloadRaw(env = process.env) {
       height: CELL_H,
       stride: ROW_STRIDE,
       cells: null,
+      baseCells: null,
       sites: [],
       wells: [],
       capitals: { blue: { ...SEATS.blue }, red: { ...SEATS.red } },
@@ -506,6 +545,7 @@ function boardPayloadRaw(env = process.env) {
     height: CELL_H,
     stride: ROW_STRIDE,
     cells,
+    baseCells: baseCellsFromRoot(root),
     sites: sites.map((place) => ({
       id: place.id,
       name: place.name,

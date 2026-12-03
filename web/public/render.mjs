@@ -524,7 +524,10 @@ export function capitalMarkers(board, room, era) {
   // name is only for a page that has neither a room nor a board (PB-073's pre-room frame).
   const nameAt = (x, y) => {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return "";
-    for (const list of [room && room.sites, board && board.sites]) {
+    // PB-503: on the concealed board `board.sites` is the CLASSIC 84 at their real-world cells - a
+    // name at a cell the generated board does not own. The seat's own rows are the only names it has.
+    const lists = concealedSeat ? [room && room.sites] : [room && room.sites, board && board.sites];
+    for (const list of lists) {
       if (!Array.isArray(list)) continue;
       for (const site of list) {
         if (!site || !site.name) continue;
@@ -689,10 +692,53 @@ export function paintPlacement(ctx, placement, view, colors = PLACEMENT_FILL) {
 // Memoised per board object: the page fetches the board once, the era's marker set is stable, and
 // copying 43,520 cells on every frame is a per-frame allocation nothing asked for.
 const eraGroundCache = new WeakMap();
+// PB-503: the concealed board's base grid is the same for every room (the markers are painted by
+// paintConcealedSites from the seat's rows), so the overlay is memoised per board object, keyed only
+// by the wasteland list.
+const concealedGround = new WeakMap();
+const CONCEALED_ERA = "9999";
+
+export function concealedRoom(board, room) {
+  const era = String((room && room.era) || (room === null || room === undefined ? (board && board.era) : "") || "");
+  return era === CONCEALED_ERA;
+}
 
 export function eraGround(board, room) {
   if (!board || !Array.isArray(board.cells) || !Array.isArray(board.terrain)) return board;
   const width = Number(board.width) || BOARD_W;
+  // PB-503: the concealed era's board is the room's GENERATED 84 sites on the archive's bare
+  // terrain, not the classic board's 407 painted city cells. `baseCells` is that bare grid (tmap.bin
+  // before buildGrid, baked as world.baseRuns for the public host); with no room yet the payload's
+  // own era key decides, so a lobby preview of 9999 cannot show the classic squares either. The
+  // site ink is NOT in this grid: paintConcealedSites draws it from the seat's own rows, which is
+  // how fog keeps an unknown site off the map (PB-502 h).
+  const concealed = concealedRoom(board, room);
+  if (concealed && Array.isArray(board.baseCells)) {
+    const burned = Array.isArray(room && room.wasteland) ? room.wasteland : [];
+    const key = burned.join(",");
+    const cached = concealedGround.get(board);
+    if (cached && cached.key === key) return cached.value;
+    const wastelandId = board.terrain.indexOf("wasteland");
+    let cells = board.baseCells;
+    let scorched = 0;
+    if (wastelandId >= 0 && burned.length) {
+      cells = cells.slice();
+      const wrapXAt = (x) => ((Number(x) % width) + width) % width;
+      for (const entry of burned) {
+        const [rawX, rawY] = String(entry).split(",");
+        const x = Number(rawX);
+        const y = Number(rawY);
+        if (!Number.isInteger(x) || !Number.isInteger(y)) continue;
+        const at = y * width + wrapXAt(x);
+        if (at < 0 || at >= cells.length || cells[at] === wastelandId) continue;
+        cells[at] = wastelandId;
+        scorched += 1;
+      }
+    }
+    const value = scorched ? { ...board, cells, concealed: true, eraScorched: scorched } : { ...board, cells, concealed: true };
+    concealedGround.set(board, { key, value });
+    return value;
+  }
   const markers = capitalMarkers(board, room);
   // PB-376: a nuke's wasteland is per ROOM, not per board: the grid is static and shared, and the
   // burned cells ride the seat view (view.wastelandList). They belong in this overlay because it is
@@ -1171,6 +1217,44 @@ export function paintSiteOwnerInk(ctx, sites, view, opts = {}) {
     ctx.fillRect(left, bottom - bar - 1, span, bar + 2);
     ctx.fillStyle = ownershipInk(owner, palette);
     ctx.fillRect(left, bottom - bar, span, bar);
+    drawn += 1;
+  }
+  return drawn;
+}
+
+// ---- PB-503: the concealed board's own site markers -------------------------------------------
+// The original's generated board is the archive's terrain with one marker per generated site, and
+// the port used to show the CLASSIC board's 407 painted city cells instead (about 80 squares at
+// real-world spots that are not this launch's sites). Two measured facts decide this painter:
+//   * the marker is a square in the exe's neutral grey - the blobs in the 9999 capture are exact
+//     (85,85,85) / (170,170,170) (frodo 12368 s3); a side that OWNS a site gets the exe's own marker
+//     colours (0,0,170) blue / (170,0,0) red, the same pair PIECE_MARKER kept;
+//   * at round 0 the capture carries NO blue/red marker ink and only the seat's own capital glyph,
+//     because a seat sees only the sites it knows (PB-502 h) - so this paints the rows the seat was
+//     sent, never the whole generated set.
+export const SITE_MARKER_GREY = "#555555"; // (85,85,85)
+const SITE_MARKER_INK = Object.freeze({ neutral: SITE_MARKER_GREY, blue: "#0000aa", red: "#aa0000" });
+
+export function paintConcealedSites(ctx, sites, view, opts = {}) {
+  const list = Array.isArray(sites) ? sites : [];
+  if (!view) return 0;
+  const theme = opts.theme || themeById("D");
+  const capitalInk = (theme && theme.terrain && theme.terrain.capital) || PALETTE.capital;
+  const scale = Math.max(1, Number(view.scale) || 1);
+  const boardW = Number(view.boardW) || BOARD_W;
+  const side = Math.max(1, Math.round(scale));
+  let drawn = 0;
+  for (const site of list) {
+    if (!site) continue;
+    const x = Number(site.x);
+    const y = Number(site.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    const at = cellToPixel(wrapX(x, boardW), y, view);
+    if (at.x < -side || at.x > view.viewW + side || at.y < -side || at.y > view.viewH + side) continue;
+    const type = Number(site.type);
+    const owner = String(site.owner || "").toLowerCase();
+    ctx.fillStyle = type === 1 || type === 2 ? capitalInk : (SITE_MARKER_INK[owner] || SITE_MARKER_INK.neutral);
+    ctx.fillRect(Math.round(at.x), Math.round(at.y), side, side);
     drawn += 1;
   }
   return drawn;
@@ -2202,6 +2286,8 @@ export function paintMatch(ctx, board, room, opts = {}) {
   let political = 0;
   let tally = null;
   let siteInk = 0;
+  // PB-503: the concealed board's site markers, painted from the seat's own rows after the terrain.
+  let siteCells = 0;
   // The scan bar's rect count, reported in the frame (painted under the pieces, above the shade).
   let scanBar = 0;
   // The layer list records the painter's own order, so a pin can hold the order rather than the
@@ -2213,6 +2299,13 @@ export function paintMatch(ctx, board, room, opts = {}) {
     if (painted === 0) mode = "schematic";
     else {
       layers.push("cells");
+      // PB-503: the concealed era's squares come from the seat's site rows, not from the grid - the
+      // grid is the archive's bare terrain. Painted here so site ink sits under the fog (a site the
+      // seat cannot see must not be given away by its marker) and under every piece.
+      if (concealedRoom(board, room)) {
+        siteCells = paintConcealedSites(ctx, room && room.sites, view, { theme });
+        if (siteCells) layers.push("siteCells");
+      }
       // PB-375: the terrain view carries the site owners too (manual L144). Painted on the ground
       // and before the fog, and only where that view is what the player is looking at.
       if (opts.viewMode === "terrain") {
@@ -2400,7 +2493,7 @@ export function paintMatch(ctx, board, room, opts = {}) {
     layers.push("satelliteInset");
   }
   return { mode, painted, fogged, pieces, groups: groups.length, scanBar,
-    siteTicks, siteInk, capitals, labels: labelled,
+    siteTicks, siteInk, siteCells, capitals, labels: labelled,
     political, tally, preview, pending, hoverPath, hoverCaption, selection, crisis, layers, theme: theme.id, message: "", view,
     satelliteRings, satellites };
 }
