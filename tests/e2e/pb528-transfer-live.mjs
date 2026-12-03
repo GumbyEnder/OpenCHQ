@@ -127,6 +127,11 @@ async function armTransfer(plane) {
 }
 
 // A friendly, NAMED site inside the transfer's stand-in reach, read from the room rather than guessed.
+// The berth must be a DIFFERENT cell from the plane's own: clicking the cell the plane already sits on
+// is the carry-infantry path (the bar answers "pick an infantry to carry"), not a rebase, so a leg that
+// picked its own capital would grade the wrong order - and could even pass a no-op move as a transfer.
+// Among the cells inside the reach it prefers one with no friendly infantry on it, so the click cannot
+// be read as a load; the line under test is the plain rebase.
 async function berthFor(plane) {
   return page.evaluate((id) => {
     const r = window.__chq.room() || {};
@@ -134,18 +139,23 @@ async function berthFor(plane) {
     const reach = Number(air && air.reach) || 0;
     const wrap = (x) => ((x % 320) + 320) % 320;
     const dist = (a, b) => Math.max(Math.abs(wrap(a.x) - wrap(b.x)), Math.abs(a.y - b.y));
+    const at = { x: air ? air.x : 0, y: air ? air.y : 0 };
     const mine = (r.sites || []).filter((s) => s && s.owner === r.you && s.name
       && /city|base|capital/i.test(String(s.kind)));
-    const inside = mine.filter((s) => dist(s, { x: air ? air.x : 0, y: air ? air.y : 0 }) <= reach)
-      .sort((a, b) => dist(a, { x: air.x, y: air.y }) - dist(b, { x: air.x, y: air.y }));
+    const occupied = (s) => (r.pieces || []).some((q) => q.owner === s.owner && q.x === s.x && q.y === s.y
+      && String(q.kind) === "infantry");
+    const inReach = mine.filter((s) => dist(s, at) > 0 && dist(s, at) <= reach);
+    const clear = inReach.filter((s) => !occupied(s));
+    const inside = (clear.length ? clear : inReach)
+      .sort((a, b) => dist(a, at) - dist(b, at));
     // Outside the reach: the same list's farthest member if any, else a bare cell far east.
-    const outside = mine.filter((s) => dist(s, { x: air ? air.x : 0, y: air ? air.y : 0 }) > reach + 2)
-      .sort((a, b) => dist(b, { x: air.x, y: air.y }) - dist(a, { x: air.x, y: air.y }));
+    const outside = mine.filter((s) => dist(s, at) > reach + 2)
+      .sort((a, b) => dist(b, at) - dist(a, at));
     return {
       reach, planeAt: air ? { x: air.x, y: air.y } : null,
-      in: inside[0] ? { x: inside[0].x, y: inside[0].y, name: inside[0].name } : null,
-      out: outside[0] ? { x: outside[0].x, y: outside[0].y, name: outside[0].name }
-        : { x: ((air ? air.x : 0) + Math.max(12, reach + 6)) % 320, y: Math.min(130, (air ? air.y : 0) + 1) },
+      in: inside[0] ? { x: inside[0].x, y: inside[0].y, name: inside[0].name, d: dist(inside[0], at) } : null,
+      out: outside[0] ? { x: outside[0].x, y: outside[0].y, name: outside[0].name, d: dist(outside[0], at) }
+        : { x: ((air ? air.x : 0) + Math.max(12, reach + 6)) % 320, y: Math.min(130, (air ? air.y : 0) + 1), d: reach + 6 },
     };
   }, plane.id);
 }
@@ -169,7 +179,7 @@ async function main() {
 
   // ---- (a) ACCEPTED: the bar gains the transfer's own line ------------------------------------
   const spots = await berthFor(plane);
-  mark(Boolean(spots.in), "a friendly named site lies inside the transfer's reach",
+  mark(Boolean(spots.in), "a friendly named site inside the transfer's reach, not the plane's own cell",
     JSON.stringify({ reach: spots.reach, in: spots.in, at: spots.planeAt }));
   if (!spots.in) { await finish(); return; }
   const armed = await armTransfer(plane);
@@ -182,17 +192,32 @@ async function main() {
     return bar.some((line) => String(line).includes(text));
   }, want, { timeout: 20000, polling: 50 }).catch(() => {});
   const accepted = await surface();
-  mark(accepted.bar.some((t) => String(t).includes(want)),
-    "the bar names the destination the transfer used", JSON.stringify(accepted.bar.slice(-3)));
-  mark(accepted.bar.some((t) => /unready \d+ more rounds?\./.test(String(t))),
-    "the same line states the unready rounds it caused", JSON.stringify(accepted.bar.slice(-3)));
+  // The sentence must be one this ORDER added, not a stale line from the buy or the previous refusal.
+  const added = accepted.bar.slice(barBefore.length);
+  mark(added.some((t) => String(t).includes(want)),
+    "the bar names the destination the transfer used", JSON.stringify(added));
+  mark(added.some((t) => /unready \d+ more rounds?\./.test(String(t))),
+    "the same line states the unready rounds it caused", JSON.stringify(added));
+  mark(added.filter((t) => /Rebases to/i.test(String(t))).length === 1,
+    "the confirmation is shown once, not twice", JSON.stringify(added));
   const moved = await page.evaluate((id) => {
     const r = window.__chq.room() || {};
     const p = (r.pieces || []).find((q) => String(q.id) === String(id));
     return p ? { x: p.x, y: p.y } : null;
   }, plane.id);
-  mark(Boolean(moved) && Number(moved.x) === Number(spots.in.x) && Number(moved.y) === Number(spots.in.y),
-    "the plane is on the berth the line names", JSON.stringify(moved));
+  mark(Boolean(moved) && Number(moved.x) === Number(spots.in.x) && Number(moved.y) === Number(spots.in.y)
+    && (Number(moved.x) !== Number(plane.x) || Number(moved.y) !== Number(plane.y)),
+    "the plane moved to the berth the line names", JSON.stringify({ from: { x: plane.x, y: plane.y }, to: moved }));
+  // The number in the sentence is the wait the order produced, not its 8-round cost.
+  const airNow = await page.evaluate((id) => {
+    const r = window.__chq.room() || {};
+    const a = ((r.seat || {}).air || []).find((q) => String(q.id) === String(id));
+    return a ? { roundsLeft: Number(a.roundsLeft), base: a.base } : null;
+  }, plane.id);
+  const said = (added.find((t) => /unready \d+ more rounds?\./.test(String(t))) || "").match(/unready (\d+) more rounds?\./);
+  mark(Boolean(airNow) && Boolean(said) && Number(said[1]) === airNow.roundsLeft,
+    "the rounds in the line are the plane's own wait after the charge",
+    JSON.stringify({ said: said ? Number(said[1]) : null, roundsLeft: airNow && airNow.roundsLeft, base: airNow && airNow.base }));
   // One line per order: the accepted call adds exactly one bar line, not a second copy.
   mark(accepted.bar.length >= barBefore.length, "the bar did not lose history",
     barBefore.length + " -> " + accepted.bar.length);
@@ -204,8 +229,17 @@ async function main() {
     return (r.pieces || []).find((q) => String(q.id) === String(id)) || null;
   }, plane.id));
   if (!again) { await finish(); return; }
+  // Re-read the reach from where the plane now is: the first transfer moved it, and an "out of range"
+  // cell computed from the old cell would not be out of range for this order.
+  const afterMove = await page.evaluate((id) => {
+    const r = window.__chq.room() || {};
+    return (r.pieces || []).find((q) => String(q.id) === String(id)) || null;
+  }, plane.id);
+  const spots2 = await berthFor(afterMove || plane);
+  mark(Boolean(spots2.out) && Number(spots2.out.d) > spots2.reach,
+    "a friendly named site lies outside the transfer's reach", JSON.stringify({ reach: spots2.reach, out: spots2.out }));
   const beforeRefusal = (await surface()).bar;
-  await clickCell(spots.out);
+  await clickCell(spots2.out);
   await page.waitForFunction(() => /transfer range|Can't transfer there|not yours/i.test(window.__chq.toast() || ""),
     null, { timeout: 20000, polling: 50 }).catch(() => {});
   const refused = await surface();
@@ -213,6 +247,15 @@ async function main() {
     "a refused transfer still shows its own refusal", refused.toast || "(empty)");
   mark(!refused.bar.slice(beforeRefusal.length).some((t) => /Rebases to/i.test(String(t))),
     "a refusal adds no transfer confirmation", JSON.stringify(refused.bar.slice(-3)));
+  mark(!String(refused.toast || "").includes("Rebases to"),
+    "a refusal's own sentence is not the confirmation", String(refused.toast || "(empty)"));
+  const still = await page.evaluate((id) => {
+    const r = window.__chq.room() || {};
+    const p = (r.pieces || []).find((q) => String(q.id) === String(id));
+    return p ? { x: p.x, y: p.y } : null;
+  }, plane.id);
+  mark(Boolean(still) && Number(still.x) === Number(spots2.planeAt.x) && Number(still.y) === Number(spots2.planeAt.y),
+    "the refused transfer left the plane where it was", JSON.stringify({ at: still, expected: spots2.planeAt }));
 
   await finish();
 }
