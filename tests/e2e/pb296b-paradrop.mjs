@@ -5,15 +5,32 @@
 //   node tests/e2e/pb296b-paradrop.mjs --url=<base>   # a running server (the 296a tree: red)
 //   node tests/e2e/pb296b-paradrop.mjs --out=<dir>
 //
+// PB-543 (PM 12752): this leg was red 18/3 at 62a2c01 and 364862b, and the cause was NOT a settle
+// race - it was the 1986 era. 1986 opens inside the mandatory cold war (PB-507: 7646 units, about
+// 130 s of wall time, and no round runs at peace), and PB-491's own gate refuses EVERY air mission
+// while the cold war stands ("Only during war"), before the aircraft, the oil or the target is
+// read. The leg ordered a drop at round 0 of a 1986 match, so the server refused it and the three
+// result checks graded a board that had never been asked to change. The frame on the wire was
+// correct, which is why the failure looked like a read that was one frame early.
+//
+// The leg now opens 9999: a war-era scenario (peace.mjs COLD_WAR_ERAS is 1986 and 2023 only), with
+// an aircraft row and the same drop rules. Waiting out 1986's 130 s counter on LIVE would make this
+// leg slower than the whole 71-check suite, and pressing Begin Hostilities early is refused by the
+// counter (PB-245b AC2), so there is no honest shortcut through the cold war. The check below still
+// grades the war state on the room, so if a future change opens 9999 at peace this leg says so
+// instead of grading a refused order as if it were a product failure.
+//
 // PM 9855 §4 / manual printed p.25 rules 1-3. Server half: web/test/nodes/pb296b_paradrop.mjs.
 // This leg pins the DOOR and the board:
-//   1. an infantry and an aircraft are bought at one city in the cold war;
+//   1. an infantry and an aircraft are bought at one city at war;
+//   1b. the room is at war, so an air mission is legal at all (PB-491's gate is not in the way);
 //   2. Air > Paradrop is offered with a price in rounds;
 //   3. clicking the infantry sends NO order and arms it as the load;
 //   4. clicking a land cell puts exactly ONE mission frame on the wire,
 //      {mode:"drop", to:{x,y,load:<infantry>}};
 //   5. the infantry lands there at 100 - 100 x combat.paradropLoss, the aircraft does not move, and
-//      its AWAY cell reads the strike-priced rounds.
+//      its AWAY cell reads the strike-priced rounds - graded only after the seat frame carries all
+//      three effects (position, strength, readiness), not on the first frame after the click.
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
@@ -32,12 +49,12 @@ function argOf(name, fallback = "") {
   return hit ? hit.slice(name.length + 3) : fallback;
 }
 const GIVEN = (argOf("url", process.env.E2E_URL || "") || "").replace(/\/+$/, "");
-const ERA = "1986";
+const ERA = "9999"; // PB-543: a war era (1986/2023 open in the mandatory cold war, where PB-491 bars air missions)
 const OUT = evidenceDir("pb296b-page", argOf("out"));
 // PB-388: the leg's own check count as a constant. A throw after check 2 of N is red under the
 // contract, which needs the exact count, not a floor of one. Measured on a good server at
-// 75d3968 (two runs, both passes).
-const EXPECTED = 21;
+// 75d3968 (two runs, both passes); PB-543 adds the war-state check (1b), so the count is 22.
+const EXPECTED = 22;
 mkdirSync(OUT, { recursive: true });
 
 const CONFIG = JSON.parse(readFileSync(path.join(root, "config", "game.json"), "utf8"));
@@ -168,7 +185,16 @@ try {
   await page.click('#launch button[type=submit]');
   await page.waitForFunction((wanted) => window.__chq.room() && String(window.__chq.room().era) === wanted, ERA, { timeout: 25000, polling: 100 });
   let cur = await room();
-  mark("Play a bot opens a 1986 match", Boolean(cur && cur.seat), "round " + (cur && cur.round));
+  mark("Play a bot opens a " + ERA + " match", Boolean(cur && cur.seat), "round " + (cur && cur.round));
+  // PB-543 (1b): the drop is an AIR MISSION, and PB-491 refuses every one of those while the cold
+  // war stands (exe :8305-8308 -> catalogue 0xba; :8399 -> 0x009 "Only during war"). A peace-era room
+  // would make the three result checks below grade a refused order, which is exactly the 18/3 this
+  // leg shipped. Grade the state the leg needs instead of assuming it. The seat frame carries no
+  // `peace` object at all once the war is on (view.mjs ships it only while the peace stands), so
+  // "at war" is the ABSENCE of an active peace, not a literal `false`.
+  mark("the match opens at war, so an air mission is legal at all (PB-491)",
+    Boolean(cur) && !(cur.peace && cur.peace.active === true),
+    "peace " + JSON.stringify((cur && cur.peace) || null));
   for (let i = 0; i < 6; i += 1) {
     const c0 = await room();
     if (!c0 || c0.clock !== "running") break;
@@ -185,10 +211,26 @@ try {
     const dx = Math.abs(Number(a.x) - Number(b.x));
     return Math.max(Math.min(dx, Math.abs(BOARD_W - dx)), Math.abs(Number(a.y) - Number(b.y)));
   };
-  const home = strips[0] || null;
-  mark("the board has a friendly city to buy at", Boolean(home), home ? home.name + " @ " + home.x + "," + home.y : "none");
+  // PB-543: the loader gate (PB-540) refuses a drop when the infantry is three or more spaces from
+  // the aircraft, and the exe's own metric is squared euclidean with x-wrap. This leg therefore buys
+  // the aircraft INSIDE two spaces of the infantry (dist^2 <= 4, under the strict 9 compare), not
+  // merely "at the same city": on a 9999 capital the start units crowd the whole ring, and two units
+  // bought at one city can still sit four apart - a drop they would refuse for a reason that has
+  // nothing to do with this card. The city itself is picked by how much room its two-cell ring has,
+  // because a dense capital can leave no free cell for a second unit at all (measured: Paris left
+  // zero, and the old pick-the-first-city code then threw "never appeared on the board").
+  const paces2 = (a, b) => {
+    const dx = Math.abs(Number(a.x) - Number(b.x));
+    const wx = Math.min(dx, Math.abs(BOARD_W - dx));
+    const dy = Math.abs(Number(a.y) - Number(b.y));
+    return wx * wx + dy * dy;
+  };
+  const roomAt = (city) => ((cur && cur.pieces) || []).filter((p) => p.side === "blue" && awayOn(p, city) <= 2).length;
+  const home = strips.slice().sort((a, b) => roomAt(a) - roomAt(b))[0] || null;
+  mark("the board has a friendly city to buy at", Boolean(home),
+    home ? home.name + " @ " + home.x + "," + home.y + " (" + strips.length + " friendly, this one has the most room in two cells)" : "none");
 
-  async function buyAt(kind, anchor) {
+  async function buyAt(kind, anchor, reachSq) {
     const before = new Set(((await room()).pieces || []).map((p) => p.id));
     await page.click('.navbtn[data-dialog="buy"]').catch(() => {});
     await sleep(250);
@@ -204,8 +246,8 @@ try {
     const cells = await page.evaluate(() => window.__chq.legalCells(20000));
     const taken = new Set(((await room()).pieces || []).map((p) => p.x + "," + p.y));
     const scored = (cells || [])
-      .filter((c) => awayOn(c, anchor) <= 2 && !taken.has(c.x + "," + c.y))
-      .sort((a, b) => awayOn(a, anchor) - awayOn(b, anchor));
+      .filter((c) => paces2(c, anchor) <= reachSq && !taken.has(c.x + "," + c.y))
+      .sort((a, b) => paces2(a, anchor) - paces2(b, anchor));
     for (const cell of scored.slice(0, 8)) {
       await clickCell(cell);
       await page.waitForFunction((ids) => (window.__chq.room().pieces || []).some((p) => !ids.includes(p.id) && p.kind !== undefined), [...before], { timeout: 6000, polling: 100 }).catch(() => {});
@@ -215,17 +257,20 @@ try {
       const still = await page.evaluate(() => window.__chq.state().placement === true);
       if (!still) return { error: "the " + kind + " purchase was refused: " + (await noteText()) };
     }
-    return { error: "the " + kind + " never appeared on the board" };
+    return { error: "the " + kind + " never appeared on the board: " + scored.length + " free legal cells within "
+      + Math.sqrt(reachSq) + " of " + anchor.x + "," + anchor.y + " (" + (cells || []).length + " legal in all)" };
   }
 
-  const boughtInf = await buyAt("infantry", home);
+  const boughtInf = await buyAt("infantry", home, 4);
   if (boughtInf.error) throw new Error(boughtInf.error);
   const infId = boughtInf.piece.id;
   mark("an infantry is bought at the city", true, infId + " at " + boughtInf.cell.x + "," + boughtInf.cell.y);
-  const boughtAir = await buyAt("aircraft", home);
+  const boughtAir = await buyAt("aircraft", boughtInf.piece, 4);
   if (boughtAir.error) throw new Error(boughtAir.error);
   const planeId = boughtAir.piece.id;
-  mark("an aircraft is bought at the same city", true, planeId + " at " + boughtAir.cell.x + "," + boughtAir.cell.y);
+  mark("an aircraft is bought within two spaces of that infantry (PB-540's loader gate)",
+    paces2(boughtAir.piece, boughtInf.piece) <= 4,
+    planeId + " at " + boughtAir.cell.x + "," + boughtAir.cell.y + ", dist^2 " + paces2(boughtAir.piece, boughtInf.piece));
 
   // ---------------------------------------------------------------- the drop cell: land, empty, no site
   const occupied = new Set(((await room()).pieces || []).map((p) => p.x + "," + p.y));
@@ -242,6 +287,12 @@ try {
         // Two clear cells from the aircraft: at this zoom a marker is drawn across the cell edge, and
         // a click there would hit the plane instead of the cell.
         if (awayOn({ x, y }, boughtAir.piece) < 4) continue;
+        // PB-543: the destination must sit inside the era's restricted circle (10 cells in 9999, the
+        // same number PB-540 wired per era). The ring search reaches chebyshev 9, whose corners are
+        // up to 12.7 euclidean, so a corner cell could be refused by the radius instead of exercising
+        // the rules this leg grades. dist^2 <= 81 keeps the cell inside nine spaces, provably inside
+        // a ten-cell circle.
+        if (paces2({ x, y }, boughtAir.piece) > 81) continue;
         if (terrainNameAt(x, y) === null) continue;
         if ((dropCell)) break;
         if (terrainNameAt(x, y) === "ocean" || terrainNameAt(x, y) === "lake") continue;
@@ -302,16 +353,25 @@ try {
     Boolean(frame) && String(frame.mode) === "drop" && String(frame.to && frame.to.load) === String(infId),
     frame ? "mode " + frame.mode + " to " + JSON.stringify(frame.to) : "no frame");
 
-  await page.waitForFunction(({ inf, cell }) => {
-    const p = (window.__chq.room().pieces || []).find((x) => x.id === inf);
-    return Boolean(p) && Number(p.x) === cell.x && Number(p.y) === cell.y;
-  }, { inf: infId, cell: dropCell }, { timeout: 12000, polling: 150 }).catch(() => {});
+  // PB-543: wait for the seat frame to carry ALL THREE effects before grading any of them. The port
+  // applies a drop at the order (lobby missionOp -> sendMission -> paradrop, PB-316), inside the
+  // round it was ordered in, so there is no round to advance here: "resolved" means the frame the
+  // page reads back carries the landed position, the strength cost and the aircraft's new
+  // readiness. Waiting on the position alone left the other two reads racing the push, which is the
+  // shape the old 18/3 hid behind a refusal that never moved anything.
+  const expected = Number((100 - 100 * LOSS).toFixed(2));
+  await page.waitForFunction(({ inf, plane, cell, want }) => {
+    const room = window.__chq.room();
+    const foot = (room.pieces || []).find((x) => x.id === inf);
+    const air = ((room.seat && room.seat.air) || []).find((x) => x.id === plane);
+    return Boolean(foot) && Number(foot.x) === cell.x && Number(foot.y) === cell.y &&
+      Number(foot.strength) === want && Boolean(air) && air.ready === false;
+  }, { inf: infId, plane: planeId, cell: dropCell, want: expected }, { timeout: 12000, polling: 150 }).catch(() => {});
   cur = await room();
   const infEnd = (cur.pieces || []).find((p) => p.id === infId) || null;
   const planeEnd = (cur.pieces || []).find((p) => p.id === planeId) || null;
   mark("the infantry lands on the drop cell", Boolean(infEnd) && infEnd.x === dropCell.x && infEnd.y === dropCell.y,
     infEnd ? infEnd.x + "," + infEnd.y : "gone");
-  const expected = Number((100 - 100 * LOSS).toFixed(2));
   mark("the drop costs config's paradropLoss (p.25 rule 3, a stand-in)",
     Boolean(infEnd) && Number(infEnd.strength) === expected,
     infEnd ? "strength " + infEnd.strength + " (100 - " + (100 * LOSS) + " = " + expected + ")" : "gone");
