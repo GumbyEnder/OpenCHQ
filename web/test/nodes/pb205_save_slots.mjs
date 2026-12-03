@@ -262,7 +262,8 @@ export async function run(ctx) {
     let room = await waitRoom(a, (r) => Boolean(r), "the bot room opened");
     a.send({ op: "speed", speed: 6 });
     // PB-521: the bot no longer opens the war; a round only runs after the human press.
-    await sendWait(a, { op: "resume_war" }, (m) => m.op === "room" || m.op === "error", "hostilities began");
+    await sendWait(a, { op: "resume_war" },
+      (m) => m.op === "room" && m.room && m.room.peace && m.room.peace.active === false, "hostilities began");
     a.send({ op: "run" });
     await waitRound(a, 1, "one round played");
     // `await sendWait(...).room` would await a PROPERTY of the promise (member access binds first),
@@ -378,11 +379,11 @@ export async function run(ctx) {
       "the two-human room opened", mark);
     const twoRoomId = twoRoom.id;
     await waitRoom(b, (r) => Boolean(r), "bob's two-human frame", inviteMark);
-    // A 1986 room opens in the COLD WAR and no round runs while it is standing (T-035): the bot
-    // seat declares hostilities for itself, but a two-human room has nobody to do it, so a seat
-    // must. Begin the war, then run the clock.
+    // A 1986 room opens in the COLD WAR and no round runs while it is standing (T-035): since
+    // PB-521 no seat may declare for itself, in a bot room or a two-human one, so a human presses.
     const warMark = a.box.length;
-    await sendWait(a, { op: "resume_war" }, (m) => m.op === "room" || m.op === "error", "hostilities began");
+    await sendWait(a, { op: "resume_war" },
+      (m) => m.op === "room" && m.room && m.room.peace && m.room.peace.active === false, "hostilities began");
     await waitRoom(a, (r) => Boolean(r) && r.id === twoRoomId, "the two-human room after hostilities", warMark);
     a.send({ op: "speed", speed: 6 });
     const roundMark = a.box.length;
