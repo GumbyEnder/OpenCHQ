@@ -6,6 +6,9 @@
 //   - the per-round rates get "measured" without D-017    -> attrition/repair claim a figure that
 //     depends on the speed setting, so the label lies
 //   - the 0x1956 range matrix is re-read as cell counts   -> the thresholds are SQUARED distances
+//   - the UNVERIFIED head-on outcome loses its pin        -> config.combat.deviations can drop its
+//     value[] (or be deleted outright) and the deviation ships as if it had been measured (PB-530;
+//     PB-527 deletes this assert with the deviation, deliberately and in the same commit)
 //
 // The numbers come from a live read of the running original and from CHQ_unpacked.EXE on
 // 2026-11-13 (DOSBox 0.74-3, cycles=auto). Evidence: docs/re/COMBAT.md.
@@ -31,6 +34,18 @@ export async function run(ctx) {
   const fail = typeof ctx.fail === "function" ? ctx.fail : (message) => { throw new Error(message); };
   const config = JSON.parse(readFileSync(configFile, "utf8"));
   const block = config.combat || {};
+
+  // --- the head-on outcome is still recorded as UNVERIFIED, and the pin is not a menu item ------
+  // PB-530 (frodo 12623 §1-2): read the block DIRECTLY. The loop below walks combatKeys(), so a
+  // DELETED `deviations` key would leave that loop rather than fail it - which is exactly how this
+  // pin could vanish. The match is scoped to value[] on purpose: "UNVERIFIED" also sits in
+  // deviations.source, so a whole-entry match stays green on an entry whose value[] was emptied.
+  // One assert, one named message. PB-527 removes this assert WITH the deviation, in one commit.
+  const dev = block.deviations;
+  if (!dev || !Array.isArray(dev.value)
+      || !dev.value.some((s) => /Head-on outcome when both seats order an attack on one cell in the same round is UNVERIFIED/.test(String(s)))) {
+    fail("config.combat.deviations no longer records the UNVERIFIED head-on outcome (D-032; PB-527 deletes the pin with the deviation)");
+  }
 
   // --- every key is labelled, and a MEASURED label carries its evidence ---------------------
   for (const key of combatKeys()) {
