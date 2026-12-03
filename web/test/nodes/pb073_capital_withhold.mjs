@@ -20,7 +20,7 @@
 import { matchSites } from "../../server/board.mjs";
 import { openMatch } from "../../server/match.mjs";
 import { seedOwners } from "../../server/economy.mjs";
-import { forSeat } from "../../server/view.mjs";
+import { capitalVisible, forSeat } from "../../server/view.mjs";
 import { capitalMarkers } from "../../public/render.mjs";
 
 export const name = "pb073_capital_withhold";
@@ -47,9 +47,39 @@ function sides(markers) {
   return markers.map((marker) => marker.side).sort();
 }
 
+// PB-529: 9999 rolls its capitals per match, so an UNPINNED roll put red's capital inside blue's
+// sight about one run in twelve - and then the withholding below is correct and the pin reds anyway.
+// One seed, checked twice: the roll it produces must reproduce, and it must put red's capital OUT of
+// blue's sight, or this pin would be measuring the sight rule rather than the concealment.
+const SEED = 4;
+
+function pinnedRoll() {
+  const match = openMatch("9999", matchSites("9999"), { seed: SEED });
+  seedOwners(match);
+  match.round = 0;
+  return match;
+}
+
 export async function run() {
+  // --- 0. the pinned roll is reproducible and is the roll this pin needs ----
+  {
+    const first = pinnedRoll();
+    const second = pinnedRoll();
+    const a = JSON.stringify(first.capitals || null);
+    const b = JSON.stringify(second.capitals || null);
+    if (a !== b) fail("seed " + SEED + " did not reproduce its capital roll: " + a + " vs " + b);
+    if (!first.capitals || !first.capitals.red || !first.capitals.blue) {
+      fail("the pinned 9999 roll lost a capital: " + a);
+    }
+    const own = (first.pieces || []).filter((piece) => piece && piece.side === "blue");
+    if (capitalVisible(first, "blue", "red", own)) {
+      fail("the pinned 9999 seed " + SEED + " puts red's capital inside blue's sight ("
+        + JSON.stringify(first.capitals.red) + "), so this pin would be vacuous; pick another seed");
+    }
+  }
+
   // --- 1. the seat view withholds the enemy capital -------------------------
-  const concealed = openMatch("9999", matchSites("9999"));
+  const concealed = pinnedRoll();
   seedOwners(concealed);
   concealed.round = 0;
   const blue = forSeat(concealed, "blue");
@@ -92,9 +122,7 @@ export async function run() {
   }
 
   // --- 4. once the enemy capital has been seen, the marker returns --------
-  const found = openMatch("9999", matchSites("9999"));
-  seedOwners(found);
-  found.round = 0;
+  const found = pinnedRoll();
   found.seen = { blue: true };
   const afterSighting = forSeat(found, "blue");
   if (!afterSighting.capitals || !afterSighting.capitals.red) {
