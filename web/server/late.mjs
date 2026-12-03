@@ -23,7 +23,8 @@ import { siteAtCell } from "./siteindex.mjs";
 import { launchLead, warnFrom, winterFrom, nukeState, nukeRoll, winterChancePercent } from "./nukes.mjs";
 // PB-230: the damage arm. Geometry and removal are blast.mjs's (PB-231); the aim checks, the
 // wasteland paint and the note live here beside the counters that describe a launch.
-import { blastCountries, killRadius, nukeNote, nukeStrike, nukeTarget, CAPITAL_SHIELD_DIST2 } from "./nukestrike.mjs";
+import { blastDist2, blastCountries, killRadius, nukeNote, nukeStrike, nukeTarget, CAPITAL_SHIELD_DIST2 } from "./nukestrike.mjs";
+import { discCells } from "./blast.mjs";
 // PB-233: what a strike does after the ground stops burning (manual p.30): world opinion and the
 // city switch. The manual's "production reduced by 25 per cent or more" is the 5n gate itself
 // (frodo 8983 §4) and is made legible in economy.pay, not multiplied here.
@@ -307,9 +308,10 @@ export function kitBriefing(match, side) {
     // said "deals no damage" would be the one place in the build where the player is told the old
     // stand-in was the rule.
     const zone = killRadius();
-    const zoneText = zone === null
-      ? "This build's nuke has no kill radius configured, so a launch is refused."
-      : `The blast levels everything within ${zone} cells of the aim point — both sides' units, cities, bases and oil fields — and leaves wasteland, where attrition can kill. The manual says "within three spaces"; this build reads that as a square of ${zone} cells.`;
+    const shape = blastDist2();
+    const zoneText = zone === null || shape === null
+      ? "This build's nuke has no kill zone configured, so a launch is refused."
+      : `The blast levels everything inside the exe's disc (distance squared < ${shape}, ${discCells(shape)} cells) — both sides' units, cities, bases and oil fields — and leaves wasteland, where attrition can kill. The manual says "within three spaces"; the disc is that count read as a Euclidean radius (${zone} spaces), so the four diagonal corners are no longer inside.`;
     const homeText = "Your own home country cannot be targeted, even where it has been invaded.";
     // PB-156: the global count is not decoration. Every launch feeds it, and it is what turns the
     // sky on both sides: income can be skipped from the first detonation, the warning comes at 5,
@@ -830,10 +832,13 @@ export function useTool(match, side, tool, target) {
     }
     events.push({
       type: "nuke", side, x: at.x, y: at.y, round, launched: mine.fired, detonated, cost: paid.price,
-      radius: strike.radius, killed: strike.pieces, sites: strike.sites.map((site) => ({
+      radius: strike.radius, blastDist2: strike.dist2, killed: strike.pieces, sites: strike.sites.map((site) => ({
         id: site.id, kind: site.kind, name: site.name || null, x: site.x, y: site.y, owner: site.owner || null,
       })),
       wasteland: strike.wasteland,
+      // PB-537 R2: the exe's cosmetic flash pass, on the event so the page can paint it for one frame
+      // without asking the server for anything. Cells and kinds only; nothing here is state.
+      flash: strike.flash,
       note: nukeNote(strike),
     });
     // PB-233: the manual's p.30 after-effects. shiftAttitude reads the ground the blast actually
@@ -843,7 +848,7 @@ export function useTool(match, side, tool, target) {
     // The attitude move is FUN_1eb5_0eae 12133-12166; the city switch is the manual's sentence with
     // STAND-IN counts. The manual's third sentence (production down 25 per cent or more) is the
     // decoded 5n gate, logged in economy.pay with the cities it skipped - no cut is applied here.
-    const countries = blastCountries(match, at, strike.radius, strike.sites);
+    const countries = blastCountries(match, at, strike.dist2, strike.sites);
     const moved = shiftAttitude(match, countries);
     if (moved.length) {
       const names = moved.map((row) => countryName(row.country) || ("country " + row.country));

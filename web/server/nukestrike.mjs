@@ -18,10 +18,21 @@
 //     distance in the same wrapped metric PB-511 ports as worldgen.distanceSquared, and the
 //     compare is strict, so 25 exactly (five tiles) is a legal aim. This replaces the 2-cell
 //     CHEBYSHEV stand-in the archive's silence used to force (PB-230/PB-233).
-//   * kill radius 3: "within three spaces" is a PORT DECISION, not a decode. It is stored as
-//     `nukes.killRadius` and read as CHEBYSHEV distance (a square), because that is how this build
-//     already reads the satellite scan. UNVERIFIED against the original: Ghidra or a DOSBox leg
-//     can settle the shape and the count.
+//   * kill zone: the manual's "within three spaces" (p.30) is the exe's DISC, decoded in PB-537:
+//     FUN_1eb5_0eae walks a +-2 box and keeps FUN_188b_0216(cell, aim) < 8 (decompiled.c 12044-12053),
+//     a squared, wrapped tile distance - 21 cells, every cell within two tiles on an axis and the
+//     four inner corners, but NOT the (2,2) corners. The threshold is `nukes.blastDist2` and the
+//     manual's count stays `nukes.killRadius` (3) for the sentences. Pieces, sites and wasteland all
+//     read the one predicate (blast.inDisc), so the three arms cannot disagree about the shape.
+//   * flash: a COSMETIC pass over the SITE records, decoded in PB-537 and corrected in 12791 §3a:
+//     the ownership loop that follows the damage pass (decompiled.c 12167-12261) reads each site's
+//     type at 0x1102 (12210), keeps the anchor inside FUN_188b_0216(aim) < 0x1E (12216-12218) and
+//     paints that record (12225) - one animation frame. Sites destroyed in R1 had their type zeroed
+//     at 12057, so the flash is the SURVIVORS, read off match.sites after the drop. `nukes.flashDist2`
+//     carries the 30 and the event carries the cells; the page paints them for one frame and writes
+//     nothing. TOLERANCE, named: the exe picks frame 2 instead of 1 when the subtype's low three bits
+//     are 5 (12219-12224), and this port has no 0x1102 subtype byte to test (sites carry `kind`
+//     strings), so every kind takes frame 1.
 //   * wasteland attrition: the rate is the existing `combat.attritionPerRound.wasteland` stand-in.
 //     The lethality is not a new number - move.attritionStep has always given wasteland a floor of
 //     0 and every other terrain a 20% floor - it only needs the cell to READ as wasteland.
@@ -29,7 +40,7 @@
 // Geometry and removal are blast.mjs's (PB-231), so the build has ONE radius rule: the killer
 // satellite and the nuke cannot drift apart.
 
-import { blastHits, inSquare, STAND_IN } from "./blast.mjs";
+import { blastHits, discCells, discSpan, inDisc } from "./blast.mjs";
 import { rules } from "./rules.mjs";
 import { CELL_W, TERRAIN, boardPayload } from "./board.mjs";
 import { countryName } from "./countries.mjs";
@@ -43,7 +54,7 @@ import { distanceSquared } from "./worldgen.mjs";
 // A blast with no usable radius configured refuses rather than picking a number here: 3 is the
 // manual's count and config carries it, so a null answer means the config lost a key this ticket
 // added, not that a default is wanted.
-export const NUKE_RADIUS_UNKNOWN = "This build's nuke has no kill radius configured, so a launch is refused.";
+export const NUKE_RADIUS_UNKNOWN = "This build's nuke has no kill zone configured, so a launch is refused.";
 
 export const NUKE_NEEDS_CELL = "A nuke needs a target cell: pick the ground you want to hit.";
 export const NUKE_OFF_MAP = "The target is off the map.";
@@ -74,6 +85,21 @@ const DESTROYABLE = new Set(["city", "base", "oilfield"]);
 // because 3 comes from the manual and lives in config, so a missing key is a lost key, not a default.
 export function killRadius() {
   const value = Number((rules().nukes || {}).killRadius);
+  return Number.isInteger(value) && value >= 1 ? value : null;
+}
+
+// PB-537: the decoded shape threshold (`nukes.blastDist2`, 8). Pieces, sites and wasteland all read
+// this one number; killRadius above is the manual's sentence. null = the config lost the key, and a
+// launch refuses rather than falling back to the 7x7 square PB-230 shipped.
+export function blastDist2() {
+  const value = Number((rules().nukes || {}).blastDist2);
+  return Number.isInteger(value) && value >= 1 ? value : null;
+}
+
+// PB-537: the cosmetic flash threshold (`nukes.flashDist2`, 30). A missing key costs the flash, not
+// the launch: this is decoration the exe paints for one frame, and no rule may charge 10b for it.
+export function flashDist2() {
+  const value = Number((rules().nukes || {}).flashDist2);
   return Number.isInteger(value) && value >= 1 ? value : null;
 }
 
@@ -249,13 +275,15 @@ export function cellCountry(match, x, y) {
 // region) contribute nothing - a launch is not refused for them, they simply have no nation to
 // sway. A levelled site's own country byte is added too, so a city the blast destroyed still
 // counts as an attacked nation even where its cell's region row does not resolve.
-export function blastCountries(match, at, radius = killRadius(), sites = []) {
+export function blastCountries(match, at, dist2 = blastDist2(), sites = []) {
   const out = new Set();
-  if (!Number.isInteger(radius) || radius < 1) return [];
-  for (let dy = -radius; dy <= radius; dy += 1) {
+  const span = dist2 === null ? 0 : discSpan(dist2);
+  if (!span) return [];
+  for (let dy = -span; dy <= span; dy += 1) {
     const y = at.y + dy;
     if (y < 0 || y > 135) continue;
-    for (let dx = -radius; dx <= radius; dx += 1) {
+    for (let dx = -span; dx <= span; dx += 1) {
+      if (dx * dx + dy * dy >= dist2) continue;
       const here = cellCountry(match, wrapX(at.x + dx), y);
       if (here && here.country !== null) out.add(here.country);
     }
@@ -289,9 +317,10 @@ export function nukeTarget(match, side, target) {
   if (!Number.isInteger(x) || !Number.isInteger(y) || y < 0 || y > 135) return { error: NUKE_OFF_MAP };
   const cell = { x: wrapX(x), y };
   // The radius is config, and a missing key refuses here rather than inside nukeStrike: a launch
-  // that bought a strike with no zone would be the one path that charges for nothing.
+  // that bought a strike with no zone would be the one path that charges for nothing. PB-537: the
+  // ZONE is the decoded disc threshold, so that is the key the refusal guards.
   const radius = killRadius();
-  if (radius === null) return { error: NUKE_RADIUS_UNKNOWN };
+  if (radius === null || blastDist2() === null) return { error: NUKE_RADIUS_UNKNOWN };
   // PB-514: the missile's capital shield, above the charge, so a refusal costs 0. The archive's
   // own line is the whole message, and the 5-tile rule is strict (see CAPITAL_SHIELD_DIST2).
   // b(ii) fails closed (PM 8963): a match that cannot name its capitals, a set that did not fully
@@ -348,16 +377,18 @@ export function nukeTarget(match, side, target) {
   return { ok: true, cell, homeGuard: true };
 }
 
-// Which cells the blast turns to wasteland: every land cell in the square, the destroyed sites'
-// own cells included. Returned sorted and de-duplicated so two runs on one seed produce the same
-// event, the same list and the same digest.
-export function wastelandCells(match, at, radius = killRadius()) {
+// Which cells the blast turns to wasteland: every land cell in the DISC (PB-537), the destroyed
+// sites' own cells included. Returned sorted and de-duplicated so two runs on one seed produce the
+// same event, the same list and the same digest.
+export function wastelandCells(match, at, dist2 = blastDist2()) {
   const out = [];
-  if (!Number.isInteger(radius) || radius < 1) return out;
-  for (let dy = -radius; dy <= radius; dy += 1) {
+  const span = dist2 === null ? 0 : discSpan(dist2);
+  if (!span) return out;
+  for (let dy = -span; dy <= span; dy += 1) {
     const y = at.y + dy;
     if (y < 0 || y > 135) continue;
-    for (let dx = -radius; dx <= radius; dx += 1) {
+    for (let dx = -span; dx <= span; dx += 1) {
+      if (dx * dx + dy * dy >= dist2) continue;
       const x = wrapX(at.x + dx);
       const name = terrainName(x, y);
       if (!name || WATER.has(name)) continue;
@@ -402,7 +433,9 @@ function addWasteland(match, cells) {
 // price, the counters, the warning and the winter roll.
 export function nukeStrike(match, side, at) {
   const radius = killRadius();
-  const hits = blastHits(match.pieces, at, { radius });
+  const dist2 = blastDist2();
+  if (dist2 === null) return { error: NUKE_RADIUS_UNKNOWN };
+  const hits = blastHits(match.pieces, at, { shape: "disc", dist2 });
   if (!hits.ok) return { error: hits.error };
   match.pieces = hits.survivors;
 
@@ -410,24 +443,39 @@ export function nukeStrike(match, side, at) {
   const kept = [];
   for (const site of Array.isArray(match.sites) ? match.sites : []) {
     if (!site) continue;
-    const caught = DESTROYABLE.has(String(site.kind)) && inSquare(at, site, radius);
+    const caught = DESTROYABLE.has(String(site.kind)) && inDisc(at, site, dist2);
     if (caught) doomed.push(site);
     else kept.push(site);
   }
   if (doomed.length) match.sites = kept;
 
-  const painted = addWasteland(match, wastelandCells(match, at, radius));
+  const painted = addWasteland(match, wastelandCells(match, at, dist2));
 
-  return { radius, cell: hits.cell, pieces: hits.killed, sites: doomed, wasteland: painted };
+  // PB-537 R2 (12791 §2a/§2b): the flash is the SITE records, read off the table AFTER the R1
+  // drop. The exe's ownership loop walks the site slots (decompiled.c 12167-12261): 12210 reads the
+  // record's type at 0x1102, 12216-12218 keeps the anchor inside a strict FUN_188b_0216(aim) <
+  // 0x1E, and 12225 paints that record. A site destroyed in R1 had its type zeroed at 12057, so it
+  // never reaches 12218 - reading match.sites after the drop is exactly that exclusion. Cosmetic:
+  // no strength moves, no cell is written; the page paints and sends nothing. Frame 1 for every
+  // kind (the exe's frame-2 switch at 12219-12224 needs the 0x1102 subtype, which the port does not
+  // carry - the gap is named in nukes.flashDist2Source). A config without the cosmetic threshold
+  // loses the flash, never the launch.
+  const fdist2 = flashDist2();
+  const sitesAfterDrop = Array.isArray(match.sites) ? match.sites : [];
+  const flash = fdist2 === null ? [] : sitesAfterDrop
+    .filter((site) => site && inDisc(at, site, fdist2))
+    .map((site) => ({ id: site.id, kind: site.kind, x: site.x, y: site.y, owner: site.owner }));
+
+  return { radius, dist2, cell: hits.cell, pieces: hits.killed, sites: doomed, wasteland: painted, flash };
 }
 
-// The one sentence the player reads. It names the stand-in rather than letting a radius of 3 read
-// as recovered, and counts what actually died instead of describing the rule.
+// The one sentence the player reads. It names the decoded disc rather than letting a radius of 3
+// read as a box, and counts what actually died instead of describing the rule.
 export function nukeNote(strike) {
   const pieces = strike.pieces.length;
   const sites = strike.sites.length;
   return `Nuke at ground zero: ${pieces} unit${pieces === 1 ? "" : "s"} and ${sites} ` +
-    `site${sites === 1 ? "" : "s"} destroyed within ${strike.radius} cells ` +
-    `(the kill zone is read as a square). ` +
+    `site${sites === 1 ? "" : "s"} destroyed. The manual's "within three spaces" is the exe's disc ` +
+    `(d\xB2 < ${strike.dist2} tiles, ${discCells(strike.dist2)} cells). ` +
     `The ground there is wasteland.`;
 }

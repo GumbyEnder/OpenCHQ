@@ -20,7 +20,7 @@ import { openMatch } from "../../server/match.mjs";
 import { priceOf, resetRules, rules } from "../../server/rules.mjs";
 import { useTool } from "../../server/late.mjs";
 import { PEACE_NOT_ELAPSED, peaceOf, resumeWar, stepPeace } from "../../server/peace.mjs";
-import { cellCountry, homeCountriesOf, killRadius, shieldedCapital, wastelandCells } from "../../server/nukestrike.mjs";
+import { blastDist2, cellCountry, homeCountriesOf, killRadius, shieldedCapital, wastelandCells } from "../../server/nukestrike.mjs";
 import { assertShippedNukesArmed } from "./_nuke_default.mjs";
 
 export const name = "pb534_peacetime_nuke";
@@ -77,7 +77,7 @@ function fixture() {
 // same predicate PB-230 uses, scanned from the board so a board change moves the target with it.
 function pickTarget(match, payload) {
   const home = homeCountriesOf(match, "blue") || new Set();
-  const radius = killRadius() ?? 3;
+  const dist2 = blastDist2() ?? 8;
   for (let y = 3; y < 136 - 3; y += 1) {
     for (let x = 3; x < 320 - 3; x += 1) {
       const t = terrainAt(payload.cells, x, y);
@@ -86,7 +86,7 @@ function pickTarget(match, payload) {
       const here = cellCountry(match, x, y);
       if (!here || here.country === null) continue;
       if (home.has(here.country)) continue;
-      if (wastelandCells(match, { x, y }, radius).length < 45) continue;
+      if (wastelandCells(match, { x, y }, dist2).length < 18) continue;
       return { x, y, terrain: t, country: here.country };
     }
   }
@@ -123,7 +123,8 @@ export async function run(ctx) {
     must(!fired.error, "a legal peacetime nuke was refused: " + JSON.stringify(fired));
     const strike = (fired.events || []).find((event) => event.type === "nuke");
     must(Boolean(strike), "the accepted launch carried no nuke event: " + JSON.stringify(fired.events && fired.events.map((e) => e.type)));
-    must(Number(strike.radius) === killRadius(), "the strike's radius is not the config's: " + strike.radius);
+    must(Number(strike.radius) === killRadius(), "the strike's manual count is not the config's: " + strike.radius);
+    must(Number(strike.blastDist2) === blastDist2(), "the strike's shape is not the config's: " + strike.blastDist2);
     must(Number(strike.cost) === Number(priceOf("nuke")),
       "the strike did not charge the nuke's own price: " + strike.cost + " vs " + priceOf("nuke"));
 

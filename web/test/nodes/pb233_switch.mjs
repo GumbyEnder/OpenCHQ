@@ -24,7 +24,7 @@ import { seedOwners } from "../../server/economy.mjs";
 import { useTool } from "../../server/late.mjs";
 import { nukeState } from "../../server/nukes.mjs";
 import { switchCities, switchRoll } from "../../server/aftermath.mjs";
-import { blastCountries, cellCountry, homeCountriesOf, killRadius, resolvedCapitals } from "../../server/nukestrike.mjs";
+import { blastCountries, blastDist2, cellCountry, homeCountriesOf, resolvedCapitals } from "../../server/nukestrike.mjs";
 import { assertShippedNukesArmed } from "./_nuke_default.mjs";
 
 export const name = "pb233_switch";
@@ -110,7 +110,7 @@ function fixture({ seed = undefined, need = 6 } = {}) {
       const here = cellCountry(match, x, y);
       if (!here || here.country === null) continue;
       if (!candidates.has(here.country)) continue;
-      const countries = blastCountries(match, { x, y }, killRadius(), []);
+      const countries = blastCountries(match, { x, y }, blastDist2(), []);
       const cities = match.sites.filter((site) => site.kind === "city"
         && countries.includes(Number(site.country_id)));
       if (cities.length < need) continue;

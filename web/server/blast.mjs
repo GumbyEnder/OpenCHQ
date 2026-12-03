@@ -56,6 +56,45 @@ export function inSquare(at, cell, radius) {
   return Math.abs(wrapDx(ax, cx)) <= radius && Math.abs(cy - ay) <= radius;
 }
 
+// PB-537: the nuke's OWN shape, decoded at decompiled.c 12053. FUN_1eb5_0eae walks a fixed +-2 box
+// around the aim (12044-12050) and keeps the cells where FUN_188b_0216(cell, aim) < 8 (12051-12053).
+// 8 is a SQUARED, wrapped tile distance - the same metric as the capital shield and PB-511's
+// worldgen.distanceSquared - so the zone is a DISC of 21 cells, not the 7x7 square the port shipped.
+// `dist2` is the threshold itself (config nukes.blastDist2), and the bounding span the exe loops is
+// floor(sqrt(dist2)): 2 at the decoded 8.
+export function inDisc(at, cell, dist2) {
+  if (!at || !cell) return false;
+  const ax = Number(at.x);
+  const ay = Number(at.y);
+  const cx = Number(cell.x);
+  const cy = Number(cell.y);
+  if (![ax, ay, cx, cy].every(Number.isFinite)) return false;
+  const dx = wrapDx(ax, cx);
+  const dy = cy - ay;
+  return dx * dx + dy * dy < Number(dist2);
+}
+
+// The box a disc threshold is scanned in, as the exe's own +-2 loop at the decoded 8.
+export function discSpan(dist2) {
+  const value = Number(dist2);
+  if (!Number.isFinite(value) || value < 1) return 0;
+  return Math.floor(Math.sqrt(value));
+}
+
+// How many cells a disc threshold covers, counted the way the exe's loop counts them (the same
+// span, the same strict compare). 21 at the decoded 8 - the sentence in nukeNote prints this rather
+// than a number typed into prose that a config change would strand.
+export function discCells(dist2) {
+  const span = discSpan(dist2);
+  let total = 0;
+  for (let dy = -span; dy <= span; dy += 1) {
+    for (let dx = -span; dx <= span; dx += 1) {
+      if (dx * dx + dy * dy < Number(dist2)) total += 1;
+    }
+  }
+  return total;
+}
+
 function cellOf(at) {
   if (!at) return null;
   const x = Number(at.x);
@@ -84,27 +123,42 @@ function order(a, b) {
 export function blastHits(pieces, at, options = {}) {
   const cell = cellOf(at);
   if (!cell) return { ok: false, error: "A blast needs a target cell on the map." };
-  const radius = options.radius === undefined ? blastRadius() : Number(options.radius);
-  if (!Number.isInteger(radius) || radius < 1) {
-    return { ok: false, error: "No blast radius is set in config." };
+  // PB-537: the killer satellite keeps the square (`blast.radius`); the nuke asks for its own
+  // decoded disc (`nukes.blastDist2`). One primitive, two shapes, so neither caller can drift.
+  const shape = options.shape === "disc" ? "disc" : "square";
+  const dist2 = Number(options.dist2);
+  let radius = null;
+  if (shape === "disc") {
+    if (!Number.isInteger(dist2) || dist2 < 1) {
+      return { ok: false, error: "No blast distance is set in config." };
+    }
+  } else {
+    radius = options.radius === undefined ? blastRadius() : Number(options.radius);
+    if (!Number.isInteger(radius) || radius < 1) {
+      return { ok: false, error: "No blast radius is set in config." };
+    }
   }
   const sides = Array.isArray(options.sides) && options.sides.length
     ? options.sides.slice()
     : ["blue", "red"];
   const kinds = Array.isArray(options.kinds) && options.kinds.length ? new Set(options.kinds) : null;
 
+  const caught = (piece) => (shape === "disc"
+    ? inDisc(cell, piece, dist2)
+    : inSquare(cell, piece, radius));
+
   const killed = [];
   const survivors = [];
   for (const piece of Array.isArray(pieces) ? pieces : []) {
     if (!piece) continue;
-    const caught = sides.includes(piece.side)
+    const hit = sides.includes(piece.side)
       && (!kinds || kinds.has(piece.kind))
-      && inSquare(cell, piece, radius);
-    if (caught) killed.push(piece);
+      && caught(piece);
+    if (hit) killed.push(piece);
     else survivors.push(piece);
   }
   killed.sort(order);
-  return { ok: true, cell, radius, killed, survivors };
+  return { ok: true, cell, radius, shape, dist2: shape === "disc" ? dist2 : null, killed, survivors };
 }
 
 // The mutating form: remove what the blast caught from the match and hand back one event that

@@ -1303,6 +1303,8 @@ function drawMatch() {
     viewMode,
     // PB-378: the ring a crisis jump leaves on the cell the message names, until its timer runs out.
     crisisAt: crisisMark && crisisMark.until > Date.now() ? { x: crisisMark.x, y: crisisMark.y } : null,
+    // PB-537 R2: the blast's one-frame flash. Page state only; nothing in `room` moves for it.
+    blastFlash,
     // The map theme: a table of inks the painter reads (T-019). Cosmetic, per player, never sent to
     // the server and never part of a room frame.
     theme: currentTheme(),
@@ -1333,6 +1335,8 @@ function drawMatch() {
     // PB-378: the crisis ring the frame painted (0 or 1), so a leg can say the mark was drawn
     // rather than infer it from a screenshot.
     crisis: result.crisis || 0,
+    // PB-537 R2: the cells the blast flash painted this frame (0 when no strike is showing).
+    blastFlash: result.blastFlash || 0,
   };
   // While a unit is armed, the cells the server will accept are painted underneath everything else.
   if (placement) paintPlacement(ctx, placement, view);
@@ -3053,6 +3057,35 @@ function paintLog(list) {
 // the strip, the jump and the Log read one rule; this page only supplies the seat's level.
 function currentCrisis() {
   return newestCrisis(log, messageLevel);
+}
+
+// PB-537 R2: the exe's cosmetic flash pass (nukes event `flash`). It is a DRAW, never a write: the
+// list is the cells the server already measured, the burst sits on ground zero, and the page
+// schedules exactly one clearing repaint - no animation loop, no state on the wire.
+let blastFlash = null;
+let blastFlashTimer = 0;
+const BLAST_FLASH_MS = 140;
+
+// The exe hands each unit inside the flash disc one animation frame; the page cannot paint "one
+// frame" at 60 Hz and have a player see it, so it holds the same single frame for BLAST_FLASH_MS and
+// then takes it away. Still one draw and one clear, not an animation.
+function startBlastFlash(event) {
+  const x = Number(event && event.x);
+  const y = Number(event && event.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  const cells = Array.isArray(event.flash)
+    ? event.flash
+      .map((row) => ({ x: Number(row && row.x), y: Number(row && row.y) }))
+      .filter((row) => Number.isFinite(row.x) && Number.isFinite(row.y))
+    : [];
+  blastFlash = { x, y, cells };
+  if (blastFlashTimer) clearTimeout(blastFlashTimer);
+  blastFlashTimer = setTimeout(() => {
+    blastFlash = null;
+    blastFlashTimer = 0;
+    drawMatch();
+  }, BLAST_FLASH_MS);
+  drawMatch();
 }
 
 // The manual's second half of a crisis message: put the cursor in Monitor Three and press Zoom, and
@@ -5365,6 +5398,9 @@ function connect() {
         // already says what its note said.
         const keepNote = ACK_NOTE_KEEPS.has(String(event.type));
         if (event.note && (!ownMission || keepNote)) say(String(event.note));
+        // PB-537 R2: the nuke event carries the exe's cosmetic flash list. Painting it writes
+        // nothing - `startBlastFlash` keeps the frame in page state and the next repaint drops it.
+        if (event.type === "nuke" && Array.isArray(event.flash)) startBlastFlash(event);
         if (event.type && event.reveals !== undefined) noteLog([{ round: event.round, text: String(event.note || event.type) }]);
         // My own intel scan: run the measured sweep (Q51). The satellite pass keeps the quiet,
         // instant reveal it already had -- the original's satellite did not shade the map.

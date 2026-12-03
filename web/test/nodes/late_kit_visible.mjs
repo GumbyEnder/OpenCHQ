@@ -60,10 +60,11 @@ export async function run() {
     }
 
     const nuke = kit.find((entry) => entry.name === "nuke");
-    // PB-244: the sentence names the rule (the manual's "within three spaces", read as a square) and
-    // leaves the provenance to config; a developer tag in a briefing is a defect, not a signal.
+    // PB-244 / PB-537: the sentence names the rule (the manual's "within three spaces", decoded as
+    // the exe's disc) and leaves the provenance to config; a developer tag is a defect, not a signal.
     if (/\b(UNVERIFIED|UNMEASURED|STAND-IN)\b/.test(nuke.text)) fail("the nuke text still hands the player a developer tag");
-    if (!/square/.test(nuke.text)) fail("the nuke text no longer says how the shape is read: " + nuke.text);
+    if (!/disc/.test(nuke.text)) fail("the nuke text no longer says how the shape is read: " + nuke.text);
+    if (/\bsquare\b/.test(nuke.text)) fail("the nuke text still calls the decoded disc a square: " + nuke.text);
     // PB-514: the capital shield is decoded (squared distance < 0x19, i.e. strictly inside five
     // tiles), so the briefing derives five from the constant instead of reading a config stand-in.
     const shieldTiles = Math.floor(Math.sqrt(CAPITAL_SHIELD_DIST2));

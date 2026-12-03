@@ -21,7 +21,8 @@
 // MEASURED AT b7f92ae (PB-376 verify-first): all three rules are already implemented by PB-230
 // (nukestrike.mjs), PB-231 (blast.mjs) and PB-233 (aftermath.mjs); this node is the per-rule pin the
 // PM's brief asks for. Two things it names rather than fixes:
-//   * killRadius 3 read as a CHEBYSHEV square is a PORT DECISION (config nukes.killRadiusSource).
+//   * the kill zone is the exe's DISC (PB-537): d^2 < 8, 21 cells, pieces/sites/wasteland on one
+//     predicate. nukes.killRadius 3 is the manual's count in the sentences, not the geometry.
 //   * the switch's eligible set is the WORLD (p.30 "cities in the world"). PB-376 shipped it
 //     restricted to the countries the blast touched and named that as a deviation; PB-384 removed
 //     the filter and flipped every pin that had encoded it.
@@ -43,8 +44,9 @@ import { forSeat } from "../../server/view.mjs";
 import { siteProvenance, SITE_TAKEN_BY_FORCE } from "../../server/provenance.mjs";
 import { eraGround } from "../../public/render.mjs";
 import {
-  blastCountries, homeCountriesOf, killRadius, nukeStrike, nukeTarget, wastelandTerrain,
+  blastCountries, blastDist2, homeCountriesOf, killRadius, nukeStrike, nukeTarget, wastelandTerrain,
 } from "../../server/nukestrike.mjs";
+import { discSpan, inDisc } from "../../server/blast.mjs";
 import { assertShippedNukesArmed } from "./_nuke_default.mjs";
 
 export const name = "pb376_nuke_effects";
@@ -124,8 +126,8 @@ function piece(id, side, x, y, strength = 100) {
   return { id, side, kind: "tank", domain: "land", x, y, path: [], pace: 1, strength, fighting: null, shots: 0 };
 }
 
-function inside(at, other, radius) {
-  return Math.abs(Number(other.x) - Number(at.x)) <= radius && Math.abs(Number(other.y) - Number(at.y)) <= radius;
+function inside(at, other, dist2) {
+  return inDisc(at, other, dist2);
 }
 
 export async function run(ctx) {
@@ -144,28 +146,33 @@ export async function run(ctx) {
 
   const restore = withNukes(true);
   try {
-    // ---- (seam) PB-391: the kill square follows the port's cylinder in X ------------------------
-    // A strike at x=2 reaches a unit and a city at x=319 (3 cells the short way at nukes.killRadius)
-    // and spares ones at x=316 (6). board.mjs header: "Cell grid. X wraps, Y does not." Before the
-    // fix, the site arm and the damage arm both used a plain |cx-ax|, so the seam was 317 cells.
+    // ---- (seam) PB-391: the kill disc follows the port's cylinder in X --------------------------
+    // PB-537: the disc reaches two tiles, so a strike at x=2 keeps x=0 (2 cells the short way, d^2 4)
+    // and loses x=319 (3 cells, d^2 9) and x=316 (6). board.mjs header: "Cell grid. X wraps, Y does
+    // not." Without the wrap the seam would be 317 cells wide and neither arm below would be true.
     {
       const match = fixture();
-      match.pieces = [piece("seam-in", "red", 319, 60), piece("seam-out", "red", 316, 60)];
+      match.pieces = [
+        piece("seam-in", "red", 0, 60), piece("seam-edge", "red", 319, 60),
+        piece("seam-out", "red", 316, 60),
+      ];
       match.sites.push(
-        { id: 99101, name: "Seam city", x: 319, y: 61, kind: "city", country_id: 1, owner: "red" },
-        { id: 99102, name: "Past the seam", x: 316, y: 61, kind: "city", country_id: 1, owner: "red" },
+        { id: 99101, name: "Seam city", x: 0, y: 61, kind: "city", country_id: 1, owner: "red" },
+        { id: 99102, name: "Past the seam", x: 319, y: 61, kind: "city", country_id: 1, owner: "red" },
       );
       const strike = nukeStrike(match, "blue", { x: 2, y: 60 });
       must(!strike.error, "(seam) the seam strike was refused: " + strike.error);
       must(!match.pieces.some((unit) => unit.id === "seam-in"),
-        "(seam) a unit 3 cells across the seam survived the nuke");
+        "(seam) a unit 2 cells across the seam survived the nuke");
+      must(match.pieces.some((unit) => unit.id === "seam-edge"),
+        "(seam) a unit 3 cells across the seam was destroyed (d^2 = 9 is outside the disc)");
       must(match.pieces.some((unit) => unit.id === "seam-out"),
         "(seam) a unit 6 cells across the seam was destroyed");
       const doomed = strike.sites.map((site) => String(site.id));
       must(doomed.includes("99101"),
-        "(seam) a city 3 cells across the seam survived the nuke: " + JSON.stringify(doomed));
+        "(seam) a city 2 cells across the seam survived the nuke: " + JSON.stringify(doomed));
       must(!doomed.includes("99102"),
-        "(seam) a city 6 cells across the seam was destroyed: " + JSON.stringify(doomed));
+        "(seam) a city 3 cells across the seam was destroyed: " + JSON.stringify(doomed));
     }
 
     // ---- (a-blast): one launch levels the sites in the square and burns their ground ----------
@@ -174,18 +181,19 @@ export async function run(ctx) {
       const target = pickTarget(match);
       must(Boolean(target), "no legal aim on a destroyable site was found on this board");
       const at = target.at;
+      const dist2 = blastDist2();
       const doomedBefore = match.sites
-        .filter((site) => DESTROYABLE.has(String(site.kind)) && inside(at, site, radius))
+        .filter((site) => DESTROYABLE.has(String(site.kind)) && inside(at, site, dist2))
         .map((site) => String(site.id));
       must(doomedBefore.length > 0, "the chosen aim catches no destroyable site");
 
-      // Controls: a base one cell OUTSIDE the square and a unit one cell outside, both survive.
-      const outsideBase = { id: 99001, name: "Outside base", x: at.x + radius + 1, y: at.y, kind: "base", country_id: 1, owner: "red" };
+      // Controls: a base and a unit one cell past the disc's edge (d^2 9), both survive.
+      const outsideBase = { id: 99001, name: "Outside base", x: at.x + 3, y: at.y, kind: "base", country_id: 1, owner: "red" };
       match.sites.push(outsideBase);
       match.pieces = [
         piece("in-red", "red", at.x, at.y),
         piece("in-blue", "blue", at.x + 1, at.y),
-        piece("out-red", "red", at.x + radius + 1, at.y),
+        piece("out-red", "red", at.x + 3, at.y),
       ];
       const sitesBefore = match.sites.length;
       const cashBefore = match.sides.blue.cash;
@@ -196,11 +204,11 @@ export async function run(ctx) {
       const event = (result.events || []).find((entry) => entry.type === "nuke");
       must(Boolean(event), "(a-blast) the launch emitted no nuke event");
       const levelled = event.sites.map((site) => String(site.id)).sort();
-      eq("(a-blast) exactly the destroyable sites in the square were levelled", levelled, [...doomedBefore].sort());
+      eq("(a-blast) exactly the destroyable sites in the disc were levelled", levelled, [...doomedBefore].sort());
       must(event.sites.every((site) => DESTROYABLE.has(String(site.kind))),
         "(a-blast) a site outside the manual's list was levelled: " + JSON.stringify(event.sites.map((s) => s.kind)));
-      must(event.sites.every((site) => inside(at, site, radius)),
-        "(a-blast) a site outside the square was levelled: " + JSON.stringify(event.sites));
+      must(event.sites.every((site) => inside(at, site, dist2)),
+        "(a-blast) a site outside the disc was levelled: " + JSON.stringify(event.sites));
       eq("(a-blast) the board lost exactly those rows", match.sites.length, sitesBefore - doomedBefore.length);
       must(match.sites.some((site) => String(site.id) === "99001"), "(a-blast) a base outside the square was levelled");
 
@@ -208,17 +216,26 @@ export async function run(ctx) {
         must((match.wasteland || []).includes(site.x + "," + site.y),
           "(a-blast) a levelled site's cell was not turned to wasteland: " + site.x + "," + site.y);
       }
-      // 49 cells in the square at most; a coastal aim paints only the land share of it.
-      must(event.wasteland.length >= 30 && event.wasteland.length <= 49,
-        "(a-blast) the blast painted " + event.wasteland.length + " cells");
+      // The disc's own count, computed from the board: 21 cells at most, minus the water it covers.
+      let landInDisc = 0;
+      const span = discSpan(dist2);
+      for (let dy = -span; dy <= span; dy += 1) {
+        for (let dx = -span; dx <= span; dx += 1) {
+          if (dx * dx + dy * dy >= dist2) continue;
+          const x = ((at.x + dx) % 320 + 320) % 320;
+          const terrain = terrainAt(payload.cells, x, at.y + dy);
+          if (terrain && !WATER.has(terrain)) landInDisc += 1;
+        }
+      }
+      eq("(a-blast) the blast painted exactly the disc's land cells", event.wasteland.length, landInDisc);
       for (const key of event.wasteland) {
         const [x, y] = key.split(",").map(Number);
         const terrain = terrainAt(payload.cells, x, y);
         must(terrain && !WATER.has(terrain), "(a-blast) a water cell was painted: " + key + " " + terrain);
-        must(inside(at, { x, y }, radius), "(a-blast) a cell outside the square was painted: " + key);
+        must(inside(at, { x, y }, dist2), "(a-blast) a cell outside the disc was painted: " + key);
       }
 
-      eq("(a-blast) both sides' units inside the square died, the one outside lived",
+      eq("(a-blast) both sides' units inside the disc died, the one outside lived",
         match.pieces.map((p) => p.id), ["out-red"]);
 
       // Membership and the burned ground survive the room's own writer/reader pair.
@@ -286,7 +303,7 @@ export async function run(ctx) {
       try {
         const match = fixture();
         const target = pickTarget(match);
-        const countries = blastCountries(match, target.at, radius, []);
+        const countries = blastCountries(match, target.at, blastDist2(), []);
         must(countries.length > 0, "(c-switch) the chosen aim touched no country");
         // The census: six cities in an attacked country, alternating Blue-held (must go neutral) and
         // neutral (must go to Red), plus one Red-held control that must never move. Synthetic rows so

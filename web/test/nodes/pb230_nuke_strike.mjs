@@ -30,9 +30,10 @@ import { attritionStep, issueOrder } from "../../server/move.mjs";
 import {
   CAPITAL_SHIELD_DIST2, CAPITAL_SHIELD_TEXT,
   NUKE_HOME_COUNTRY, NUKE_HOME_UNKNOWN, NUKE_NEEDS_CELL, NUKE_OFF_MAP, NUKE_RADIUS_UNKNOWN,
-  cellCountry, homeCountriesOf, killRadius, nukeTarget, resolvedCapitals, shieldedCapital,
+  blastDist2, cellCountry, homeCountriesOf, killRadius, nukeTarget, resolvedCapitals, shieldedCapital,
   wastelandCells, wastelandTerrain,
 } from "../../server/nukestrike.mjs";
+import { discCells, inDisc } from "../../server/blast.mjs";
 import { distanceSquared } from "../../server/worldgen.mjs";
 import { blastRadius, STAND_IN } from "../../server/blast.mjs";
 import { forSeat } from "../../server/view.mjs";
@@ -100,7 +101,7 @@ function fixture() {
 // A land cell, in a country, far enough from both capitals for a full 7x7 blast, and not inside
 // Blue's own home country. Scanned from the board rather than typed in, so a board change moves the
 // target with it.
-function pickTarget(match, payload, { excludeHome = true, margin = 3, radius = killRadius() ?? 3 } = {}) {
+function pickTarget(match, payload, { excludeHome = true, margin = 3, dist2 = blastDist2() ?? 8 } = {}) {
   const home = homeCountriesOf(match, "blue") || new Set();
   for (let y = margin; y < 136 - margin; y += 1) {
     for (let x = margin; x < 320 - margin; x += 1) {
@@ -111,7 +112,9 @@ function pickTarget(match, payload, { excludeHome = true, margin = 3, radius = k
       const here = cellCountry(match, x, y);
       if (!here || here.country === null) continue;
       if (excludeHome && home.has(here.country)) continue;
-      if (wastelandCells(match, { x, y }, radius).length < 45) continue;
+      // PB-537: the paint is a disc of 21 cells at most, so the scan asks for a target that
+      // can burn 18 of them rather than the 45 the retired 7x7 square required.
+      if (wastelandCells(match, { x, y }, dist2).length < 18) continue;
       return { x, y, terrain: t, country: here.country };
     }
   }
@@ -129,16 +132,19 @@ export async function run(ctx) {
   const radius = killRadius();
   must(Number.isInteger(radius) && radius >= 1, "config nukes.killRadius must be an integer >= 1, got " + radius);
   eq("killRadius reads config, not a literal", radius, Number(rules().nukes.killRadius));
-  must(/PORT DECISION/.test(String(rules().nukes.killRadiusSource)) && /UNVERIFIED/.test(String(rules().nukes.killRadiusSource)),
-    "config nukes.killRadiusSource must name the decision and the gap");
+  // PB-537: the manual's count stayed, the SHAPE moved out of it. The source now has to say both.
+  must(/manual/i.test(String(rules().nukes.killRadiusSource)) && /blastDist2Source/.test(String(rules().nukes.killRadiusSource)),
+    "config nukes.killRadiusSource must name the count and point at the decoded shape");
   eq("the manual's count is stored", Number(rules().nukes.killRadius), 3);
+  eq("the decoded shape is 8", blastDist2(), 8);
+  eq("the disc is 21 cells", discCells(8), 21);
 
-  // Both directions (PM 8963, from frodo 8962 §2b): the nuke's zone is nukes.killRadius 3 while the
-  // satellite blast is still blast.radius 6. A nuke arm that compares against blastRadius() would go
-  // green with the wrong number, so both values are pinned here and they must differ.
+  // Both directions (PM 8963, from frodo 8962 §2b): the nuke's zone is its own decoded threshold
+  // while the satellite blast is still blast.radius 6. A nuke arm that compared against
+  // blastRadius() would go green with the wrong number, so both are pinned and they must differ.
   eq("the satellite blast keeps its own 6", blastRadius(), 6);
-  eq("the nuke's kill zone is its own config value", killRadius(), 3);
-  must(blastRadius() !== killRadius(), "the nuke and the satellite blast read one number");
+  eq("the nuke's zone is its own config threshold", blastDist2(), 8);
+  must(blastRadius() !== blastDist2(), "the nuke and the satellite blast read one number");
 
   const restore = withNukes(true);
   try {
@@ -151,31 +157,31 @@ export async function run(ctx) {
     }
 
     // --- a(ii). both directions, with the config MOVED ---------------------------------------
-    // frodo's PB-230 card finding 2: a hardcoded 3 inside killRadius() is invisible while config
-    // says 3. Move nukes.killRadius to 4 and blast.radius stays 6: the nuke must follow config, the
-    // satellite must not, and a literal dies here.
+    // frodo's PB-230 card finding 2, re-pointed by PB-537: a hardcoded 8 is invisible while config
+    // says 8. Move nukes.blastDist2 to 10 (which admits d^2 9 at (3,0) and refuses d^2 10 at (3,1))
+    // and blast.radius stays 6: the nuke must follow its own key, the satellite must not.
     {
-      const restoreOverlay = withNukes(true, { killRadius: 4 });
+      const restoreOverlay = withNukes(true, { blastDist2: 10 });
       try {
-        eq("the nuke radius follows config", killRadius(), 4);
+        eq("the nuke's threshold follows config", blastDist2(), 10);
         eq("the satellite radius does not move with it", blastRadius(), 6);
         const { match } = fixture();
-        const target = pickTarget(match, payload, { margin: 4 });
+        const target = pickTarget(match, payload, { margin: 3, dist2: 10 });
         must(Boolean(target), "no target cell for the overlay arm");
         const at = { x: target.x, y: target.y };
         match.pieces = [
-          piece("in-4", "red", "tank", at.x + 4, at.y), // Chebyshev 4: inside a 4-square
-          piece("out-5", "red", "tank", at.x + 5, at.y), // Chebyshev 5: outside it
+          piece("in-9", "red", "tank", at.x + 3, at.y),       // d^2 9: inside at threshold 10
+          piece("out-10", "red", "tank", at.x + 3, at.y + 1), // d^2 10: outside it
         ];
         const result = useTool(match, "blue", "nuke", at);
         if (result.error) fail("the overlay launch was refused: " + result.error);
-        eq("a radius-4 blast kills at 4 and spares 5", match.pieces.map((p) => p.id), ["out-5"]);
+        eq("a threshold-10 blast kills d^2 9 and spares d^2 10", match.pieces.map((p) => p.id), ["out-10"]);
         const event = (result.events || []).find((e) => e.type === "nuke");
-        eq("the event carries the config radius, not the shipped 3", event.radius, 4);
+        eq("the event carries the config threshold, not the shipped 8", event.blastDist2, 10);
         const wasteland = match.wasteland || [];
-        // The paint must reach 4 rows out (and no further): a radius-3 path would stop at 3.
+        // The paint must reach 3 rows out (and no further): the spent 21-cell disc stops at 2.
         const maxDy = Math.max(...wasteland.map((key) => Math.abs(Number(key.split(",")[1]) - at.y)));
-        eq("the radius-4 blast painted out to 4 rows", maxDy, 4);
+        eq("the threshold-10 blast painted out to 3 rows", maxDy, 3);
       } finally {
         restoreOverlay();
       }
@@ -452,30 +458,32 @@ export async function run(ctx) {
       eq("the lead refusal costs nothing", match.sides.blue.cash, cash);
     }
 
-    // --- c. the kill zone: a SQUARE of 3, both sides, and nothing past it --------------------
+    // --- c. the kill zone: the decoded DISC, both sides, and nothing past it ------------------
     {
       const { match } = fixture();
       const target = pickTarget(match, payload);
       const at = { x: target.x, y: target.y };
       match.pieces = [
-        piece("corner-e", "red", "tank", at.x + 3, at.y + 3), // Chebyshev 3, Euclid 4.24
-        piece("corner-w", "red", "tank", at.x - 3, at.y + 3),
-        piece("own", "blue", "infantry", at.x, at.y - 3), // the firer's own side
-        piece("edge-far", "red", "tank", at.x + 4, at.y), // Chebyshev 4
-        piece("edge-y", "red", "tank", at.x, at.y + 4),
+        piece("pair", "red", "tank", at.x + 1, at.y + 2),      // d^2 5: inside
+        piece("corner-e", "red", "tank", at.x + 2, at.y + 2),  // d^2 8: the old square's corner, outside
+        piece("corner-w", "red", "tank", at.x - 2, at.y + 2),  // d^2 8
+        piece("own", "blue", "infantry", at.x, at.y - 2),      // d^2 4, the firer's own side
+        piece("edge-far", "red", "tank", at.x + 3, at.y),      // d^2 9
         piece("far", "red", "tank", at.x + 20, at.y),
       ];
       const result = useTool(match, "blue", "nuke", at);
       if (result.error) fail("the launch was refused: " + result.error);
       const left = match.pieces.map((p) => p.id).sort();
-      eq("the square kills the corner and the firer's own unit and nothing past the edge", left,
-        ["edge-far", "edge-y", "far"]);
+      eq("the disc kills the pair and the firer's own unit, and spares d^2 8 and past", left,
+        ["corner-e", "corner-w", "edge-far", "far"]);
       const event = (result.events || []).find((e) => e.type === "nuke");
-      eq("the event lists what died", event.killed.map((p) => p.id).sort(), ["corner-e", "corner-w", "own"]);
-      eq("the event names the radius", event.radius, radius);
-      // PB-244: the launch line prints the radius and the shape; no tag.
+      eq("the event lists what died", event.killed.map((p) => p.id).sort(), ["own", "pair"]);
+      eq("the event names the manual's count", event.radius, radius);
+      eq("the event names the decoded threshold", event.blastDist2, blastDist2());
+      // PB-244: the launch line prints the shape; no tag.
       must(!String(event.note).includes(STAND_IN), "the launch line hands the player a developer tag");
-      must(String(event.note).includes(String(radius)), "the launch line does not print the radius: " + event.note);
+      must(new RegExp(discCells(blastDist2()) + " cells").test(String(event.note)),
+        "the launch line does not print the disc's cell count: " + event.note);
       must(/wasteland/.test(String(event.note)), "the launch line does not say what it leaves");
       // PM 8963 / frodo 8962 §6: the retired sentence must not survive anywhere in the events.
       must(!(result.events || []).some((e) => /paints nothing|deals no damage/.test(String(e.note || ""))),
@@ -485,7 +493,7 @@ export async function run(ctx) {
 
       // Every unit death gets its own line, so the round log can speak for it.
       const destroyed = (result.events || []).filter((e) => e.type === "destroyed").map((e) => e.pieceId).sort();
-      eq("every unit killed in the blast is reported", destroyed, ["corner-e", "corner-w", "own"]);
+      eq("every unit killed in the blast is reported", destroyed, ["own", "pair"]);
     }
 
     // --- c(ii). sites: cities, bases and oil fields are levelled; a capital and a dock stand ---
@@ -502,7 +510,7 @@ export async function run(ctx) {
       const city = synth(9001, "city", 1, 1);
       const base = synth(9002, "base", -2, 0);
       const oil = synth(9003, "oilfield", 0, 2);
-      const capital = synth(9004, "capital", 3, -1); // inside the blast, not one of the seat capitals
+      const capital = synth(9004, "capital", 1, -1); // inside the disc, not one of the seat capitals
       const dock = synth(9005, "docks", -1, -1);
       const outside = synth(9006, "city", 30, 30);
       const result = useTool(match, "blue", "nuke", at);
@@ -550,8 +558,10 @@ export async function run(ctx) {
       // The expected set, computed here from the board rather than from the module's own answer.
       const want = new Set();
       let water = 0;
-      for (let dy = -radius; dy <= radius; dy += 1) {
-        for (let dx = -radius; dx <= radius; dx += 1) {
+      const span = Math.floor(Math.sqrt(blastDist2()));
+      for (let dy = -span; dy <= span; dy += 1) {
+        for (let dx = -span; dx <= span; dx += 1) {
+          if (dx * dx + dy * dy >= blastDist2()) continue;
           const x = ((at.x + dx) % 320 + 320) % 320;
           const y = at.y + dy;
           const t = terrainAt(payload.cells, x, y);
@@ -635,7 +645,9 @@ export async function run(ctx) {
       must(!/no damage/.test(briefing.text), "the briefing still promises no damage");
       must(/wasteland/.test(briefing.text), "the briefing does not mention wasteland");
       must(/home country/.test(briefing.text), "the briefing does not name the home-country refusal");
-      must(briefing.text.includes(String(radius)), "the briefing does not print the kill radius");
+      must(briefing.text.includes(String(radius)), "the briefing does not print the manual's count");
+    must(/disc/.test(briefing.text), "the briefing does not name the decoded disc");
+    must(briefing.text.includes(String(discCells(blastDist2()))), "the briefing does not print the disc's cell count");
     }
   } finally {
     restore();

@@ -27,9 +27,10 @@ import { openMatch } from "../../server/match.mjs";
 import { priceOf, resetRules, rules } from "../../server/rules.mjs";
 import { useTool } from "../../server/late.mjs";
 import {
-  CAPITAL_SHIELD_TEXT, NUKE_HOME_COUNTRY, NUKE_HOME_UNKNOWN, cellCountry, homeCountriesOf,
+  CAPITAL_SHIELD_TEXT, NUKE_HOME_COUNTRY, NUKE_HOME_UNKNOWN, blastDist2, cellCountry, homeCountriesOf,
   nukeTarget, resolvedCapitals, shieldedCapital,
 } from "../../server/nukestrike.mjs";
+import { inDisc } from "../../server/blast.mjs";
 import { NO_REGION, regionAt, regionSites } from "../../server/territory.mjs";
 
 export const name = "pb242_sea_aim";
@@ -97,8 +98,9 @@ function fixture() {
 
 // A NO_REGION cell of one terrain class, outside every capital ring (so the ring refusal cannot
 // preempt the branch under test) and with a full kill square on the board.
-function noRegionCell(match, payload, wanted) {
+function noRegionCell(match, payload, wanted, { requireLand } = {}) {
   const margin = 3;
+  const dist2 = blastDist2();
   for (let y = margin; y < 136 - margin; y += 1) {
     for (let x = margin; x < CELL_W - margin; x += 1) {
       if (regionAt(x, y) !== NO_REGION) continue;
@@ -106,10 +108,27 @@ function noRegionCell(match, payload, wanted) {
       if (!wanted(t)) continue;
       // PB-514: the shield's own predicate, so "outside every capital" cannot drift from the rule.
       if (shieldedCapital(match, { x, y })) continue;
+      // PB-537: the paint is the decoded 21-cell disc, not the retired 7x7 square, so an arm that
+      // grades "the land in the blast survived the sea" needs an aim whose DISC still holds land.
+      if (requireLand && !landInDisc(payload, x, y, dist2)) continue;
       return { x, y, terrain: t };
     }
   }
   return null;
+}
+
+function landInDisc(payload, x, y, dist2) {
+  const span = Math.floor(Math.sqrt(dist2));
+  for (let dy = -span; dy <= span; dy += 1) {
+    for (let dx = -span; dx <= span; dx += 1) {
+      const here = { x, y };
+      const cell = { x: x + dx, y: y + dy };
+      if (!inDisc(here, cell, dist2)) continue;
+      const t = terrainAt(payload.cells, ((cell.x % CELL_W) + CELL_W) % CELL_W, cell.y);
+      if (t && !WATER.has(t)) return true;
+    }
+  }
+  return false;
 }
 
 // A named land cell outside every ring and outside Blue's home country - the control for arms that
@@ -144,7 +163,7 @@ export async function run(ctx) {
     // --- 0. the three classes exist, so no arm below can pass by finding nothing ---------------
     {
       const { match } = fixture();
-      const ocean = noRegionCell(match, payload, (t) => t === "ocean");
+      const ocean = noRegionCell(match, payload, (t) => t === "ocean", { requireLand: true });
       const shallows = noRegionCell(match, payload, (t) => t === "shallows");
       const lake = noRegionCell(match, payload, (t) => t === "lake");
       must(Boolean(ocean), "no NO_REGION ocean cell outside every capital ring - the census changed");
@@ -197,7 +216,7 @@ export async function run(ctx) {
     // --- 3. a hull inside the ring of a water aim dies, and the sea is not painted ------------
     {
       const { match } = fixture();
-      const ocean = noRegionCell(match, payload, (t) => t === "ocean");
+      const ocean = noRegionCell(match, payload, (t) => t === "ocean", { requireLand: true });
       const victim = { x: ocean.x + 2, y: ocean.y };
       match.pieces = [piece("sea-1", "red", "submarine", victim.x, victim.y)];
       const fired = useTool(match, "blue", "nuke", { x: ocean.x, y: ocean.y });
@@ -213,7 +232,7 @@ export async function run(ctx) {
         return t !== null && WATER.has(t);
       });
       eq("a sea strike paints no water cell", wet, []);
-      must(painted.length > 0, "a sea strike painted nothing at all - the land in the square was skipped");
+      must(painted.length > 0, "a sea strike painted nothing at all - the land in the disc was skipped");
       const dry = painted.filter((key) => {
         const [px, py] = key.split(",").map(Number);
         const t = terrainAt(payload.cells, px, py);

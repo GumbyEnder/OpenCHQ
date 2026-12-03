@@ -19,7 +19,7 @@ import { openMatch } from "../../server/match.mjs";
 import { resetRules, rules } from "../../server/rules.mjs";
 import { useTool } from "../../server/late.mjs";
 import { attitudeOf, attitudeShift, shiftAttitude } from "../../server/aftermath.mjs";
-import { blastCountries, cellCountry, homeCountriesOf, killRadius, resolvedCapitals } from "../../server/nukestrike.mjs";
+import { blastCountries, blastDist2, cellCountry, homeCountriesOf, resolvedCapitals } from "../../server/nukestrike.mjs";
 import { assertShippedNukesArmed } from "./_nuke_default.mjs";
 
 export const name = "pb233_attitude";
@@ -125,8 +125,9 @@ export async function run(ctx) {
       const target = pickTarget(match, payload);
       must(Boolean(target), "no land cell outside Blue's home country could be found");
       const at = { x: target.x, y: target.y };
-      const radius = killRadius();
-      const cellCountries = blastCountries(match, at, radius, []);
+      // PB-537: the ground the blast touches is the decoded disc, so the expected set reads the
+      // same threshold the strike does.
+      const cellCountries = blastCountries(match, at, blastDist2(), []);
       must(cellCountries.length > 0, "the blast covered no named country");
       eq("no country has an opinion before any strike", JSON.stringify(match.attitude || {}), "{}");
 

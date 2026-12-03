@@ -2400,6 +2400,13 @@ export function paintMatch(ctx, board, room, opts = {}) {
     crisis = 1;
     layers.push("crisis");
   }
+  // PB-537 R2: the blast flash, drawn from the nuke event's own list for one frame (the page clears
+  // it on the next repaint). Under the paths and the badges, over the ground.
+  let blastFlash = 0;
+  if (opts.blastFlash) {
+    blastFlash = paintBlastFlash(ctx, opts.blastFlash, view, { ink: opts.blastFlashInk });
+    if (blastFlash) layers.push("blastFlash");
+  }
   // Old orders first and on the ground (PB-060): a path already on the wire belongs under the
   // pieces and under the route the player is hovering now, or the newest line is the one that
   // disappears into the clutter.
@@ -2495,7 +2502,7 @@ export function paintMatch(ctx, board, room, opts = {}) {
   return { mode, painted, fogged, pieces, groups: groups.length, scanBar,
     siteTicks, siteInk, siteCells, capitals, labels: labelled,
     political, tally, preview, pending, hoverPath, hoverCaption, selection, crisis, layers, theme: theme.id, message: "", view,
-    satelliteRings, satellites };
+    satelliteRings, satellites, blastFlash };
 }
 
 // --- Show Satellites (PB-224 AC5, manual p.29 L924) -------------------------------------------
@@ -2529,6 +2536,55 @@ export function paintSatelliteRings(ctx, sats, view, opts = {}) {
     ctx.restore();
     drawn += 1;
   }
+  return drawn;
+}
+
+// PB-537 R2: the exe's cosmetic blast flash. decompiled.c 12212-12224 gives every SURVIVING unit
+// inside FUN_188b_0216(aim, piece) < 0x1E one animation frame; the nuke event carries that list and
+// the page paints it, then takes it away on the next repaint. Nothing here reads or writes a rule:
+// the cells come from the event, and the burst sits on ground zero. It is painted under the paths so
+// a route or a badge is never buried by decoration.
+export const BLAST_FLASH_INK = "#ffd27a";
+
+export function paintBlastFlash(ctx, flash, view, opts = {}) {
+  if (!flash || !view) return 0;
+  const scale = Math.max(1, Number(view.scale) || 1);
+  const ink = opts.ink || BLAST_FLASH_INK;
+  const cells = Array.isArray(flash.cells) ? flash.cells : [];
+  let drawn = 0;
+  ctx.save();
+  ctx.fillStyle = ink;
+  ctx.globalAlpha = 0.5;
+  for (const cell of cells) {
+    if (!cell || !Number.isFinite(Number(cell.x)) || !Number.isFinite(Number(cell.y))) continue;
+    const at = cellToPixel(wrapX(Number(cell.x), view.boardW || BOARD_W), Number(cell.y), view);
+    ctx.fillRect(at.x, at.y, Math.max(1, scale), Math.max(1, scale));
+    drawn += 1;
+  }
+  const x = Number(flash.x);
+  const y = Number(flash.y);
+  if (Number.isFinite(x) && Number.isFinite(y)) {
+    const at = cellToPixel(wrapX(x, view.boardW || BOARD_W), y, view);
+    const mx = at.x + scale / 2;
+    const my = at.y + scale / 2;
+    ctx.globalAlpha = 0.85;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = Math.max(1, scale * 0.2);
+    ctx.beginPath();
+    ctx.arc(mx, my, scale * 2.4, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(mx - scale * 3.2, my);
+    ctx.lineTo(mx + scale * 3.2, my);
+    ctx.moveTo(mx, my - scale * 3.2);
+    ctx.lineTo(mx, my + scale * 3.2);
+    ctx.stroke();
+    ctx.globalAlpha = 0.3;
+    ctx.beginPath();
+    ctx.arc(mx, my, scale * 0.9, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
   return drawn;
 }
 

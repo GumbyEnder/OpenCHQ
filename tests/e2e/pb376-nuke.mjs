@@ -124,7 +124,7 @@ try {
     "round " + (cur && cur.round) + " clock " + (cur && cur.clock));
 
   // ---------------------------------------------------------------- canvas sampling
-  // One evaluate for a whole list of cells: a per-cell round trip over a 7x7 square is slow.
+  // One evaluate for a whole list of cells: a per-cell round trip over a 5x5 box is slow.
   async function cellsInk(cells) {
     return page.evaluate((list) => {
       const canvas = document.querySelector("canvas");
@@ -156,7 +156,8 @@ try {
   mark("the kit offers an enabled Nuke", Boolean(nukeRow && !nukeRow.disabled), JSON.stringify(nukeRow));
   if (nukeRow && nukeRow.title) {
     mark("the nuke's own sentence names the kill zone and the wasteland",
-      /blast levels everything within 3 cells/i.test(nukeRow.title) && /wasteland/i.test(nukeRow.title), nukeRow.title);
+      /blast levels everything inside the exe's disc/i.test(nukeRow.title)
+      && /21 cells/i.test(nukeRow.title) && /wasteland/i.test(nukeRow.title), nukeRow.title);
   }
   await page.evaluate(() => {
     const btn = [...document.querySelectorAll(".shop.tools button.buy")].find((b) => b.textContent.trim() === "Nuke");
@@ -171,8 +172,8 @@ try {
   const far = (s) => caps.every((c) => Math.abs(c.x - s.x) > 5 || Math.abs(c.y - s.y) > 5);
   // A city is a legal AIM, but the alliance shift needs a SURVIVING city in a country the blast
   // touches, held by Blue or neutral (the two directions p.30 allows). The blast levels every city,
-  // base and oil field inside the 3-square, so the candidates are scored on the surviving cities of
-  // the countries their square covers. Highest score first.
+  // base and oil field inside the blast, so the candidates are scored on the surviving cities of
+  // the countries the box around the aim covers (a superset of the disc - the score only ranks).
   const sites0 = room0.sites || [];
   const cities0 = sites0.filter((s) => s.kind === "city");
   const score = (cell) => {
@@ -190,12 +191,13 @@ try {
     .sort((a, b) => b.switchable - a.switchable)
     .slice(0, 12);
   // The ground before any launch, so the after-pixels can be compared to the SAME cell: the whole
-  // 7x7 square around each of the first three candidates (the blast is 3 cells each way).
+  // 5x5 box around each of the first three candidates. PB-537's blast is the decoded disc (d^2 < 8),
+  // which sits inside this box, so every cell the strike can burn has a before-ink.
   const beforeInk = {};
   const squares = [];
   for (const site of candidates.slice(0, 3)) {
     const cells = [];
-    for (let dy = -3; dy <= 3; dy += 1) for (let dx = -3; dx <= 3; dx += 1) cells.push({ x: site.x + dx, y: site.y + dy });
+    for (let dy = -2; dy <= 2; dy += 1) for (let dx = -2; dx <= 2; dx += 1) cells.push({ x: site.x + dx, y: site.y + dy });
     squares.push(cells);
   }
   const beforeInks = squares.length ? await cellsInk(squares.flat()) : [];
