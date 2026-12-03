@@ -265,8 +265,22 @@ export function airBriefing(match, side) {
 // air.transferRounds = 8, MEASURED at FUN_1ac5_09c4 :8567 (PB-526), and it ADDS to any unready the
 // plane already carries, capped at 15. How many aircraft may base on one site is Q50's first
 // sub-item and is deliberately NOT capped here.
-export const TRANSFER_NOTE = "Transfer. The aircraft rebases to the base you pick.";
-export const TRANSFER_LOADED_NOTE = "Transfer. The infantry rides with the aircraft and both land at the base you pick.";
+export const TRANSFER_NOTE = "Transfer.";
+export const TRANSFER_LOADED_NOTE = "Transfer. The infantry rides with the aircraft.";
+// PB-528 (PM 12606): the accepted transfer used to answer with a sentence that named neither the
+// destination nor the wait it had just caused ("...rebases to the base you pick"), and the page never
+// said it at all - the message bar kept the previous line, so a successful transfer read like a
+// refusal. The wording is a PORT CHOICE, UNVERIFIED against the archive (it prints no transfer line);
+// what is not a choice is that the player is told where the plane went and how long it is unready,
+// because both are facts the order just produced. One line per order, composed from the order's own
+// result: the berth's own name (or "a carrier"), and `inactiveRounds` after the charge was added.
+export function transferNote(berth, unready, loaded = false) {
+  const wait = Number(unready) || 0;
+  const ready = wait <= 0
+    ? "ready now."
+    : "unready " + wait + (wait === 1 ? " more round." : " more rounds.");
+  return (loaded ? TRANSFER_LOADED_NOTE : TRANSFER_NOTE) + " Rebases to " + berth + "; " + ready;
+}
 
 // PB-296a, manual printed p.25: "A loaded transfer needs infantry within 3 spaces of the plane's
 // START and entrenched, with the destination a friendly city or base inside the restricted radius.
@@ -402,11 +416,15 @@ export function transferPlane(match, side, pieceId, target) {
   // an unready plane's wait. The figure is config's air.transferRounds (8, MEASURED - see the
   // source note); this module hard-codes neither a free transfer nor a price.
   const cost = missionCosts().transfer;
+  const now = Number(match.round) || 0;
   if (cost > 0) {
-    const now = Number(match.round) || 0;
     const remaining = inactiveRounds(plane, now);
     plane.inactiveUntil = now + Math.min(UNREADY_CAP, remaining + cost);
   }
+  // PB-528: the line the player reads names the berth this order actually used (a site's own name,
+  // or "a carrier") and the wait the charge actually left on the plane - both read AFTER the add, so
+  // the sentence cannot disagree with the piece the room frame hands back.
+  const berth = siteOk && where ? where : "a carrier";
   return {
     ok: true,
     piece: plane,
@@ -418,8 +436,10 @@ export function transferPlane(match, side, pieceId, target) {
       y: y,
       from,
       load: rider ? rider.id : null,
-      round: Number(match.round) || 0,
-      note: rider ? TRANSFER_LOADED_NOTE : TRANSFER_NOTE,
+      round: now,
+      unready: inactiveRounds(plane, now),
+      to: berth,
+      note: transferNote(berth, inactiveRounds(plane, now), Boolean(rider)),
     }],
   };
 }

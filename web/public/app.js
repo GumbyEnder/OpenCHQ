@@ -5313,7 +5313,12 @@ function connect() {
         missionSettled.has(String(message.id));
       // What a command actually did, in the server's own words.
       for (const event of message.events || []) {
-        if (event.note && !ownMission) say(String(event.note));
+        // PB-528: a transfer has no `missioned` sentence of its own to protect, and this note is the
+        // only place the player is told where the plane went and how long it is unready. Under
+        // PB-324's suppression a successful transfer left the bar showing the PREVIOUS line (the buy,
+        // or the range refusal from the leg before), so it read as though the transfer had failed.
+        // Test the event, not just the mission id: every other mission keeps the suppression.
+        if (event.note && (!ownMission || event.type === "transfer")) say(String(event.note));
         if (event.type && event.reveals !== undefined) noteLog([{ round: event.round, text: String(event.note || event.type) }]);
         // My own intel scan: run the measured sweep (Q51). The satellite pass keeps the quiet,
         // instant reveal it already had -- the original's satellite did not shade the map.

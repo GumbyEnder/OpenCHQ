@@ -15,7 +15,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { kitBriefing } from "../../server/late.mjs";
 import { CAPITAL_SHIELD_TEXT } from "../../server/nukestrike.mjs";
-import { TRANSFER_NOTE } from "../../server/air.mjs";
+import { TRANSFER_NOTE, transferNote } from "../../server/air.mjs";
 import { openMatch } from "../../server/match.mjs";
 
 export const name = "pb244_plain_text";
@@ -153,8 +153,22 @@ export async function run() {
   const ring = CAPITAL_SHIELD_TEXT;
   if (TAG.test(ring)) fail("the capital-shield refusal still carries a tag: " + ring);
   if (ring !== "Capital protected by abm system") fail("the capital-shield line is not the archive's: " + ring);
+  // PB-528 recut: TRANSFER_NOTE is now the opening of a line COMPOSED per order (destination + the
+  // unready it left), so the arm moves from one frozen sentence to the composed one. What it still
+  // guards is the card's own shape: plain text, no tag, and both facts present in the sentence a
+  // player reads. The old "rebases to the base you pick" wording is gone on purpose - it named
+  // neither the berth nor the wait.
+  const transferLine = transferNote("Bonn", 8, false);
   if (TAG.test(TRANSFER_NOTE)) fail("the transfer note still carries a tag: " + TRANSFER_NOTE);
-  if (!/rebases to the base you pick\.$/.test(TRANSFER_NOTE)) fail("the transfer note lost its sentence: " + TRANSFER_NOTE);
+  if (TAG.test(transferLine)) fail("the transfer line still carries a tag: " + transferLine);
+  if (!/^Transfer\. Rebases to Bonn; unready 8 more rounds\.$/.test(transferLine)) {
+    fail("the transfer line lost its destination or its wait: " + transferLine);
+  }
+  if (!/^Transfer\. The infantry rides with the aircraft\. Rebases to a carrier; ready now\.$/
+    .test(transferNote("a carrier", 0, true))) {
+    fail("the loaded/ready transfer line is not one sentence naming both facts: "
+      + transferNote("a carrier", 0, true));
+  }
 
   // ---- the provenance moved, it did not evaporate --------------------------------------
   // ONE KEY AT A TIME. The first version of this arm asked whether the tag appeared "somewhere in
