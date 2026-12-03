@@ -9,12 +9,19 @@
 // WHAT IS MEASURED AND WHAT IS NOT
 //   * cost 10b: config `prices.nuke` (manual p.28), charged by late.mjs before this module runs.
 //   * three-nuke lead: DECODED (PB-156), late.nukeStatus.
-//   * capital exclusion: the guard exists in the archive but its size was never printed, so
-//     `nukes.exclusion` (2 cells) stays a STAND-IN and every refusal says so.
+//   * capital shield: DECODED (PB-514, from the PB-513 ruling - PM 12481 §2/§3, frodo D-031).
+//     FUN_2dfc_13b4 @ 2dfc:13b4 (decompiled.c 25660-25683) walks the site table, keeps
+//     `subtype & 7 != 0 && subtype < 3` (a capital, either side) and answers hit as soon as
+//     FUN_188b_0216(cell, site) < 0x19. There is NO owner test, so a capital shields itself and
+//     every cell within five tiles of any capital. The missile command refuses with catalogue id
+//     0xDC, the archive's own line "Capital protected by abm system". The 25 is a SQUARED tile
+//     distance in the same wrapped metric PB-511 ports as worldgen.distanceSquared, and the
+//     compare is strict, so 25 exactly (five tiles) is a legal aim. This replaces the 2-cell
+//     CHEBYSHEV stand-in the archive's silence used to force (PB-230/PB-233).
 //   * kill radius 3: "within three spaces" is a PORT DECISION, not a decode. It is stored as
 //     `nukes.killRadius` and read as CHEBYSHEV distance (a square), because that is how this build
-//     already reads every other radius (capital exclusion, satellite scan). UNVERIFIED against the
-//     original: Ghidra or a DOSBox leg can settle the shape and the count.
+//     already reads the satellite scan. UNVERIFIED against the original: Ghidra or a DOSBox leg
+//     can settle the shape and the count.
 //   * wasteland attrition: the rate is the existing `combat.attritionPerRound.wasteland` stand-in.
 //     The lethality is not a new number - move.attritionStep has always given wasteland a floor of
 //     0 and every other terrain a 20% floor - it only needs the cell to READ as wasteland.
@@ -29,6 +36,9 @@ import { countryName } from "./countries.mjs";
 import { NO_REGION, regionAt, regionSites, territoryReady } from "./territory.mjs";
 import { siteAtCell } from "./siteindex.mjs";
 import { capitalRows } from "./capitals.mjs";
+// PB-514: the capital shield is the exe's own squared tile distance, and PB-511 already ports
+// FUN_188b_0216 (wrap included) for the worldgen capital rule. One metric, one spelling.
+import { distanceSquared } from "./worldgen.mjs";
 
 // A blast with no usable radius configured refuses rather than picking a number here: 3 is the
 // manual's count and config carries it, so a null answer means the config lost a key this ticket
@@ -37,18 +47,14 @@ export const NUKE_RADIUS_UNKNOWN = "This build's nuke has no kill radius configu
 
 export const NUKE_NEEDS_CELL = "A nuke needs a target cell: pick the ground you want to hit.";
 export const NUKE_OFF_MAP = "The target is off the map.";
-// PB-233 rider (frodo's M9, ruled on the PB-229/230 ship word): a missing ring key used to fall
-// back to a literal 2, and no arm could see it because the fallback equalled the shipped config.
-// The ring is config's (`nukes.exclusion`) and a config that lost it refuses ABOVE the charge,
-// exactly as a missing kill radius does, instead of inventing the archive's unprinted size.
-export const NUKE_EXCLUSION_UNKNOWN = "This build's capital ring has no radius configured, so a launch is refused.";
-// The ring's size is config, so the sentence reads it instead of printing a number that a config
-// move would leave lying (frodo's PB-230 card finding 6).
-export function capitalText(radius = exclusionRadius()) {
-  const cells = Number.isInteger(radius) ? radius : "?";
-  return "Too close to a capital. SDI/ABM keeps a ring around every capital; " + cells +
-    " cells is its size.";
-}
+// PB-514: the archive's own catalogue line (id 0xDC, DS 0x4C67), printed verbatim. The PM ruling
+// asks for this exact text, so it is not rewritten into a player-facing sentence the way the old
+// stand-in was: this is what the original said.
+export const CAPITAL_SHIELD_TEXT = "Capital protected by abm system";
+// FUN_2dfc_13b4's compare (`uVar2 < 0x19`, decompiled.c 25680): a SQUARED tile distance from
+// FUN_188b_0216, strict. 0x19 = 25, so five tiles exactly is NOT shielded and 24 would be - a value
+// no pair of integer cells can produce, which is why the node proves that boundary on the metric.
+export const CAPITAL_SHIELD_DIST2 = 0x19;
 export const NUKE_HOME_COUNTRY = "That cell is in your own home country. A nuke may not be used on home ground, " +
   "even where it has been invaded.";
 export const NUKE_HOME_UNKNOWN = "This match's capitals or territory did not resolve, so a nuke cannot tell your " +
@@ -59,19 +65,15 @@ export const NUKE_HOME_UNKNOWN = "This match's capitals or territory did not res
 const WATER = new Set(["ocean", "docks", "shallows"]);
 
 // The site kinds a blast levels. Capitals are NOT in this set: the kill radius can reach a capital
-// from outside the exclusion ring, and the manual's list (p.30) is units, cities, bases and oil
-// fields. A dock is a port, not one of the three, and stays standing.
+// from outside the shield (a missile lands five tiles away and its three-cell blast still covers
+// it), and the manual's list (p.30) is units, cities, bases and oil fields. A dock is a port, not
+// one of the three, and stays standing.
 const DESTROYABLE = new Set(["city", "base", "oilfield"]);
 
 // null = the config has no usable nuke radius. The caller refuses; it never substitutes a number,
 // because 3 comes from the manual and lives in config, so a missing key is a lost key, not a default.
 export function killRadius() {
   const value = Number((rules().nukes || {}).killRadius);
-  return Number.isInteger(value) && value >= 1 ? value : null;
-}
-
-export function exclusionRadius() {
-  const value = Number((rules().nukes || {}).exclusion);
   return Number.isInteger(value) && value >= 1 ? value : null;
 }
 
@@ -196,7 +198,7 @@ export function resolvedCapitals(match) {
 }
 
 // The countries a seat's home ground is in: every country one of THIS side's capitals stands in,
-// from the same resolved set the exclusion ring reads. Owner-independent on purpose (the manual's
+// from the same resolved set the capital shield reads. Owner-independent on purpose (the manual's
 // refusal says "even if it's been invaded"), and deliberately NOT late.homeCountries(), which
 // follows the HOLDER because aid's rule is about the opponent's ground as it stands today.
 export function homeCountriesOf(match, side) {
@@ -265,14 +267,16 @@ export function blastCountries(match, at, radius = killRadius(), sites = []) {
   return [...out].sort((a, b) => a - b);
 }
 
-// Whether a capital's exclusion ring covers this cell. Every capital of the resolved set, both
-// sides: the archive's guard is around home ground, and a player may not use the other side's ring
-// to snipe a capital either. Reading the same set as the home-country refusal is the point - with
-// two sources, a set that lost a capital would move one refusal and not the other.
-export function nearCapital(match, cell, radius = exclusionRadius()) {
-  if (!Number.isInteger(radius) || radius < 1) return null;
+// The missile's capital shield (PB-514). FUN_2dfc_13b4 @ 2dfc:13b4 (decompiled.c 25660-25683)
+// walks every site slot, keeps the capital subtypes (`& 7` != 0 and < 3) and answers hit on the
+// FIRST capital whose FUN_188b_0216(cell, capital) is < 0x19. There is no owner test in the
+// archive, so a capital protects itself and both sides' capitals protect a target: reading the
+// resolved set (both owners) is the rule, not a convenience. distanceSquared is PB-511's port of
+// FUN_188b_0216, wrap included, so the aim and the worldgen rule share one metric.
+export function shieldedCapital(match, cell) {
   for (const capital of resolvedCapitals(match).list) {
-    if (Math.abs(capital.x - cell.x) <= radius && Math.abs(capital.y - cell.y) <= radius) return capital;
+    if (!Number.isFinite(capital.x) || !Number.isFinite(capital.y)) continue;
+    if (distanceSquared(capital, cell) < CAPITAL_SHIELD_DIST2) return capital;
   }
   return null;
 }
@@ -288,12 +292,10 @@ export function nukeTarget(match, side, target) {
   // that bought a strike with no zone would be the one path that charges for nothing.
   const radius = killRadius();
   if (radius === null) return { error: NUKE_RADIUS_UNKNOWN };
-  // The ring is config too, and a config that lost it refuses rather than substituting the
-  // archive's unprinted size (PB-233 rider, frodo's M9). Above the charge, so it costs 0.
-  const ring = exclusionRadius();
-  if (ring === null) return { error: NUKE_EXCLUSION_UNKNOWN };
-  const capital = nearCapital(match, cell, ring);
-  if (capital) return { error: capitalText(ring), capital: { x: capital.x, y: capital.y, side: capital.side } };
+  // PB-514: the missile's capital shield, above the charge, so a refusal costs 0. The archive's
+  // own line is the whole message, and the 5-tile rule is strict (see CAPITAL_SHIELD_DIST2).
+  const shield = shieldedCapital(match, cell);
+  if (shield) return { error: CAPITAL_SHIELD_TEXT, capital: { x: shield.x, y: shield.y, side: shield.side } };
   // b(ii) fails closed (PM 8963): a match that cannot name its capitals, a set that did not fully
   // resolve, a home-country set that came back empty, and a cell the territory map cannot name all
   // refuse and charge 0 rather than reading "I could not tell" as "not home ground". Every one of

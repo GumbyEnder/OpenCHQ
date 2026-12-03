@@ -34,8 +34,11 @@ import { NUKE_HOME_UNKNOWN } from "../../server/nukestrike.mjs";
 export const name = "pb242_refusal_payload";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-const LAKE = { x: 73, y: 34 };   // NO_REGION lake, outside both capital rings (exclusion 2)
-const SEA = { x: 25, y: 3 };     // NO_REGION ocean, outside both capital rings
+// PB-514: "outside every capital" is the decoded ABM shield (squared tile distance < 0x19, either
+// owner), not the retired 2-cell box. Nearest capital to the lake is Washington at d^2 = 136; the
+// sea cell is d^2 = 4597 from Washington, so neither aim can be refused by the shield first.
+const LAKE = { x: 73, y: 34 };   // NO_REGION lake, outside every capital's five-tile shield
+const SEA = { x: 25, y: 3 };     // NO_REGION ocean, outside every capital's five-tile shield
 
 function fail(message) {
   throw new Error(message);

@@ -8,13 +8,13 @@
 //   1. every player-facing source file, COMMENTS STRIPPED, is free of the tags. Comments may say
 //      anything; a string a player can read may not.
 //   2. the builders that produce those sentences return plain text (kit briefings for both seats and
-//      both late eras, the capital-ring refusal, the transfer note, the out-of-range error).
+//      both late eras, the capital-shield line, the transfer note, the out-of-range error).
 //   3. the provenance still exists in config - the tag moved, it was not deleted.
 
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { kitBriefing } from "../../server/late.mjs";
-import { capitalText } from "../../server/nukestrike.mjs";
+import { CAPITAL_SHIELD_TEXT } from "../../server/nukestrike.mjs";
 import { TRANSFER_NOTE } from "../../server/air.mjs";
 import { openMatch } from "../../server/match.mjs";
 
@@ -148,9 +148,11 @@ export async function run() {
       }
     }
   }
-  const ring = capitalText();
-  if (TAG.test(ring)) fail("the capital-ring refusal still carries a tag: " + ring);
-  if (!/cells is its size\.$/.test(ring)) fail("the capital-ring refusal lost its shape: " + ring);
+  // PB-514: the shield line is the archive's own catalogue sentence (id 0xDC), not a port phrase, so
+  // "plain text" here means exactly that line - a tag or a rewrite is still a defect.
+  const ring = CAPITAL_SHIELD_TEXT;
+  if (TAG.test(ring)) fail("the capital-shield refusal still carries a tag: " + ring);
+  if (ring !== "Capital protected by abm system") fail("the capital-shield line is not the archive's: " + ring);
   if (TAG.test(TRANSFER_NOTE)) fail("the transfer note still carries a tag: " + TRANSFER_NOTE);
   if (!/rebases to the base you pick\.$/.test(TRANSFER_NOTE)) fail("the transfer note lost its sentence: " + TRANSFER_NOTE);
 
@@ -167,7 +169,6 @@ export async function run() {
     // The factor is a config lever and this is where its provenance is required to live.
     ["air.inactivePatrolFactorSource", config.air && config.air.inactivePatrolFactorSource, /UNVERIFIED/],
     ["air.restrictedReachSource", config.air && config.air.restrictedReachSource, /UNVERIFIED|STAND-IN/],
-    ["nukes.exclusionSource", config.nukes && config.nukes.exclusionSource, /STAND-IN|decompiled|UNVERIFIED/],
     ["blast.source", config.blast && config.blast.source, /STAND-IN|NOT recovered|not recovered|UNVERIFIED/],
     ["satellite.note", config.satellite && config.satellite.note, /STAND-IN|UNMEASURED|UNVERIFIED/],
     ["resources.steel.choice", config.resources && config.resources.steel && config.resources.steel.choice, /non-original/],

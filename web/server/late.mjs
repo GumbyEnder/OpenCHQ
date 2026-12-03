@@ -23,7 +23,7 @@ import { siteAtCell } from "./siteindex.mjs";
 import { launchLead, warnFrom, winterFrom, nukeState, nukeRoll, winterChancePercent } from "./nukes.mjs";
 // PB-230: the damage arm. Geometry and removal are blast.mjs's (PB-231); the aim checks, the
 // wasteland paint and the note live here beside the counters that describe a launch.
-import { blastCountries, killRadius, nukeNote, nukeStrike, nukeTarget } from "./nukestrike.mjs";
+import { blastCountries, killRadius, nukeNote, nukeStrike, nukeTarget, CAPITAL_SHIELD_DIST2 } from "./nukestrike.mjs";
 // PB-233: what a strike does after the ground stops burning (manual p.30): world opinion and the
 // city switch. The manual's "production reduced by 25 per cent or more" is the 5n gate itself
 // (frodo 8983 §4) and is made legible in economy.pay, not multiplied here.
@@ -261,7 +261,6 @@ export function nukeStatus(match, side) {
 
 export function kitBriefing(match, side) {
   const cfg = (rules().nukes || {});
-  const radius = Number(cfg.exclusion);
   const status = nukeStatus(match, side);
   const lead = launchLead();
   const edge = match ? launchEdge(match, side) : 0;
@@ -297,9 +296,11 @@ export function kitBriefing(match, side) {
   add("ceasefire", "Cease fire", "A proposal: your opponent must agree to it, or the war continues. Until they answer, nothing changes.", true);
 
   if (eraHas(match && match.era, "nuke")) {
-    const radiusText = Number.isFinite(radius) && radius >= 1
-      ? `A capital and the ${radius} cells around it cannot be targeted.`
-      : "No home-ground guard is set in this match.";
+    // PB-514: the shield is the exe's own decoded constant, so the sentence derives from it instead
+    // of reading a config stand-in. sqrt(25) is exactly 5, and the compare is strict, so the rule is
+    // "strictly closer than five tiles".
+    const tiles = Math.floor(Math.sqrt(CAPITAL_SHIELD_DIST2));
+    const radiusText = `No target can be hit within ${tiles} tiles of a capital: every capital keeps an ABM shield.`;
     const limitText = `Launches stop once this side has ${lead} more fired than the other side (Manual p.30). ` +
       `This side may fire ${left} more before the other side answers.`;
     // PB-230: the launch has consequences now, so the briefing describes them. A briefing that still
@@ -775,9 +776,10 @@ export function useTool(match, side, tool, target) {
   if (name === "nuke") {
     const status = nukeStatus(match, side);
     if (!status.allowed) return { error: status.reason };
-    // PB-230: the three refusals, all above the charge and each with its own sentence - the capital
-    // ring (SDI/ABM, size a STAND-IN), the firer's OWN home country ("even if it's been invaded"),
-    // and the two above. A refused aim costs 0 and banks nothing.
+    // PB-230: the refusals, all above the charge and each with its own sentence - the capital shield
+    // (ABM, DECODED in PB-514: squared tile distance < 0x19 from any capital, either side's), the
+    // firer's OWN home country ("even if it's been invaded"), and the two above. A refused aim
+    // costs 0 and banks nothing.
     const aim = nukeTarget(match, side, target);
     // PB-242: a refusal carries WHY it refused (no region / no site row / no country byte) and, for a
     // cell the territory map leaves unassigned, whether the ground was water or land. The sentence

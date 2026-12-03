@@ -28,10 +28,12 @@ import { priceOf, resetRules, rules } from "../../server/rules.mjs";
 import { kitBriefing, useTool } from "../../server/late.mjs";
 import { attritionStep, issueOrder } from "../../server/move.mjs";
 import {
-  NUKE_HOME_COUNTRY, NUKE_HOME_UNKNOWN, NUKE_NEEDS_CELL, NUKE_OFF_MAP, NUKE_RADIUS_UNKNOWN, capitalText,
-  cellCountry, homeCountriesOf, killRadius, nukeTarget, resolvedCapitals, wastelandCells,
-  wastelandTerrain,
+  CAPITAL_SHIELD_DIST2, CAPITAL_SHIELD_TEXT,
+  NUKE_HOME_COUNTRY, NUKE_HOME_UNKNOWN, NUKE_NEEDS_CELL, NUKE_OFF_MAP, NUKE_RADIUS_UNKNOWN,
+  cellCountry, homeCountriesOf, killRadius, nukeTarget, resolvedCapitals, shieldedCapital,
+  wastelandCells, wastelandTerrain,
 } from "../../server/nukestrike.mjs";
+import { distanceSquared } from "../../server/worldgen.mjs";
 import { blastRadius, STAND_IN } from "../../server/blast.mjs";
 import { forSeat } from "../../server/view.mjs";
 import { NO_REGION, regionAt, regionSites } from "../../server/territory.mjs";
@@ -100,16 +102,12 @@ function fixture() {
 // target with it.
 function pickTarget(match, payload, { excludeHome = true, margin = 3, radius = killRadius() ?? 3 } = {}) {
   const home = homeCountriesOf(match, "blue") || new Set();
-  const capitals = resolvedCapitals(match).list;
   for (let y = margin; y < 136 - margin; y += 1) {
     for (let x = margin; x < 320 - margin; x += 1) {
       const t = terrainAt(payload.cells, x, y);
       if (!t || WATER.has(t)) continue;
-      let nearCapitalCell = false;
-      for (const cap of capitals) {
-        if (Math.abs(cap.x - x) <= margin && Math.abs(cap.y - y) <= margin) nearCapitalCell = true;
-      }
-      if (nearCapitalCell) continue;
+      // PB-514: the shield is the exe's squared tile distance, not a box around a margin.
+      if (shieldedCapital(match, { x, y })) continue;
       const here = cellCountry(match, x, y);
       if (!here || here.country === null) continue;
       if (excludeHome && home.has(here.country)) continue;
@@ -231,30 +229,52 @@ export async function run(ctx) {
       eq("an aim with no cell costs nothing", match.sides.blue.cash, cash);
     }
 
-    // --- b(i). the capital-distance / SDI ring, and it says it is a stand-in ------------------
+    // --- b(i). the missile capital shield (PB-514): five tiles, strict, both owners ------------
+    // FUN_2dfc_13b4 @ 2dfc:13b4 (decompiled.c 25660-25683): a capital is `subtype & 7` != 0 and
+    // < 3, the cell metric is FUN_188b_0216 (PB-511's distanceSquared) and the compare is
+    // `uVar2 < 0x19`. No owner test, so a capital shields itself and both sides' capitals shield.
+    // The sentence is the archive's own catalogue line (id 0xDC), not a port phrase.
     {
       const { match } = fixture();
-      const cap = match.capitals.red;
-      const ring = Number(rules().nukes.exclusion);
-      const inside = nukeTarget(match, "blue", { x: cap.x + ring, y: cap.y });
-      eq("the ring cell is refused", inside.error, capitalText());
-      // PB-244: the refusal names the ring size; the fact that the size is a stand-in lives in config.
-      must(!String(inside.error).includes(STAND_IN), "the capital refusal hands the player a developer tag");
-      must(String(inside.error).includes(String(ring)), "the capital refusal does not print the ring size: " + inside.error);
-      const outside = nukeTarget(match, "blue", { x: cap.x + ring + 1, y: cap.y });
-      must(!outside.error, "one cell past the ring was refused: " + outside.error);
-      // Blue's own capital as well: the guard is home ground, not one side's.
-      const ownCap = match.capitals.blue;
-      eq("the firer's own capital ring is refused too", nukeTarget(match, "blue", { x: ownCap.x, y: ownCap.y }).error, capitalText());
+      eq("the shield stands on the archive's 0x19", CAPITAL_SHIELD_DIST2, 0x19);
+      // The metric boundary. No pair of integer cells sums to 24 (24 is not a sum of two squares),
+      // so d^2 = 24 is proven on the metric and the board is proven on the nearest lattice pairs:
+      // (4,2) = 20 is inside, (5,0) and (4,3) = 25 are exactly the threshold and must be legal.
+      const origin = { x: 100, y: 100 };
+      must(distanceSquared(origin, { x: 100 + Math.sqrt(24), y: 100 }) < CAPITAL_SHIELD_DIST2,
+        "d^2 = 24 must sit inside the shield");
+      eq("d^2 = 25 is exactly the threshold", distanceSquared(origin, { x: 105, y: 100 }), 25);
+      must(!(distanceSquared(origin, { x: 105, y: 100 }) < CAPITAL_SHIELD_DIST2),
+        "d^2 = 25 must be legal: the exe's compare is strict");
+
+      const enemy = match.capitals.red;
+      const own = match.capitals.blue;
+      eq("the enemy capital shields its own cell",
+        nukeTarget(match, "blue", { x: enemy.x, y: enemy.y }).error, CAPITAL_SHIELD_TEXT);
+      eq("the firer's OWN capital shields its own cell too",
+        nukeTarget(match, "blue", { x: own.x, y: own.y }).error, CAPITAL_SHIELD_TEXT);
+      eq("a cell at d^2 = 20 is refused", nukeTarget(match, "blue", { x: enemy.x + 4, y: enemy.y + 2 }).error, CAPITAL_SHIELD_TEXT);
+      must(shieldedCapital(match, { x: enemy.x + 4, y: enemy.y + 2 }) !== null, "the shield lost a d^2 = 20 cell");
+      eq("the shield does NOT cover (5,0) = d^2 25", shieldedCapital(match, { x: enemy.x + 5, y: enemy.y }), null);
+      eq("the shield does NOT cover (4,3) = d^2 25", shieldedCapital(match, { x: enemy.x + 4, y: enemy.y + 3 }), null);
+      // A real aim at 25 is not refused by the shield. The offsets are scanned so "allowed" is
+      // measured: an edge cell can still be refused by home ground, which is a different rule.
+      let allowed = null;
+      for (const [dx, dy] of [[5, 0], [-5, 0], [0, 5], [0, -5], [4, 3], [3, 4], [-4, -3], [-3, -4]]) {
+        const aim = nukeTarget(match, "blue", { x: enemy.x + dx, y: enemy.y + dy });
+        if (!aim.error) { allowed = { dx, dy }; break; }
+        must(aim.error !== CAPITAL_SHIELD_TEXT, "a d^2 = 25 aim was refused by the shield: " + dx + "," + dy);
+      }
+      must(Boolean(allowed), "no d^2 = 25 offset was a legal aim, so the boundary is not measurable");
       // PM 8963: every refusal arm also proves the refusal charged nothing.
       const cash = match.sides.blue.cash;
-      const throughTool = useTool(match, "blue", "nuke", { x: cap.x + ring, y: cap.y });
-      eq("the ring is the same sentence through useTool", throughTool.error, capitalText());
-      eq("a capital-ring refusal costs nothing", match.sides.blue.cash, cash);
+      const throughTool = useTool(match, "blue", "nuke", { x: enemy.x + 4, y: enemy.y + 2 });
+      eq("the shield is the same sentence through useTool", throughTool.error, CAPITAL_SHIELD_TEXT);
+      eq("a shield refusal costs nothing", match.sides.blue.cash, cash);
     }
 
     // --- b(i) reads the RESOLVED set, not just the seat pair ----------------------------------
-    // frodo 8962 §4: with the ring on `match.capitals[side]` and the home country on the capital
+    // frodo 8962 §4: with the shield on `match.capitals[side]` and the home country on the capital
     // set, a set that lost a capital moves one refusal and not the other. 1986 Blue holds London,
     // Tokyo and Washington; only Washington is the seat pair, so London is the discriminating arm.
     {
@@ -263,22 +283,21 @@ export async function run(ctx) {
       eq("the resolved set is the era's whole capital list", capitals.list.map((c) => c.siteId).sort((a, b) => a - b),
         [10, 35, 62, 63]);
       must(capitals.complete, "the 1986 capital set did not resolve completely");
-      const ring = Number(rules().nukes.exclusion);
       const london = capitals.list.find((c) => c.siteId === 10);
       const seat = match.capitals.blue;
-      must(Math.abs(london.x - seat.x) > ring || Math.abs(london.y - seat.y) > ring,
+      must(Math.abs(london.x - seat.x) > 5 || Math.abs(london.y - seat.y) > 5,
         "London sits on the seat capital, so this arm would prove nothing");
       // Red fires: London is BLUE's capital, so b(ii) (the FIRER's home country) cannot be what
-      // refuses this cell - only the ring can.
-      eq("a non-seat capital's ring still refuses", nukeTarget(match, "red", { x: london.x + ring, y: london.y }).error, capitalText());
+      // refuses this cell - only the shield can.
+      eq("a non-seat capital's shield still refuses", nukeTarget(match, "red", { x: london.x + 4, y: london.y + 2 }).error, CAPITAL_SHIELD_TEXT);
       const cash = match.sides.red.cash;
-      const throughTool = useTool(match, "red", "nuke", { x: london.x + ring, y: london.y });
-      eq("the non-seat ring refuses through useTool too", throughTool.error, capitalText());
-      eq("a non-seat ring refusal costs nothing", match.sides.red.cash, cash);
-      // The exclude-one-past-the-ring direction on the same capital.
-      must(!nukeTarget(match, "red", { x: london.x + ring + 1, y: london.y }).error,
-        "one cell past London's ring was refused");
+      const throughTool = useTool(match, "red", "nuke", { x: london.x + 4, y: london.y + 2 });
+      eq("the non-seat shield refuses through useTool too", throughTool.error, CAPITAL_SHIELD_TEXT);
+      eq("a non-seat shield refusal costs nothing", match.sides.red.cash, cash);
+      // The one-past direction on the same capital, at the shield's own predicate.
+      eq("the shield ends at five tiles on London", shieldedCapital(match, { x: london.x + 5, y: london.y }), null);
     }
+
 
     // --- b(ii). the firer's own home country, even when it has been invaded --------------------
     {
@@ -374,11 +393,8 @@ export async function run(ctx) {
           if (regionAt(x, y) !== NO_REGION) continue;
           const terrain = terrainAt(payload.cells, x, y);
           if (terrain && WATER.has(terrain)) continue;
-          let near = false;
-          for (const cap of resolvedCapitals(noRegion).list) {
-            if (Math.abs(cap.x - x) <= Number(rules().nukes.exclusion) && Math.abs(cap.y - y) <= Number(rules().nukes.exclusion)) near = true;
-          }
-          if (!near) blank = { x, y };
+          // PB-514: "outside every capital" is the shield's own predicate, not a box.
+          if (!shieldedCapital(noRegion, { x, y })) blank = { x, y };
         }
       }
       must(Boolean(blank), "the board has no unassigned cell outside every capital ring");

@@ -8,6 +8,7 @@ import { logLines } from "../../server/log.mjs";
 import { rules } from "../../server/rules.mjs";
 import { forSeat } from "../../server/view.mjs";
 import { buySatellite, tickSatellites } from "../../server/satellite.mjs";
+import { CAPITAL_SHIELD_DIST2 } from "../../server/nukestrike.mjs";
 
 function fail(message) {
   throw new Error(message);
@@ -41,7 +42,6 @@ export const name = "late_kit_visible";
 
 export async function run() {
   const cfg = rules().nukes || {};
-  const radius = Number(cfg.exclusion);
 
   // --- every tool has a sentence, and the nuke's numbers are the config's -------------------
   {
@@ -64,12 +64,15 @@ export async function run() {
     // leaves the provenance to config; a developer tag in a briefing is a defect, not a signal.
     if (/\b(UNVERIFIED|UNMEASURED|STAND-IN)\b/.test(nuke.text)) fail("the nuke text still hands the player a developer tag");
     if (!/square/.test(nuke.text)) fail("the nuke text no longer says how the shape is read: " + nuke.text);
-    if (Number.isFinite(radius) && radius >= 1) {
-      if (!nuke.text.includes(String(radius))) fail("the nuke text does not print the config's radius: " + nuke.text);
+    // PB-514: the capital shield is decoded (squared distance < 0x19, i.e. strictly inside five
+    // tiles), so the briefing derives five from the constant instead of reading a config stand-in.
+    const shieldTiles = Math.floor(Math.sqrt(CAPITAL_SHIELD_DIST2));
+    if (!nuke.text.includes(shieldTiles + " tiles of a capital")) {
+      fail("the nuke text does not name the " + shieldTiles + "-tile capital shield: " + nuke.text);
     }
     if (!/3 .*fired/.test(nuke.text)) fail("the nuke text does not print the launch limit");
     // PB-230 retired the "deals no damage" stand-in: the briefing now has to describe the kill zone
-    // and the wasteland it leaves, in the same sentence that names the radius a stand-in.
+    // and the wasteland it leaves.
     if (/no damage/.test(nuke.text)) fail("the nuke text still says it deals no damage");
     if (!/wasteland/.test(nuke.text)) fail("the nuke text does not say what it leaves behind");
     if (!/home country/.test(nuke.text)) fail("the nuke text does not name the home-country refusal");
