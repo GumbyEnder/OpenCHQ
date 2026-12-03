@@ -642,7 +642,16 @@ export function useTool(match, side, tool, target) {
   const name = String(tool || "");
   if (!TOOLS.includes(name)) return { error: "No such tool: " + (name || "(none)") + "." };
   if (!["blue", "red"].includes(side)) return { error: "Unknown side: " + side + "." };
-  if (!eraHas(match.era, name)) return { error: `${name} is not in this era.` };
+  if (!eraHas(match.era, name)) {
+    // PB-523: a hand-made POST can name a tool the era's bar never shows, and this is the gate that
+    // stops it - above every aim test in this function and above charge(), so nothing is spent on
+    // any path below. For the nuke the refusal is the archive's own sentence rather than a port
+    // line about the menu: a player who sends tool=nuke into 1942 reads what a refused launch
+    // reads anywhere else ("A nuke is refused."), which is also what nukeStatus says when the
+    // config has the nuke off. The other late tools keep the era sentence, unchanged.
+    if (name === "nuke") return { error: NUKE_NOTE };
+    return { error: `${name} is not in this era.` };
+  }
 
   const round = Number(match.round) || 0;
   const events = [];
