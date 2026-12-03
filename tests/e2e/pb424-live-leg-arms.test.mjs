@@ -48,12 +48,21 @@ const ENDS = {
   "t031-film-shows.mjs": { rows: 1, how: "measured: 1 match_results row", log: "notes/pb425-classify/t031-film-shows.mjs.log" },
   "t031-leaderboard-live.mjs": { rows: 1, how: "measured: 1 match_results row; token path (registerTestAccount + liveTestToken)", log: "notes/pb425-classify/t031-leaderboard-live.mjs.log" },
   "pb421-opponent-split-live.mjs": { rows: 1, how: "measured in the live-mode control run: you.played 1 / resigns 1 on a test account, 14/0/14", log: "notes/pb421-livemode-leg.log" },
+  // PB-508: the two legs that were still unclassified and DO finish a rated war. Measured on a
+  // non-loopback base (10.10.10.3, token path) with a throwaway store, so the row count is the store's
+  // own match_results delta, not a reading of the leaderboard (which filters test accounts and prints
+  // 0 -> 0 for both).
+  "pb465-end-banner.mjs": { rows: 2, how: "measured: one human 1986 resignation ends the war, 2 rows (blue resign / red win, end_reason resign)", log: "host-ops/openchq/pb508/pb465-end-banner.after.log" },
+  "t034-absence-live.mjs": { rows: 2, how: "measured: leaving a live 1942 war is a rated abandonment, 2 rows (blue loss / red win, end_reason abandon)", log: "host-ops/openchq/pb508/t034-absence-live.after.log" },
 };
 
 // The instrument's own files talk about --url without being legs. PB-506 added base.mjs (the one
 // resolver) and its two arms; they are named here so the corpus scan stays about LEGS.
 const NOT_A_LEG = new Set(["testaccount.mjs", "pb424-live-leg-arms.test.mjs", "base.mjs",
-  "pb506-leg-url-arms.mjs", "pb506-mutants.mjs"]);
+  "pb506-leg-url-arms.mjs", "pb506-mutants.mjs",
+  // PB-508: the PB-435 pair is the runner's own instrument - a stub leg that asserts the env/token
+  // contract and the shell arms that hand it to live-with-token.sh. Neither opens a browser.
+  "pb435-arm-leg.mjs", "pb435-readiness.test.mjs", "pb508-classify-mutants.mjs"]);
 
 // Every other .mjs leg that takes --url, by name, with the reason it may keep the page's form.
 const NEVER_ENDS = {
@@ -174,6 +183,22 @@ const NEVER_ENDS = {
   "t028-selection-hit.mjs": "no match-ending action in source; never run against a live board",
   "t030-ac8-fix.mjs": "no match-ending action in source; never run against a live board",
   "t030-selection-feedback.mjs": "no match-ending action in source; never run against a live board",
+  // PB-508: the 12 --url legs PB-425 left unclassified that do not end a war - each read, not assumed.
+  // Of the 16 the scan found at c70a3f9, two DO finish a rated war (pb465, t034-absence) and are in ENDS
+  // above; the PB-435 pair are the runner's instrument and are in NOT_A_LEG. Every file below was
+  // opened and followed; the reason names the action it does NOT take.
+  "pb427-copy-live.mjs": "read: greps the served document/JS for player copy and opens the film dialog; starts no match",
+  "pb428-era-name-live.mjs": "read: reads the leaderboard page, its chips and the ?era= subtitle; starts no match",
+  "pb429-levels-live.mjs": "read: reads the vs-bot table's columns/rows and the payload whitelist; starts no match",
+  "pb437-lobby-clean.mjs": "read: holds a throwaway BOT room to look busy, then Quit returns to the lobby; a bot quit discards with no row (t034 b2)",
+  "pb438-oil-warning.mjs": "read: opens a 2023 war and runs its clock to the oil edge; gives no order that ends the war",
+  "pb452a-carrier-engaged.mjs": "read: provokes crisis lines in a held room; no ending action",
+  "pb458-previous-message.mjs": "read: drives the message ring and message-level control; no ending action",
+  "pb490-seat-view.mjs": "read: reads the 9999/1942 seat payload and Quits a bot room for teardown (no row)",
+  "pb491-peace-air-live.mjs": "read: opens a bot war (Begin Hostilities) and flies one mission; never ends the war",
+  "pb502-worldgen-live.mjs": "read: opens a 9999 room and samples the oil row for 21 rounds; no ending action",
+  "pb507-peaceclock-live.mjs": "read: runs the 1986 peace window to zero and opens the war; no ending action",
+  "t034-pages-live.mjs": "read: reads /leaderboard and /player and registers one marked account; starts no match",
 };
 
 const urlLegs = readdirSync(here)

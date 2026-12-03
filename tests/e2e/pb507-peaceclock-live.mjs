@@ -16,11 +16,16 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { baseOrExit } from "./base.mjs";
 import { evidenceDir } from "./evidence.mjs";
 import { loadPlaywright } from "./playwright.mjs";
 import { registerLegAccount } from "./testaccount.mjs";
 
-const BASE = process.env.CHQ_BASE || process.env.OPENCHQ_BASE || "https://openchq-web-production.up.railway.app";
+// PB-508: this leg was written with a hard-coded production fallback and never read argv, which is the
+// PB-506 defect in a new file - a run told one host would have graded another. It now takes the one
+// resolver in base.mjs like every other live leg: --url / CHQ_BASE / OPENCHQ_BASE / E2E_URL, conflict
+// refuses 65, no host refuses 64, and there is no default host anywhere.
+const BASE = baseOrExit();
 const EXPECT = process.env.CHQ_EXPECT || "";
 const OUT_DIR = evidenceDir("pb507-peaceclock", process.env.PB507_OUT || "");
 const UNITS = 7646;
