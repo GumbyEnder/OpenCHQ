@@ -54,6 +54,10 @@ const ENDS = {
   // 0 -> 0 for both).
   "pb465-end-banner.mjs": { rows: 2, how: "measured: one human 1986 resignation ends the war, 2 rows (blue resign / red win, end_reason resign)", log: "host-ops/openchq/pb508/pb465-end-banner.after.log" },
   "t034-absence-live.mjs": { rows: 2, how: "measured: leaving a live 1942 war is a rated abandonment, 2 rows (blue loss / red win, end_reason abandon)", log: "host-ops/openchq/pb508/t034-absence-live.after.log" },
+  // PB-511's five-room live leg (f550ba1) rides this same ship, so its row rides with it: the moment
+  // the leg lands in tests/e2e/ the corpus scan counts it, and an entry added later would be a red
+  // nobody scheduled.
+  "pb511-capital-dist-live.mjs": { rows: 5, how: "measured: five fresh 9999 bot rooms, one round then resign, each room's film read back; /api/health finished +6 across the run (5 resigned by the leg, one abandoned by the failed instrument attempt before it)", log: "host-ops/openchq/pb511-liveleg/leg.log" },
 };
 
 // The instrument's own files talk about --url without being legs. PB-506 added base.mjs (the one
