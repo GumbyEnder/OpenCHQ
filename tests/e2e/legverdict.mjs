@@ -25,7 +25,16 @@ export function legVerdict(facts = {}) {
   const expected = facts.expected == null ? null : Number(facts.expected);
   const thrown = facts.thrown || null;
   const total = results.length;
+  // PB-557: a leg that could not run its subject at all (a start with no berth, a board the leg is
+  // not meant to grade) reports SKIP, never a pass. Its own code is 3 so a suite can tell a skip
+  // from a green (0) and from a red (1) without reading the text.
+  const skipped = facts.skipped == null || facts.skipped === false ? null : String(facts.skipped);
   const reasons = [];
+  if (skipped) {
+    reasons.push("skipped: " + skipped);
+    if (pageErrors.length) reasons.push("page errors: " + pageErrors.length);
+    return { code: 3, reasons, total, failed, expected, skipped };
+  }
   if (thrown) reasons.push("threw: " + (thrown && thrown.message ? thrown.message : String(thrown)));
   if (errors.length) reasons.push("errors recorded: " + errors.length);
   if (pageErrors.length) reasons.push("page errors: " + pageErrors.length);

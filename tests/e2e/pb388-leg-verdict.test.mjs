@@ -26,6 +26,9 @@ const cases = {
   noExpectedClean: legVerdict({ results: rows(12) }),
   noExpectedEmpty: legVerdict({ results: [] }),
   tooMany: legVerdict({ results: rows(27), expected: 26 }),
+  // PB-557: a start the leg cannot run is SKIP, and a skip must never read as clean or as red.
+  skippedStart: legVerdict({ results: [{ ok: true }, { ok: null, status: "skip" }], expected: 26, skipped: "9999 start: 1 legal cell(s) in all, no friendly site offers 2 free" }),
+  skippedNoExpected: legVerdict({ results: [], skipped: "no berth" }),
 };
 
 arm("A1 a clean run at EXPECTED exits 0", cases.clean.code === 0, cases.clean.reasons.join("; "));
@@ -38,6 +41,10 @@ arm("A7 a page error exits 1", cases.pageError.code === 1, cases.pageError.reaso
 arm("A8 27 when 26 expected exits 1", cases.tooMany.code === 1, cases.tooMany.reasons.join("; "));
 arm("A9 no EXPECTED declared still passes a clean full run", cases.noExpectedClean.code === 0, cases.noExpectedClean.reasons.join("; "));
 arm("A10 no EXPECTED declared still fails on zero checks", cases.noExpectedEmpty.code === 1, cases.noExpectedEmpty.reasons.join("; "));
+arm("A12 a SKIP is rc=3, never 0 and never 1", cases.skippedStart.code === 3 && cases.skippedNoExpected.code === 3,
+  cases.skippedStart.reasons.join("; "));
+arm("A13 a SKIP says why, in its own word", /^skipped: 9999 start: 1 legal cell/.test(cases.skippedStart.reasons[0] || ""),
+  cases.skippedStart.reasons[0] || "no reason");
 
 const printed = [];
 reportLegVerdict("fixture-clean", cases.clean, (line) => printed.push(line));
