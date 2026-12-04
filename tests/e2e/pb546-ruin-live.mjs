@@ -74,7 +74,28 @@ function regionsOfSite(id) {
   }
   return out;
 }
-const ownershipAt = (r, rid) => (Array.isArray(r && r.ownership) ? r.ownership[rid] : undefined);
+// The wire carries `ownership` in the server's own shape, `{ready, era, owners[], tally}` (view.mjs
+// -> ownershipOf), and a delta/older view can hand a bare array. Read BOTH. v1 read only the array
+// and answered `undefined` for every region, which printed as "the paint moved" on a build where
+// the paint was correct - a leg that fails on its own reader is worse than no leg.
+const ownersOf = (r) => {
+  const o = r && r.ownership;
+  if (Array.isArray(o)) return o;
+  if (o && Array.isArray(o.owners)) return o.owners;
+  return null;
+};
+const ownershipAt = (r, rid) => { const o = ownersOf(r); return o ? o[rid] : undefined; };
+
+// The purse recomputed from the seat payload by the manual's published rule (every type-4 city
+// plus each capital after the first, PB-150). This is a MEASUREMENT of what the wire says a side
+// owns, not a second copy of the server's function: `payoutFor` reads the match, this reads the
+// payload. If a levelled (type 0) row still paid, the served number would be one higher.
+const payingFrom = (r, side) => {
+  const rows = sitesOf(r).filter((s) => s && s.owner === side);
+  const cities = rows.filter((s) => Number(s.type) === 4).length;
+  const capitals = rows.filter((s) => Number(s.type) === 1 || Number(s.type) === 2).length;
+  return { cities, capitals, paying: cities + Math.max(0, capitals - 1) };
+};
 
 async function armNuke() {
   await page.click('.navbtn[data-dialog="kit"]').catch(() => {});
@@ -160,10 +181,24 @@ try {
   const caps = Object.values(room0.capitals || {}).filter(Boolean);
   const far = (s) => caps.every((c) => Math.abs(Number(c.x) - Number(s.x)) > 5 || Math.abs(Number(c.y) - Number(s.y)) > 5);
   const before = siteListSnapshot(room0);
+  // A PAYING city, by subtype: `kind` is the asset list's word and disagrees with the subtype on 14
+  // of 84 sites at 1986 (PB-360/PB-364). v1 filtered on kind and aimed at Archangel, whose kind is
+  // "city" but whose subtype is 3 (a base) - so its level changed no purse byte and the income arm
+  // could never pass. Type 4 is the city the purse counts (payingBucket).
   const candidates = sitesOf(room0)
-    .filter((s) => s.kind === "city" && s.owner && s.owner !== "blue" && far(s))
+    .filter((s) => Number(s.type) === 4 && s.owner && s.owner !== "blue" && far(s))
     .slice(0, 25);
-  mark("the seat view carries foreign cities clear of the capitals", candidates.length > 0, candidates.length + " candidates");
+  mark("the seat view carries foreign cities clear of the capitals", candidates.length > 0,
+    candidates.length + " candidates, kinds " + JSON.stringify(candidates.map((s) => s.kind + "/type" + s.type).slice(0, 6)));
+
+  // CONTROL for the income arm below: the payload recomputation must agree with the served purse
+  // BEFORE the strike, or the arm's arithmetic is wrong and its verdict means nothing.
+  const payBefore = (before_room_opponent(room0) || {}).income || null;
+  const expectedBefore = payingFrom(room0, (candidates[0] && candidates[0].owner) || "red");
+  mark("the recomputed purse agrees with the served purse before the strike",
+    Boolean(payBefore) && Number(payBefore.cities) === expectedBefore.paying,
+    JSON.stringify({ served: payBefore, recomputed: expectedBefore }));
+
 
   let fired = null;
   const attempts = [];
@@ -218,22 +253,40 @@ try {
       untouched ? untouched.name + " #" + untouched.id : "no live city row left in the payload");
 
     // ---- the territory paint keeps the levelled city's ground --------------------------------
+    mark("the wire carries a territory paint table",
+      Array.isArray(ownersOf(after)) && ownersOf(after).length > 0,
+      after && after.ownership ? Object.keys(after.ownership).join(",") : "no ownership key");
     for (const l of levelled) {
       const regions = regionsOfSite(l.now.id);
       mark("the levelled city owns regions in the repo's region map: " + l.was.name, regions.length > 0, regions.length + " regions");
       const moved = regions.filter((rid) => ownershipAt(after, rid) !== l.was.owner);
       mark("the served paint still answers the levelled city's owner on every region: " + l.was.name,
         regions.length > 0 && moved.length === 0,
-        "owner " + l.was.owner + ", moved regions " + JSON.stringify(moved.slice(0, 6)) + " of " + regions.length);
+        "owner " + l.was.owner + ", paint " + JSON.stringify(regions.slice(0, 6).map((rid) => [rid, ownershipAt(after, rid)])),
+      );
     }
 
-    // ---- the ruin stops paying: the enemy's PUBLIC income count drops ------------------------
-    const payBefore = (before_room_opponent(room0) || {}).income || null;
+    // ---- the ruin stops paying: the purse recomputed from the wire ---------------------------
+    // v1 compared the served purse before vs after the strike. That delta is not the card's
+    // measurement: the aftermath pass switches live cities between sides in the same turn
+    // (the page itself reports "4 cities switched after the strike"), so the enemy's count can
+    // move for a reason that has nothing to do with the ruin. The read below is the card's own
+    // question - does a type-0 row still pay - answered against the payload, with the pre-strike
+    // control line above proving the arithmetic.
     const payAfter = (after.opponent || {}).income || null;
-    const enemyLevelled = levelled.filter((l) => l.was.owner && l.was.owner !== "blue").length;
-    mark("the enemy income count DROPPED by at least the cities the strike levelled",
-      Boolean(payBefore && payAfter) && enemyLevelled > 0 && Number(payAfter.cities) <= Number(payBefore.cities) - enemyLevelled,
-      JSON.stringify({ before: payBefore, after: payAfter, enemyLevelled }));
+    const enemySide = (levelled[0] && levelled[0].was.owner) || "red";
+    const expectedAfter = payingFrom(after, enemySide);
+    const enemyLevelled = levelled.filter((l) => l.was.owner === enemySide);
+    mark("the strike levelled a PAYING enemy city (the arm measures the purse, not a base)",
+      enemyLevelled.length > 0 && enemyLevelled.every((l) => Number(l.was.type) === 4),
+      enemyLevelled.map((l) => l.was.name + " type" + l.was.type).join(", ") || "(none)");
+    mark("the levelled row is not one of the enemy's paying city rows on the wire",
+      enemyLevelled.length > 0 && enemyLevelled.every((l) => Number((siteById(after, l.now.id) || {}).type) !== 4),
+      JSON.stringify(enemyLevelled.map((l) => [l.now.id, (siteById(after, l.now.id) || {}).type])));
+    mark("the served enemy income equals the payload's own paying count (a ruin adds nothing)",
+      Boolean(payAfter) && Number(payAfter.cities) === expectedAfter.paying,
+      JSON.stringify({ served: payAfter, recomputed: expectedAfter, enemySide }));
+    evidence.income = { payBefore, payAfter, expectedBefore, expectedAfter, enemySide };
 
     // ---- the page draws no city hover on the ruin -------------------------------------------
     const ruin = siteAt(after, { x: fired.site.x, y: fired.site.y });
