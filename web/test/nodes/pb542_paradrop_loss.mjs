@@ -1,6 +1,6 @@
 // PB-542 node: a paradrop's strength cost is the EXE's arithmetic, not the manual's percentage.
 //
-// Ruling (PM, (a)): decompiled.c:8646 in FUN_1ac5_0afc is strength = S - trunc(S/5) - 20 per cent of
+// Ruling (PM, (a)): decompiled.c:8655 in FUN_1ac5_0afc is strength = S - trunc(S/5) - 20 per cent of
 // the CURRENT strength, rounded DOWN, with no era branch. Manual p.50 l.1453 prints 25 per cent "when
 // an airdrop is made in WWII or later scenarios"; the exe beats the page, the port follows the exe,
 // and that gap is a recorded known difference in combat.paradropLoss.source rather than a number the
@@ -73,7 +73,7 @@ export async function run(ctx) {
     && ctx.config.combat.paradropLoss.source) || "");
   for (const [name, pattern] of [
     ["DECODED", /DECODED/],
-    ["decompiled.c:8646", /8646/],
+    ["decompiled.c:8655", /8655/],
     ["FUN_1ac5_0afc", /FUN_1ac5_0afc/],
     ["S - trunc(S/5)", /trunc\(S\/5\)/],
     ["manual p.50", /p\.50/],

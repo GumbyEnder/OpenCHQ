@@ -29,7 +29,7 @@
 //   4. clicking a land cell puts exactly ONE mission frame on the wire,
 //      {mode:"drop", to:{x,y,load:<infantry>}};
 //   5. the infantry lands there at 100 - trunc(100 x combat.paradropLoss) (PB-542: the exe's
-//      decompiled.c:8646, S - trunc(S/5)), the aircraft does not move, and
+//      decompiled.c:8655, S - trunc(S/5)), the aircraft does not move, and
 //      its AWAY cell reads the strike-priced rounds - graded only after the seat frame carries all
 //      three effects (position, strength, readiness), not on the first frame after the click.
 import { spawn } from "node:child_process";
@@ -42,6 +42,7 @@ import { loadPlaywright } from "./playwright.mjs";
 import { terrainNameAt } from "../../web/server/move.mjs";
 import { evidenceDir } from "./evidence.mjs";
 import { legVerdict, reportLegVerdict } from "./legverdict.mjs";
+import { registerLegAccount } from "./testaccount.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -174,12 +175,15 @@ try {
   }
 
   // ---------------------------------------------------------------- sign in and open a match
+  // PB-550: registration goes through the ONE helper (PB-424), not the inline form. On --url the
+  // helper presents OPENCHQ_TEST_TOKEN and the server writes users.is_test = 1; the inline form that
+  // stood here minted ordinary ranked accounts 2590 and 2591 on the live board. On loopback the
+  // helper fills the same form, so this leg's own throwaway server is unchanged.
   await page.goto(BASE, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => !document.body.classList.contains("booting"), null, { timeout: 25000 });
   const name = "e2e-pb296b-" + Date.now().toString(36).slice(-8);
-  await page.fill("#register input[name=username]", name);
-  await page.fill("#register input[name=password]", "pw-" + Math.random().toString(36).slice(2, 12));
-  await page.click("#register button[type=submit]");
+  const password = "pw-" + Math.random().toString(36).slice(2, 12);
+  await registerLegAccount(page, { username: name, password, base: BASE });
   await page.waitForSelector("#play:not(.hidden)", { timeout: 25000 });
   await page.selectOption('#launch select[name="era"]', ERA);
   await page.selectOption('#launch select[name="side"]', "blue");
@@ -381,7 +385,7 @@ try {
   const planeEnd = (cur.pieces || []).find((p) => p.id === planeId) || null;
   mark("the infantry lands on the drop cell", Boolean(infEnd) && infEnd.x === dropCell.x && infEnd.y === dropCell.y,
     infEnd ? infEnd.x + "," + infEnd.y : "gone");
-  mark("the drop costs S - trunc(S/5) (PB-542: decompiled.c:8646, not p.50's 25%)",
+  mark("the drop costs S - trunc(S/5) (PB-542: decompiled.c:8655, not p.50's 25%)",
     Boolean(infEnd) && Number(infEnd.strength) === expected,
     infEnd ? "strength " + infEnd.strength + " (100 - trunc(100 x " + LOSS + ") = " + expected + ")" : "gone");
   mark("the aircraft stays home (p.25 rule 2)",

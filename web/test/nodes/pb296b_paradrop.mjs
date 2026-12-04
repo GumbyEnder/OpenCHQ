@@ -3,7 +3,7 @@
 //   (1) on land, not on an enemy city or an enemy unit;
 //   (2) the plane stays home and goes unready;
 //   (3) the infantry takes a minor loss - config combat.paradropLoss, DECODED at PB-542:
-//       decompiled.c:8646 is S - trunc(S/5), a fifth of the current strength (the page's 25% is the
+//       decompiled.c:8655 is S - trunc(S/5), a fifth of the current strength (the page's 25% is the
 //       recorded known difference).
 //
 // ...and the same sentence's last clause: "A carrier-based plane can do neither a loaded transfer nor
@@ -235,17 +235,17 @@ export async function run(ctx) {
   });
 
   // ---- the loss provenance: the exe owns the number, the page's 25% is a recorded difference ---
-  // PB-542 (PM ruling (a)): decompiled.c:8646 beats manual p.50. The source must name the address
+  // PB-542 (PM ruling (a)): decompiled.c:8655 beats manual p.50. The source must name the address
   // and the function, must still cite p.50 (and p.22 / p.25 for the qualitative rule), and must SAY
   // that the page's 25% is the known difference rather than a number the port follows.
-  arm("(o) loss-source 8646 owns the number, p.50's 25% is the recorded gap", () => {
+  arm("(o) loss-source 8655 owns the number, p.50's 25% is the recorded gap", () => {
     const entry = (ctx.config && ctx.config.combat && ctx.config.combat.paradropLoss) || {};
     const source = String(entry.source || "");
     if (!/DECODED/.test(source)) {
       fail("combat.paradropLossSource does not claim the decode: " + JSON.stringify(source));
     }
-    if (!/8646/.test(source) || !/FUN_1ac5_0afc/.test(source)) {
-      fail("combat.paradropLossSource does not cite decompiled.c:8646 in FUN_1ac5_0afc: "
+    if (!/8655/.test(source) || /8646/.test(source) || !/FUN_1ac5_0afc/.test(source)) {
+      fail("combat.paradropLossSource does not cite decompiled.c:8655 (and still names 8646) in FUN_1ac5_0afc: "
         + JSON.stringify(source));
     }
     if (!/trunc\(S\/5\)/.test(source)) {
