@@ -124,9 +124,12 @@ try {
   const own0 = room0.ownership || { owners: [], tally: {} };
   const caps = Object.values(room0.capitals || {}).filter(Boolean);
   const far = (s) => caps.every((c) => Math.abs(Number(c.x) - Number(s.x)) > 5 || Math.abs(Number(c.y) - Number(s.y)) > 5);
+  // The site -> region link is NOT on the seat's wire (pb411's key set carries `region` only when the
+  // record holds one, and a city record does not). The leg therefore grades the paint by the tally and
+  // by the per-region owner vector it can see: a region that read "red" before the strike and null
+  // after it is exactly the ground the struck city used to paint.
   const candidates = (room0.sites || [])
-    .filter((s) => s.kind === "city" && s.owner === "red" && Number(s.type) !== 0
-      && s.region !== undefined && s.region !== null && far(s))
+    .filter((s) => s.kind === "city" && s.owner === "red" && Number(s.type) !== 0 && far(s))
     .slice(0, 25);
   mark("the seat view carries red cities clear of the capitals", candidates.length > 0, candidates.length + " candidates");
 
@@ -170,9 +173,7 @@ try {
 
   const target = fired.site;
   const before0 = (room0.sites || []).find((s) => String(s.id) === String(target.id)) || {};
-  const rid = Number(before0.region);
   const ownersBefore = own0.owners || [];
-  const ownerBefore = ownersBefore[rid];
 
   // ---- 4. the seat's own row for the struck city ---------------------------------------------
   const siteNow = await siteById(target.id);
@@ -184,13 +185,21 @@ try {
     Boolean(siteNow) && String(siteNow.country_id) === String(before0.country_id),
     JSON.stringify({ before: before0.country_id, after: siteNow && siteNow.country_id }));
 
-  // ---- 5. the Ownership view stops filling that city's region ---------------------------------
-  mark("the region was owned before the strike", ownerBefore === "red",
-    JSON.stringify({ region: rid, ownerBefore, tally: own0.tally }));
+  // ---- 5. the Ownership view stops filling the ground the city held ---------------------------
   const own1 = await ownershipOf();
   const ownersAfter = (own1 && own1.owners) || [];
-  mark("the struck city's region reads null after the strike", ownersAfter[rid] === null,
-    JSON.stringify({ region: rid, owner: ownersAfter[rid], tally: own1 && own1.tally }));
+  const unpainted = [];
+  for (let r = 0; r < ownersBefore.length; r += 1) {
+    if (ownersBefore[r] === "red" && ownersAfter[r] === null) unpainted.push(r);
+  }
+  const t0 = own0.tally || {};
+  const t1 = (own1 && own1.tally) || {};
+  mark("the strike unpainted at least one region that read red", unpainted.length >= 1,
+    JSON.stringify({ regions: unpainted.slice(0, 12), count: unpainted.length }));
+  mark("the ownership tally moved red -> neutral by the same count",
+    Number(t1.neutral) - Number(t0.neutral) === Number(t0.red) - Number(t1.red)
+      && Number(t1.neutral) > Number(t0.neutral),
+    JSON.stringify({ before: t0, after: t1 }));
 
   await page.click("#viewToggle").catch(() => {});
   await sleep(600);
@@ -215,17 +224,19 @@ try {
     Boolean(afterReload) && Number(afterReload.type) === 0,
     JSON.stringify(afterReload && { type: afterReload.type }));
   const own2 = await ownershipOf();
-  mark("the struck city's region is still null after a reload",
-    Boolean(own2) && Number.isFinite(rid) && (own2.owners || [])[rid] === null,
-    JSON.stringify({ region: rid, owner: own2 && (own2.owners || [])[rid] }));
+  const owners2 = (own2 && own2.owners) || [];
+  const stillUnpainted = unpainted.filter((r) => owners2[r] === null);
+  mark("the unpainted regions are still null after a reload",
+    Boolean(own2) && unpainted.length >= 1 && stillUnpainted.length === unpainted.length,
+    JSON.stringify({ want: unpainted.slice(0, 12), still: stillUnpainted.slice(0, 12) }));
 
   fs.writeFileSync(path.join(OUT, "pb568-live-" + stamp + ".json"), JSON.stringify({
     base: BASE, served, expect: EXPECT, deal, attempts,
-    target: { id: target.id, x: target.x, y: target.y, region: rid },
-    before: { owner: before0.owner, type: before0.type, country_id: before0.country_id, regionOwner: ownerBefore, tally: own0.tally },
-    after: { site: siteNow, tally: own1 && own1.tally, regionOwner: ownersAfter[rid] },
+    target: { id: target.id, x: target.x, y: target.y, name: target.name },
+    before: { owner: before0.owner, type: before0.type, country_id: before0.country_id, tally: own0.tally },
+    after: { site: siteNow, tally: own1 && own1.tally, unpaintedRegions: unpainted },
     paint: report,
-    afterReload: { site: afterReload, regionOwner: own2 && (own2.owners || [])[rid] },
+    afterReload: { site: afterReload, stillUnpainted },
     pageErrors,
   }, null, 2));
   await page.screenshot({ path: path.join(OUT, "after-ownerless-" + stamp + ".png") });
