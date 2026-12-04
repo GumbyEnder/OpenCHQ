@@ -18,12 +18,25 @@
 //     at 0x13e4 is moved by `(0x13be[nation] & 0xf) * sign`, halved when that magnitude is no bigger
 //     than the referenced attitude, nudged by one when the halved value is 0 and the gate byte is
 //     odd, then clamped to +-0x7f. That SHAPE is ported exactly.
-//   * The magnitude's source - a per-nation nibble 0x13be[nation] & 0xf (1..15) - has no table in
-//     this build, so `nukes.attitudeShift` is a STAND-IN drawn from that range, not a decode.
-//   * Which attitude entry 12135's reference (`local_8 & 0x3f`) names is NOT resolved by the export.
-//     This build compares the magnitude against the COUNTRY'S OWN current attitude, which is the
-//     monotone reading (a country already firmly against the use takes a smaller further hit).
-//     PORT DECISION, named here rather than hidden.
+//   * The magnitude's source is the per-nation nibble 0x13be[nation] & 0xf (1..15), MEASURED for
+//     1986 (`nukes.attitudeWeightsByEra`, witness s2-2 round 0). A year with no measured row keeps
+//     `nukes.attitudeShift`, the old STAND-IN, and is labelled so at the call site.
+//   * 12135's reference (`local_8 & 0x3f`) IS resolved (PM 12927 §2): the index is the SITE SLOT
+//     from the 5x5 lookup at 1eb5:0fd6, masked to six bits, and the magnitude is halved when the
+//     WEIGHT is no bigger than |attitude[slot & 0x3f]| - not the country's own attitude (witness
+//     item 5: a weight-2 country with its own attitude 2 and slot attitude 1 moved -2, not -1).
+//   * Slots 38..63 fall past the 38-entry attitude table into the boom_x window at DS:0x140a
+//     (0x1423 = 0x140a + 25), the packed cell words of the match's detonations, so those slots bias
+//     the sweep with an explosion byte instead of a country (witness item 6: attitude[38] came back
+//     as 0xaf, the low byte of the strike's own x). The port reads that variable; substituting 0
+//     would encode a different rule.
+//   * The sweep walks all 38 countries (1eb5:1269 `CMP [BP-0x14],0x26`) and skips the two
+//     belligerents (1eb5:126f, i != [0x1472] and [0x1474]) - witnessed: countries 0 and 1 came back
+//     byte-identical after a strike.
+//   * STILL UNVERIFIED: the gate `d7e[i] < local_a` (a draw off the 100-byte walk-order permutation)
+//     and the ladder local_a = 20 x popcount(local_1c), whose bits are unread. No draw is encoded
+//     here yet, so every weight-bearing country moves on every strike; that is the remaining half
+//     of the card and it is named, not hidden.
 //   * The city count is the manual's sentence and nothing else: the archive's owner flip at
 //     12167-12185 walks 100 PIECE slots, not cities, so no count there maps onto "some number of
 //     cities". `switchChance`, `switchPerCity`, `switchPerLoss` and `firstStrikePenalty` are
@@ -37,8 +50,11 @@
 //     in economy.mjs, with no new multiply anywhere.
 
 import { rules } from "./rules.mjs";
+import { CELL_W } from "./board.mjs";
 import { draw, matchSeedOf, seedOf } from "./rng.mjs";
 import { recordSiteProvenance, SITE_TAKEN_BY_FORCE } from "./provenance.mjs";
+import { siteAtCell } from "./siteindex.mjs";
+import { homeCountriesOf } from "./nukestrike.mjs";
 
 // Fallbacks for a config that predates this block. They are the same values config/game.json
 // publishes, and every one is a COUNT or a PER CENT, never currency.
@@ -107,32 +123,198 @@ export function attitudeOf(match, country) {
 
 const ATTITUDE_LIMIT = 0x7f;
 
-// The archive's move, one country at a time:
-//   magnitude = base, HALVED when base <= |before|; a halved-to-zero hit on an odd attitude still
-//   moves by 1 (12146-12164); the result is clamped to +-0x7f.
-// The sign is uniform - 12137 reads ONE global (`*0xe978`) - and it points AGAINST the firer, which
-// is the manual's "world opinion is heavily against the use of nuclear weapons".
-export function shiftAttitude(match, countries, { base = attitudeShift() } = {}) {
+// The archive's country pass is 38 long: 1eb5:1269 `CMP [BP-0x14],0x26`. The roster size is a
+// property of the game data (countries.json carries 38), not of a match.
+export const SWEEP_ROSTER = 38;
+const SWEEP_MASK = 0x3f;      // 1eb5:11d2 `AND BX,0x3f`
+const BOOM_WORDS = 0x14;      // 1eb5:14b8 `MOV CX,0x14` - 20 cell words at DS:0x140a
+
+// The per-country nibble 0x13be[i] & 0xf for a year, as MEASURED. Null when the year has no row:
+// the caller then falls back to `nukes.attitudeShift`, the old stand-in, and says so.
+export function attitudeWeights(era) {
+  const cfg = rules().nukes || {};
+  const byEra = cfg.attitudeWeightsByEra;
+  if (!byEra || typeof byEra !== "object" || Array.isArray(byEra)) return null;
+  const row = byEra[String(era ?? "")];
+  if (!Array.isArray(row) || row.length < SWEEP_ROSTER) return null;
+  return row.slice(0, SWEEP_ROSTER).map((value) => {
+    const n = Number(value);
+    return Number.isFinite(n) ? Math.max(0, Math.min(15, Math.floor(n))) : 0;
+  });
+}
+
+// The strike recorder, 1eb5:0ee9-0efd: `[SI+0x140a] = CONCAT11(arg[1], arg[2])` with SI = boom_n,
+// then `INC [0x148c]`. No pre-store bound exists (candidate original bug 3), so the list is
+// append-only and a 21st detonation lands in the next array in the original. The port keeps the
+// same append and the same silence: the overrun is a register entry, not a fix.
+export function recordBoom(match, cell) {
+  if (!match) return null;
+  if (!match.nukes || typeof match.nukes !== "object") match.nukes = {};
+  const state = match.nukes;
+  if (!Array.isArray(state.boomX)) state.boomX = [];
+  const x = Math.trunc(Number(cell && cell.x));
+  const y = Math.trunc(Number(cell && cell.y));
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  // CONCAT11(high, low) puts x in the LOW byte: the witness read 0x140a = 175, the aim's x.
+  state.boomX.push(((y & 0xff) << 8) | (x & 0xff));
+  return state.boomX.length - 1;
+}
+
+export function boomWords(match) {
+  const state = match && match.nukes;
+  return state && Array.isArray(state.boomX) ? state.boomX : [];
+}
+
+// The byte at DS:0x140a + offset, signed, for the alias read. `unverified` is set when the window
+// reaches past what this match's recorder wrote: the original would read whatever memory is there,
+// and the port does not invent a value (PM 12927 §2: log, never silently zero).
+export function boomByte(match, offset) {
+  const words = boomWords(match);
+  const word = Math.floor(offset / 2);
+  if (!Number.isInteger(offset) || offset < 0) return { value: null, word, gap: "boom-offset" };
+  if (word >= BOOM_WORDS) return { value: null, word, gap: "boom-outside-window" };
+  if (word >= words.length) return { value: null, word, gap: "boom-unwritten" };
+  const packed = Number(words[word]) >>> 0;
+  const raw = offset % 2 === 0 ? packed & 0xff : (packed >> 8) & 0xff;
+  return { value: raw > 0x7f ? raw - 0x100 : raw, word, gap: null };
+}
+
+// The site slot the site walk leaves in [BP-0x6]: FUN_2724_00e3 is called per cell of the 5x5
+// window (decompiled.c 12040-12075) and the LAST hit is still there when the loyalty pass reads it
+// at 1eb5:11cf. Row-major, y outer, x inner, wrapped at the seam. Returns an index into
+// `match.sites` (the port's site table, the analogue of the archive's 0x54 records).
+export function sweepSlot(match, cell) {
+  const sites = match && Array.isArray(match.sites) ? match.sites : [];
+  if (!sites.length || !cell) return null;
+  const x0 = Number(cell.x);
+  const y0 = Number(cell.y);
+  if (!Number.isFinite(x0) || !Number.isFinite(y0)) return null;
+  let slot = null;
+  for (let dy = -2; dy <= 2; dy += 1) {
+    const y = y0 + dy;
+    if (y < 0 || y > 135) continue;
+    for (let dx = -2; dx <= 2; dx += 1) {
+      const x = ((x0 + dx) % CELL_W + CELL_W) % CELL_W;
+      const site = siteAtCell(sites, x, y);
+      if (!site) continue;
+      const index = sites.indexOf(site);
+      if (index >= 0) slot = index;
+    }
+  }
+  return slot;
+}
+
+// The bias the sweep reads at 1eb5:11cf-11d5: `attitude[[BP-0x6] & 0x3f]`. Country-sized indices
+// (0..37) read the ledger; 38..63 fall through into the boom_x byte window; 64..83 fold back onto
+// countries 0..19. When the 5x5 window held no site the original reads a leftover stack word, so
+// the port reuses the last slot this match looked up and marks the read UNVERIFIED.
+export function sweepBias(match, slot = null) {
+  const state = match && match.nukes && typeof match.nukes === "object" ? match.nukes : null;
+  let used = slot;
+  let gap = null;
+  if (used === null || used === undefined || !Number.isInteger(Number(used))) {
+    used = state && Number.isInteger(state.sweepSlot) ? state.sweepSlot : 0;
+    gap = "no-site-in-window";
+  } else {
+    used = Number(used);
+    if (state) state.sweepSlot = used;
+  }
+  const index = used & SWEEP_MASK;
+  if (index < SWEEP_ROSTER) {
+    return { slot: used, index, source: "attitude", value: attitudeOf(match, index), gap };
+  }
+  const byte = boomByte(match, index - SWEEP_ROSTER);
+  return {
+    slot: used,
+    index,
+    source: "boom_x",
+    value: byte.value,
+    word: byte.word,
+    gap: gap || byte.gap,
+  };
+}
+
+// The two belligerents the loop skips: 1eb5:126f `local_16 != [0x1472] && local_16 != [0x1474]`.
+// Those words hold the TWO players' countries, so the port reads each seat's own capital cell (not
+// the whole allied capital set - 1986 fields London and Tokyo under Blue, and the archive skips one
+// country per side). A seat whose cell names no country falls back to a home set of exactly one;
+// anything else is UNVERIFIED and logged rather than swept around.
+export function belligerentCountries(match) {
+  const out = new Set();
+  let unresolved = false;
+  const sites = match && Array.isArray(match.sites) ? match.sites : [];
+  for (const side of ["blue", "red"]) {
+    const at = match && match.capitals && match.capitals[side];
+    const site = at ? siteAtCell(sites, Number(at.x), Number(at.y)) : null;
+    const raw = site && site.country_id !== undefined && site.country_id !== null
+      ? Number(site.country_id)
+      : null;
+    if (raw !== null && Number.isFinite(raw)) { out.add(raw); continue; }
+    const home = homeCountriesOf(match, side);
+    const list = home ? [...home].map(Number).filter(Number.isFinite) : [];
+    if (list.length === 1) out.add(list[0]);
+    else unresolved = true;
+  }
+  return { countries: out, unresolved: unresolved || out.size < 2 };
+}
+
+// The archive's move, one country at a time (1eb5:12125-12164):
+//   magnitude = weight; HALVED when weight <= |bias| (the SLOT's attitude, not this country's);
+//   a halved-to-zero hit on an odd gate still moves by 1; the result is clamped to +-0x7f.
+// The sign is uniform - 12137 reads ONE global (`*0xe978`) - and it points AGAINST the firer.
+// The odd gate in the archive is `d7e[i] & 1`, the permutation draw; the port's named stand-in is
+// the country's own attitude parity (the pre-s2 reading), because the draw is still UNVERIFIED.
+export function shiftAttitude(match, countries, { base = attitudeShift(), bias = 0 } = {}) {
   const ledger = attitudeLedger(match);
   const moved = [];
-  const unique = [...new Set(countries.filter((country) => country !== null && country !== undefined))]
+  const limit = Math.abs(Number(bias) || 0);
+  const unique = [...new Set((Array.isArray(countries) ? countries : [])
+    .filter((country) => country !== null && country !== undefined))]
     .map(Number)
     .sort((a, b) => a - b);
   for (const country of unique) {
     const before = attitudeOf(match, country);
     let magnitude = base;
-    if (magnitude <= Math.abs(before)) {
-      magnitude = Math.floor(magnitude / 2);
+    if (base <= limit) {
+      magnitude = Math.trunc(base / 2);
       if (magnitude === 0 && (Math.abs(before) & 1) === 1) magnitude = 1;
     }
+    if (magnitude === 0) continue;
     let after = before - magnitude;
     if (after > ATTITUDE_LIMIT) after = ATTITUDE_LIMIT;
     if (after < -ATTITUDE_LIMIT) after = -ATTITUDE_LIMIT;
     ledger[String(country)] = after;
-    moved.push({ country, before, after, shift: after - before });
+    moved.push({ country, before, after, shift: after - before, weight: base });
   }
   return moved;
 }
+
+// The whole pass, 1eb5:12167-1268 + the recorder it reads: walk all 38 countries, skip the two
+// belligerents, and move each one by its measured nibble against the slot bias. No draw yet (see
+// the header): every weight-bearing country moves on every strike, which is what the s2 witness
+// measured to within its two samples (19 and 23 of the remaining 36).
+export function sweepLoyalty(match, { slot = null } = {}) {
+  const weights = attitudeWeights(match && match.era);
+  const bias = sweepBias(match, slot);
+  const skip = belligerentCountries(match);
+  const moved = [];
+  const skipped = [];
+  for (let country = 0; country < SWEEP_ROSTER; country += 1) {
+    if (skip.countries.has(country)) { skipped.push(country); continue; }
+    const base = weights ? weights[country] : attitudeShift();
+    const rows = shiftAttitude(match, [country], { base, bias: bias.value === null ? 0 : bias.value });
+    if (rows.length) moved.push(rows[0]);
+  }
+  return {
+    moved,
+    skipped,
+    bias,
+    weights: weights ? "measured" : "fallback",
+    era: match ? match.era ?? null : null,
+    gap: bias.gap || (skip.unresolved ? "belligerent-unresolved" : null),
+  };
+}
+
 
 // --- the city switch -----------------------------------------------------------------------
 

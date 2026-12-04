@@ -18,7 +18,7 @@ import { boardPayload, TERRAIN } from "../../server/board.mjs";
 import { openMatch } from "../../server/match.mjs";
 import { resetRules, rules } from "../../server/rules.mjs";
 import { useTool } from "../../server/late.mjs";
-import { attitudeOf, attitudeShift, shiftAttitude } from "../../server/aftermath.mjs";
+import { attitudeOf, attitudeShift, attitudeWeights, shiftAttitude } from "../../server/aftermath.mjs";
 import { blastCountries, blastDist2, cellCountry, homeCountriesOf, resolvedCapitals } from "../../server/nukestrike.mjs";
 import { assertShippedNukesArmed } from "./_nuke_default.mjs";
 
@@ -66,9 +66,9 @@ function terrainAt(grid, x, y) {
   return id === undefined || id === null ? null : TERRAIN[Number(id)] || null;
 }
 
-function fixture() {
+function fixture(era = "1986") {
   const payload = boardPayload();
-  const match = openMatch("1986", payload.sites, {});
+  const match = openMatch(era, payload.sites, {});
   match.clock = "running";
   match.round = 4;
   match.over = false;
@@ -119,87 +119,84 @@ export async function run(ctx) {
       ctx.skip("no extracted board on this host (set OPENCHQ_DATA / OPENCHQ_EXTRACT)");
     }
 
-    // --- a(i). one strike, the countries it covered, and nothing else -------------------------
+    // --- a(i). one strike: the roster sweep, the measured weights, the belligerent skip ---------
+    // PB-555 s2 supersedes the pre-s2 expectation here ("the blast's countries, by one config
+    // magnitude"): the archive's pass is `for (i = 0; i < 0x26; i++)` with the belligerents skipped
+    // (decompiled.c 12126-12128) and the magnitude is the measured per-country nibble 0x13be[i] & 0xf.
+    // The file, not the old numbers, is what these rows are written from.
     {
       const { match } = fixture();
       const target = pickTarget(match, payload);
       must(Boolean(target), "no land cell outside Blue's home country could be found");
       const at = { x: target.x, y: target.y };
-      // PB-537: the ground the blast touches is the decoded disc, so the expected set reads the
-      // same threshold the strike does.
-      const cellCountries = blastCountries(match, at, blastDist2(), []);
-      must(cellCountries.length > 0, "the blast covered no named country");
       eq("no country has an opinion before any strike", JSON.stringify(match.attitude || {}), "{}");
 
-      const preSites = match.sites.slice();
       const result = useTool(match, "blue", "nuke", at);
       if (result.error) fail("a legal launch was refused: " + result.error);
-      const strikeEvent = (result.events || []).find((event) => event.type === "nuke");
-      must(Boolean(strikeEvent), "the launch emitted no nuke event");
-      // A city the blast levelled contributes its own country byte, so the expected set is the cell
-      // scan plus the destroyed sites' countries.
-      const destroyedCountries = strikeEvent.sites
-        .map((row) => {
-          const pre = preSites.find((site) => String(site.id) === String(row.id));
-          return pre && pre.country_id !== undefined && pre.country_id !== null ? Number(pre.country_id) : null;
-        })
-        .filter((country) => country !== null);
-      const expected = new Set([...cellCountries, ...destroyedCountries]);
-
-      const base = attitudeShift();
-      must(base >= 1, "attitudeShift must be at least 1, got " + base);
-      for (const country of expected) {
-        eq("country " + country + " turned against the launch by the config magnitude", attitudeOf(match, country), -base);
-      }
-      const keys = Object.keys(match.attitude || {});
-      eq("the ledger holds exactly the countries the blast touched", keys.sort(), [...expected].map(String).sort());
-
-      // A country the blast did NOT touch has no entry at all - not a zero, not a copy.
-      let outside = null;
-      for (let country = 0; country < 38; country += 1) {
-        if (!expected.has(country)) { outside = country; break; }
-      }
-      must(outside !== null, "every country in the 1986 roster was inside the blast");
-      eq("a country outside the blast has no ledger entry", Object.prototype.hasOwnProperty.call(match.attitude, String(outside)), false);
-
       const event = (result.events || []).find((entry) => entry.type === "nuke_attitude");
       must(Boolean(event), "the launch emitted no nuke_attitude event");
-      eq("the event reports one row per country moved", event.moved.length, expected.size);
-      must(/World opinion turned against the launch/.test(String(event.note)),
-        "the seat is not told that world opinion moved: " + event.note);
-      must(event.moved.every((row) => row.after === row.before - base),
-        "a reported row did not move by the config magnitude: " + JSON.stringify(event.moved));
+      const weights = attitudeWeights("1986");
+      must(Array.isArray(weights) && weights.length === 38, "the 1986 weight table is not published");
+      eq("the event says the pass is the whole roster", event.scope, "roster");
+      eq("the event says the weights are measured", event.weights, "measured");
+      eq("the two belligerents are skipped", event.skipped, [0, 1]);
+      must(event.bias && Number.isInteger(event.bias.index), "the event carries no bias read");
+      for (const row of event.moved) {
+        eq("country " + row.country + " moved by its MEASURED weight", row.weight, weights[row.country]);
+      }
+      must(new Set(event.moved.map((row) => row.weight)).size > 1,
+        "every country moved by one magnitude: the measured table did not reach the sweep");
+      // The pass is world-wide: a country the blast never touched still moves.
+      const blast = new Set(blastCountries(match, at, blastDist2(), []));
+      must(event.moved.some((row) => !blast.has(row.country)),
+        "the sweep moved only the blast's countries; the archive's pass is the roster");
+      // ... except a country whose nibble is 0, and the two belligerents.
+      eq("a weight-0 country stays out of the ledger", Object.prototype.hasOwnProperty.call(match.attitude, "15"), false);
+      eq("the two belligerents keep no ledger entry", [attitudeOf(match, 0), attitudeOf(match, 1)], [0, 0]);
+      const ledgerKeys = Object.keys(match.attitude || {}).map(Number).sort((a, b) => a - b);
+      eq("the ledger holds exactly the moved countries", ledgerKeys, event.moved.map((row) => row.country).sort((a, b) => a - b));
 
-      // A second strike on the same ground moves the SAME countries again, and the archive's halving
-      // shows up on the strike path too: once the opinion is as strong as the magnitude, the next
-      // hit is half of it (4 -> -4, then -4 - floor(4/2) = -6, never a flat -8).
+      // A second strike walks the same roster at the same weights. What it does NOT pin is the
+      // resulting shift: the bias moves with the ledger, and the draw that would change the set is
+      // still UNVERIFIED (PB-555 s2).
       const again = useTool(match, "blue", "nuke", at);
       if (again.error) fail("the second legal launch was refused: " + again.error);
-      const country = [...expected][0];
-      eq("a second strike moves the country again, by half", attitudeOf(match, country), -base - Math.floor(base / 2));
+      const second = (again.events || []).find((entry) => entry.type === "nuke_attitude");
+      must(Boolean(second), "the second launch emitted no nuke_attitude event");
+      eq("the second strike reads the same measured weights",
+        second.moved.map((row) => row.weight), weights.filter((weight, country) => weight > 0 && country !== 0 && country !== 1));
     }
 
-    // --- a(ii). the archive's arithmetic: halving, the odd nudge, the clamp -------------------
+    // --- a(ii). the archive's arithmetic: halving against the SLOT's attitude, the odd nudge,
+    // the clamp -------------------------------------------------------------------------------
     {
       const { match } = fixture();
       match.attitude = { "0": 16, "1": 1, "2": 2, "3": -126 };
-      shiftAttitude(match, [0], { base: 4 });
-      eq("a country already at 16 takes HALF the hit", attitudeOf(match, 0), 14);
-      shiftAttitude(match, [1], { base: 1 });
+      shiftAttitude(match, [0], { base: 4, bias: 16 });
+      eq("a weight the slot's attitude matches takes HALF the hit", attitudeOf(match, 0), 14);
+      shiftAttitude(match, [1], { base: 1, bias: 1 });
       eq("a halved-to-zero hit on an odd attitude still moves by 1", attitudeOf(match, 1), 0);
-      shiftAttitude(match, [2], { base: 1 });
+      shiftAttitude(match, [2], { base: 1, bias: 3 });
       eq("the same halved-to-zero hit on an EVEN attitude moves nothing", attitudeOf(match, 2), 2);
-      shiftAttitude(match, [3], { base: 4 });
+      shiftAttitude(match, [3], { base: 4, bias: 0 });
       eq("the ledger clamps at -0x7f", attitudeOf(match, 3), -127);
-      eq("every move is against the firer", shiftAttitude(match, [0], { base: 4 })[0].shift < 0, true);
+      eq("every move is against the firer", shiftAttitude(match, [0], { base: 4, bias: 0 })[0].shift < 0, true);
+      // The pre-s2 reading compared the magnitude against the COUNTRY'S OWN attitude; the archive
+      // compares it against the slot's (1eb5:11cf-11d5). A country at 16 with a 0 bias keeps its
+      // full weight, which the own-attitude rule would have halved.
+      const own = fixture().match;
+      own.attitude = { "9": 16 };
+      eq("the halving reference is not the country's own attitude",
+        shiftAttitude(own, [9], { base: 4, bias: 0 })[0].shift, -4);
     }
 
-    // --- a(iii). the magnitude follows config, so a literal dies here -----------------------
+    // --- a(iii). the magnitude follows config where no table is measured ----------------------
     {
       const restoreOverlay = withNukes(true, { attitudeShift: 6 });
       try {
         eq("attitudeShift reads config", attitudeShift(), 6);
-        const { match } = fixture();
+        eq("1942 has no measured nibble row", attitudeWeights("1942"), null);
+        const { match } = fixture("1942");
         shiftAttitude(match, [9]);
         eq("the ledger moves by the CONFIG magnitude, not the shipped 4", attitudeOf(match, 9), -6);
       } finally {

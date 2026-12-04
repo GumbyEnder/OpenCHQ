@@ -29,7 +29,7 @@ import { discCells } from "./blast.mjs";
 // city switch. The manual's "production reduced by 25 per cent or more" is the 5n gate itself
 // (frodo 8983 §4) and is made legible in economy.pay, not multiplied here.
 import {
-  shiftAttitude, switchCities,
+  recordBoom, sweepLoyalty, sweepSlot, switchCities,
 } from "./aftermath.mjs";
 
 const LATE_ERAS = new Set(["1986", "2023", "9999"]);
@@ -851,11 +851,19 @@ export function useTool(match, side, tool, target) {
     // STAND-IN counts. The manual's third sentence (production down 25 per cent or more) is the
     // decoded 5n gate, logged in economy.pay with the cities it skipped - no cut is applied here.
     const countries = blastCountries(match, at, strike.dist2, strike.sites);
-    const moved = shiftAttitude(match, countries);
+    // PB-555 s2: the recorder writes the packed cell word first (1eb5:0ee9-0efd), the site walk
+    // leaves the slot the bias reads (1eb5:0fd6), and the country pass walks all 38 countries and
+    // skips the two belligerents (1eb5:1269/126f). `countries` above is the blast record only - the
+    // archive's attitude pass is world-wide, and the city switch below keeps reading it.
+    recordBoom(match, at);
+    const loyalty = sweepLoyalty(match, { slot: sweepSlot(match, at) });
+    const moved = loyalty.moved;
     if (moved.length) {
       const names = moved.map((row) => countryName(row.country) || ("country " + row.country));
       events.push({
         type: "nuke_attitude", side, round, detonated, moved,
+        skipped: loyalty.skipped, bias: loyalty.bias, scope: "roster", weights: loyalty.weights,
+        ...(loyalty.gap ? { gap: loyalty.gap } : {}),
         note: `World opinion turned against the launch: ${names.join(", ")}.`,
       });
     }
