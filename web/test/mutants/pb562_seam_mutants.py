@@ -18,6 +18,16 @@ the arm that owns it:
   M-3-a-dev-tag-reaches-the-page append say("UNVERIFIED")
                                  -> "public/app.js line ~N shows a developer tag to a player: UNVERIFIED"
 
+frodo 13115 P-1/P-2 showed the serialization bypass: a plant that renders the whole event, or
+the whole buffer, names neither `encode`/`statement` nor an `ackEvents` line, so the three arms
+above stay green. The pb244 arm now freezes the ack handler's render surface, and these two
+mutants are exactly those plants:
+
+  M-4-P-1-serializes-the-event  append say(JSON.stringify(event))
+                                 -> "(events) the ack handler grew a renderer"
+  M-5-P-2-reads-the-page-hook   append say(JSON.stringify(window.__chq.events()))
+                                 -> "(events) the page reads its own window.__chq hook: 2 references"
+
 The served bytes matter: web/server/main.mjs serveFile() readFile()s the same web/public/app.js
 this battery plants in, with no transform, so a mutant here is a mutant on the wire.
 
@@ -49,9 +59,18 @@ MUTANTS = [
     ("M-3-a-dev-tag-reaches-the-page", PUSH,
      PUSH + "        say(\"UNVERIFIED\"); // MUTANT M-3\n",
      "shows a developer tag to a player: UNVERIFIED"),
+    # frodo 13115 P-1/P-2, the two plants the three arms above could not see. The first renders the
+    # whole event; the second renders the whole buffer through the page's own getter. Both name the
+    # two production sentences' fields nowhere, so only the frozen-ack arm and the __chq census red.
+    ("M-4-P-1-serializes-the-event", PUSH,
+     PUSH + "        say(JSON.stringify(event)); // MUTANT M-4\n",
+     "(events) the ack handler grew a renderer"),
+    ("M-5-P-2-reads-the-page-hook", PUSH,
+     PUSH + "        say(JSON.stringify(window.__chq.events())); // MUTANT M-5\n",
+     "(events) the page reads its own window.__chq hook: 2 references"),
 ]
 
-MARKERS = ("MUTANT M-1", "MUTANT M-2", "MUTANT M-3")
+MARKERS = ("MUTANT M-1", "MUTANT M-2", "MUTANT M-3", "MUTANT M-4", "MUTANT M-5")
 
 
 def git(*args):

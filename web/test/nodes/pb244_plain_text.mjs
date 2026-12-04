@@ -210,6 +210,52 @@ export async function run() {
       + " field: provenance is for config and the leg, never a rendered sentence");
   }
 
+  // The getter is for the live leg, not for the page: the page DEFINES window.__chq and must never
+  // read it back. A page-side consumer of events() is a render path the buffer whitelist cannot see,
+  // because its line names neither ackEvents nor encode.
+  const hookRefs = (page.match(/__chq/g) || []).length;
+  if (hookRefs !== 1) {
+    fail("(events) the page reads its own window.__chq hook: " + hookRefs
+      + " references, expected the definition only");
+  }
+  // The ack handler's render surface is frozen. The page must keep the whole event in hand (the leg
+  // grades encode) and the buffer whitelist only sees lines that NAME the buffer - so one
+  // say(JSON.stringify(event)) renders the UNVERIFIED sentence without naming encode or ackEvents.
+  // Only these two production sentences may be said from an ack, and they must both still be there.
+  const ackAt = page.indexOf('} else if (message.op === "ack") {');
+  if (ackAt < 0) fail("(events) the ack branch is gone");
+  const brace = page.indexOf("{", ackAt);
+  let depth = 0;
+  let end = -1;
+  for (let i = brace; i < page.length; i += 1) {
+    if (page[i] === "{") depth += 1;
+    else if (page[i] === "}") { depth -= 1; if (depth === 0) { end = i; break; } }
+  }
+  if (end < 0) fail("(events) the ack branch is unbalanced");
+  const ack = page.slice(brace, end + 1);
+  const rendered = [];
+  for (const call of ["say", "noteLog"]) {
+    const re = new RegExp("\\b" + call + "\\(", "g");
+    let m;
+    while ((m = re.exec(ack))) {
+      let d = 0;
+      let j = m.index + call.length;
+      for (; j < ack.length; j += 1) {
+        if (ack[j] === "(") d += 1;
+        else if (ack[j] === ")") { d -= 1; if (d === 0) break; }
+      }
+      rendered.push(ack.slice(m.index, j + 1).replace(/\s+/g, " ").trim());
+    }
+  }
+  const expectedRenders = [
+    "say(String(event.note))",
+    "noteLog([{ round: event.round, text: String(event.note || event.type) }])",
+  ];
+  const extra = rendered.filter((line) => !expectedRenders.includes(line));
+  if (extra.length) fail("(events) the ack handler grew a renderer: " + extra.join(" | "));
+  const missing = expectedRenders.filter((want) => !rendered.includes(want));
+  if (missing.length) fail("(events) the ack handler lost a production sentence: " + missing.join(" | "));
+
   // ---- the provenance moved, it did not evaporate --------------------------------------
   // ONE KEY AT A TIME. The first version of this arm asked whether the tag appeared "somewhere in
   // config", and a mutant that blanked one sentence's provenance survived it, because a second key
