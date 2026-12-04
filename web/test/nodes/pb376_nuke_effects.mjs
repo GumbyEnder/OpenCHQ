@@ -214,15 +214,16 @@ export async function run(ctx) {
       // PB-546: the exe clears the record's type byte and keeps the slot (decompiled.c 12056-12057),
       // so the board KEEPS every row. What changes is the subtype: a levelled site reads type 0
       // through siteTypeOf (the reader the purse, readiness and paint already use) and pays nothing.
+      // PB-568 (PM 13148): that same zeroed byte carries the OWNER in bits 7:6 (decompiled.c 2693),
+      // so the levelled row is also OWNERLESS - the owner-kept shape this arm used to pin was the
+      // deviation the ruling removed.
       eq("(a-blast) the board kept every row; the levelled ones read type 0",
         match.sites.length, sitesBefore);
       for (const id of doomedBefore) {
         const site = match.sites.find((row) => String(row.id) === String(id));
         must(Boolean(site), "(a-blast) a levelled row left the board: " + id);
         eq("(a-blast) the levelled row's type is the exe's cleared byte", siteTypeOf(site), 0);
-        must(site.owner === ownerBefore.get(String(id)),
-          "(a-blast) the levelled row lost its owner: " + id + " "
-          + JSON.stringify([ownerBefore.get(String(id)), site.owner]));
+        eq("(a-blast) the levelled row's owner is null (PB-568)", site.owner, null);
       }
       must(match.sites.some((site) => String(site.id) === "99001"), "(a-blast) a base outside the square was levelled");
 
@@ -260,8 +261,7 @@ export async function run(ctx) {
         [...doomedBefore].filter((id) => !backById.has(id)), []);
       for (const id of doomedBefore) {
         eq("(a-blast) a reloaded levelled row still reads the cleared type", siteTypeOf(backById.get(id)), 0);
-        must(backById.get(id).owner === ownerBefore.get(String(id)),
-          "(a-blast) a reloaded levelled row lost its owner: " + id);
+        eq("(a-blast) a reloaded levelled row is still ownerless (PB-568)", backById.get(id).owner, null);
       }
       eq("(a-blast) the burned ground survives the reload", back.wasteland, match.wasteland);
       const seat = forSeat(back, "blue");
