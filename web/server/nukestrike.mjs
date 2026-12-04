@@ -440,11 +440,19 @@ export function nukeStrike(match, side, at) {
   if (!hits.ok) return { error: hits.error };
   match.pieces = hits.survivors;
 
-  // PB-546: the exe clears the record's type byte and keeps the slot (decompiled.c 12056-12057
-  // zeroes 0x1102 and nothing removes a row). A levelled site therefore KEEPS id/name/x/y, owner and
-  // country_id and loses only its subtype: `type: 0`. That is the ONE field every consumer already
-  // reads through siteTypeOf/siteKindOf, and ownersFor (territory.mjs) keeps answering the owner -
-  // which is the point of the card: the city's ground stops recolouring neutral at a distance.
+  // PB-546 + PB-568: the exe ZEROES the record's whole word at 0x1102 and keeps the slot
+  // (decompiled.c 12056-12057: `bVar2 = *(byte *)(local_8 + 0x1102); *(undefined1 *)(local_8 +
+  // 0x1102) = 0;`), and nothing removes a row. That byte is not only the subtype: its bits 7:6 are
+  // the site's OWNER (the `& 0xc0` test at decompiled.c 2693 against the side word 0xe942 - PM 13148
+  // cites the same condition as 2698, one line into the same multi-line test), so the original's
+  // ruin is ownerless, not merely type-less. A levelled site therefore KEEPS id/name/x/y and
+  // country_id, loses its subtype (`type: 0`) and loses its owner (`owner: null`). PB-546 shipped the
+  // type half and kept the owner, which left a levelled city still painting its regions - PB-568
+  // removes that deviation. country_id is NOT measured either way; the archive's byte carry does not
+  // cover 0x105a, so it stays as seeded and the PM was told so (room 13151) rather than guessed.
+  // owner:null is also what every consumer already reads: ownersFor (territory.mjs) answers null for
+  // a site with no side, so the ground stops painting; occupy() (economy.mjs) re-owns the ruin when
+  // a ground piece stands on it, and because the type stayed 0 it still pays nothing (PB-568 AC3).
   // `kind` stays the levelled kind on purpose: the nuke EVENT keeps carrying it (late.mjs's p.30 city
   // count and the Log line read the event, not the board).
   const doomed = [];
@@ -453,6 +461,7 @@ export function nukeStrike(match, side, at) {
     const caught = DESTROYABLE.has(String(site.kind)) && inDisc(at, site, dist2);
     if (!caught) continue;
     site.type = 0;
+    site.owner = null;
     site.siteKind = siteKindOf(site);
     doomed.push(site);
   }
