@@ -168,11 +168,15 @@ export async function run(ctx) {
     eq("(h-codec) the draw is not encoded", report.encode.draw, "unencoded");
     eq("(h-codec) the ladder is not encoded", report.encode.ladder, "unencoded");
     eq("(h-codec) the codec is marked unverified", report.encode.verified, false);
-    eq("(h-codec) 1986 moves a fixed 21 of the 36 non-belligerents", report.encode.fixedMoved, 21);
+    eq("(h-codec) 1986 ENTERS a fixed 21 of the 36 non-belligerents", report.encode.fixedMoved, 21);
     eq("(h-codec) the eligible roster is 38 minus the two belligerents", report.encode.eligible, 36);
-    eq("(h-codec) the fixed count is the moved rows at a zero bias", report.moved.length, report.encode.fixedMoved);
-    must(/fixed at 21 of 36/.test(String(report.encode.statement)),
-      "(h-codec) the statement must name the fixed count: " + report.encode.statement);
+    must(report.moved.length <= report.encode.fixedMoved,
+      "(h-codec) more rows moved than entered the pass: " + report.moved.length);
+    must(/21 of 36/.test(String(report.encode.statement)),
+      "(h-codec) the statement must name the entering count: " + report.encode.statement);
+    must(/ENTERS/.test(String(report.encode.statement)),
+      "(h-codec) the statement must say the count enters the pass, not that it moves: "
+      + report.encode.statement);
     must(/UNVERIFIED/.test(String((rules().nukes.sweepCodec || {}).statement)),
       "(h-codec) the statement must live in CONFIG, tagged UNVERIFIED (PB-244 forbids the tag in "
       + "server text): " + String((rules().nukes.sweepCodec || {}).statement));
@@ -220,12 +224,18 @@ export async function run(ctx) {
     const clampMatch = synthetic({ attitude: { "9": -120 } });
     eq("(b-bias) the clamp still holds at -0x7f",
       shiftAttitude(clampMatch, [9], { base: 15, bias: 0 })[0].after, -127);
-    const oddMatch = synthetic({ attitude: { "9": 15 } });
-    eq("(b-bias) a weight the bias halves to zero on an odd attitude still moves by 1",
-      shiftAttitude(oddMatch, [9], { base: 1, bias: 1 })[0].shift, -1);
-    const evenMatch = synthetic({ attitude: { "9": 14 } });
-    eq("(b-bias) ... and on an even attitude it moves nothing",
-      shiftAttitude(evenMatch, [9], { base: 1, bias: 1 }).length, 0);
+    // PB-555 s2b rider 3: the nudge gate is d7e[i] & 1, not the country's attitude parity. Same
+    // base and bias, two draws: odd nudges a halved-to-zero move to 1, even does not - and an ODD
+    // attitude on an even draw no longer moves anything (the retired rule). Tagged (k-nudge): the
+    // fact being pinned is rider 3's, and one mutant may not red two arms.
+    const oddDraw = { perm: Array.from({ length: 100 }, (_, i) => i), ladder: 100 };
+    const evenDraw = { perm: Array.from({ length: 100 }, (_, i) => (i === 9 ? 8 : i)), ladder: 100 };
+    eq("(k-nudge) a halved-to-zero move on an odd d7e still moves by 1",
+      (shiftAttitude(synthetic(), [9], { base: 1, bias: 1, draw: oddDraw })[0] || {}).shift, -1);
+    eq("(k-nudge) ... and on an even d7e it moves nothing, whatever the attitude",
+      shiftAttitude(synthetic({ attitude: { "9": 15 } }), [9], { base: 1, bias: 1, draw: evenDraw }).length, 0);
+    eq("(k-nudge) with no draw the nudge does not fire at all",
+      shiftAttitude(synthetic({ attitude: { "9": 15 } }), [9], { base: 1, bias: 1 }).length, 0);
     eq("(b-bias) no ledger entry for a move that rounds to nothing",
       Object.prototype.hasOwnProperty.call(shiftAttitude(synthetic(), [4], { base: 0, bias: 9 })[0] || {}, "country"), false);
   }
@@ -287,6 +297,9 @@ export async function run(ctx) {
     } else {
       const sites = payload.sites || [];
       const match = openMatch("1986", sites, { seed: 555 });
+      // PB-562: the match now OPENS with a seeded table, so the ledger equality below is against
+      // the opening, not against {}.
+      const opening = { ...match.attitude };
       match.clock = "running";
       match.round = 4;
       match.over = false;
@@ -334,13 +347,22 @@ export async function run(ctx) {
       eq("(h-codec) the event's codec is unverified", event.encode.verified, false);
       eq("(h-codec) the event states the fixed count for 1986", event.encode.fixedMoved, 21);
       eq("(h-codec) ... out of the 36 non-belligerents", event.encode.eligible, 36);
-      must(/fixed at 21 of 36/.test(String(event.encode.statement))
+      must(/21 of 36/.test(String(event.encode.statement))
         && /UNVERIFIED/.test(String(event.encode.statement)),
-      "(h-codec) the event statement must name the count and the UNVERIFIED half: "
+      "(h-codec) the event statement must name the entering count and the UNVERIFIED half: "
         + event.encode.statement);
-      const ledgerKeys = Object.keys(match.attitude || {}).map(Number).sort((a, b) => a - b);
-      eq("(f-wiring) the ledger holds exactly the moved countries",
-        ledgerKeys, event.moved.map((row) => row.country).sort((a, b) => a - b));
+      // PB-562: the ledger starts seeded. Every moved country must carry a row, and every seeded
+      // country that did NOT move must still read its opening value.
+      const movedCountries = event.moved.map((row) => row.country);
+      for (const country of movedCountries) {
+        must(Object.prototype.hasOwnProperty.call(match.attitude, String(country)),
+          "(f-wiring) a moved country has no ledger row: " + country);
+      }
+      for (const [country, value] of Object.entries(opening)) {
+        if (movedCountries.includes(Number(country))) continue;
+        eq("(f-wiring) an unmoved seeded country keeps its opening value: " + country,
+          match.attitude[country], value);
+      }
       for (const row of event.moved) {
         eq("(f-wiring) country " + row.country + " moved by its measured weight", row.weight, WEIGHTS_1986[row.country]);
       }
@@ -354,5 +376,72 @@ export async function run(ctx) {
         eq("(c-freeze) boom_x[0] survives the second strike", match.nukes.boomX[0], first);
       }
     }
+  }
+
+  // --- (i-disc) rider 2: the scan is a 21-cell disc, not the 5x5 square --------------------------
+  // A (2,2) corner is d2 = 8 and the archive's `FUN_188b_0216(...) < 8` never visits it; it is also
+  // the LAST cell a row-major square scan visits, so before this rider the corner site won the slot.
+  {
+    const match = synthetic();
+    match.sites[37] = { id: 5037, name: "Inside", x: 60, y: 62, kind: "city", country_id: 20, owner: null };
+    match.sites[39] = { id: 5039, name: "Corner", x: 62, y: 62, kind: "city", country_id: 20, owner: null };
+    eq("(i-disc) a d2 = 8 corner is not the slot, the d2 = 4 cell is",
+      sweepSlot(match, { x: 60, y: 60 }), 37);
+    // The west seam: x0 = 0 with a site at x = 319 is one cell away through the 0xa0 wrap.
+    const edge = synthetic();
+    edge.sites[36] = { id: 5036, name: "Seam", x: 319, y: 60, kind: "city", country_id: 20, owner: null };
+    eq("(i-disc) the X-wrap at 0xa0 finds the seam cell", sweepSlot(edge, { x: 0, y: 60 }), 36);
+    // ... and the two west corners (d2 = 8) are still out.
+    const corner = synthetic();
+    corner.sites[35] = { id: 5035, name: "West corner", x: 318, y: 62, kind: "city", country_id: 20, owner: null };
+    eq("(i-disc) a west corner is out even through the wrap", sweepSlot(corner, { x: 0, y: 60 }), null);
+  }
+
+  // --- (j-bias) rider 1: the bias is re-read INSIDE the per-country loop -------------------------
+  // 12127 sits in the loop body. The slot country (index 5 -> attitude[5]) starts at 0 and moves by
+  // its weight 1 to -1; country 6's weight 1 now HALVES to nothing, because |bias| crossed 1.
+  {
+    const match = synthetic({ attitude: { 5: 0 } });
+    match.sites[5] = { id: 5005, name: "Slot", x: 60, y: 60, kind: "city", country_id: 5, owner: null };
+    const report = sweepLoyalty(match, { slot: 5 });
+    const by = movedMap(report);
+    eq("(j-bias) the slot country moves first", [by[5] && by[5].after, by[5] && by[5].shift], [-1, -1]);
+    eq("(j-bias) a later weight-1 country halves to 0 against the NEW bias", by[6], undefined);
+    eq("(j-bias) ... and its own attitude is untouched", attitudeOf(match, 6), 0);
+    eq("(j-bias) the report carries the first read", report.bias.value, 0);
+    must(report.biasAfter && report.biasAfter.value === -1,
+      "(j-bias) the report must carry the last read when it moved: " + JSON.stringify(report.biasAfter));
+    // Control: the same country under the FIRST read would have moved -1.
+    const control = shiftAttitude(match, [6], { base: WEIGHTS_1986[6], bias: 0 });
+    eq("(j-bias) control: a frozen zero bias moves country 6", control.length, 1);
+  }
+
+  // --- (k-nudge) rider 3: the nudge gate is d7e[i] & 1, never attitude parity --------------------
+  {
+    const match = synthetic();
+    match.sites[38] = { id: 5038, name: "Alias", x: 60, y: 60, kind: "city", country_id: 20, owner: null };
+    match.nukes.draw = { perm: Array.from({ length: 100 }, (_, i) => i), ladder: 40 };
+    const report = sweepLoyalty(match, { slot: 38 });
+    const by = movedMap(report);
+    eq("(k-nudge) a weight-0 country on an odd d7e moves -1", by[15] && by[15].shift, -1);
+    eq("(k-nudge) the report says the draw was supplied", report.encode.draw, "supplied");
+    eq("(k-nudge) ... and names the nudge gate", report.encode.nudge, "d7e-parity");
+    eq("(k-nudge) ... and counts what the gate moved", report.encode.drawMoved, report.moved.length);
+    // The old rule (attitude parity) is gone: an ODD attitude with an EVEN gate must not move.
+    const even = synthetic({ attitude: { 15: 1 } });
+    even.sites[38] = { id: 5038, name: "Alias", x: 60, y: 60, kind: "city", country_id: 20, owner: null };
+    even.nukes.draw = { perm: Array.from({ length: 100 }, (_, i) => (i === 15 ? 14 : i)), ladder: 40 };
+    eq("(k-nudge) an odd attitude on an even gate does NOT nudge", movedMap(sweepLoyalty(even, { slot: 38 }))[15], undefined);
+    // The selection gate is the draw too: an odd byte ABOVE the ladder is not visited.
+    const above = synthetic();
+    above.sites[38] = { id: 5038, name: "Alias", x: 60, y: 60, kind: "city", country_id: 20, owner: null };
+    above.nukes.draw = { perm: Array.from({ length: 100 }, (_, i) => (i === 15 ? 25 : i)), ladder: 20 };
+    eq("(k-nudge) an odd d7e above the ladder is skipped", movedMap(sweepLoyalty(above, { slot: 38 }))[15], undefined);
+    // No draw at all: no weight-0 country moves, and the report says why.
+    const none = synthetic();
+    none.sites[38] = { id: 5038, name: "Alias", x: 60, y: 60, kind: "city", country_id: 20, owner: null };
+    const bare = sweepLoyalty(none, { slot: 38 });
+    eq("(k-nudge) with no draw a weight-0 country is not selected", movedMap(bare)[15], undefined);
+    eq("(k-nudge) ... and the nudge gate is reported unencoded", bare.encode.nudge, "unencoded");
   }
 }

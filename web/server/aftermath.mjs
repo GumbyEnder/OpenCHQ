@@ -33,13 +33,24 @@
 //   * The sweep walks all 38 countries (1eb5:1269 `CMP [BP-0x14],0x26`) and skips the two
 //     belligerents (1eb5:126f, i != [0x1472] and [0x1474]) - witnessed: countries 0 and 1 came back
 //     byte-identical after a strike.
+//   * The 5x5 walk keeps the LAST site whose cell is inside FUN_188b_0216(aim) < 8, a 21-CELL DISC
+//     (the four (2,2) corners are d2 = 8 and are not visited), and the bias load sits INSIDE the
+//     per-country loop, so a slot country that moved earlier in the pass biases every later country
+//     with its new byte. Both are ported (PB-555 s2b riders 1 and 2).
+//   * WORLD OPINION OPENS SEEDED (PB-562): the loader zeroes 0x13e4 and then adds each site record's
+//     contribution (low nibble 4, 0x40 the sign, 0x30 the magnitude with 0 -> 1, decompiled.c
+//     13706-13723), so `attitudeOf` before the first strike is not 0. pb233's "no country has an
+//     opinion before any strike" is retired.
 //   * STILL UNVERIFIED: the gate `d7e[i] < local_a` (a draw off the 100-byte walk-order permutation)
-//     and the ladder local_a = 20 x popcount(local_1c), whose bits are unread. No draw is encoded
-//     here yet, so every weight-bearing country moves on every strike: for 1986 the moved count is a
-//     FIXED 21 of the 36 non-belligerents (23 non-zero weights of 38, both belligerents among the
-//     23), where the witness's two samples moved 19 and 23 - that spread IS the draw. The report
-//     carries this on `encode` (draw/ladder "unencoded", verified false, fixedMoved of eligible) and
-//     the event carries it too, so the count is never read as a reproduction of the archive.
+//     and the ladder local_a = 20 x popcount(local_1c), whose bits are unread. With no draw every
+//     weight-bearing non-belligerent ENTERS the pass (21 of 36 for 1986: 23 non-zero weights of 38,
+//     both belligerents among the 23); how many MOVE depends on the slot attitude, because a
+//     weight-1 country halves to nothing against |bias| >= 1. The nudge gate is `d7e[i] & 1`, never
+//     attitude parity: the witness moved weight-0 countries 15/23/32 by -1 on odd d7e while their
+//     own attitudes were 0. A caller can supply `nukes.draw = {perm, ladder}` to replay the archive
+//     exactly; the report labels that "supplied" instead of "unencoded".
+//   * The report carries this on `encode` (draw/ladder, verified false, fixedMoved of eligible, the
+//     nudge gate) and the event carries it too, so the count is never read as the archive's own.
 //   * The city count is the manual's sentence and nothing else: the archive's owner flip at
 //     12167-12185 walks 100 PIECE slots, not cities, so no count there maps onto "some number of
 //     cities". `switchChance`, `switchPerCity`, `switchPerLoss` and `firstStrikePenalty` are
@@ -197,6 +208,12 @@ export function sweepSlot(match, cell) {
     const y = y0 + dy;
     if (y < 0 || y > 135) continue;
     for (let dx = -2; dx <= 2; dx += 1) {
+      // PB-555 s2b rider 2: the window is a 21-CELL DISC, not the 5x5 square. The walk at
+      // decompiled.c 12047-12053 gates each cell on FUN_188b_0216(aim) < 8, and that function
+      // (6489-6519) is squared Euclidean with an X-wrap at 0xa0 (half the 320-wide row): the four
+      // (2,2) corners are d2 = 8 and are NOT visited. Last-hit-wins made a corner site the cell a
+      // square scan picks and the archive never sees, so the bias came from the wrong record.
+      if (dx * dx + dy * dy >= 8) continue;
       const x = ((x0 + dx) % CELL_W + CELL_W) % CELL_W;
       const site = siteAtCell(sites, x, y);
       if (!site) continue;
@@ -262,12 +279,16 @@ export function belligerentCountries(match) {
 }
 
 // The archive's move, one country at a time (1eb5:12125-12164):
+//   gate = `d7e[i] < local_a` (1eb5:1218-1246) - a draw off the 100-byte walk-order permutation
+//          and a ladder of 0x14 per set bit of local_1c. Neither is ported; when the match carries
+//          a `nukes.draw` ({perm, ladder}) the gate and the nudge below ARE the archive's, which is
+//          how a witness replay is pinned. With no draw, every country entering the pass moves.
 //   magnitude = weight; HALVED when weight <= |bias| (the SLOT's attitude, not this country's);
-//   a halved-to-zero hit on an odd gate still moves by 1; the result is clamped to +-0x7f.
+//   a halved-to-zero hit still moves by 1 when `d7e[i] & 1` (1eb5:1224), the draw's parity - NOT
+//   the country's own attitude parity, which froze weight-0 countries the witness moved;
+//   the result is clamped to +-0x7f.
 // The sign is uniform - 12137 reads ONE global (`*0xe978`) - and it points AGAINST the firer.
-// The odd gate in the archive is `d7e[i] & 1`, the permutation draw; the port's named stand-in is
-// the country's own attitude parity (the pre-s2 reading), because the draw is still UNVERIFIED.
-export function shiftAttitude(match, countries, { base = attitudeShift(), bias = 0 } = {}) {
+export function shiftAttitude(match, countries, { base = attitudeShift(), bias = 0, draw = null } = {}) {
   const ledger = attitudeLedger(match);
   const moved = [];
   const limit = Math.abs(Number(bias) || 0);
@@ -276,11 +297,13 @@ export function shiftAttitude(match, countries, { base = attitudeShift(), bias =
     .map(Number)
     .sort((a, b) => a - b);
   for (const country of unique) {
+    const gate = draw ? Number(draw.perm && draw.perm[country]) : null;
+    if (draw && !(Number.isFinite(gate) && gate < draw.ladder)) continue;
     const before = attitudeOf(match, country);
     let magnitude = base;
     if (base <= limit) {
       magnitude = Math.trunc(base / 2);
-      if (magnitude === 0 && (Math.abs(before) & 1) === 1) magnitude = 1;
+      if (magnitude === 0 && draw && (gate & 1) === 1) magnitude = 1;
     }
     if (magnitude === 0) continue;
     let after = before - magnitude;
@@ -304,46 +327,88 @@ function codecStatement(weights, fixedMoved, eligible) {
     .replace(/\{eligible\}/g, String(eligible));
 }
 
+// The statement when a witness replay SUPPLIED the draw: the count is that gate's, not the fixed
+// entering set, and the only thing still unverified is the ladder's provenance (the caller's).
+function drawStatement(fixedMoved, eligible, ladder) {
+  const block = (rules().nukes || {}).sweepCodec || {};
+  const template = String(block.drawStatement || "");
+  return template
+    .replace(/\{fixedMoved\}/g, String(fixedMoved))
+    .replace(/\{eligible\}/g, String(eligible))
+    .replace(/\{ladder\}/g, String(ladder));
+}
+
+// The draw the archive's gate reads, when the CALLER supplied one. `nukes.draw = {perm, ladder}` is
+// a witness replay input, not a production one: the 100-byte permutation is reshuffled during play,
+// so the port cannot reconstruct the one a strike used (PB-555 s1). Shape-checked; an array short
+// of 38 entries or a non-numeric ladder is no draw at all rather than a half gate.
+export function sweepDraw(match) {
+  const state = match && match.nukes;
+  const draw = state && state.draw;
+  if (!draw || !Array.isArray(draw.perm) || draw.perm.length < SWEEP_ROSTER) return null;
+  const ladder = Number(draw.ladder);
+  if (!Number.isFinite(ladder)) return null;
+  return { perm: draw.perm, ladder: Math.trunc(ladder) };
+}
+
 // The whole pass, 1eb5:12167-1268 + the recorder it reads: walk all 38 countries, skip the two
-// belligerents, and move each one by its measured nibble against the slot bias. No draw yet (see
-// the header): every weight-bearing country moves on every strike, which is what the s2 witness
-// measured to within its two samples (19 and 23 of the remaining 36).
+// belligerents, and move each one by its measured nibble against the slot bias. The bias is read
+// INSIDE the loop (rider 1): 12127 sits in the per-country body, so when the slot is a country
+// that has already moved this pass, every later country compares against the NEW byte. With no
+// draw every weight-bearing country enters; a weight can still halve to nothing against a seeded
+// slot attitude, so the count that enters is not the count that moves.
 export function sweepLoyalty(match, { slot = null } = {}) {
   const weights = attitudeWeights(match && match.era);
-  const bias = sweepBias(match, slot);
   const skip = belligerentCountries(match);
+  const draw = sweepDraw(match);
   const moved = [];
   const skipped = [];
+  let firstBias = null;
+  let lastBias = null;
   for (let country = 0; country < SWEEP_ROSTER; country += 1) {
     if (skip.countries.has(country)) { skipped.push(country); continue; }
+    // rider 1: 12127 is inside this loop, not before it.
+    const read = sweepBias(match, slot);
+    if (firstBias === null) firstBias = read;
+    lastBias = read;
     const base = weights ? weights[country] : attitudeShift();
-    const rows = shiftAttitude(match, [country], { base, bias: bias.value === null ? 0 : bias.value });
+    const rows = shiftAttitude(match, [country], {
+      base,
+      bias: read.value === null ? 0 : read.value,
+      draw,
+    });
     if (rows.length) moved.push(rows[0]);
   }
+  const bias = firstBias || sweepBias(match, slot);
   // PM 13054: the report states what is NOT encoded, in the payload rather than in a comment. The
   // exe's count per strike is a DRAW - `d7e[i] < local_a` at 1eb5:1218-1246, where d7e is the
   // 100-byte walk-order permutation drawn once at setup - and a LADDER, local_a = 0x14 per set bit
-  // of local_1c (bits 0/2/3/4 only). Neither is ported, so the port's move is deterministic: no
-  // draw means every weight-bearing non-belligerent moves on every strike. For 1986 that is 21 of
-  // the 36 (23 non-zero weights of 38, both belligerents among the 23), and the witness's two
-  // samples - 19 and 23 - differ from it BY the missing draw, not by the table.
+  // of local_1c (bits 0/2/3/4 only). Neither is ported, so with no draw every weight-bearing
+  // non-belligerent ENTERS the pass: 21 of 36 for 1986 (23 non-zero weights of 38, both
+  // belligerents among the 23). How many MOVE depends on the slot attitude, seeded at match start
+  // since PB-562, because a weight-1 country halves to 0 against any |bias| >= 1.
   const eligible = SWEEP_ROSTER - skip.countries.size;
   const fixedMoved = weights
     ? weights.reduce((count, weight, country) => (
       weight > 0 && !skip.countries.has(country) ? count + 1 : count), 0)
     : eligible;
   const encode = {
-    draw: "unencoded",
-    ladder: "unencoded",
+    draw: draw ? "supplied" : "unencoded",
+    ladder: draw ? "supplied" : "unencoded",
     verified: false,
     fixedMoved,
     eligible,
-    statement: codecStatement(weights, fixedMoved, eligible),
+    nudge: draw ? "d7e-parity" : "unencoded",
+    ...(draw ? { drawMoved: moved.length, ladderValue: draw.ladder } : {}),
+    statement: draw
+      ? drawStatement(fixedMoved, eligible, draw.ladder)
+      : codecStatement(weights, fixedMoved, eligible),
   };
   return {
     moved,
     skipped,
     bias,
+    ...(lastBias && lastBias.value !== bias.value ? { biasAfter: lastBias } : {}),
     weights: weights ? "measured" : "fallback",
     era: match ? match.era ?? null : null,
     encode,
