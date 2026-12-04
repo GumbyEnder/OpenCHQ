@@ -204,6 +204,12 @@ const NEVER_ENDS = {
   "pb507-peaceclock-live.mjs": "read: runs the 1986 peace window to zero and opens the war; no ending action",
   "pb544-paradrop-1986.mjs": "measured: two live runs at 7870ca8, ranked rows 0 -> 0 (/api/leaderboard total unchanged both runs) - it opens a 1986 bot room, drops once and never ends the war",
   "t034-pages-live.mjs": "read: reads /leaderboard and /player and registers one marked account; starts no match",
+  // PB-553: four legs that predate PB-544 landed after the PB-508 sweep and were never read. Each was
+  // opened and followed; none gives an order that ends a war, so none carries a match_results delta.
+  "pb528-transfer-live.mjs": "read: a 1986 Blue bot room buys an Aircraft and arms Transfer (:8-:12, :115), then grades the bar's Rebases-to line and its out-of-range refusal (:199-:250); no resign or quit order",
+  "pb534-peace-nuke-live.mjs": "read: a 1986 Blue bot room fires one nuke inside the live peace window (:9, :162) and asserts Begin Hostilities stays refused (:204); the war is never ended",
+  "pb535-oil-flash-live.mjs": "read: opens four bot rooms (9999/2023/1986/1942) and reads each oil chip once (:7-:18, :85-:129); no order that ends a war",
+  "pb538-acknotes.mjs": "read: flies one drop and one CAP-while-inactive in a 9999 war and counts the bar notes (:273, :334) with the clock held (:190); no ending order",
 };
 
 const urlLegs = readdirSync(here)
