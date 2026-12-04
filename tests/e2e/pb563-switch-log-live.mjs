@@ -52,10 +52,12 @@ const page = await context.newPage();
 const pageErrors = [];
 page.on("pageerror", (e) => pageErrors.push(String((e && e.message) || e)));
 
-// The seat's Log as the server built it: [{round, text, tag?, key?}, ...].
+// The seat's Log as the PLAYER reads it: the page's own buffer, which merges both the room
+// snapshot and every live {op:"log"} frame. `room().log` is only the last FULL room frame (deltas
+// carry no log), so a round delivered as a delta never shows there - the trap PB-226 named.
 const seatLog = () => page.evaluate(() => {
-  const r = window.__chq.room() || {};
-  return Array.isArray(r.log) ? r.log.map((row) => (row && typeof row === "object" ? row : { text: String(row) })) : [];
+  const rows = window.__chq.log() || [];
+  return rows.map((row) => (row && typeof row === "object" ? row : { text: String(row) }));
 });
 const toast = () => page.evaluate(() => window.__chq.toast());
 const switchRows = async () => (await seatLog()).filter((row) => SWITCH_LINE.test(String(row.text || "").trim()));
@@ -150,8 +152,8 @@ try {
     if (!(await armNuke())) { attempts.push({ cell: { x: site.x, y: site.y }, result: "the Nuke button would not arm" }); break; }
     if (!(await clickCell({ x: site.x, y: site.y }))) { attempts.push({ cell: { x: site.x, y: site.y }, result: "no screen point" }); continue; }
     const now = await page.evaluate(() => window.__chq.room() || {});
-    const texts = (Array.isArray(now.log) ? now.log : []).map((row) => String((row && row.text) || "")).join(" | ");
-    if (/launched a nuke/i.test(texts) || (now.wasteland || []).length > 0) {
+    const pageTexts = await page.evaluate(() => (window.__chq.log() || []).map((row) => String((row && row.text) || "")).join(" | "));
+    if (/launched a nuke/i.test(pageTexts) || (now.wasteland || []).length > 0) {
       fired = { site, room: now };
       attempts.push({ cell: { x: site.x, y: site.y }, result: "launched" });
       break;
@@ -170,7 +172,8 @@ try {
     await sleep(300);
   }
   mark("the seat Log carries the city-switch sentence", rows.length === 1,
-    rows.length + " row(s): " + JSON.stringify(rows.map((row) => row.text)).slice(0, 300));
+    rows.length + " row(s): " + JSON.stringify(rows.map((row) => row.text)).slice(0, 300)
+      + (rows.length ? "" : " | last rows: " + JSON.stringify((await seatLog()).slice(-12).map((row) => row.text)).slice(0, 900)));
   if (rows.length) {
     const text = String(rows[0].text);
     mark("the sentence names the cities, not only a count", /: .+\.$/.test(text) && !/: \.$/.test(text), text.slice(0, 240));
