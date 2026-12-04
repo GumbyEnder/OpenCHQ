@@ -868,6 +868,26 @@ export function logLines(match, side, events, round) {
         push(mine ? "you (" + who + ") launched a nuke" : who + " launched a nuke");
         break;
       }
+      case "nuke_switch": {
+        // PB-563 (PM 13102): the city switch is the one thing a strike changes that the toast says
+        // once and then forgets. The Log keeps it, so Previous Message can recall it after the flash
+        // line has timed out.
+        //
+        // The sentence is the TOAST's own, read off the event's note rather than composed a second
+        // time here: `late.mjs` builds it once, the page flashes `event.note` verbatim, and a
+        // second composition is exactly how the two would drift apart. The event fires for two
+        // shapes - cities moved, or wanted>0 with no city in the world swayable - and the second is
+        // not a switch: it carries an empty list and is NOT logged (PM 13102 AC2).
+        const turned = Array.isArray(event.switched) ? event.switched.filter(Boolean) : [];
+        const text = typeof event.note === "string" ? event.note.trim() : "";
+        if (!turned.length || !text) break;
+        // PB-451/PB-460 gating (PM 13102 AC3): the line is warning-class news, and level 1 is the
+        // strictest rung that still shows a warning, so it rides "serious" - levels 3, 2 and 1 keep
+        // it and level 0 silences it, one rule read from showsLineAt. The key is the detonation's
+        // own, so a re-delivered event (the order path, then the round's drain) stays one row.
+        push(text, "serious", "switch:" + String(event.side) + ":" + String(event.detonated));
+        break;
+      }
       case "nuke_warning":
         // Global news: the count is shared, so both seats read the same warning.
         push("the sky is dimming: " + (Number(event.detonated) || 0) + " detonations");
