@@ -1,14 +1,31 @@
 // PB-376 live leg: one 1986 launch on a real page, then the blast cells, the burned ground and any
 // alliance shift, measured from the page's own room view and its own canvas pixels.
 //
-//   node tests/e2e/pb376-nuke.mjs                 # starts its own server (OPENCHQ_DEBUG=1)
-//   node tests/e2e/pb376-nuke.mjs --url=<base>    # use a running server; it MUST be debug-on
+//   node tests/e2e/pb376-nuke.mjs                 # starts its own server (loopback data dir)
+//   node tests/e2e/pb376-nuke.mjs --url=<base>    # a running server; live runs go through
+//                                                #   tests/e2e/live-with-token.sh, which supplies
+//                                                #   the test-account token
+//
+// PB-548 (PM 12810): two things this leg used to get wrong on a host that runs at bot pace.
+//   (a) it read the round after 8 x 700 ms and graded round 0. 1986 opens in the cold war, whose
+//       counter is 129.2 s of real time, and a BOT seat never presses Begin Hostilities (PB-521 a),
+//       so a round > 0 is unreachable until the leg presses it like a player. It now waits on the
+//       server's own `peace.canResume`, presses the War Status button, and then WAITS (bounded) for
+//       the round the server actually advances to.
+//   (b) it matched the pre-PB-521 sentence `a nuke was launched`; the firing seat's own line is
+//       `you (Blue) launched a nuke` (log.mjs:868), so the arm now matches that and nothing else.
+//   (c) it asserted a levelled site LEFT the seat view. PB-546 (shipped c5c5e75) keeps the row and
+//       the owner and clears only the type byte, so that arm redded on a correct product; it now
+//       reads a kept row with the same owner (the type byte is pb546_ruin_row's to grade).
+//   It also registers through registerLegAccount, so a --url run can never mint an unmarked,
+//   ranked account (PB-422/PB-424); a loopback run keeps the page's own form.
 //
 // The page has no nuke pixel test before this leg: `match.wasteland` existed on the server and on
 // nothing the map drew (view.mjs/paint did not carry it). What is asserted here:
 //   1. a nuke button is present, enabled, and arms a cell picker;
 //   2. one click on a legal cell launches: the nuke event's site list is non-empty, the burned list
-//      is non-empty, the levelled sites are gone from the seat view, and the switch line names a city;
+//      is non-empty, the sites the blast covered keep their row and owner (PB-546), and the switch
+//      line names a city;
 //   3. the CANVAS pixel at a burned cell is the wasteland ink after the launch and was not before -
 //      the overlay is proven on the pixels the player sees, not on a server field;
 //   4. zero page errors.
@@ -23,6 +40,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
+import { registerLegAccount } from "./testaccount.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -37,6 +55,18 @@ function argOf(name, fallback = "") {
 
 const GIVEN = (argOf("url") || "").replace(/\/+$/, "");
 const ERA = "1986";
+// PB-521 (log.mjs:868): the FIRING seat's own line names the side that fired — "you (Blue)
+// launched a nuke" — and every other seat reads "Blue launched a nuke". PB-548: the launch arm
+// matches the firing seat's sentence only; the pre-PB-521 "a nuke was launched" is gone from the
+// host, and a leg still grepping for it grades a line nothing prints.
+const LAUNCH_LINE = /you \(Blue\) launched a nuke/;
+// PB-548 (a): how long the leg will wait for the 1986 cold war to elapse before pressing Begin
+// Hostilities. The window is 7646 units at 59.17 units/s = 129.2 s of wall time, so 180 s is 50 s
+// of headroom; it is a measurement budget, not a tuning knob.
+const PEACE_WAIT_MS = 180000;
+// How long the leg will wait for the round the server advances to once the war is on. A round is
+// 5 s at speed 1 (config.speeds); one minute covers a bot's first beat.
+const ROUND_WAIT_MS = 60000;
 let failed = 0;
 function mark(step, ok, detail = "") {
   if (!ok) failed += 1;
@@ -97,11 +127,12 @@ try {
   await page.goto(BASE, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => !document.body.classList.contains("booting"), null, { timeout: 30000 });
   const name = "e2e-pb376-" + Date.now().toString(36).slice(-8);
-  await page.fill("#register input[name=username]", name);
-  await page.fill("#register input[name=password]", "pw-" + Math.random().toString(36).slice(2, 12));
-  await page.click("#register button[type=submit]");
+  const password = "pw-" + Math.random().toString(36).slice(2, 12);
+  // PB-548: one registration path. A --url run with no OPENCHQ_TEST_TOKEN throws here, before an
+  // ordinary (ranked) account can be created; a loopback run keeps the page's own form.
+  const reg = await registerLegAccount(page, { username: name, password, base: BASE });
   await page.waitForSelector("#play:not(.hidden)", { timeout: 30000 });
-  mark("a throwaway player registers", true, name);
+  mark("a throwaway player registers", true, name + (reg.test ? " (is_test via the host's token)" : " (loopback form)"));
 
   await page.selectOption('#launch select[name="era"]', ERA);
   await page.selectOption('#launch select[name="side"]', "blue");
@@ -111,17 +142,69 @@ try {
   let cur = await room();
   mark("Play a bot opens a 1986 match", Boolean(cur && cur.seat), "round " + (cur && cur.round));
 
+  // ---------------------------------------------------------------- the cold war ends
+  // 1986 opens in MANDATORY PEACE: the round counter does not move there (PB-507/T-035 measured
+  // DS:0x157E at 7646 units, ~59.2 units/s, i.e. ~129.6 s of wall time), and PB-521 (a) measured
+  // that a BOT seat never presses Begin Hostilities - the window ARMS the press and only a human
+  // takes it. So a round > 0 is unreachable at bot pace until this leg presses it, which is exactly
+  // what a player does.
+  // PB-548 (a): the old shape spent 5.6 s and could grade round 0 (measured: it did, 120 s of
+  // polling later, because the peace window is 129.6 s). This one waits on the server's own
+  // canResume, presses once, confirms the war started, then waits for the round the server
+  // actually advances to.
+  let pressed = null;
+  let peaceWaited = null;
+  cur = await room();
+  if (cur && cur.peace) {
+    const peaceStart = Date.now();
+    if (cur.clock !== "running") await page.click("#clockBtn").catch(() => {});
+    while (Date.now() - peaceStart < PEACE_WAIT_MS) {
+      cur = await room();
+      if (!cur || !cur.peace || cur.peace.canResume === true) break;
+      await sleep(1000);
+    }
+    peaceWaited = Date.now() - peaceStart;
+    cur = await room();
+    if (cur && cur.peace && cur.peace.canResume === true) {
+      for (let i = 0; i < 4; i += 1) {
+        await page.click('.navbtn[data-dialog="war"]').catch(() => {});
+        await sleep(150);
+        const clicked = await page.evaluate(() => {
+          const btn = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Begin Hostilities");
+          if (!btn || btn.disabled) return false;
+          btn.click();
+          return true;
+        });
+        if (clicked) pressed = true;
+        await sleep(900);
+        const after = await room();
+        if (!after || !after.peace || after.peace.active === false) break;
+      }
+    }
+    const left = await room();
+    mark("the cold war elapses at bot pace and Begin Hostilities was pressed", pressed === true,
+      "waited " + peaceWaited + "ms, peace " + JSON.stringify(left && left.peace));
+  } else if (cur && cur.clock !== "running") {
+    await page.click("#clockBtn").catch(() => {});
+  }
+
   // The clock has to RUN: the server refuses a launch "before the clock runs" (a held room cannot
-  // fire), so the leg starts it and waits for the first round before measuring.
-  for (let i = 0; i < 8; i += 1) {
-    const c = await room();
-    if (c && c.clock === "running" && Number(c.round) >= 1) break;
-    if (c && c.clock !== "running") await page.click("#clockBtn").catch(() => {});
-    await sleep(700);
+  // fire), so the leg starts it and then WAITS on the round the server actually advances to. The
+  // wait is bounded by ROUND_WAIT_MS and measured, so a red says how long it waited.
+  const waitStart = Date.now();
+  let roundNow = 0;
+  while (Date.now() - waitStart < ROUND_WAIT_MS) {
+    cur = await room();
+    roundNow = cur ? Number(cur.round) || 0 : 0;
+    if (cur && cur.clock === "running" && roundNow > 0) break;
+    if (cur && cur.clock !== "running") await page.click("#clockBtn").catch(() => {});
+    await sleep(500);
   }
   cur = await room();
-  mark("the clock is running and a round has passed", Boolean(cur && cur.clock === "running" && Number(cur.round) >= 1),
-    "round " + (cur && cur.round) + " clock " + (cur && cur.clock));
+  roundNow = cur ? Number(cur.round) || 0 : 0;
+  mark("the clock is running and a round has passed", Boolean(cur && cur.clock === "running" && roundNow > 0),
+    "round " + roundNow + " clock " + (cur && cur.clock) + " waited " + (Date.now() - waitStart) + "ms" +
+    (peaceWaited === null ? "" : " after a " + peaceWaited + "ms peace window"));
 
   // ---------------------------------------------------------------- canvas sampling
   // One evaluate for a whole list of cells: a per-cell round trip over a 5x5 box is slow.
@@ -240,7 +323,7 @@ try {
     if (!(await clickCell({ x: site.x, y: site.y }))) continue;
     const now = await room();
     const news = (now.log && now.log.blue ? now.log.blue : []).join(" | ");
-    if (/nuke was launched/i.test(news) || (now.wasteland || []).length > 0) {
+    if (LAUNCH_LINE.test(news) || (now.wasteland || []).length > 0) {
       fired = { site, room: now, switchable: site.switchable };
       attempts.push({ cell: { x: site.x, y: site.y }, result: "launched" });
       break;
@@ -257,10 +340,24 @@ try {
   const after = fired.room;
   const burned = Array.isArray(after.wasteland) ? after.wasteland.slice() : [];
   mark("the seat view carries burned cells", burned.length > 0, burned.length + " cells");
-  const beforeIds = new Set((room0.sites || []).map((s) => String(s.id)));
-  const afterIds = new Set((after.sites || []).map((s) => String(s.id)));
-  const levelled = [...beforeIds].filter((id) => !afterIds.has(id));
-  mark("sites inside the blast are gone from the seat view", levelled.length > 0, levelled.join(","));
+  // PB-546 (shipped at c5c5e75): a levelled site KEEPS its row and its owner in the seat view; the
+  // strike clears only the exe's type byte. The old arm asserted the rows were GONE - that was the
+  // PB-537 deviation (option b) and it is false at the served head, so the leg redded on a correct
+  // product (measured: live run 1, 2026-12-04 01:4x ET). Read the loss the way the seat view shows
+  // it: every site that stood in the box around the aim (a superset of the d2<8 disc, so no wrap
+  // arithmetic and no exemption guess) is still on the board with the same owner. The cleared type
+  // byte is graded by web/test/nodes/pb546_ruin_row.mjs; the seat DELTA carries owner changes only,
+  // so this page cannot grade `type` on the strike's own frame.
+  const aim = fired.site;
+  const boxed = (room0.sites || []).filter((s) =>
+    Math.abs(Number(s.x) - Number(aim.x)) <= 2 && Math.abs(Number(s.y) - Number(aim.y)) <= 2);
+  const afterById = new Map((after.sites || []).map((s) => [String(s.id), s]));
+  const kept = boxed.filter((s) => afterById.has(String(s.id))
+    && (afterById.get(String(s.id)).owner ?? null) === (s.owner ?? null));
+  mark("sites the blast covered keep their row and owner in the seat view",
+    boxed.length > 0 && kept.length === boxed.length,
+    boxed.length + " covered, " + kept.length + " kept: " +
+    JSON.stringify(boxed.map((s) => ({ id: s.id, kind: s.kind, x: s.x, y: s.y, owner: s.owner }))));
 
   // Tool events are queued and logged on the next round, so the line is polled rather than read once.
   let lines = [];
@@ -270,7 +367,7 @@ try {
     await sleep(500);
   }
   const logText = lines.map((line) => String(line && line.text ? line.text : line)).join(" | ");
-  mark("the log names the launch", /nuke was launched/i.test(logText), logText.slice(-300));
+  mark("the log names the launch", LAUNCH_LINE.test(logText), logText.slice(-300));
   const switchNote = String(await toast());
   // The alliance shift, read as the owner diff the seat view carries (the page merges a delta's
   // `sites`, so a city that changed hands is visible without waiting for a whole frame).
@@ -322,7 +419,8 @@ try {
 
   mark("zero page errors", pageErrors.length === 0, pageErrors.join(" | "));
   writeFileSync(path.join(OUT, "room-after.json"), JSON.stringify({
-    base: BASE, era: ERA, player: name, firedAt: fired.site, burned, levelled, attempts,
+    base: BASE, era: ERA, player: name, firedAt: fired.site, burned,
+    boxedSites: boxed.map((s) => s.id), keptSites: kept.map((s) => s.id), attempts,
     log: logText, switchNote, shifted, inks, paint,
   }, null, 2));
   console.log("evidence: " + OUT);
