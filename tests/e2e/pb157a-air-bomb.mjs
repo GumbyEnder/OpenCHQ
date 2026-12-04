@@ -37,6 +37,7 @@ import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
 import { LOCAL_TEST_TOKEN } from "./testaccount.mjs";
 import { ensurePeaceClock, waitForPeaceElapsed } from "./peace-wait.mjs";
+import { describeLost, enemyAircraft, lostAttacker, rankTargets } from "./air-target.mjs";
 
 // PB-440: the debug dumps are flag AND a test credential now; these legs read their own
 // loopback host, so they send the same secret that host was started with.
@@ -94,11 +95,19 @@ function startServer(port, dataDir) {
 
 const evidence = [];
 let failed = 0;
+let unprobed = 0;
 function mark(step, ok, detail = "") {
   if (!ok) failed += 1;
   evidence.push({ step, ok: Boolean(ok), detail: String(detail || "") });
   console.log((ok ? "PASS " : "FAIL ") + step + (detail ? " — " + detail : ""));
   return Boolean(ok);
+}
+// PB-580 AC2: an arm the dice took away is UNPROBED, its own row and its own count. It never reads
+// PASS (the rule it names was not measured) and it does not red the run (nothing was measured wrong).
+function uncovered(step, detail = "") {
+  unprobed += 1;
+  evidence.push({ step, ok: null, detail: String(detail || "") });
+  console.log("UNPROBED " + step + (detail ? " — " + detail : ""));
 }
 
 const dataDir = mkdtempSync(path.join(tmpdir(), "openchq-pb157a-"));
@@ -144,6 +153,9 @@ try {
   const sentFrames = () => page.evaluate(() => (window.__sentFrames || []).slice());
   const note = () => page.evaluate(() => (document.querySelector("#boardNote") || {}).textContent || "");
   const wire = () => page.evaluate(() => window.__chq.wire() || []);
+  // PB-580 AC2: the mission's own events as the ack carried them - the `air_mission_failed` branch
+  // and its roll, or the `destroyed` row with airShootDown. This is the wire, not a re-derivation.
+  const events = () => page.evaluate(() => (window.__chq.events ? window.__chq.events() : []));
   async function debugRoom() {
     const cur = await room();
     if (!cur || !cur.id) return null;
@@ -286,7 +298,11 @@ try {
     const cells = Math.floor(Number(brief && brief.restrictedReach));
     return Number.isFinite(cells) && cells > 0 ? cells : null;
   };
-  async function buyAircraft() {
+  // PB-580: `wantTarget` places a REPLACEMENT from the target it will fly at. A berth 6 cells from
+  // the seat's own port can be 20 cells from the run's target, and the product refuses that click by
+  // the restricted circle; the replacement exists to fly the same run, so its berth is chosen from
+  // the target and the arm still reads the bomb.
+  async function buyAircraft(wantTarget = null) {
     const before = new Set(((await room()).pieces || []).map((p) => p.id));
     await page.click('.navbtn[data-dialog="buy"]').catch(() => {});
     await sleep(250);
@@ -320,7 +336,10 @@ try {
     // standoff so the aircraft survives the opening march. The rule is the aircraft brief's
     // restrictedReach (config-derived) and it is what the refusal arms below sample.
     const inside = scored.filter((s) => s.near <= 6).sort((a, b) => b.near - a.near || b.c.x - a.c.x);
-    const berth = inside[0] || scored.sort((a, b) => a.near - b.near)[0] || null;
+    const nearTarget = wantTarget
+      ? scored.map((s) => ({ ...s, gap: awayOn(s.c, wantTarget) })).sort((a, b) => a.gap - b.gap)
+      : null;
+    const berth = (nearTarget && nearTarget[0]) || inside[0] || scored.sort((a, b) => a.near - b.near)[0] || null;
     const pick = berth ? berth.c : null;
     if (!pick) return { error: "no free friendly city/base cell for the aircraft (legal " + (cells || []).length + ")" };
     await clickCell(pick);
@@ -329,7 +348,7 @@ try {
     const after = await room();
     const plane = (after.pieces || []).find((p) => !before.has(p.id));
     if (!plane) return { error: "the aircraft never appeared on the board" };
-    return { plane, cell: pick, near: berth.near, row: row.text };
+    return { plane, cell: pick, near: berth.near, gap: berth.gap === undefined ? null : berth.gap, row: row.text };
   }
 
   const first = await buyAircraft();
@@ -348,6 +367,18 @@ try {
   // leg drift, not a product regression. Match the mission NAME and leave the figure to its own arm.
   const bombRow = /^Bomb(\s*\u00b7\s*\d+)?$/;
   async function airBomb() {
+    // PB-580: the nav button TOGGLES its dialog. A retry can arrive with the Air panel still open (the
+    // lost-attacker path), and the nav click would then CLOSE it while `#dialogBody` still holds the
+    // Bomb button - the arm lands nothing and the target click sends nothing. Close what is open
+    // first, so this door opens the same way every time.
+    const alreadyOpen = await page.evaluate(() => {
+      const el = document.querySelector("#dialog");
+      return Boolean(el && !el.classList.contains("hidden") && el.getAttribute("aria-hidden") !== "true");
+    });
+    if (alreadyOpen) {
+      await page.click("#dialogClose").catch(() => {});
+      await sleep(200);
+    }
     await page.click('.navbtn[data-dialog="air"]');
     await page.waitForSelector("#dialogBody button", { timeout: 8000 });
     const hit = await page.evaluate((pattern) => {
@@ -392,8 +423,6 @@ try {
   // leg, on its own aircraft, because it spends the plane the city target below needs. What is
   // measured here is only the hand-off: the note now names a capital and nothing has fired yet.
   const capital = cur.capitals && cur.capitals.red;
-  const roundAtStart = Number(cur.round) || 0;
-  void roundAtStart;
   if (!capital) throw new Error("the view carries no red capital to aim at");
   const dumpBefore = await debugRoom();
   // PB-178 put the circle after the target list ("... oil field or capital inside the restricted air
@@ -404,67 +433,157 @@ try {
   // ---------------------------------------------------------------- the air-panel hit
   // Target: an enemy city or base with no piece of ANY layer on it, chosen from the server's own
   // piece list (the client view only sends what the seat can see, so "empty" is not decidable there).
-  async function pickEmptyTarget(dump, forPlane) {
+  // PB-580 AC1: the target must also stand OUTSIDE every enemy air circle - dist^2 >= 101, the
+  // server's own wrap-aware Euclidean measure (air-target.mjs; FUN_1ac5_1206 starts local_e at 101).
+  // A hot target resolves the scrambler's roll before the bomb, so the run would grade the
+  // intercept, not the 125 M. Cold first, then nearest; `cold` is null when the board offers none.
+  async function pickTargets(forPlane) {
+    const dump = await debugRoom();
     const view = await room();
     const busy = new Set(((dump && dump.pieces) || []).map((p) => Number(p.x) + "," + Number(p.y)));
     const capitals = view.capitals || {};
     const capCells = new Set(Object.values(capitals).map((c) => Number(c.x) + "," + Number(c.y)));
     const plane = (view.pieces || []).find((p) => String(p.id) === String(forPlane));
-    // PB-178: the target must be inside this aircraft's restricted air radius (Chebyshev, x wraps),
-    // or the page refuses the click before the wire and this leg measures a refusal, not a bomb.
     const reach = reachOf(forPlane, view);
     const sites = (view.sites || [])
       .filter((s) => s.owner === "red" && (s.kind === "city" || s.kind === "base"))
       .filter((s) => !capCells.has(Number(s.x) + "," + Number(s.y)))
       .filter((s) => !busy.has(Number(s.x) + "," + Number(s.y)))
       .filter((s) => !plane || reach == null || awayOn(plane, s) <= reach);
-    // PB-573: the run has to MEASURE THE BOMB, so the target must not sit in an enemy scrambler's
-    // circle. FUN_1ac5_1206 starts at 101 and takes dist^2 < 101 (ten cells, doubling an unready
-    // plane), and FUN_1ac5_0dbe then flies a dogfight or a shoot-down for that plane - a target
-    // inside it grades the interceptor's roll, not the 125 M. Measured red once unseeded: the
-    // attacker was lost and the seat's air brief came back empty.
-    const enemyAir = ((dump && dump.pieces) || []).filter((p) => p && p.side !== "blue" && p.domain === "air");
-    const scramblerNear = (site) => enemyAir.some((p) => {
-      const dx = Math.abs(Number(p.x) - Number(site.x));
-      const wx = Math.min(dx, Math.abs(WIDTH - dx));
-      const dy = Math.abs(Number(p.y) - Number(site.y));
-      return wx * wx + dy * dy < 101;
-    });
-    const ranked = sites.map((s) => ({ s, away: plane ? awayOn(plane, s) : 0, hot: scramblerNear(s) }));
-    ranked.sort((a, b) => (Number(a.hot) - Number(b.hot)) || (a.away - b.away));
-    return ranked.length ? ranked[0].s : null;
+    const ranked = rankTargets(sites, enemyAircraft(dump && dump.pieces, "blue"), WIDTH, plane);
+    return { ranked, cold: ranked.find((row) => !row.hot) || null, dump };
   }
 
-  const target = await pickEmptyTarget(dumpBefore, planeId);
-  if (!target) throw new Error("no empty enemy city/base to bomb (pieces " + ((dumpBefore && dumpBefore.pieceCount) || 0) + ")");
+  // PB-580 AC1/AC2: a cold target when the board offers one; otherwise one replacement bought and
+  // one retry; a second lost attacker makes the arm UNPROBED, never a red and never a false pass.
+  const picked = await pickTargets(planeId);
+  if (!picked.ranked.length) {
+    throw new Error("no empty enemy city/base to bomb (pieces " + ((picked.dump && picked.dump.pieceCount) || 0) + ")");
+  }
+  let target = picked.cold ? picked.cold.target : null;
+  let replacement = null;
+  if (!target) {
+    const least = picked.ranked[0];
+    mark("no empty enemy site stands outside every enemy air circle, so the leg buys one replacement",
+      Boolean(least), JSON.stringify(picked.ranked.map((row) => (row.target.name || "#" + row.target.id) + (row.hot ? " hot" : " cold"))));
+    const spare = await buyAircraft(least.target);
+    if (spare.error) throw new Error("replacement aircraft: " + spare.error);
+    replacement = spare.plane;
+    target = least.target;
+  }
   mark("an empty enemy city is on the board", true, target.name + " at " + target.x + "," + target.y + " (kind " + target.kind + ")");
+  const chosen = picked.ranked.find((row) => row.target === target);
+  if (chosen && !chosen.hot) {
+    mark("the bombing target stands outside every enemy air circle (dist^2 >= 101)", true,
+      target.name + " is " + (chosen.away === null ? "?" : chosen.away.toFixed(1)) + " cells from the aircraft");
+  }
 
-  const roundBeforeAir = Number((await room()).round) || 0;
-  const rearmed = await airBomb();
-  if (rearmed.error) throw new Error(rearmed.error);
-  await clickCell({ x: target.x, y: target.y });
-  await page.waitForFunction((id) => {
-    const r = window.__chq.room();
-    const p = ((r.seat && r.seat.air) || []).find((x) => String(x.id) === String(id));
-    return p && p.ready === false;
-  }, planeId, { timeout: 12000, polling: 100 }).catch(() => {});
+  // The run itself, with both witnesses the leg grades: the seat frame (the spend) and the ack's own
+  // events. A lost attacker never sets ready=false - the plane leaves the seat's air brief - so the
+  // wait accepts either shape and the branch is read from the wire (AC2).
+  async function flyBombAt(plane, at) {
+    // PB-580: the Air door arms the SELECTED aircraft. After a lost attacker the page still holds the
+    // dead piece (or nothing), so the replacement must be selected before the Bomb row is pressed -
+    // measured on the M-2 mutant: without this the retry armed the dead plane and the target click
+    // sent nothing ("ready true", no event).
+    const mine = ((await room()).pieces || []).find((p) => String(p.id) === String(plane.id));
+    if (mine) {
+      await clickCell({ x: mine.x, y: mine.y });
+      await page.waitForFunction((id) => String(window.__chq.state().selected) === String(id),
+        String(plane.id), { timeout: 8000, polling: 100 }).catch(() => {});
+    }
+    const evBefore = (await events()).length;
+    const rearmed = await airBomb();
+    if (rearmed.error) throw new Error(rearmed.error);
+    // The target click can be swallowed once by a frame mid-settle (the M-2 retry: arm + note passed,
+    // no launch). A second click on the same armed mission is harmless; a product refusal still reads
+    // as a refusal, and a launch is still graded from the wire.
+    const launched = () => page.evaluate((id) => {
+      const r = window.__chq.room();
+      if (!r) return false;
+      const brief = ((r.seat && r.seat.air) || []).find((x) => String(x.id) === String(id));
+      const onBoard = (r.pieces || []).some((x) => String(x.id) === String(id));
+      return !brief || brief.ready === false || !onBoard;
+    }, String(plane.id));
+    await clickCell({ x: at.x, y: at.y });
+    await page.waitForFunction((id) => {
+      const r = window.__chq.room();
+      const brief = ((r.seat && r.seat.air) || []).find((x) => String(x.id) === String(id));
+      const onBoard = (r.pieces || []).some((x) => String(x.id) === String(id));
+      return !brief || brief.ready === false || !onBoard;
+    }, String(plane.id), { timeout: 6000, polling: 100 }).catch(() => {});
+    if (!(await launched())) {
+      await sleep(300);
+      await clickCell({ x: at.x, y: at.y });
+      await page.waitForFunction((id) => {
+        const r = window.__chq.room();
+        const brief = ((r.seat && r.seat.air) || []).find((x) => String(x.id) === String(id));
+        const onBoard = (r.pieces || []).some((x) => String(x.id) === String(id));
+        return !brief || brief.ready === false || !onBoard;
+      }, String(plane.id), { timeout: 12000, polling: 100 }).catch(() => {});
+    }
+    await sleep(250);
+    const view = await room();
+    const brief = ((view.seat && view.seat.air) || []).find((x) => String(x.id) === String(plane.id)) || null;
+    const site = (view.sites || []).find((s) => Number(s.x) === Number(at.x) && Number(s.y) === Number(at.y));
+    // The server's own resolved event, read while the clock is still held (the tick drains it): this
+    // is the applied charge, not a re-derivation of it from config.
+    const dump = await debugRoom();
+    const hit = ((dump && dump.pendingEvents) || []).find((e) => e && e.type === "bomb_hit" && e.name === at.name);
+    const flown = (await events()).slice(evBefore);
+    return { view, briefing: brief, siteAfter: site, evAir: hit, events: flown, lost: lostAttacker(flown, plane.id) };
+  }
 
-  cur = await room();
-  briefing = ((cur.seat && cur.seat.air) || []).find((p) => String(p.id) === String(planeId));
-  const siteAfter = (cur.sites || []).find((s) => Number(s.x) === Number(target.x) && Number(s.y) === Number(target.y));
-  // The server's own resolved event, read while the clock is still held (the tick drains it): this
-  // is the applied charge, not a re-derivation of it from config.
-  const dumpAir = await debugRoom();
-  const evAir = ((dumpAir && dumpAir.pendingEvents) || []).find((e) => e && e.type === "bomb_hit" && e.name === target.name);
-
-  mark("the air-panel run spends the aircraft", Boolean(briefing && briefing.ready === false), "ready " + (briefing && briefing.ready) + " roundsLeft " + (briefing && briefing.roundsLeft));
-  mark("the aircraft is away for the strike's 8 rounds", Number(briefing && briefing.roundsLeft) === 8,
-    "roundsLeft " + (briefing && briefing.roundsLeft));
-  mark("the server records the air-panel run", Boolean(evAir), JSON.stringify(evAir && { site: evAir.name, owner: evAir.owner, cash: evAir.cash, unready: evAir.unready, round: evAir.round }));
-  mark("the air-panel run charges the owner 125 M", Boolean(evAir) && Number(evAir.cash) === 125 && evAir.owner === "red",
-    "cash " + (evAir && evAir.cash) + " owner " + (evAir && evAir.owner));
-  mark("the bombed site is unready 5 rounds", Boolean(evAir) && Number(siteAfter && siteAfter.readyRound) === Number(evAir.round) + 5,
-    "readyRound " + (siteAfter && siteAfter.readyRound) + " want " + (evAir ? Number(evAir.round) + 5 : "?"));
+  let run = await flyBombAt({ id: planeId }, target);
+  // PB-580: a DRAW is not a measurement either. On a cold target the exe's own odds still abort the
+  // run (local_a 10 over a city: 6 rolls of 100 are both-fly, 3 are a shot-down), the aircraft comes
+  // home in its 8 rounds, and the door flies again - up to three missions. A LOST attacker takes the
+  // replacement and the UNPROBED rule below; a REFUSAL (no event at all, plane still ready) is the
+  // product saying no and is graded as a red, never retried.
+  for (let attempt = 2; attempt <= 3; attempt += 1) {
+    if (run.evAir || run.lost) break;
+    const branch = ((run.events || []).find((e) => e && e.type === "air_mission_failed") || {}).branch || null;
+    if (!branch) { run.refused = true; break; }
+    for (let waited = 0; waited < 10; waited += 1) {
+      const v = await room();
+      const brief = ((v.seat && v.seat.air) || []).find((p) => String(p.id) === String(planeId));
+      if (brief && brief.ready) break;
+      await advanceOneRound();
+    }
+    mark("the run drew both-fly and the door flies again", true,
+      "attempt " + attempt + " after branch=" + branch);
+    run = await flyBombAt({ id: planeId }, target);
+  }
+  if (run.lost && !replacement) {
+    const spare = await buyAircraft(target);
+    if (spare.error) throw new Error("replacement aircraft after a lost attacker: " + spare.error);
+    replacement = spare.plane;
+  }
+  if (run.lost && replacement) {
+    mark("the lost attacker is replaced and the run is retried once", true,
+      describeLost(run.lost) + " -> " + replacement.id);
+    run = await flyBombAt(replacement, target);
+  }
+  briefing = run.briefing;
+  cur = run.view;
+  const evAir = run.evAir || null;
+  if (run.lost) {
+    // AC2: the dice took the attacker (and its replacement), so the 125 M was never resolved. The arm
+    // reads UNPROBED and names the piece and the branch the wire carried - it never reads PASS.
+    uncovered("the air-panel run charges the owner 125 M (UNPROBED: the attacker was lost)", describeLost(run.lost));
+    uncovered("the aircraft is away for the strike's 8 rounds (UNPROBED: the attacker was lost)", describeLost(run.lost));
+    uncovered("the server records the air-panel run (UNPROBED: the attacker was lost)", describeLost(run.lost));
+    uncovered("the bombed site is unready 5 rounds (UNPROBED: the attacker was lost)", describeLost(run.lost));
+  } else {
+    mark("the air-panel run spends the aircraft", Boolean(briefing && briefing.ready === false), "ready " + (briefing && briefing.ready) + " roundsLeft " + (briefing && briefing.roundsLeft));
+    mark("the aircraft is away for the strike's 8 rounds", Number(briefing && briefing.roundsLeft) === 8,
+      "roundsLeft " + (briefing && briefing.roundsLeft));
+    mark("the server records the air-panel run", Boolean(evAir), JSON.stringify(evAir && { site: evAir.name, owner: evAir.owner, cash: evAir.cash, unready: evAir.unready, round: evAir.round }));
+    mark("the air-panel run charges the owner 125 M", Boolean(evAir) && Number(evAir.cash) === 125 && evAir.owner === "red",
+      "cash " + (evAir && evAir.cash) + " owner " + (evAir && evAir.owner));
+    mark("the bombed site is unready 5 rounds", Boolean(evAir) && Number(run.siteAfter && run.siteAfter.readyRound) === Number(evAir.round) + 5,
+      "readyRound " + (run.siteAfter && run.siteAfter.readyRound) + " want " + (evAir ? Number(evAir.round) + 5 : "?"));
+  }
 
   // One played round, so the server writes the round log the raider reads. (The bot seat gets no
   // log lines at all - lobby keeps room.log only for human seats - so the owner's copy of the line
@@ -472,16 +591,35 @@ try {
   await advanceOneRound();
   const dumpHit = await debugRoom();
   const blueAfter = logText(dumpHit, "blue");
-  mark("the raider's log reads what was taken", /0\.125b taken/.test(blueAfter), (blueAfter.match(/[^\n]*0\.125b taken[^\n]*/) || [""])[0]);
+  if (run.lost) {
+    uncovered("the raider's log reads what was taken (UNPROBED: the attacker was lost)", describeLost(run.lost));
+  } else {
+    mark("the raider's log reads what was taken", /0\.125b taken/.test(blueAfter), (blueAfter.match(/[^\n]*0\.125b taken[^\n]*/) || [""])[0]);
+  }
 
   await page.screenshot({ path: path.join(OUT, "pb157a-air-bomb.png") });
 
   // ---------------------------------------------------------------- Kit > Bomb gives one answer
-  const second = await buyAircraft();
-  if (second.error) throw new Error("second aircraft: " + second.error);
-  const kitTarget = await pickEmptyTarget(await debugRoom(), second.plane.id);
-  if (!kitTarget) throw new Error("no second empty enemy site for the Kit door");
-  await clickCell({ x: second.plane.x, y: second.plane.y });
+  // PB-580: when the air-panel run already bought a replacement and it survived, the Kit door flies
+  // THAT aircraft instead of buying a third - the seat's cash is finite and the spare is exactly the
+  // aircraft this door needs. Otherwise it buys one, as before.
+  let second = null;
+  if (replacement) {
+    const spare = ((await room()).pieces || []).find((p) => String(p.id) === String(replacement.id));
+    if (spare) second = { plane: spare, reused: true };
+  }
+  if (!second) {
+    const bought = await buyAircraft();
+    if (bought.error) throw new Error("second aircraft: " + bought.error);
+    second = bought;
+  }
+  // PB-580 AC1: this door takes a cold target too. A hot target would grade the scrambler, and the
+  // Kit row's whole job is that the two doors produce one result.
+  const kitPicked = await pickTargets(second.plane.id);
+  if (!kitPicked.ranked.length) throw new Error("no second empty enemy site for the Kit door");
+  const kitTarget = (kitPicked.cold || kitPicked.ranked[0]).target;
+  const kitPiece = ((await room()).pieces || []).find((p) => String(p.id) === String(second.plane.id)) || second.plane;
+  await clickCell({ x: kitPiece.x, y: kitPiece.y });
   await page.waitForFunction((id) => String(window.__chq.state().selected) === String(id), String(second.plane.id), { timeout: 8000, polling: 100 }).catch(() => {});
   await page.click('.navbtn[data-dialog="kit"]');
   await page.waitForSelector("#dialogBody button.buy", { timeout: 8000 });
@@ -511,38 +649,56 @@ try {
   await sleep(400);
   const kitNote = (await note()) + " " + (await toast());
   mark("Kit > Bomb arms the same target click", /Bomb: pick an empty enemy city/i.test(kitNote), JSON.stringify(kitNote.slice(0, 140)));
-  const roundBeforeKit = Number((await room()).round) || 0;
   const kitSiteBefore = ((await room()).sites || []).find((s) => Number(s.x) === Number(kitTarget.x) && Number(s.y) === Number(kitTarget.y));
+  const kitEvBefore = (await events()).length;
   await clickCell({ x: kitTarget.x, y: kitTarget.y });
   await page.waitForFunction((id) => {
     const r = window.__chq.room();
-    const p = ((r.seat && r.seat.air) || []).find((x) => String(x.id) === String(id));
-    return p && p.ready === false;
+    const brief = ((r.seat && r.seat.air) || []).find((x) => String(x.id) === String(id));
+    const onBoard = (r.pieces || []).some((x) => String(x.id) === String(id));
+    return !brief || brief.ready === false || !onBoard;
   }, second.plane.id, { timeout: 12000, polling: 100 }).catch(() => {});
+  await sleep(250);
 
   cur = await room();
-  const kitBrief = ((cur.seat && cur.seat.air) || []).find((p) => String(p.id) === String(second.plane.id));
+  const kitBrief = ((cur.seat && cur.seat.air) || []).find((p) => String(p.id) === String(second.plane.id)) || null;
   const kitSite = (cur.sites || []).find((s) => Number(s.x) === Number(kitTarget.x) && Number(s.y) === Number(kitTarget.y));
   const dumpKitHeld = await debugRoom();
   const evKit = ((dumpKitHeld && dumpKitHeld.pendingEvents) || []).find((e) => e && e.type === "bomb_hit" && e.name === kitTarget.name);
-  mark("the kit door spends the aircraft too", Boolean(kitBrief && kitBrief.ready === false), "ready " + (kitBrief && kitBrief.ready));
-  mark("the kit door charges the same 125 M", Boolean(evKit) && Number(evKit.cash) === 125 && evKit.owner === "red",
-    "cash " + (evKit && evKit.cash) + " owner " + (evKit && evKit.owner));
-  // A site keeps its own production timer, and the rule is max(round, that timer) + 5, so the
-  // expectation is built the same way the server builds it - not "round + 5" over a fresh site.
-  const kitWant = Math.max(Number(evKit && evKit.round), Number(kitSiteBefore && kitSiteBefore.readyRound) || 0) + 5;
-  mark("the kit door leaves the site unready 5 rounds", Boolean(evKit) && Number(kitSite && kitSite.readyRound) === kitWant,
-    "readyRound " + (kitSite && kitSite.readyRound) + " want " + kitWant + " (site was " + (kitSiteBefore && kitSiteBefore.readyRound) + ")");
-  mark("the two doors give one result", Boolean(evAir && evKit) && Number(evAir.cash) === Number(evKit.cash)
-    && Number(evAir.unready) === Number(evKit.unready),
-    "air cash=" + (evAir && evAir.cash) + " unready=" + (evAir && evAir.unready)
-    + " · kit cash=" + (evKit && evKit.cash) + " unready=" + (evKit && evKit.unready));
+  const kitLost = lostAttacker((await events()).slice(kitEvBefore), second.plane.id);
+  if (kitLost) {
+    uncovered("the kit door charges the same 125 M (UNPROBED: the attacker was lost)", describeLost(kitLost));
+    uncovered("the kit door leaves the site unready 5 rounds (UNPROBED: the attacker was lost)", describeLost(kitLost));
+    uncovered("the two doors give one result (UNPROBED: the kit door lost its attacker)", describeLost(kitLost));
+  } else {
+    mark("the kit door spends the aircraft too", Boolean(kitBrief && kitBrief.ready === false), "ready " + (kitBrief && kitBrief.ready));
+    mark("the kit door charges the same 125 M", Boolean(evKit) && Number(evKit.cash) === 125 && evKit.owner === "red",
+      "cash " + (evKit && evKit.cash) + " owner " + (evKit && evKit.owner));
+    // A site keeps its own production timer, and the rule is max(round, that timer) + 5, so the
+    // expectation is built the same way the server builds it - not "round + 5" over a fresh site.
+    const kitWant = Math.max(Number(evKit && evKit.round), Number(kitSiteBefore && kitSiteBefore.readyRound) || 0) + 5;
+    mark("the kit door leaves the site unready 5 rounds", Boolean(evKit) && Number(kitSite && kitSite.readyRound) === kitWant,
+      "readyRound " + (kitSite && kitSite.readyRound) + " want " + kitWant + " (site was " + (kitSiteBefore && kitSiteBefore.readyRound) + ")");
+    if (run.lost) {
+      uncovered("the two doors give one result (UNPROBED: the air-panel run lost its attacker)",
+        "air cash=none · kit cash=" + (evKit && evKit.cash));
+    } else {
+      mark("the two doors give one result", Boolean(evKit) && Number(evAir.cash) === Number(evKit.cash)
+        && Number(evAir.unready) === Number(evKit.unready),
+        "air cash=" + (evAir && evAir.cash) + " unready=" + (evAir && evAir.unready)
+        + " \u00b7 kit cash=" + (evKit && evKit.cash) + " unready=" + (evKit && evKit.unready));
+    }
+  }
   await advanceOneRound();
   const dumpKit = await debugRoom();
   const redKit = logText(dumpKit, "red");
   void redKit;
   const blueKit = logText(dumpKit, "blue");
-  mark("the kit door's log reads the same take", /0\.125b taken/.test(blueKit), (blueKit.match(/[^\n]*0\.125b taken[^\n]*/) || [""])[0]);
+  if (kitLost) {
+    uncovered("the kit door's log reads the same take (UNPROBED: the attacker was lost)", describeLost(kitLost));
+  } else {
+    mark("the kit door's log reads the same take", /0\.125b taken/.test(blueKit), (blueKit.match(/[^\n]*0\.125b taken[^\n]*/) || [""])[0]);
+  }
 
   // ---------------------------------------------------------------- PB-171: bomb the capital
   // The run the deleted refusal used to block. It reuses an aircraft that has come back from its
@@ -616,19 +772,26 @@ try {
     if (capArmed.error) throw new Error(capArmed.error);
     const dumpCapBefore = await debugRoom();
     const capOccupied = ((dumpCapBefore.pieces || []).some((p) => Number(p.x) === Number(capCell.x) && Number(p.y) === Number(capCell.y) && String(p.domain) !== "air"));
+    const capEvBefore = (await events()).length;
     await clickCell({ x: capCell.x, y: capCell.y });
     await page.waitForFunction((id) => {
       const r = window.__chq.room();
-      const p = ((r.seat && r.seat.air) || []).find((x) => String(x.id) === String(id));
-      return p && p.ready === false;
+      const brief = ((r.seat && r.seat.air) || []).find((x) => String(x.id) === String(id));
+      const onBoard = (r.pieces || []).some((x) => String(x.id) === String(id));
+      return !brief || brief.ready === false || !onBoard;
     }, String(capPlane.id), { timeout: 12000, polling: 100 }).catch(() => {});
     const capSaid = (await note()) + " " + (await toast());
     const dumpCap = await debugRoom();
     const evCap = ((dumpCap && dumpCap.pendingEvents) || []).find((e) => e && e.type === "bomb_hit"
       && Number(e.x) === Number(capCell.x) && Number(e.y) === Number(capCell.y));
     const capAfter = ((await room()).seat && (await room()).seat.air || []).find((p) => String(p.id) === String(capPlane.id));
+    const capLost = lostAttacker((await events()).slice(capEvBefore), capPlane.id);
     if (/not a capital/i.test(capSaid)) {
+      // A product refusal is never laundered: the kind sentence is a FAIL even if something else in
+      // the same click also went wrong.
       mark("a capital is a bombing target", false, "the kind refusal came back: " + JSON.stringify(capSaid.slice(-200)));
+    } else if (capLost) {
+      uncovered("a capital is a bombing target (UNPROBED: the attacker was lost)", describeLost(capLost));
     } else if (capOccupied) {
       mark("a capital is a bombing target (UNPROBED: the capital is defended)", true, "a red piece stands on the capital");
     } else if (!evCap && /reach/i.test(capSaid)) {
@@ -646,10 +809,11 @@ try {
 } catch (err) {
   mark("the leg ran to the end", false, String(err && err.message ? err.message : err));
 } finally {
-  const summary = { base: BASE, era: ERA, at: new Date().toISOString(), failed, evidence };
+  const summary = { base: BASE, era: ERA, at: new Date().toISOString(), failed, unprobed, evidence };
   writeFileSync(path.join(OUT, "pb157a-air-bomb.json"), JSON.stringify(summary, null, 2));
   console.log("");
-  console.log("pb157a summary: " + (evidence.filter((e) => e.ok).length) + " passed, " + failed + " failed, " + evidence.length + " checks");
+  console.log("pb157a summary: " + (evidence.filter((e) => e.ok === true).length) + " passed, " + failed + " failed, "
+    + unprobed + " unprobed, " + evidence.length + " checks");
   console.log("evidence " + path.join(OUT, "pb157a-air-bomb.json"));
   if (browser) await browser.close().catch(() => {});
   if (server) server.kill("SIGTERM");

@@ -40,6 +40,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
 import { ensurePeaceClock, ensurePeaceHeld, waitForPeaceElapsed } from "./peace-wait.mjs";
+import { describeLost, insideEnemyAirCircle, lostAttacker } from "./air-target.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -87,6 +88,8 @@ const roomOf = (page) => page.evaluate(() => window.__chq.room());
 const stateOf = (page) => page.evaluate(() => window.__chq.state());
 const toast = (page) => page.evaluate(() => window.__chq.toast());
 const logOf = (page) => page.evaluate(() => window.__chq.log() || []);
+// PB-580 AC2: the ack's own events, where a lost attacker names its branch and roll.
+const eventsOf = (page) => page.evaluate(() => (window.__chq.events ? window.__chq.events() : []));
 
 async function clickCell(page, cell) {
   const point = await page.evaluate(({ x, y }) => window.__chq.cellToScreen(x, y), cell);
@@ -456,6 +459,16 @@ try {
   const redSites = (await roomOf(blue)).sites.filter((s) => s.owner === "red");
   const citySites = redSites.filter((s) => s.kind === "city" || s.kind === "base");
   const fieldSites = redSites.filter((s) => s.kind === "facility" && Number(s.type) === 5);
+  // PB-580 AC1: red's own page is where red's aircraft are always visible, so it is the witness for
+  // the enemy air circles a BLUE bomb resolves against. A city outside every one of them (dist^2 >=
+  // 101, wrap-aware Euclidean - air-target.mjs, the server's own measure) is COLD: the mission never
+  // reaches the scrambler, so the arm grades the 125 M and not the intercept roll.
+  const redAircraft = async () => ((await roomOf(red)).pieces || [])
+    .filter((p) => p && p.side === "red" && (p.domain === "air" || p.kind === "aircraft"));
+  const coldCities = async () => {
+    const air = await redAircraft();
+    return citySites.filter((s) => !insideEnemyAirCircle(s, air, 320));
+  };
   const nearestBerth = (cells, targets, mine) => {
     let best = null;
     for (const site of targets) {
@@ -482,7 +495,10 @@ try {
     const mine = (live.pieces || []).filter((p) => p.side === "blue");
     const siteCells = new Set((live.sites || []).map((s) => s.x + "," + s.y));
     const legal = cells.filter((c) => !siteCells.has(c.x + "," + c.y));
-    const targets = n === 0 ? citySites : (fieldSites.length ? fieldSites : citySites);
+    // PB-580: the city aircraft is berthed for a COLD city when one exists (AC1); `coldNow` is the
+    // list this berth was chosen from, and the city arm re-checks the circle by state afterwards.
+    const coldNow = n === 0 ? await coldCities() : [];
+    const targets = n === 0 ? (coldNow.length ? coldNow : citySites) : (fieldSites.length ? fieldSites : citySites);
     const pick = nearestBerth(legal, targets, mine);
     if (!pick) throw new Error("the server offered no legal berth for aircraft " + (n + 1));
     const kind = n === 0 ? "city or base" : "oil field";
@@ -553,16 +569,64 @@ try {
 
     const redBefore = await roomOf(red);
     const roundOfBomb = (await roomOf(blue)).round;
-    await clickCell(blue, target);
-
-    const landed = await waitFor(async () => {
+    const evBefore = (await eventsOf(blue)).length;
+    const launched = async () => {
       const room = await roomOf(blue);
       const plane = (room.pieces || []).find((p) => p.id === planeId);
-      return Boolean(plane && Number(plane.inactive) > 0);
-    }, label + ": the accepted mission", 15000);
+      const brief = ((room.seat && room.seat.air) || []).find((p) => p.id === planeId);
+      return Boolean((plane && Number(plane.inactive) > 0) || !plane || !brief);
+    };
+    await clickCell(blue, target);
+    let landed = await waitFor(launched, label + ": the accepted mission", 6000);
+    if (!landed) {
+      // PB-580: one target click can be swallowed mid-settle (M-2's replacement retry: arm + note
+      // passed, nothing flew). Re-click the same armed mission once; a refusal still reads as one.
+      await sleep(300);
+      await clickCell(blue, target);
+      landed = await waitFor(launched, label + ": the accepted mission (re-click)", 12000);
+    }
+    const flown = (await eventsOf(blue)).slice(evBefore);
+    const lost = lostAttacker(flown, planeId);
     const planeNow = (await roomOf(blue)).pieces.find((p) => p.id === planeId);
-    const saidAfter = await toast(blue);
-    return { ok: landed, round: roundOfBomb, redBefore, saidAfter, away: planeNow && Number(planeNow.inactive) };
+    // The refusal sentence lives on the board note as often as in the toast (a reach refusal is a
+    // note), so a diagnostic that reads only the toast says "" and hides the reason.
+    const saidAfter = (await toast(blue)) + " "
+      + (await blue.evaluate(() => (document.querySelector("#boardNote") || {}).textContent || ""));
+    return { ok: landed && !lost, lost, events: flown, round: roundOfBomb, redBefore, saidAfter, away: planeNow && Number(planeNow.inactive) };
+  }
+
+  // PB-580 AC1's fallback: ONE replacement aircraft, berthed as near the target as a legal ready cell
+  // allows, so the retry can still fly the same run inside the restricted circle.
+  async function buyReplacementAircraft(targetCell, label) {
+    const before = await roomOf(blue);
+    const beforePlanes = (before.pieces || []).filter((p) => p.side === "blue" && p.kind === "aircraft");
+    await openDialog(blue, "buy");
+    await blue.click('button.buyrow[data-kind="aircraft"]');
+    const armed = await waitFor(async () => (await stateOf(blue)).placement === true, "the replacement placement mask");
+    if (!armed) return { error: "the replacement purchase did not arm a placement" };
+    const cells = await blue.evaluate(() => window.__chq.legalCells(4000));
+    const live = await roomOf(blue);
+    const mine = (live.pieces || []).filter((p) => p.side === "blue");
+    const siteCells = new Set((live.sites || []).map((s) => s.x + "," + s.y));
+    const legal = cells.filter((c) => !siteCells.has(c.x + "," + c.y));
+    const pick = nearestBerth(legal, [targetCell], mine);
+    if (!pick) return { error: "no legal berth for the replacement" };
+    await clickCell(blue, pick.cell);
+    const got = await waitFor(async () => {
+      const room = await roomOf(blue);
+      return (room.pieces || []).filter((p) => p.side === "blue" && p.kind === "aircraft").length > beforePlanes.length;
+    }, label, 20000);
+    const room = await roomOf(blue);
+    const plane = (room.pieces || []).filter((p) => p.side === "blue" && p.kind === "aircraft")
+      .find((p) => !beforePlanes.some((old) => old.id === p.id)) || null;
+    mark(Number(room.seat.cash) === Number(before.seat.cash) - 20000,
+      label + ": the replacement was charged at the roster price (20b)", before.seat.cash + " -> " + room.seat.cash);
+    await blue.evaluate(() => {
+      const close = document.querySelector("#dialog .close, #dialogClose");
+      if (close) close.click();
+    });
+    await sleep(200);
+    return got && plane ? { plane } : { error: "the replacement never appeared on the board" };
   }
 
   // Tools are refused while the clock is held ("Start the clock first."): the pass and the round
@@ -589,28 +653,74 @@ try {
     // mission failed". One aborted draw is not a product defect; the aircraft comes home in 8 rounds,
     // so wait for it and fly again (three attempts) and grade the run that lands. The purse row then
     // reports the landed mission, not a coin flip.
+    // PB-580: a lost attacker is the third shape. The berth was chosen for a COLD city when the board
+    // had one; if a run still loses its attacker (the no-interceptor shot-down survives even a cold
+    // target), ONE replacement is bought and the run retried once. A second loss is UNPROBED, named
+    // from the wire - never PASS, and no other outcome can reach it.
     const attempts = [];
+    const lostRuns = [];
+    let replacementUsed = false;
     let hit = null;
-    if (cityTarget) {
+    const citySite = cityTarget ? cityTarget.site : null;
+    if (citySite) {
+      const airNow = await redAircraft();
+      if (!insideEnemyAirCircle(citySite, airNow, 320)) {
+        mark(true, "the bombing target stands outside every enemy air circle (dist^2 >= 101)",
+          (citySite.name || "#" + citySite.id) + " vs " + airNow.length + " red aircraft");
+      } else {
+        console.log("[pb580] no cold city on this board: " + airNow.length
+          + " red aircraft cover every reachable city - the replacement is the fallback, not a pass");
+      }
+    }
+    if (citySite) {
+      // PB-580: the city arm flies the CITY aircraft, never whichever plane happens to be ready.
+      // Measured at the PB-580 tip (seat run 3): attempt 1 aborted (a legal draw), the loop then
+      // grabbed the FIELD aircraft - berthed by the oil field, outside the city's restricted circle -
+      // and spent attempts 2 and 3 on a product refusal that had nothing to do with the arm.
+      const cityPlaneId = bought[0] ? bought[0].id : null;
+      let sparePlaneId = null;
+      const cityReady = async () => {
+        const list = await planes();
+        return list.find((p) => p.id === cityPlaneId && Number(p.inactive || 0) === 0)
+          || list.find((p) => sparePlaneId && p.id === sparePlaneId && Number(p.inactive || 0) === 0)
+          || null;
+      };
       for (let attempt = 1; attempt <= 3 && !hit; attempt += 1) {
-        let ready = (await planes()).find((p) => Number(p.inactive || 0) === 0);
+        let ready = await cityReady();
         for (let waited = 0; !ready && waited < 10; waited += 1) {
-          await runRound([blue, red], "the round that returns the aircraft for attempt " + attempt);
-          ready = (await planes()).find((p) => Number(p.inactive || 0) === 0);
+          await runRound([blue, red], "the round that returns the city aircraft for attempt " + attempt);
+          ready = await cityReady();
         }
-        if (!ready) { attempts.push({ attempt, plane: null, said: "no aircraft came back ready" }); break; }
-        const res = await bomb(ready.id, { x: cityTarget.site.x, y: cityTarget.site.y },
+        if (!ready) { attempts.push({ attempt, plane: null, said: "no city aircraft came back ready" }); break; }
+        const res = await bomb(ready.id, { x: citySite.x, y: citySite.y },
           attempt === 1 ? "city" : "city retry " + attempt);
+        if (res.lost) {
+          lostRuns.push({ attempt, plane: ready.id, lost: res.lost });
+          attempts.push({ attempt, plane: ready.id, lost: res.lost });
+          if (replacementUsed) break;
+          replacementUsed = true;
+          const spare = await buyReplacementAircraft({ x: citySite.x, y: citySite.y }, "city replacement");
+          if (spare.error) { attempts.push({ attempt, error: spare.error }); break; }
+          sparePlaneId = spare.plane.id;
+          continue;
+        }
         if (!res.ok) { attempts.push({ attempt, plane: ready.id, accepted: false, said: res.saidAfter }); continue; }
         const cashAfter = Number((await roomOf(red)).seat.cash);
         const fell = Number(res.redBefore.seat.cash) - cashAfter === 125;
         attempts.push({ attempt, plane: ready.id, accepted: true, landed: fell, round: res.round });
-        if (fell) hit = { site: cityTarget.site, res, cashAfter, attempts };
+        if (fell) hit = { site: citySite, res, cashAfter, attempts };
       }
     }
-    mark(Boolean(hit), "a red city accepted the bombing run",
-      hit ? (hit.site.name || "#" + hit.site.id) + " at d=" + cityTarget.gap + " on attempt " + hit.attempts.length
-        : "none accepted :: " + (cityTarget ? JSON.stringify(attempts) : "no red city inside the restricted radius"));
+    if (!hit && lostRuns.length >= 2) {
+      // AC2: the attacker AND its replacement were destroyed by the server. The 125 M was never
+      // resolved, so the arm reads UNPROBED with both pieces and both branches the wire carried.
+      uncovered("a red city accepted the bombing run (UNPROBED: the attacker and its replacement were lost)",
+        lostRuns.map((row) => describeLost(row.lost)).join(" | "));
+    } else {
+      mark(Boolean(hit), "a red city accepted the bombing run",
+        hit ? (hit.site.name || "#" + hit.site.id) + " at d=" + cityTarget.gap + " on attempt " + hit.attempts.length
+          : "none accepted :: " + (cityTarget ? JSON.stringify(attempts) : "no red city inside the restricted radius"));
+    }
     if (hit) {
       mark(Number(hit.res.redBefore.seat.cash) - Number(hit.cashAfter) === 125,
         "red's own purse fell by exactly 125 M",
@@ -641,13 +751,19 @@ try {
   // ---- check 2: an oil field takes oil, not cash -----------------------------------------
   {
     mark(fieldSites.length > 0, "red owns a type-5 oil field on this board", String(fieldSites.length));
-    const plane = (await planes())[1];
+    // PB-580: the field aircraft is the one bought for the field, by id. A city replacement is
+    // appended after it, so index arithmetic would have handed this arm the wrong plane.
+    const fieldPlane = bought[1] || null;
+    const plane = (await planes()).find((p) => fieldPlane && p.id === fieldPlane.id) || (await planes())[1];
     // Only attempt the run when a legal berth reaches the field: an out-of-range click is refused
     // by the product (PB-178b) and would be a red on the product for a fixture the board lacks.
     let res = { ok: false, saidAfter: "no red oil field inside the restricted radius" };
-    if (fieldTarget && fieldTarget.gap <= 6) res = await bomb(plane.id, { x: fieldTarget.site.x, y: fieldTarget.site.y }, "field");
+    if (fieldTarget && fieldTarget.gap <= 6 && plane) res = await bomb(plane.id, { x: fieldTarget.site.x, y: fieldTarget.site.y }, "field");
     const hit = res.ok ? { site: fieldTarget.site, res } : null;
-    if (fieldTarget && fieldTarget.gap > 6) {
+    if (res.lost) {
+      // AC2: the oil arm never PASSES on a lost attacker either; the 1000-oil loss was not resolved.
+      uncovered("a red oil field accepted the bombing run (UNPROBED: the attacker was lost)", describeLost(res.lost));
+    } else if (fieldTarget && fieldTarget.gap > 6) {
       // PB-178b's 6-cell circle and the 1986 board: no legal berth reaches a red type-5 field, so a
       // bombing run at one cannot be ordered at all. Record the measurement; the oil branch of
       // PB-158 is NOT covered by this run and must not be cited as green. It is proved under PB-194
