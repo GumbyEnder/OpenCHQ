@@ -76,14 +76,18 @@ for (const { label, fileEra, ownerSource } of ERA_ROWS) {
     // captures roll ownership, so a baked owner there would be a guess.
     let owner = ownerSource === "rolled" ? null : ownerOf(byte);
     if (ownerSource === "file" && label === "1986" && NEUTRAL_1986.has(id)) owner = null;
-    return { id, type: byte & 7, owner };
+    // PB-562: the raw 0x1102 byte is kept beside the masked subtype. The loader seeds the match's
+    // attitude table from it (decompiled.c 13706-13723: low nibble 4, bit 0x40 the sign, bits 0x30
+    // the magnitude with 0 -> 1), and it then clears 0x30 before writing the record back. `type`
+    // above is that post-clear subtype, so the sign and magnitude are unrecoverable from it.
+    return { id, type: byte & 7, byte, owner };
   });
   eras[label] = { fileEra, ownerSource, sites };
 }
 
 const payload = {
   _meta: {
-    what: "Per-era site table: subtype (byte & 7) and owner bits (0x40 blue / 0x80 red) for all 84 site ids, read from the extract by tools/bake_eras.mjs",
+    what: "Per-era site table: subtype (byte & 7), the raw 0x1102 byte, and owner bits (0x40 blue / 0x80 red) for all 84 site ids, read from the extract by tools/bake_eras.mjs",
     not: "This is not the extract and it is not world.json's kind. No data file of the 1990 release is shipped, and the subtype is not mapped onto kind: the two disagree on 14 of 84 sites at 1986 (city-kind, capitals excluded) - the 12 sites whose 1986 row is type 3 that world.json calls city (0, 1, 2, 4, 21, 22, 51, 52, 54, 55, 57, 58) plus ids 10 London and 35 Tokyo, which the file calls type 1 and world.json calls city. The capital-kind ids 62/63 agree, and so do the 20 facility ids 64..83.",
     generated: "pinned to " + sourceFile + " sha256_16 " + hash,
     extract: path.basename(path.dirname(root)) + "/" + path.basename(root),

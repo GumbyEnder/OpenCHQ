@@ -129,7 +129,16 @@ export async function run(ctx) {
       const target = pickTarget(match, payload);
       must(Boolean(target), "no land cell outside Blue's home country could be found");
       const at = { x: target.x, y: target.y };
-      eq("no country has an opinion before any strike", JSON.stringify(match.attitude || {}), "{}");
+      // PB-562 RETIRES the old "no country has an opinion before any strike": the archive's loader
+      // zeroes 0x13e4 and then SEEDS it from the site records (decompiled.c 13660-13734), so the
+      // 1986 opening is the DOSBox witness's before-table, not {}. Countries 0..7 below are that
+      // witness's first row, reproduced from the era table's raw bytes (web/server/opinion.mjs).
+      eq("PB-562: the opening table is seeded, not empty", attitudeOf(match, 0), 13);
+      eq("PB-562: ... and the sign is per country", attitudeOf(match, 1), -7);
+      eq("PB-562: ... the first eight countries of the witness before-table",
+        [0, 1, 2, 3, 4, 5, 6, 7].map((country) => attitudeOf(match, country)),
+        [13, -7, 2, 1, -1, -1, 1, 2]);
+      const opening = { ...match.attitude };
 
       const result = useTool(match, "blue", "nuke", at);
       if (result.error) fail("a legal launch was refused: " + result.error);
@@ -151,20 +160,47 @@ export async function run(ctx) {
       must(event.moved.some((row) => !blast.has(row.country)),
         "the sweep moved only the blast's countries; the archive's pass is the roster");
       // ... except a country whose nibble is 0, and the two belligerents.
-      eq("a weight-0 country stays out of the ledger", Object.prototype.hasOwnProperty.call(match.attitude, "15"), false);
-      eq("the two belligerents keep no ledger entry", [attitudeOf(match, 0), attitudeOf(match, 1)], [0, 0]);
-      const ledgerKeys = Object.keys(match.attitude || {}).map(Number).sort((a, b) => a - b);
-      eq("the ledger holds exactly the moved countries", ledgerKeys, event.moved.map((row) => row.country).sort((a, b) => a - b));
+      // Rider 3 wording: with NO draw the pass never selects a weight-0 country, so it stays out.
+      // That is the fallback's silence, not a rule - the archive's gate is d7e[i] & 1 and a supplied
+      // draw moves such a country -1 (pb555_loyalty_sweep's (k-nudge) arm).
+      eq("with no draw a weight-0 country is not selected", Object.prototype.hasOwnProperty.call(match.attitude, "15"), false);
+      // PB-562: the belligerents OPEN with a seeded opinion (13 and -7), and the strike must leave
+      // it exactly where the seed put it - the archive skips them (1eb5:126f), it does not zero them.
+      eq("the two belligerents keep their OPENING opinion",
+        [attitudeOf(match, 0), attitudeOf(match, 1)], [opening[0], opening[1]]);
+      eq("the seed really is nonzero, so the row above is not {0,0} by accident",
+        [opening[0], opening[1]], [13, -7]);
+      const movedCountries = event.moved.map((row) => row.country);
+      for (const country of movedCountries) {
+        must(Object.prototype.hasOwnProperty.call(match.attitude, String(country)),
+          "a moved country has no ledger row: " + country);
+      }
+      for (const [country, value] of Object.entries(opening)) {
+        if (movedCountries.includes(Number(country))) continue;
+        eq("an unmoved seeded country keeps its opening value: " + country, match.attitude[country], value);
+      }
 
-      // A second strike walks the same roster at the same weights. What it does NOT pin is the
-      // resulting shift: the bias moves with the ledger, and the draw that would change the set is
-      // still UNVERIFIED (PB-555 s2).
+      // A second strike walks the same roster at the same measured weights. What it does NOT pin is
+      // the SET SIZE: PB-562 opens the table seeded and s2b's rider 1 re-reads the slot bias inside
+      // the loop, so a country whose weight the seeded attitude halves to nothing drops out of the
+      // moved list on the next strike. The weight table, not the count, is the invariant here.
       const again = useTool(match, "blue", "nuke", at);
       if (again.error) fail("the second legal launch was refused: " + again.error);
       const second = (again.events || []).find((entry) => entry.type === "nuke_attitude");
       must(Boolean(second), "the second launch emitted no nuke_attitude event");
-      eq("the second strike reads the same measured weights",
-        second.moved.map((row) => row.weight), weights.filter((weight, country) => weight > 0 && country !== 0 && country !== 1));
+      must(second.moved.length > 0, "the second strike moved nothing at all");
+      const entering = weights
+        .map((weight, country) => (weight > 0 && country !== 0 && country !== 1 ? country : -1))
+        .filter((country) => country >= 0);
+      for (const row of second.moved) {
+        eq("the second strike's row " + row.country + " carries its measured weight",
+          row.weight, weights[row.country]);
+        must(entering.includes(row.country),
+          "the second strike moved a country outside the measured entering set: " + row.country);
+        must(row.shift === -row.weight || row.shift === -Math.trunc(row.weight / 2),
+          "the second strike's shift is neither the weight nor its half: "
+          + row.country + " " + row.shift);
+      }
     }
 
     // --- a(ii). the archive's arithmetic: halving against the SLOT's attitude, the odd nudge,
@@ -172,12 +208,15 @@ export async function run(ctx) {
     {
       const { match } = fixture();
       match.attitude = { "0": 16, "1": 1, "2": 2, "3": -126 };
+      // The halved-to-zero NUDGE lives in pb555_loyalty_sweep's (k-nudge) arm: since s2b rider 3 its
+      // gate is `d7e[i] & 1` and the retired rule was the country's own attitude parity. What stays
+      // here is the halving threshold and the clamp.
       shiftAttitude(match, [0], { base: 4, bias: 16 });
       eq("a weight the slot's attitude matches takes HALF the hit", attitudeOf(match, 0), 14);
       shiftAttitude(match, [1], { base: 1, bias: 1 });
-      eq("a halved-to-zero hit on an odd attitude still moves by 1", attitudeOf(match, 1), 0);
+      eq("with no draw a halved-to-zero hit moves nothing", attitudeOf(match, 1), 1);
       shiftAttitude(match, [2], { base: 1, bias: 3 });
-      eq("the same halved-to-zero hit on an EVEN attitude moves nothing", attitudeOf(match, 2), 2);
+      eq("the same halved-to-zero hit above the bias moves nothing", attitudeOf(match, 2), 2);
       shiftAttitude(match, [3], { base: 4, bias: 0 });
       eq("the ledger clamps at -0x7f", attitudeOf(match, 3), -127);
       eq("every move is against the firer", shiftAttitude(match, [0], { base: 4, bias: 0 })[0].shift < 0, true);
@@ -197,8 +236,11 @@ export async function run(ctx) {
         eq("attitudeShift reads config", attitudeShift(), 6);
         eq("1942 has no measured nibble row", attitudeWeights("1942"), null);
         const { match } = fixture("1942");
+        // PB-562: the table opens seeded in every era whose site records speak, so the arm is
+        // opening - magnitude, not 0 - magnitude (1942's country 9 opens at -1 from its records).
+        const opening = attitudeOf(match, 9);
         shiftAttitude(match, [9]);
-        eq("the ledger moves by the CONFIG magnitude, not the shipped 4", attitudeOf(match, 9), -6);
+        eq("the ledger moves by the CONFIG magnitude, not the shipped 4", attitudeOf(match, 9), opening - 6);
       } finally {
         restoreOverlay();
       }

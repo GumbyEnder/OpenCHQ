@@ -3286,6 +3286,12 @@ function syncPauseBanner(room) {
 // plus the last frames off the wire, because "the round is not moving" is a wire question first.
 const WIRE_KEEP = 40;
 const wireLog = [];
+// The events the last acks carried, verbatim, for a live leg that has to grade a server-side event
+// the page itself only shows as a sentence (PB-562: the nuke_attitude sweep's encode block, its
+// bias and the before/after on every moved row). Same seam as stripPreview and repairTip: the leg
+// reads what the page was actually handed, never a string the leg composed.
+const ackEvents = [];
+const ACK_KEEP = 40;
 let socketState = "closed";
 let debugOpen = false;
 // The last painted rows, so a repaint that would change nothing is skipped.
@@ -5392,6 +5398,8 @@ function connect() {
         missionSettled.has(String(message.id));
       // What a command actually did, in the server's own words.
       for (const event of message.events || []) {
+        ackEvents.push(event);
+        while (ackEvents.length > ACK_KEEP) ackEvents.shift();
         // PB-528 + PB-532: a note whose sentence the Log does NOT carry must reach the bar even
         // when this ack settles the seat's own mission; ACK_NOTE_KEEPS is the audited set (see its
         // declaration). Every other mission keeps PB-324's suppression, because the Log's own line
@@ -6025,6 +6033,9 @@ window.__chq = {
   selectPulse: () => selectPulse,
   outbox: () => outbox.length,
   wire: () => wireLog.slice(),
+  // The events the last acks carried, verbatim (PB-562's live leg: the sweep's encode block, its
+  // bias, and before/after on each moved row - none of which the room frame carries).
+  events: () => ackEvents.slice(),
   board: () => boardPayload,
   // The last frame's own report: the layer order, how many fog rects were painted, the ownership
   // tally. T-019's shot leg asserts fog presence and the fill-under-fog order from this, not from

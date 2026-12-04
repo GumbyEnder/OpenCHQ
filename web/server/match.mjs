@@ -13,6 +13,10 @@ import { SEATS } from "./board.mjs";
 import { capitalRows, capitalSet, capitalsFromFile } from "./capitals.mjs";
 import { generateWorld, isConcealedEra } from "./worldgen.mjs";
 import { openingForce } from "./dispositions.mjs";
+// PB-562: the opening attitude table, seeded from the era table's raw site bytes the way the
+// archive's loader does it.
+import { eraTable } from "./era.mjs";
+import { seedAttitude } from "./opinion.mjs";
 import { combatRules, handicapDefault, opponentPool, rosterFor, roundSeconds, startPool } from "./rules.mjs";
 import { DOMAIN_BY_KIND } from "./shop.mjs";
 // PB-245b: 1986 and 2023 open in the cold war (manual printed p.31), so the opening position carries
@@ -267,6 +271,8 @@ export function openMatch(era, sites = [], options = {}) {
     // PB-364: the manual's word for this site, carried from board.matchSites so the page's inspect
     // line reads the subtype instead of the asset list's `kind` (Sevastopol id 21 is subtype 3).
     ...(site.siteKind === undefined ? {} : { siteKind: site.siteKind }),
+    // PB-562: the raw 0x1102 byte stays OUT of the site table (pb511 pins its hash and every wire
+    // payload carries these rows). openMatch reads it from the era table by id when it seeds.
     owner: site.owner === "blue" || site.owner === "red" ? site.owner : null,
     // PB-502: the generated board's known bits ride the site record (blue's capital 0x08 only, red's
     // 0x10 only, every neutral 0). view.mjs deliberately keeps `known` OFF the wire, so this is the
@@ -342,6 +348,15 @@ export function openMatch(era, sites = [], options = {}) {
       ? null
       : { side, billions: spinner, unit: "billion" },
     sites: opening,
+    // PB-562: world opinion OPENS with a value. The archive's loader zeroes 0x13e4 and then seeds
+    // it from the site records before the first order (decompiled.c 13660-13734), so "no country
+    // has an opinion before any strike" was the port's gap, not the rule. Countries that sum to 0
+    // stay absent, so the ledger still distinguishes "never touched" from "moved".
+    attitude: seedAttitude(opening, new Map(
+      ((eraTable(year) && eraTable(year).sites) || [])
+        .filter((row) => row && row.byte !== undefined)
+        .map((row) => [String(row.id), row.byte]),
+    )),
     foughtRound: -1,
     winner: null,
     over: false,

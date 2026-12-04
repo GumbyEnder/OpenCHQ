@@ -170,6 +170,46 @@ export async function run() {
       + transferNote("a carrier", 0, true));
   }
 
+  // ---- PB-562's ack-event seam: a reader for a live leg, never a renderer ----------------
+  // The live leg grades a server event the room frame does not carry, so app.js keeps the last 40
+  // ack events and hands them out through window.__chq.events(). PM 13095 §2 puts three conditions
+  // on that seam: read-only, it never renders encode.statement, and no dev text reaches the DOM.
+  // The directory walk above already reds a tag in any player string; these arms hold the seam
+  // itself, so it cannot LATER grow into a rendered UNVERIFIED tag.
+  const page = stripComments(readFileSync(root + "public/app.js", "utf8"));
+  if (!/events:\s*\(\)\s*=>\s*ackEvents\.slice\(\)/.test(page)) {
+    fail("(events) window.__chq.events() is gone, or no longer hands back a copy");
+  }
+  // Every line that names the buffer must be one of the four allowed shapes: the declaration, the
+  // append, the 40-row trim, or the copy getter. A fifth shape is a consumer - and a consumer is
+  // how a dev string gets a route to the DOM.
+  const allowed = [
+    /^const ackEvents = \[\];$/,
+    /^ackEvents\.push\(event\);$/,
+    /^while \(ackEvents\.length > ACK_KEEP\) ackEvents\.shift\(\);$/,
+    /^events: \(\) => ackEvents\.slice\(\),?$/,
+  ];
+  const bufferLines = page.split("\n").map((line) => line.trim()).filter((line) => line.includes("ackEvents"));
+  for (const line of bufferLines) {
+    if (!allowed.some((pattern) => pattern.test(line))) {
+      fail("(events) the ack-event buffer is used for more than a read-only export: " + line);
+    }
+  }
+  // declare + push + trim(2 refs on one line) + copy = 5 references, 4 lines.
+  const bufferRefs = (page.match(/ackEvents/g) || []).length;
+  if (bufferRefs !== 5 || bufferLines.length !== 4) {
+    fail("(events) the ack-event buffer changed shape: " + bufferRefs + " references on "
+      + bufferLines.length + " lines, expected 5 on 4");
+  }
+  // The page must not even NAME the provenance fields it may not render. `encode` carries
+  // draw/ladder/verified/fixedMoved, `statement` carries the UNVERIFIED sentence - both are for a
+  // maintainer, and PB-244's whole class is those strings reaching a player.
+  for (const token of [/\bencode\b/, /\bstatement\b/]) {
+    const hit = page.match(token);
+    if (hit) fail("(events) the page names the event's " + hit[0]
+      + " field: provenance is for config and the leg, never a rendered sentence");
+  }
+
   // ---- the provenance moved, it did not evaporate --------------------------------------
   // ONE KEY AT A TIME. The first version of this arm asked whether the tag appeared "somewhere in
   // config", and a mutant that blanked one sentence's provenance survived it, because a second key
