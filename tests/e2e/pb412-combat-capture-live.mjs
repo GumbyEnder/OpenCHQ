@@ -207,6 +207,7 @@ async function main() {
 
     // ---- order the nearest blue land piece onto the city, fall back if it dies ---------------
     const tried = [];
+    const orderedRound = new Map();
     let owned = false;
     const deadline = Date.now() + 150000;
     const combat = new Map();
@@ -225,15 +226,23 @@ async function main() {
         .map((piece) => ({ ...piece, gap: cheb(piece, city, boardW) }))
         .sort((a, b) => a.gap - b.gap);
       if (attackers.length === 0) { await sleep(200); continue; }
-      const lead = attackers[0];
-      // Order the piece in when its march has not started (no order pending). Re-sending every tick
-      // would be a different order each round; one order per piece is what a player gives.
-      if (!tried.some((t) => t.id === lead.id && t.ordered && (sample.pieces || []).some((p) => p.id === lead.id))) {
+      // PB-569: Sevastopol now opens with a red infantry ON the city and a tank 3 cells off, so the
+      // old one-order-per-piece march fed the garrison one attacker per arrival and each died to the
+      // city's militia alone. A player re-presses the assault every round: order every living piece
+      // inside 12 cells onto the city once per ROUND, so the survivors keep hitting as a wave instead
+      // of standing idle after their first exchange.
+      const round = Number(sample.round);
+      const wave = attackers.filter((piece) => piece.gap <= 12).slice(0, 6);
+      for (const lead of wave) {
+        if (orderedRound.get(lead.id) === round) continue;
         const sent = await page.evaluate(({ id, x, y }) => {
           try { window.__chq.send({ op: "order", piece: id, to: { x, y } }); return true; } catch (err) { return String(err); }
         }, { id: lead.id, x: city.x, y: city.y });
-        tried.push({ id: lead.id, ordered: true, gap: lead.gap, sent });
-        console.log("[order] " + lead.id + " (" + lead.kind + ", gap " + lead.gap + ") -> Sevastopol: " + JSON.stringify(sent));
+        orderedRound.set(lead.id, round);
+        const row = tried.find((t) => t.id === lead.id);
+        if (row) { row.rounds = (row.rounds || 1) + 1; row.sent = sent; }
+        else tried.push({ id: lead.id, ordered: true, gap: lead.gap, sent, round });
+        console.log("[order] r" + round + " " + lead.id + " (" + lead.kind + ", gap " + lead.gap + ") -> Sevastopol: " + JSON.stringify(sent));
       }
       // A piece that has left the board while the city is still red is a lost attacker.
       for (const t of tried) {
