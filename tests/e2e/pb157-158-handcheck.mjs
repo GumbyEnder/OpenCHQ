@@ -566,18 +566,37 @@ try {
     // PB-178b (8492a57): the target is the red city the berth was chosen for, inside the 6-cell
     // restricted radius. A defended target is still refused by the server and says so, so the arm
     // reports the refusal instead of walking red's site list from an out-of-range berth.
-    const plane = (await planes())[0];
-    const res = cityTarget
-      ? await bomb(plane.id, { x: cityTarget.site.x, y: cityTarget.site.y }, "city")
-      : { ok: false, saidAfter: "no red city inside the restricted radius" };
-    const hit = res.ok ? { site: cityTarget.site, res } : null;
+    // PB-569: the mission's own odds are a DRAW (air.mjs resolveAirMission: with no interceptor the
+    // fail band is roll > 100 - localA, ~9-19% for a city), so a legal run can abort with "Our air
+    // mission failed". One aborted draw is not a product defect; the aircraft comes home in 8 rounds,
+    // so wait for it and fly again (three attempts) and grade the run that lands. The purse row then
+    // reports the landed mission, not a coin flip.
+    const attempts = [];
+    let hit = null;
+    if (cityTarget) {
+      for (let attempt = 1; attempt <= 3 && !hit; attempt += 1) {
+        let ready = (await planes()).find((p) => Number(p.inactive || 0) === 0);
+        for (let waited = 0; !ready && waited < 10; waited += 1) {
+          await runRound([blue, red], "the round that returns the aircraft for attempt " + attempt);
+          ready = (await planes()).find((p) => Number(p.inactive || 0) === 0);
+        }
+        if (!ready) { attempts.push({ attempt, plane: null, said: "no aircraft came back ready" }); break; }
+        const res = await bomb(ready.id, { x: cityTarget.site.x, y: cityTarget.site.y },
+          attempt === 1 ? "city" : "city retry " + attempt);
+        if (!res.ok) { attempts.push({ attempt, plane: ready.id, accepted: false, said: res.saidAfter }); continue; }
+        const cashAfter = Number((await roomOf(red)).seat.cash);
+        const fell = Number(res.redBefore.seat.cash) - cashAfter === 125;
+        attempts.push({ attempt, plane: ready.id, accepted: true, landed: fell, round: res.round });
+        if (fell) hit = { site: cityTarget.site, res, cashAfter, attempts };
+      }
+    }
     mark(Boolean(hit), "a red city accepted the bombing run",
-      hit ? (hit.site.name || "#" + hit.site.id) + " at d=" + cityTarget.gap : "none accepted :: " + res.saidAfter);
+      hit ? (hit.site.name || "#" + hit.site.id) + " at d=" + cityTarget.gap + " on attempt " + hit.attempts.length
+        : "none accepted :: " + (cityTarget ? JSON.stringify(attempts) : "no red city inside the restricted radius"));
     if (hit) {
-      const cashAfter = (await roomOf(red)).seat.cash;
-      mark(Number(hit.res.redBefore.seat.cash) - Number(cashAfter) === 125,
+      mark(Number(hit.res.redBefore.seat.cash) - Number(hit.cashAfter) === 125,
         "red's own purse fell by exactly 125 M",
-        hit.res.redBefore.seat.cash + " -> " + cashAfter);
+        hit.res.redBefore.seat.cash + " -> " + hit.cashAfter);
       const redRoom = await roomOf(red);
       const site = (redRoom.sites || []).find((s) => s.id === hit.site.id);
       mark(Boolean(site) && Number(site.readyRound) === Number(hit.res.round) + 5,
@@ -597,7 +616,7 @@ try {
       const firstPlane = (await planes())[0];
       void firstPlane;
       mark(Number(hit.res.away) === 8, "the aircraft is away for the strike's 8 rounds at the moment it flies", String(hit.res.away));
-      evidence.city = { site: hit.site, round: hit.res.round, redCash: cashAfter, readyRound: site && site.readyRound };
+      evidence.city = { site: hit.site, round: hit.res.round, redCash: hit.cashAfter, readyRound: site && site.readyRound, attempts };
     }
   }
 
