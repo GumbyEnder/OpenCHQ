@@ -39,7 +39,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
-import { ensurePeaceClock, waitForPeaceElapsed } from "./peace-wait.mjs";
+import { ensurePeaceClock, ensurePeaceHeld, waitForPeaceElapsed } from "./peace-wait.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -424,6 +424,13 @@ try {
     const away = await roomOf(blue);
     mark(!(away.peace && away.peace.active), "leaving the cold war clears the peace on the seat's own frame",
       JSON.stringify((away.peace && { active: away.peace.active, brokenBy: away.peace.brokenBy }) || null));
+    // PB-569 4/4: hold the board for the money arms. The war's purchases read the seat's cash
+    // before and after a buy, and a clock still running pays 500/s (T-035's accelerated peace
+    // income does not stop the instant the war starts), so a running board shrank the measured
+    // delta by 1550 on the first live run that reached this arm (92500 -> 74050 for a 20000
+    // roster price). The hold is proved by state, the same way the start is.
+    const heldNow = await ensurePeaceHeld(blue);
+    mark(heldNow.clock === "held", "the board is held, by state, for the war's money arms", JSON.stringify(heldNow));
   }
 
   // ---- buy two aircraft, each on the legal cell nearest the target it will bomb ------------
