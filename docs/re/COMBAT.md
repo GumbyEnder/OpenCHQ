@@ -347,6 +347,55 @@ So "halves remaining strength" is confirmed to within one point, and "three stri
 true only for kinds 5-7: a cruiser or carrier needs four. **MANUAL-CONTRADICTED, Manual p.25** —
 code governs the port, `FUN_1ac5_0dbe @ 1ac5:0dbe`, not ported silently.
 
+### 6.1 Scramble — the air rule that runs before the strike (manual_pages 774-777, 803)
+
+`FUN_1ac5_0dbe` does not go straight to the dogfight. Before the dogfight branch at
+`decompiled.c:8741` it runs the scramble, `decompiled.c:8735-8739`:
+
+| Line | What the exe does |
+|---|---|
+| 8735 | `local_e = 0x65` — 101, the scramble radius as a squared distance (ten cells) |
+| 8736 | `FUN_1ac5_1206(local_16, uVar3, uVar7 ^ 0xc0, &local_e)` — find the nearest ENEMY aircraft |
+| 8738-8739 | `if (uVar7 != 0xff) FUN_1c0d_0cb4(uVar7, 4)` — that one plane is scrambled |
+
+`FUN_1c0d_0cb4 @ 1c0d:0cb4` adds 4 to the aircraft's own inactivity timer (the low nibble of
+`0x13a0`, clamped at `0xF`) and clears its ready bit (`0x1364 & 0xf7`). Three consequences:
+
+- it runs on **every mission that reaches the resolver**, before and independently of the dogfight
+  branch at `:8741`, so a mission that never fights still scrambles a plane in range;
+- only the **single nearest** enemy plane is touched — `FUN_1ac5_1206` keeps one index, not a list;
+- the same `4` is the manual's four rounds (manual_pages 774-777: an active plane "can also become
+  inactive if an enemy air unit performs a mission within ten spaces ... made inactive for only four
+  rounds", and an inactive unit performing CAP has "its amount of inactive time increased by four
+  rounds"), so an already-inactive plane takes the `+4` on top of its remaining time — which is why
+  the clamp at 15 matters.
+
+`FUN_1ac5_1206 @ 1ac5:1206` accepts a candidate while `dist² < local_4`, with `local_4` starting at
+101, and **doubles** the distance of a candidate whose ready bit (`0x08`) is clear (`:8882-8885`,
+`local_8 = local_8 << 1`). A ready enemy is therefore in range to `dist² ≤ 100` (ten cells); an
+unready one to `dist² ≤ 50` (~7.07 cells), which is where the manual's p.777 "reduced effectiveness"
+and p.803 "Inactive enemies are less likely to intercept" land in the exe.
+
+**Two circles, one reading — UNVERIFIED pending the DOSBox arm.** The function carries two different
+radii, and they are not a contradiction:
+
+| Circle | Literal | Where |
+|---|---|---|
+| scramble | `dist² < 101` (ten cells) | `decompiled.c:8735` |
+| dogfight | `local_e < 9` (three cells) | `decompiled.c:8741` |
+
+The manual's "ten spaces" (p.774, p.803) is the scramble circle, not the dogfight circle. That is a
+reading of the decompile, **not a runtime measurement**: whether both circles fire in this order, and
+whether a transfer reaches `:8735`, is UNVERIFIED until the DOSBox arm runs. Until then the port
+follows the exe as read here.
+
+**Port status.** PB-576 ports the write-back: `web/server/air.mjs` scrambles the plane
+`nearestInterceptor` returns, with the exe's `+4`, the cap at 15 and the ready clear, and the dogfight
+then reads the post-write readiness. A transfer never reaches the resolver in the port
+(`sendMission` routes it to the `FUN_1ac5_09c4` path first), which agrees with p.803's exemption. The
+port has **no Log or toast sentence** for a scramble; that gap is recorded in PB-576's delivery rather
+than invented here.
+
 ## 7. Pinning and the exchange rate
 
 - **No pin duration exists.** Contact is recomputed every pass: while an enemy is in engage range
