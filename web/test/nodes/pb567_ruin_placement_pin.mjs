@@ -5,11 +5,11 @@
 // can rule against a measurement instead of a description.
 //
 // PB-546's shape: the nuke keeps the site row and its kind, keeps owner/country_id, and writes
-// `type: 0` (the subtype byte). placement.mjs keys the mask on owner + kind and never reads `type`,
-// so a kept record stays a legal site. The original's own nuke zeroes the 0x1102 owner/subtype byte
-// (decompiled.c 12056-12057), which is why the RE question is real: if the original clears the
-// owner, the ruin stops being "a city you own" and drops out of the buy mask for that reason, not
-// because of the subtype.
+// `type: 0` (the subtype byte). PB-568 (PM 13148) then shipped the other half of the same byte: the
+// strike zeroes the OWNER too (bits 7:6, decompiled.c 2693), so a struck city that nobody has
+// re-taken is an unowned ruin. placement.mjs keys the mask on owner + kind and never reads `type`,
+// so the port's rule is the ownership gate, not the subtype: an OWNED type-0 city stays a legal site
+// (that is the ruin a ground unit has re-taken, PB-568 AC3), and an unowned one is not offered.
 //
 // The pin is deliberately paired: a type-0 OWNED city is legal (current behaviour), and a type-0
 // city with no owner is not offered (the ownership gate, which is the likely original mechanism).
