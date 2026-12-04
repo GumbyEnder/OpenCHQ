@@ -300,11 +300,11 @@ try {
       clearInterval(window.__hc.timer);
       return { samples: window.__hc.samples, passStart: window.__hc.passStart };
     });
-    // PB-578 AC3: this arm leaves its own hold on the clock. The bare click trusted a possibly stale
-    // `clock` field and swallowed its own error, so the hold could land or not and nothing said so.
-    // Prove the hold by state: the release below is then a proved run from a known held board.
+    // PB-578 AC3: this arm leaves its own hold on the clock. Prove the hold by state (the bare
+    // click trusted a possibly stale `clock` and swallowed its error); the release below is then a
+    // proved run from a known held board.
     const intelHold = await ensurePeaceHeld(blue);
-    console.log("[peace] intel-arm hold " + JSON.stringify(intelHold));
+    console.log("[peace] Intel-arm hold " + JSON.stringify(intelHold));
     mark(intelHold.clock === "held", "the Intel arm's hold is proved by state", JSON.stringify(intelHold));
 
     const boardW = 320;
@@ -412,9 +412,10 @@ try {
     console.log("[peace] " + JSON.stringify(peace));
     mark(peace.elapsed, "the mandatory peace elapses before the war is declared",
       JSON.stringify({ waitedMs: peace.waited, units: peace.units }));
-    // PB-578 AC3: the wait's restart count is part of the verdict. A restart means the clock stalled
-    // and the helper had to re-start it, so a wait that only reached 0 by restarting is a FAIL row.
-    mark(peace.restarts === 0, "the peace wait never restarted the clock", "restarts " + peace.restarts);
+    // PB-578 AC3: a restart means the clock stalled under the wait. The leg now releases its own
+    // hold and starts from a running room, so any restart is a red, not a tolerated repair.
+    mark(peace.restarts === 0, "the peace wait never restarted the clock",
+      JSON.stringify({ restarts: peace.restarts, waitedMs: peace.waited }));
   }
   {
     await openDialog(blue, "war");
