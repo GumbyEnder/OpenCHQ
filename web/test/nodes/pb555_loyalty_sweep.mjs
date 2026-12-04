@@ -24,6 +24,10 @@
 //   (f-wiring)   through useTool: the launch event carries scope roster / weights measured, the
 //                belligerents are absent from the moved rows, and the ledger holds exactly them.
 //   (g-source)   the config publishes the measured table and names where it came from.
+//   (h-codec)    the report AND the launch event state what the sweep does not encode: the moved
+//                count is fixed at 21 of 36 (no draw), the exe's `d7e[i] < local_a` draw and its
+//                20 x popcount ladder are "unencoded" / verified false / UNVERIFIED, and an era
+//                with no measured table is labelled weights:"fallback" (PM 13054).
 
 import { boardPayload } from "../../server/board.mjs";
 import { openMatch } from "../../server/match.mjs";
@@ -156,6 +160,43 @@ export async function run(ctx) {
     eq("(a-weights) the roster is 38 countries", SWEEP_ROSTER, 38);
   }
 
+  // --- (h-codec). the report says the count is fixed and names what is not encoded (PM 13054) -----
+  {
+    const match = synthetic();
+    const report = sweepLoyalty(match, { slot: 0 });
+    must(report.encode && typeof report.encode === "object", "(h-codec) the report carries no encode block");
+    eq("(h-codec) the draw is not encoded", report.encode.draw, "unencoded");
+    eq("(h-codec) the ladder is not encoded", report.encode.ladder, "unencoded");
+    eq("(h-codec) the codec is marked unverified", report.encode.verified, false);
+    eq("(h-codec) 1986 moves a fixed 21 of the 36 non-belligerents", report.encode.fixedMoved, 21);
+    eq("(h-codec) the eligible roster is 38 minus the two belligerents", report.encode.eligible, 36);
+    eq("(h-codec) the fixed count is the moved rows at a zero bias", report.moved.length, report.encode.fixedMoved);
+    must(/fixed at 21 of 36/.test(String(report.encode.statement)),
+      "(h-codec) the statement must name the fixed count: " + report.encode.statement);
+    must(/UNVERIFIED/.test(String((rules().nukes.sweepCodec || {}).statement)),
+      "(h-codec) the statement must live in CONFIG, tagged UNVERIFIED (PB-244 forbids the tag in "
+      + "server text): " + String((rules().nukes.sweepCodec || {}).statement));
+    must(/UNVERIFIED/.test(String(report.encode.statement)),
+      "(h-codec) the statement must mark the unencoded half UNVERIFIED: " + report.encode.statement);
+    must(/d7e\[i\] < local_a/.test(String(report.encode.statement))
+      && /popcount/.test(String(report.encode.statement)),
+    "(h-codec) the statement must name the draw and the ladder it does not encode: "
+      + report.encode.statement);
+
+    // An era with no measured row: the fallback shift, labelled weights:"fallback", and the whole
+    // eligible roster moves because the fallback magnitude is one global constant.
+    const old = synthetic();
+    old.era = "1942";
+    const loose = sweepLoyalty(old, { slot: 0 });
+    eq("(h-codec) an unmeasured era is labelled fallback", loose.weights, "fallback");
+    eq("(h-codec) the fallback moves the whole eligible roster", loose.encode.fixedMoved, loose.encode.eligible);
+    eq("(h-codec) ... which is 36 of 36", loose.encode.fixedMoved, 36);
+    must(/weights:"fallback"/.test(String(loose.encode.statement)),
+      "(h-codec) the fallback statement must carry the label: " + loose.encode.statement);
+    must(/UNVERIFIED/.test(String(loose.encode.statement)),
+      "(h-codec) the fallback statement must still mark the unencoded half: " + loose.encode.statement);
+  }
+
   // --- (b-bias). the halving reference is the SLOT's attitude, not this country's own -----------
   {
     // The witness shape: country 2 has weight 2 and its own attitude already 2; the strike's site
@@ -285,6 +326,18 @@ export async function run(ctx) {
       eq("(f-wiring) the bias index is the slot masked to six bits", event.bias.index, event.bias.slot & 0x3f);
       must(Number.isFinite(event.bias.value) || event.gap,
         "(f-wiring) a null bias must be carried as gap, not as a zero");
+      // PM 13054: the launch event itself states the codec, not just the pure report.
+      must(event.encode && typeof event.encode === "object",
+        "(h-codec) the launch event carries no encode block");
+      eq("(h-codec) the event says the draw is unencoded", event.encode.draw, "unencoded");
+      eq("(h-codec) the event says the ladder is unencoded", event.encode.ladder, "unencoded");
+      eq("(h-codec) the event's codec is unverified", event.encode.verified, false);
+      eq("(h-codec) the event states the fixed count for 1986", event.encode.fixedMoved, 21);
+      eq("(h-codec) ... out of the 36 non-belligerents", event.encode.eligible, 36);
+      must(/fixed at 21 of 36/.test(String(event.encode.statement))
+        && /UNVERIFIED/.test(String(event.encode.statement)),
+      "(h-codec) the event statement must name the count and the UNVERIFIED half: "
+        + event.encode.statement);
       const ledgerKeys = Object.keys(match.attitude || {}).map(Number).sort((a, b) => a - b);
       eq("(f-wiring) the ledger holds exactly the moved countries",
         ledgerKeys, event.moved.map((row) => row.country).sort((a, b) => a - b));

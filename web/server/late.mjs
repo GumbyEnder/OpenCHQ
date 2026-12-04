@@ -863,6 +863,11 @@ export function useTool(match, side, tool, target) {
       events.push({
         type: "nuke_attitude", side, round, detonated, moved,
         skipped: loyalty.skipped, bias: loyalty.bias, scope: "roster", weights: loyalty.weights,
+        // PM 13054: carry the codec statement on the event. `encode.draw`/`encode.ladder` are
+        // "unencoded" and `verified` is false because the exe's `d7e[i] < local_a` draw and the
+        // 20 x popcount ladder are UNVERIFIED (aftermath.mjs header); `fixedMoved` of `eligible`
+        // is therefore a deterministic count, not a reproduction of the archive's own spread.
+        encode: loyalty.encode,
         ...(loyalty.gap ? { gap: loyalty.gap } : {}),
         note: `World opinion turned against the launch: ${names.join(", ")}.`,
       });

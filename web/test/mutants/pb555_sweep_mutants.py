@@ -7,6 +7,7 @@
   M-4  (d-skip)     the two belligerents are swept
   M-5  (e-unverified) an empty 5x5 window is read as a plain slot instead of being marked
   M-6  (c-freeze)   the recorder overwrites word 0 instead of appending
+  M-7  (h-codec)    the report claims the draw is encoded (the fixed-count statement is lost)
 
 Usage:  python3 web/test/mutants/pb555_sweep_mutants.py [--worktree <path>] [--log <path>]
 The tree must be clean before and after; every mutant is restored byte-for-byte, and the pin runs
@@ -51,6 +52,10 @@ MUTANTS = [
      '  state.boomX.push(((y & 0xff) << 8) | (x & 0xff));',
      '  state.boomX = [((y & 0xff) << 8) | (x & 0xff)]; // MUTANT M-6: word 0 is overwritten',
      "c-freeze"),
+    ("M-7-codec-claims-draw", AFTER,
+     '    .replace(/\\{fixedMoved\\}/g, String(fixedMoved))',
+     '    .replace(/\\{fixedMoved\\}/g, String(0)) // MUTANT M-7: the fixed count is lost',
+     "h-codec"),
 ]
 
 

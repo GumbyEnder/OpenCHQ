@@ -35,8 +35,11 @@
 //     byte-identical after a strike.
 //   * STILL UNVERIFIED: the gate `d7e[i] < local_a` (a draw off the 100-byte walk-order permutation)
 //     and the ladder local_a = 20 x popcount(local_1c), whose bits are unread. No draw is encoded
-//     here yet, so every weight-bearing country moves on every strike; that is the remaining half
-//     of the card and it is named, not hidden.
+//     here yet, so every weight-bearing country moves on every strike: for 1986 the moved count is a
+//     FIXED 21 of the 36 non-belligerents (23 non-zero weights of 38, both belligerents among the
+//     23), where the witness's two samples moved 19 and 23 - that spread IS the draw. The report
+//     carries this on `encode` (draw/ladder "unencoded", verified false, fixedMoved of eligible) and
+//     the event carries it too, so the count is never read as a reproduction of the archive.
 //   * The city count is the manual's sentence and nothing else: the archive's owner flip at
 //     12167-12185 walks 100 PIECE slots, not cities, so no count there maps onto "some number of
 //     cities". `switchChance`, `switchPerCity`, `switchPerLoss` and `firstStrikePenalty` are
@@ -289,6 +292,18 @@ export function shiftAttitude(match, countries, { base = attitudeShift(), bias =
   return moved;
 }
 
+// The codec statement lives in CONFIG, not in a literal here: PB-244 forbids a maintainer tag
+// (UNVERIFIED) in a string the server can hand a player, and this one rides the nuke_attitude
+// event. The tags stay in `nukes.sweepCodec`, where the next person reading the tunable finds them
+// (PM 9063 §2); the two counts are substituted at the call site (PM 13054).
+function codecStatement(weights, fixedMoved, eligible) {
+  const block = (rules().nukes || {}).sweepCodec || {};
+  const template = String((weights ? block.statement : block.fallbackStatement) || "");
+  return template
+    .replace(/\{fixedMoved\}/g, String(fixedMoved))
+    .replace(/\{eligible\}/g, String(eligible));
+}
+
 // The whole pass, 1eb5:12167-1268 + the recorder it reads: walk all 38 countries, skip the two
 // belligerents, and move each one by its measured nibble against the slot bias. No draw yet (see
 // the header): every weight-bearing country moves on every strike, which is what the s2 witness
@@ -305,12 +320,33 @@ export function sweepLoyalty(match, { slot = null } = {}) {
     const rows = shiftAttitude(match, [country], { base, bias: bias.value === null ? 0 : bias.value });
     if (rows.length) moved.push(rows[0]);
   }
+  // PM 13054: the report states what is NOT encoded, in the payload rather than in a comment. The
+  // exe's count per strike is a DRAW - `d7e[i] < local_a` at 1eb5:1218-1246, where d7e is the
+  // 100-byte walk-order permutation drawn once at setup - and a LADDER, local_a = 0x14 per set bit
+  // of local_1c (bits 0/2/3/4 only). Neither is ported, so the port's move is deterministic: no
+  // draw means every weight-bearing non-belligerent moves on every strike. For 1986 that is 21 of
+  // the 36 (23 non-zero weights of 38, both belligerents among the 23), and the witness's two
+  // samples - 19 and 23 - differ from it BY the missing draw, not by the table.
+  const eligible = SWEEP_ROSTER - skip.countries.size;
+  const fixedMoved = weights
+    ? weights.reduce((count, weight, country) => (
+      weight > 0 && !skip.countries.has(country) ? count + 1 : count), 0)
+    : eligible;
+  const encode = {
+    draw: "unencoded",
+    ladder: "unencoded",
+    verified: false,
+    fixedMoved,
+    eligible,
+    statement: codecStatement(weights, fixedMoved, eligible),
+  };
   return {
     moved,
     skipped,
     bias,
     weights: weights ? "measured" : "fallback",
     era: match ? match.era ?? null : null,
+    encode,
     gap: bias.gap || (skip.unresolved ? "belligerent-unresolved" : null),
   };
 }
