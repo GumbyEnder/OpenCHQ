@@ -5,7 +5,8 @@ tests/e2e/pb544-paradrop-1986.mjs grades three arms from the page:
   arm 1  a 1986 cold-war room refuses Air > Paradrop with "Only during war" and moves nothing;
   arm 2  the mandatory counter is run out at the bot's pace, and Begin Hostilities is refused at
          > 0 and accepted at 0;
-  arm 3  after the war, the drop lands, pays config combat.paradropLoss and tires the plane.
+  arm 3  after the war, the drop lands, pays the exe's S - trunc(S/5) (PB-542; config
+         combat.paradropLoss only sizes the divisor) and tires the plane.
 
 The card (PB-544 AC4) asks for two mutants and names the arms they must red:
   M-1  the cold war stops refusing an air mission  -> arm 1 ONLY
@@ -34,7 +35,7 @@ LEG = "tests/e2e/pb544-paradrop-1986.mjs"
 AIR = "web/server/air.mjs"
 
 PEACE_GATE = '  if (match && !match.over && peaceActive(match)) return { error: "Only during war" };'
-LOSS_LINE = "  piece.strength = Math.max(0, Number((before - loss).toFixed(2)));"
+LOSS_LINE = "  piece.strength = before - loss;"
 
 MUTANTS = [
     (
