@@ -33,6 +33,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
+import { localServerEnv, registerLegAccount } from "./testaccount.mjs";
 import { terrainNameAt } from "../../web/server/move.mjs";
 import { evidenceDir } from "./evidence.mjs";
 import { legVerdict, reportLegVerdict } from "./legverdict.mjs";
@@ -79,7 +80,7 @@ function freePort() {
 }
 function startServer(port, dataDir) {
   return new Promise((resolve, reject) => {
-    const env = { ...process.env, OPENCHQ_WEB_HOST: "127.0.0.1", OPENCHQ_WEB_PORT: String(port), OPENCHQ_WEB_DATA: dataDir };
+    const env = localServerEnv({ ...process.env, OPENCHQ_WEB_HOST: "127.0.0.1", OPENCHQ_WEB_PORT: String(port), OPENCHQ_WEB_DATA: dataDir });
     const child = spawn(process.execPath, ["web/server/main.mjs"], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
     let log = "";
     const timer = setTimeout(() => { child.kill("SIGKILL"); reject(new Error("server did not start: " + log)); }, 8000);
@@ -206,9 +207,15 @@ try {
   // ---------------------------------------------------------------- open the 1986 door
   await page.goto(BASE, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => !document.body.classList.contains("booting"), null, { timeout: 30000 });
-  await page.fill("#register input[name=username]", "e2e-pb544-" + Date.now().toString(36).slice(-8));
-  await page.fill("#register input[name=password]", "pw-" + Math.random().toString(36).slice(2, 12));
-  await page.click("#register button[type=submit]");
+  // PB-422/PB-550: the ONE register path. A loopback base may use the form (that row can never reach
+  // a ranked board); a live base goes through the token and is marked is_test=1, or throws before the
+  // page is touched. This leg registered through the form on two live runs before the conversion -
+  // the debt is named in the room, not hidden.
+  await registerLegAccount(page, {
+    username: "e2e-pb544-" + Date.now().toString(36).slice(-8),
+    password: "pw-" + Math.random().toString(36).slice(2, 12),
+    base: BASE,
+  });
   await page.waitForSelector("#play:not(.hidden)", { timeout: 30000 });
   await page.selectOption('#launch select[name="era"]', ERA);
   await page.selectOption('#launch select[name="side"]', "blue");
