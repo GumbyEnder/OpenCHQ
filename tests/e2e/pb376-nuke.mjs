@@ -122,6 +122,14 @@ try {
 
   const room = () => page.evaluate(() => window.__chq.room());
   const toast = () => page.evaluate(() => window.__chq.toast());
+  // PB-566: a Log line is graded from the seat's own buffer, never from room().log. The room frame
+  // is the last full frame only; delta rounds carry no log array, so a room().log read goes blind
+  // after round 1 (the PB-226 trap).
+  const seatLog = () => page.evaluate(() =>
+    (window.__chq.log() || []).map((line) => String((line && line.text) || line)));
+  const waitSeatLine = (re, timeout = 2500) => page.waitForFunction(
+    (source) => (window.__chq.log() || []).some((line) => new RegExp(source).test(String((line && line.text) || line))),
+    re.source, { timeout, polling: 100 }).then(() => true).catch(() => false);
   const wire = () => page.evaluate(() => window.__chq.wire());
 
   await page.goto(BASE, { waitUntil: "domcontentloaded" });
@@ -321,8 +329,9 @@ try {
   for (const site of candidates) {
     if (!(await armNuke())) { attempts.push({ cell: { x: site.x, y: site.y }, result: "the Nuke button would not arm" }); continue; }
     if (!(await clickCell({ x: site.x, y: site.y }))) continue;
+    await waitSeatLine(LAUNCH_LINE);
     const now = await room();
-    const news = (now.log && now.log.blue ? now.log.blue : []).join(" | ");
+    const news = (await seatLog()).join(" | ");
     if (LAUNCH_LINE.test(news) || (now.wasteland || []).length > 0) {
       fired = { site, room: now, switchable: site.switchable };
       attempts.push({ cell: { x: site.x, y: site.y }, result: "launched" });

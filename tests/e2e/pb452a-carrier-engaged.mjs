@@ -237,12 +237,14 @@ async function main() {
   const frame = await seatRoom(blue);
   mark("the restarted server ticks the staged room", String(frame.clock) === "running", "clock " + frame.clock + " speed " + frame.speed);
 
-  // The seat's OWN frame carries both lines: the carrier warning and the sub sighting, this round.
+  // The seat's OWN buffer carries both lines: the carrier warning and the sub sighting, this round.
+  // PB-566: read window.__chq.log(), never room().log - a delta round carries no log array, so a
+  // room().log read goes blind after round 1 (the PB-226 trap).
   await blue.waitForFunction(() => {
-    const lines = (window.__chq.room() || {}).log || [];
+    const lines = window.__chq.log() || [];
     return lines.some((line) => line.text === "Our carrier engaged") && lines.some((line) => line.text === "Enemy sub spotted");
   }, null, { timeout: 30000, polling: 100 });
-  const seatLog = await blue.evaluate(() => (window.__chq.room() || {}).log || []);
+  const seatLog = await blue.evaluate(() => window.__chq.log() || []);
   const carrierLine = seatLog.find((line) => line.text === "Our carrier engaged");
   const subLine = seatLog.find((line) => line.text === "Enemy sub spotted");
   mark("the seat's log carries \"Our carrier engaged\"", Boolean(carrierLine), JSON.stringify(carrierLine || null));

@@ -9,7 +9,8 @@
 //
 //   1. 1986 Blue vs the bot, the cold war ended, the clock at speed 6 so rounds and the bot move;
 //   2. Blue buys the Intel scan from the Kit; the charge is read off the seat's purse;
-//   3. for the bar's whole sweep, every "spotted" line is read from `window.__chq.room().log`, the
+//   3. for the bar's whole sweep, every "spotted" line is read from `window.__chq.log()` (the seat
+//      buffer; PB-566: never room().log, which is only the last full frame), the
 //      strip's exact text from `#crisisText`, and every enemy piece's `source` from the seat payload
 //      in the SAME page task;
 //   4. a paid-only reveal is an enemy piece at a cell more than 13 cells from every blue unit. Its
@@ -106,7 +107,9 @@ const SAMPLE = (page) => page.evaluate(() => {
     own: (room.pieces || []).filter((p) => p.side === room.you).map((p) => ({ id: p.id, x: p.x, y: p.y })),
     enemies: (room.pieces || []).filter((p) => p.side !== room.you)
       .map((p) => ({ id: p.id, x: p.x, y: p.y, source: p.source || null })),
-    spotted: (room.log || []).filter((e) => e.tag === "spotted")
+    // PB-566: spotted rows come from the seat's own buffer; room().log is the last full frame only
+    // and delta rounds carry no log array, so it cannot feed a multi-round sweep.
+    spotted: (window.__chq.log() || []).filter((e) => e.tag === "spotted")
       .map((e) => ({ round: e.round, text: e.text, x: e.x, y: e.y })),
     crisisText: strip ? String(strip.textContent || "") : "",
     crisisHidden: document.querySelector("#crisisLine")

@@ -93,7 +93,8 @@ const SAMPLE = (page) => page.evaluate(() => {
     sites: (room.sites || []).map((site) => ({ id: site.id, name: site.name, x: site.x, y: site.y, owner: site.owner, type: site.type, kind: site.kind })),
     pieces: (room.pieces || []).filter((piece) => piece.side === room.you)
       .map((piece) => ({ id: piece.id, kind: piece.kind, domain: piece.domain, x: piece.x, y: piece.y })),
-    log: (room.log || []).map((e) => ({ round: e.round, text: e.text, tag: e.tag })),
+    // PB-566: room().log is the last full frame only and delta rounds carry no log, so the Log is
+    // read from the seat's own buffer (window.__chq.log) and never as a room()-derived array.
     clientLog: (window.__chq.log ? window.__chq.log() : []).map((e) => ({ round: e.round, text: e.text, tag: e.tag })),
     painted: (() => {
       const report = window.__chq.paintReport ? window.__chq.paintReport() : null;
@@ -212,7 +213,7 @@ async function main() {
     const captures = new Map();
     while (!owned && Date.now() < deadline) {
       const sample = await SAMPLE(page);
-      for (const line of [...sample.log, ...sample.clientLog]) {
+      for (const line of sample.clientLog) {
         if (/landed .* on |hits on /.test(line.text)) combat.set(line.round + "|" + line.text, { round: line.round, text: line.text });
         if (/^(We liberated|took) |changed hands|lost/.test(line.text)) captures.set(line.round + "|" + line.text, { round: line.round, text: line.text });
       }
@@ -247,7 +248,7 @@ async function main() {
     const tailEnd = Date.now() + 6000;
     while (Date.now() < tailEnd) {
       const sample = await SAMPLE(page);
-      for (const line of [...sample.log, ...sample.clientLog]) {
+      for (const line of sample.clientLog) {
         if (/landed .* on |hits on /.test(line.text)) combat.set(line.round + "|" + line.text, { round: line.round, text: line.text });
         if (/^(We liberated|took) |changed hands|lost/.test(line.text)) captures.set(line.round + "|" + line.text, { round: line.round, text: line.text });
       }
@@ -263,7 +264,7 @@ async function main() {
       const hasFight = [...combat.values()].some((line) => /your \w+ landed .* on an enemy \w+/.test(line.text));
       if (hasFight) break;
       const sample = await SAMPLE(page);
-      for (const line of [...sample.log, ...sample.clientLog]) {
+      for (const line of sample.clientLog) {
         if (/landed .* on |hits on /.test(line.text)) combat.set(line.round + "|" + line.text, { round: line.round, text: line.text });
         if (/^(We liberated|took) |changed hands|lost/.test(line.text)) captures.set(line.round + "|" + line.text, { round: line.round, text: line.text });
       }

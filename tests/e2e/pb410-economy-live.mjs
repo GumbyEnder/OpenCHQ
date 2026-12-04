@@ -113,7 +113,9 @@ const SAMPLE = (page) => page.evaluate(() => {
       : null,
     chipText: chip ? String(chip.textContent || "").trim() : "",
     sites: (room.sites || []).map((site) => ({ id: site.id, owner: site.owner, type: site.type, kind: site.kind })),
-    log: (room.log || []).map((e) => ({ round: e.round, text: e.text, tag: e.tag })),
+    // PB-566: the Log comes from the seat's own buffer. room().log is only the last full frame and
+    // a delta round carries no log array, so a room().log read goes blind after round 1.
+    log: (window.__chq.log() || []).map((e) => ({ round: e.round, text: e.text, tag: e.tag })),
   };
 });
 
@@ -237,7 +239,7 @@ async function main() {
     }
     // The Log buffer is per round and short: read the whole match log once more at the end, which
     // carries the rounds the sampling window scrolled past.
-    const finalLog = await page.evaluate(() => (window.__chq.room() || {}).log || []).catch(() => []);
+    const finalLog = await page.evaluate(() => (window.__chq.log ? window.__chq.log() : [])).catch(() => []);
     for (const line of finalLog) {
       if (/^paid /.test(line.text)) paidLines.set(line.round + "|" + line.text, { round: line.round, text: line.text });
     }

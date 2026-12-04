@@ -62,6 +62,13 @@ page.on("pageerror", (e) => pageErrors.push(String((e && e.message) || e)));
 const room = () => page.evaluate(() => window.__chq.room());
 const toast = () => page.evaluate(() => window.__chq.toast());
 const events = () => page.evaluate(() => window.__chq.events());
+// PB-566: the seat's own Log buffer, never room().log - a delta round carries no log array, so a
+// room().log read goes blind after round 1 (the PB-226 trap).
+const seatLog = () => page.evaluate(() =>
+  (window.__chq.log() || []).map((line) => String((line && line.text) || line)));
+const waitSeatLine = (re, timeout = 2500) => page.waitForFunction(
+  (source) => (window.__chq.log() || []).some((line) => new RegExp(source).test(String((line && line.text) || line))),
+  re.source, { timeout, polling: 100 }).then(() => true).catch(() => false);
 const peaceOf = () => page.evaluate(() => {
   const r = window.__chq.room() || {};
   const p = r.peace || null;
@@ -166,8 +173,9 @@ try {
   for (const site of candidates) {
     if (!(await armNuke())) { attempts.push({ cell: { x: site.x, y: site.y }, result: "the Nuke button would not arm" }); break; }
     if (!(await clickCell({ x: site.x, y: site.y }))) { attempts.push({ cell: { x: site.x, y: site.y }, result: "no screen point" }); continue; }
+    await waitSeatLine(/launched a nuke/i);
     const now = await room();
-    const news = ((now.log && now.log.blue) || []).join(" | ");
+    const news = (await seatLog()).join(" | ");
     if (/launched a nuke/i.test(news) || (now.wasteland || []).length > 0) {
       fired = { site, room: now };
       attempts.push({ cell: { x: site.x, y: site.y }, result: "launched" });
