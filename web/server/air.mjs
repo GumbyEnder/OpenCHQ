@@ -377,6 +377,14 @@ export const LOAD_CELLS = 3;
 // past 15 rounds, and never shortens it.
 export const UNREADY_CAP = 15;
 
+// PB-576: the scramble's write-back constant. FUN_1ac5_0dbe @ 1ac5:0dbe calls FUN_1c0d_0cb4 with
+// (nearest enemy aircraft, 4) at decompiled.c:8735-8739 - the same nibble add a transfer charges 8,
+// and NOT the transfer's number (config's transferRoundsSource already records that the old 4 was
+// this rule). It is the exe's literal, so it is carried here with the citation, not re-read from
+// `air.patrolRounds`: a CAP's cost and a scrambler's punishment are two rules that happen to share
+// the digit.
+export const SCRAMBLE_ROUNDS = 4;
+
 // A plane is carrier-based when a friendly carrier holds the cell it starts on. The berth search
 // already treats that cell as a legal home (baseFor), so this asks the same question the page's
 // "carrier" berth does, for the one rule the printed page ties to it.
@@ -674,6 +682,24 @@ export function nearestInterceptor(match, side, at, round) {
   return found ? { piece: found, d2: best } : null;
 }
 
+// PB-576: the scramble write-back, FUN_1c0d_0cb4 @ 1c0d:0cb4 called from FUN_1ac5_0dbe at
+// decompiled.c:8735-8739. The exe adds 4 to the aircraft's low timing nibble (0x13a0, clamped at
+// 0xF by the same routine) and clears its ready bit (0x1364 & 0xf7) - so a plane that was ready
+// owes 4 rounds from now, and a plane already away owes its remaining time plus 4. This port keeps
+// both facts in `inactiveUntil` (the ready bit is derived: inactiveRounds == 0), so the write is
+// now + min(15, owed + 4). Returns the rounds the aircraft owes after the write.
+//
+// No sentence is printed here: the port has no Log line for "an enemy plane was scrambled by your
+// mission" (log.mjs's `scramble` case is the acting seat's own CAP), and PB-576 AC4 says to report
+// that gap rather than invent wording.
+export function scrambleAircraft(piece, round, rounds = SCRAMBLE_ROUNDS) {
+  if (!piece) return 0;
+  const now = Number(round) || 0;
+  const owed = inactiveRounds(piece, now);
+  piece.inactiveUntil = now + Math.min(UNREADY_CAP, owed + rounds);
+  return inactiveRounds(piece, now);
+}
+
 // FUN_1ac5_1156, branch for branch, as FOUR outcomes - the exe's `return 0` covers two different
 // branches, and conflating them killed an aircraft that survived:
 //   roll2 < edge            -> 0 NO ENGAGEMENT: both aircraft live, both set unready, mission lands
@@ -701,6 +727,13 @@ export function resolveAirMission(match, side, at, targetKind) {
   const cfg = interceptRules();
   const round = Number(match && match.round) || 0;
   const intercept = nearestInterceptor(match, side, at, round);
+  // PB-576: :8735-8739, BEFORE the dogfight branch at :8741. The nearest enemy plane is scrambled
+  // on every mission that found one, whether the mission goes on to dogfight, fails or lands - and
+  // because FUN_1c0d_0cb4 clears the ready bit first, FUN_1ac5_1156 (:8833) reads that plane as
+  // UNREADY in the dogfight the same mission may then fight. The pre-write readiness is still what
+  // the search used (nearestInterceptor's doubling), so a plane already away was found on its
+  // doubled distance, exactly as the exe searches at :8736 before the write at :8739.
+  if (intercept) scrambleAircraft(intercept.piece, round);
   const localE = intercept ? intercept.d2 : cfg.rangeStart;
   const nibble = typeNibbleOf(targetKind);
   const localA = cfg.basePercent + (7 < nibble ? cfg.typeBonus : 0) - (localE >> 1);

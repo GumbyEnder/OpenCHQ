@@ -201,10 +201,13 @@ export async function run() {
   // --- (d) the dogfight gate and both readiness bands ------------------------------------------
   {
     const at = { x: 80, y: 44 };
-    const near = match([plane("p1", "blue", 80, 44), plane("e1", "red", 82, 46)]);
-    eq("(d) dist^2 8 is a dogfight", resolveAirMission(withRolls(near, [0, 60]), "blue", at, null).localE, 8);
-    must(String(resolveAirMission(withRolls(near, [0, 60]), "blue", at, null).branch).startsWith("dogfight"),
-      "(d) local_e 8 did not take the dogfight branch");
+    // PB-576: ONE call, read twice. The resolver now scrambles the plane it found, so a second
+    // mission on the same match would search a doubled distance (8 -> 16) and is no longer the
+    // same arm; before the write-back this pair happened to agree because the search was stateless.
+    const gate = resolveAirMission(withRolls(match([plane("p1", "blue", 80, 44), plane("e1", "red", 82, 46)]), [0, 60]), "blue", at, null);
+    eq("(d) dist^2 8 is a dogfight", gate.localE, 8);
+    must(String(gate.branch).startsWith("dogfight"),
+      "(d) local_e 8 did not take the dogfight branch, it read " + gate.branch);
     const out = match([plane("p1", "blue", 80, 44), plane("e1", "red", 83, 44)]);
     eq("(d) dist^2 9 is not a dogfight", resolveAirMission(withRolls(out, [0, 60]), "blue", at, null).localE, 9);
     eq("(d) and a roll of 0 flies it", resolveAirMission(withRolls(out, [0, 60]), "blue", at, null).branch, "flown");
@@ -222,19 +225,29 @@ export async function run() {
     eq("(d) an unready interceptor's bands are 50/40/10, and its 50 is 25 no-engagement + 25 interceptor-lost",
       count(false), { 0: 25, 3: 25, 1: 40, 2: 10 });
 
-    // Each outcome reachable at both readiness states, through the resolver.
-    const dog = (readyPiece, roll2) => {
-      const m = withRolls(match([plane("p1", "blue", 80, 44), readyPiece]), [0, roll2]);
+    // Each outcome reachable through the resolver.
+    //
+    // PB-576: a plane the resolver FOUND has already been scrambled by FUN_1c0d_0cb4 at
+    // decompiled.c:8735-8739 (ready bit cleared) before FUN_1ac5_1156 reads it at :8833, so every
+    // resolver-level dogfight flies the 0x19 bands. The ready 0-edge bands stay the pure function's
+    // contract for the :8930 caller, counted above.
+    const dog = (piece, roll2) => {
+      const m = withRolls(match([plane("p1", "blue", 80, 44), piece()]), [0, roll2]);
       return resolveAirMission(m, "blue", at, null);
     };
-    const readyPlane = plane("e1", "red", 82, 46);
+    // PB-576: a FACTORY, not a shared object. The resolver now mutates the plane it finds, so
+    // reusing one instance across arms would let the first call's +4 change the next arm's search.
+    const readyPlane = () => plane("e1", "red", 82, 46);
     // Unready doubles the distance, so the dogfight arm has to sit inside 9 AFTER the doubling:
     // (81,45) is dist^2 2 from the target, read as 4.
-    const unreadyPlane = plane("e1", "red", 81, 45, { inactiveUntil: 9 });
-    eq("(d) ready, roll2 10: both fly, mission aborted", dog(readyPlane, 10).branch, "dogfight-aborted");
-    eq("(d) ready, roll2 60: the interceptor is lost and the mission lands",
+    const unreadyPlane = () => plane("e1", "red", 81, 45, { inactiveUntil: 9 });
+    // PB-576: 10 sits below the unready edge (0x19), so the scrambler never arrives. Before the
+    // write-back this read as a ready plane's "both fly".
+    eq("(d) a found plane flies the unready bands: roll2 10 is no engagement",
+      dog(readyPlane, 10).branch, "dogfight-no-engagement");
+    eq("(d) a found plane, roll2 60: the interceptor is lost and the mission lands",
       dog(readyPlane, 60).branch, "dogfight-interceptor-lost");
-    eq("(d) ready, roll2 80: the attacker is lost", dog(readyPlane, 80).branch, "dogfight-attacker-lost");
+    eq("(d) a found plane, roll2 80: the attacker is lost", dog(readyPlane, 80).branch, "dogfight-attacker-lost");
     // :8845-8847 - an UNREADY interceptor's low band kills NOTHING. a31d0a0 called this an
     // interceptor loss and destroyed a live aircraft; this arm is what keeps that closed.
     const noShow = dog(unreadyPlane, 10);
