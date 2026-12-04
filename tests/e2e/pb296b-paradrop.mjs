@@ -57,6 +57,10 @@ const OUT = evidenceDir("pb296b-page", argOf("out"));
 // contract, which needs the exact count, not a floor of one. Measured on a good server at
 // 75d3968 (two runs, both passes); PB-543 adds the war-state check (1b), so the count is 22.
 const EXPECTED = 22;
+// PB-552 (PM 12816, PB-557 folded): how many FRESH matches the berth precondition may cost before
+// the run is SKIP. Capped and named so a retry can never become a loop that hides a real red, and
+// scoped to the berth only: nothing after the two purchases retries.
+const BERTH_TRIES = 3;
 mkdirSync(OUT, { recursive: true });
 
 const CONFIG = JSON.parse(readFileSync(path.join(root, "config", "game.json"), "utf8"));
@@ -97,9 +101,16 @@ const evidence = [];
 let failed = 0;
 function mark(step, ok, detail = "") {
   if (!ok) failed += 1;
-  evidence.push({ step, ok: Boolean(ok), detail: String(detail || "") });
+  evidence.push({ step, ok: Boolean(ok), status: ok ? "pass" : "fail", detail: String(detail || "") });
   console.log((ok ? "PASS " : "FAIL ") + step + (detail ? " — " + detail : ""));
   return Boolean(ok);
+}
+// PB-557: a start this leg cannot run is SKIP with its reason printed — never a pass, never a throw.
+// `ok: null` so the passed count cannot reach it, and legVerdict answers rc=3 / rcClass=skipped.
+function skip(step, reason) {
+  evidence.push({ step, ok: null, status: "skip", detail: String(reason || "") });
+  console.log("SKIP " + step + " — " + reason);
+  return false;
 }
 
 const dataDir = mkdtempSync(path.join(tmpdir(), "openchq-pb296b-"));
@@ -107,6 +118,7 @@ let server = null;
 let browser = null;
 let BASE = GIVEN;
 let thrown = null;
+let skipped = null;
 let pageErrors = [];
 
 try {
@@ -190,28 +202,6 @@ try {
   await page.click('#launch button[type=submit]');
   await page.waitForFunction((wanted) => window.__chq.room() && String(window.__chq.room().era) === wanted, ERA, { timeout: 25000, polling: 100 });
   let cur = await room();
-  mark("Play a bot opens a " + ERA + " match", Boolean(cur && cur.seat), "round " + (cur && cur.round));
-  // PB-543 (1b): the drop is an AIR MISSION, and PB-491 refuses every one of those while the cold
-  // war stands (exe :8305-8308 -> catalogue 0xba; :8399 -> 0x009 "Only during war"). A peace-era room
-  // would make the three result checks below grade a refused order, which is exactly the 18/3 this
-  // leg shipped. Grade the state the leg needs instead of assuming it. The seat frame carries no
-  // `peace` object at all once the war is on (view.mjs ships it only while the peace stands), so
-  // "at war" is the ABSENCE of an active peace, not a literal `false`.
-  mark("the match opens at war, so an air mission is legal at all (PB-491)",
-    Boolean(cur) && !(cur.peace && cur.peace.active === true),
-    "peace " + JSON.stringify((cur && cur.peace) || null));
-  for (let i = 0; i < 6; i += 1) {
-    const c0 = await room();
-    if (!c0 || c0.clock !== "running") break;
-    await page.click("#clockBtn").catch(() => {});
-    await page.waitForFunction(() => (window.__chq.room().clock === "running" ? "running" : "held") === "held", null, { timeout: 8000, polling: 100 }).catch(() => {});
-    await sleep(150);
-  }
-  cur = await room();
-  mark("the clock is held, so no round moves under the measurement", Boolean(cur && cur.clock !== "running"), "clock " + (cur && cur.clock));
-
-  const sites = (cur && cur.sites) || [];
-  const strips = sites.filter((s) => s.owner === "blue" && ["city", "capital", "base"].includes(String(s.kind)));
   const awayOn = (a, b) => {
     const dx = Math.abs(Number(a.x) - Number(b.x));
     return Math.max(Math.min(dx, Math.abs(BOARD_W - dx)), Math.abs(Number(a.y) - Number(b.y)));
@@ -221,21 +211,34 @@ try {
   // the aircraft INSIDE two spaces of the infantry (dist^2 <= 4, under the strict 9 compare), not
   // merely "at the same city": on a 9999 capital the start units crowd the whole ring, and two units
   // bought at one city can still sit four apart - a drop they would refuse for a reason that has
-  // nothing to do with this card. The city itself is picked by how much room its two-cell ring has,
-  // because a dense capital can leave no free cell for a second unit at all (measured: Paris left
-  // zero, and the old pick-the-first-city code then threw "never appeared on the board").
+  // nothing to do with this card.
   const paces2 = (a, b) => {
     const dx = Math.abs(Number(a.x) - Number(b.x));
     const wx = Math.min(dx, Math.abs(BOARD_W - dx));
     const dy = Math.abs(Number(a.y) - Number(b.y));
     return wx * wx + dy * dy;
   };
-  const roomAt = (city) => ((cur && cur.pieces) || []).filter((p) => p.side === "blue" && awayOn(p, city) <= 2).length;
-  const home = strips.slice().sort((a, b) => roomAt(a) - roomAt(b))[0] || null;
-  mark("the board has a friendly city to buy at", Boolean(home),
-    home ? home.name + " @ " + home.x + "," + home.y + " (" + strips.length + " friendly, this one has the most room in two cells)" : "none");
+  const roomAt = (city, frame) => ((frame && frame.pieces) || []).filter((p) => p.side === "blue" && awayOn(p, city) <= 2).length;
 
-  async function buyAt(kind, anchor, reachSq) {
+  // ---------------------------------------------------------------- the berth (PB-552 / PB-557)
+  // The old berth choice counted blue pieces in a city's two-cell ring. That is DENSITY, not
+  // placement: with one friendly site on a 9999 board it passes trivially and says nothing about
+  // whether the server's placement mask offers a cell at all. When the best-ring site's mask held a
+  // single cell, the infantry took it and the aircraft had nowhere to go - "0 free legal cells
+  // within 2 of 157,15 (1 legal in all)" - which aborted the leg at check 6, before any cost arm
+  // (frodo's PB-542 gate run 3; game's 9999 start at deaf0be, account 2609). Measured here: a 9999
+  // start has ONE friendly site and 0 pieces, and its mask is that site's footprint - 4 to 9 cells on
+  // six fresh starts, so the one-cell start is a worldgen case, not the normal one.
+  //
+  // PB-552: the berth is now chosen FROM the mask the server sends, BEFORE any money is spent: arm
+  // the infantry's placement (no click, nothing bought - Escape disarms), read legalCells, and pick
+  // a site whose footprint offers TWO free cells that are within the aircraft's two-space reach of
+  // each other, so the infantry takes one and the aircraft takes the other. If no site does, the
+  // match is not this leg's to grade: a fresh match is opened (Leave + Play a bot, capped at
+  // BERTH_TRIES), and when the retries are spent the leg reports SKIP with the start, the mask count
+  // and the reason - never a silent pass and never a green (PB-557).
+  async function armBuy(kind) {
+    await page.keyboard.press("Escape").catch(() => {});
     const before = new Set(((await room()).pieces || []).map((p) => p.id));
     await page.click('.navbtn[data-dialog="buy"]').catch(() => {});
     await sleep(250);
@@ -243,36 +246,147 @@ try {
       const el = document.querySelector('button.buyrow[data-kind="' + k + '"]');
       return el ? { disabled: Boolean(el.disabled) } : null;
     }, kind);
-    if (!row || row.disabled) return { error: "the " + kind + " row is missing or greyed: " + JSON.stringify(row) };
+    if (!row || row.disabled) return { error: "the " + kind + " row is missing or greyed: " + JSON.stringify(row), before };
     await page.click('button.buyrow[data-kind="' + kind + '"]');
     const armed = await page.waitForFunction(() => window.__chq.state().placement === true, null, { timeout: 6000, polling: 100 })
       .then(() => true).catch(() => false);
-    if (!armed) return { error: "the " + kind + " purchase did not arm a placement" };
+    if (!armed) return { error: "the " + kind + " purchase did not arm a placement", before };
     const cells = await page.evaluate(() => window.__chq.legalCells(20000));
     const taken = new Set(((await room()).pieces || []).map((p) => p.x + "," + p.y));
-    const scored = (cells || [])
-      .filter((c) => paces2(c, anchor) <= reachSq && !taken.has(c.x + "," + c.y))
+    // PB-552 test seam, used by the mutant battery and by nothing that ships a claim: a COUNT that
+    // narrows the mask THIS LEG reads, so a one-cell start can be reproduced without waiting for
+    // worldgen. Every cell kept is a cell the server really offers, so the fixture can only make a
+    // berth look WORSE - it can never make a click the product refuses look legal.
+    const cap = Number(process.env.PB552_FIXTURE_MAX_CELLS || 0);
+    const seen = cap > 0 ? (cells || []).slice(0, cap) : (cells || []);
+    return { cells: seen, taken, before, fixture: cap > 0 };
+  }
+  async function disarm() {
+    await page.keyboard.press("Escape").catch(() => {});
+    await page.waitForFunction(() => window.__chq.state().placement !== true, null, { timeout: 5000, polling: 100 }).catch(() => {});
+  }
+  // A plan needs two DISTINCT free mask cells in one site's footprint, no more than two spaces
+  // apart. `free` is the mask's own cells minus the pieces already standing on them, so an occupied
+  // cell is never counted as room.
+  function berthPlan(cells, taken, friendly) {
+    const free = (cells || []).filter((c) => !taken.has(c.x + "," + c.y));
+    let best = null;
+    for (const site of friendly) {
+      const near = free.filter((c) => paces2(c, site) <= 4);
+      let pair = null;
+      for (const inf of near) {
+        for (const air of near) {
+          if (inf.x === air.x && inf.y === air.y) continue;
+          if (paces2(inf, air) > 4) continue;
+          const cost = paces2(inf, site) + paces2(air, site);
+          if (!pair || cost < pair.cost) pair = { inf, air, cost };
+        }
+      }
+      if (!pair) continue;
+      const plan = { site, free: near.length, maskAll: (cells || []).length, ...pair };
+      if (!best || plan.free > best.free || (plan.free === best.free && plan.cost < best.cost)) best = plan;
+    }
+    return best;
+  }
+  async function placeArmed(kind, armed, anchor, reachSq, prefer) {
+    const free = (armed.cells || []).filter((c) => !armed.taken.has(c.x + "," + c.y));
+    const near = free.filter((c) => paces2(c, anchor) <= reachSq)
       .sort((a, b) => paces2(a, anchor) - paces2(b, anchor));
-    for (const cell of scored.slice(0, 8)) {
+    const order = [];
+    if (prefer && near.some((c) => Number(c.x) === Number(prefer.x) && Number(c.y) === Number(prefer.y))) order.push(prefer);
+    for (const cell of near) if (!order.some((o) => o.x === cell.x && o.y === cell.y)) order.push(cell);
+    for (const cell of order.slice(0, 8)) {
       await clickCell(cell);
-      await page.waitForFunction((ids) => (window.__chq.room().pieces || []).some((p) => !ids.includes(p.id) && p.kind !== undefined), [...before], { timeout: 6000, polling: 100 }).catch(() => {});
+      await page.waitForFunction((ids) => (window.__chq.room().pieces || []).some((p) => !ids.includes(p.id) && p.kind !== undefined), [...armed.before], { timeout: 6000, polling: 100 }).catch(() => {});
       const after = await room();
-      const piece = (after.pieces || []).find((p) => !before.has(p.id) && p.kind === kind);
+      const piece = (after.pieces || []).find((p) => !armed.before.has(p.id) && p.kind === kind);
       if (piece) return { piece, cell };
       const still = await page.evaluate(() => window.__chq.state().placement === true);
       if (!still) return { error: "the " + kind + " purchase was refused: " + (await noteText()) };
     }
-    return { error: "the " + kind + " never appeared on the board: " + scored.length + " free legal cells within "
-      + Math.sqrt(reachSq) + " of " + anchor.x + "," + anchor.y + " (" + (cells || []).length + " legal in all)" };
+    return { error: "the " + kind + " never appeared on the board: " + near.length + " free legal cells within "
+      + Math.sqrt(reachSq) + " of " + anchor.x + "," + anchor.y + " (" + (armed.cells || []).length + " legal in all)" };
+  }
+  // A fresh match. The server refuses a second `bot` while a seat is held ("Leave the current match
+  // first"), so the retry is Leave then Play a bot - not a reload, which would resume the same room.
+  async function openFreshMatch() {
+    await disarm();
+    await send({ op: "leave" });
+    await sleep(250);
+    await send({ op: "bot", era: ERA, side: "blue" });
+    await page.waitForFunction((wanted) => window.__chq.room() && String(window.__chq.room().era) === wanted, ERA, { timeout: 25000, polling: 100 });
   }
 
-  const boughtInf = await buyAt("infantry", home, 4);
-  if (boughtInf.error) throw new Error(boughtInf.error);
-  const infId = boughtInf.piece.id;
-  mark("an infantry is bought at the city", true, infId + " at " + boughtInf.cell.x + "," + boughtInf.cell.y);
-  const boughtAir = await buyAt("aircraft", boughtInf.piece, 4);
-  if (boughtAir.error) throw new Error(boughtAir.error);
-  const planeId = boughtAir.piece.id;
+  let sites = [];
+  let strips = [];
+  let berth = null;
+  let berthSkip = null;
+  let atWar = false;
+  let clockHeld = false;
+  for (let attempt = 1; attempt <= BERTH_TRIES && !berth; attempt += 1) {
+    if (attempt > 1) await openFreshMatch();
+    cur = await room();
+    sites = (cur && cur.sites) || [];
+    strips = sites.filter((s) => s.owner === "blue" && ["city", "capital", "base"].includes(String(s.kind)));
+    atWar = Boolean(cur) && !(cur.peace && cur.peace.active === true);
+    if (!atWar) break; // a room that is not at war is a product state, not a berth problem: no retry
+    for (let i = 0; i < 6; i += 1) {
+      const c0 = await room();
+      if (!c0 || c0.clock !== "running") break;
+      await page.click("#clockBtn").catch(() => {});
+      await page.waitForFunction(() => (window.__chq.room().clock === "running" ? "running" : "held") === "held", null, { timeout: 8000, polling: 100 }).catch(() => {});
+      await sleep(150);
+    }
+    cur = await room();
+    clockHeld = Boolean(cur && cur.clock !== "running");
+    const armedInf = await armBuy("infantry");
+    if (armedInf.error) { berthSkip = ERA + " start: no berth to buy at (" + armedInf.error + ")"; await disarm(); continue; }
+    const plan = berthPlan(armedInf.cells, armedInf.taken, strips);
+    if (!plan) {
+      berthSkip = ERA + " start: " + (armedInf.cells || []).length + " legal cell(s) in all, no friendly site offers 2 free";
+      await disarm();
+      continue;
+    }
+    const inf = await placeArmed("infantry", armedInf, plan.site, 4, plan.inf);
+    // A plan is a PROMISE: both cells came from the server's own mask and were free when it was
+    // read. A refusal after that is a contradiction, not an unplaceable start, so it is a throw -
+    // the retry below belongs to the berth PRECONDITION only.
+    if (inf.error) throw new Error("the berth's infantry cell was refused after a planned berth: " + inf.error);
+    const armedAir = await armBuy("aircraft");
+    if (armedAir.error) throw new Error("the aircraft purchase did not arm after a planned berth: " + armedAir.error);
+    const air = await placeArmed("aircraft", armedAir, inf.piece, 4, plan.air);
+    if (air.error) throw new Error("the berth's aircraft cell was refused after a planned berth: " + air.error);
+    berth = { attempt, plan, inf, air };
+  }
+
+  mark("Play a bot opens a " + ERA + " match", Boolean(cur && cur.seat),
+    "round " + (cur && cur.round) + (berth ? ", berth on attempt " + berth.attempt : ", no berth in " + BERTH_TRIES));
+  // PB-543 (1b): the drop is an AIR MISSION, and PB-491 refuses every one of those while the cold
+  // war stands (exe :8305-8308 -> catalogue 0xba; :8399 -> 0x009 "Only during war"). A peace-era room
+  // would make the three result checks below grade a refused order, which is exactly the 18/3 this
+  // leg shipped. Grade the state the leg needs instead of assuming it. The seat frame carries no
+  // `peace` object at all once the war is on (view.mjs ships it only while the peace stands), so
+  // "at war" is the ABSENCE of an active peace, not a literal `false`.
+  mark("the match opens at war, so an air mission is legal at all (PB-491)", atWar,
+    "peace " + JSON.stringify((cur && cur.peace) || null));
+  mark("the clock is held, so no round moves under the measurement", clockHeld, "clock " + (cur && cur.clock));
+  if (berth) {
+    mark("the mask offers a berth: a friendly site with two free legal cells (PB-552)", true,
+      berth.plan.site.name + " @ " + berth.plan.site.x + "," + berth.plan.site.y + " (" + strips.length
+      + " friendly, " + berth.plan.maskAll + " legal cells, " + berth.plan.free + " free in its footprint; infantry "
+      + berth.inf.cell.x + "," + berth.inf.cell.y + " -> aircraft " + berth.air.cell.x + "," + berth.air.cell.y + ")");
+  } else {
+    // PB-557: an unplaceable start is SKIP with its reason - never a silent pass, never a green.
+    skip("the mask offers a berth: a friendly site with two free legal cells (PB-552)",
+      String(berthSkip || "no friendly site at all"));
+    throw Object.assign(new Error(String(berthSkip || "no friendly site at all")), { skip: true });
+  }
+
+  const infId = berth.inf.piece.id;
+  mark("an infantry is bought at the berth's city", true, infId + " at " + berth.inf.cell.x + "," + berth.inf.cell.y);
+  const planeId = berth.air.piece.id;
+  const boughtInf = berth.inf;
+  const boughtAir = berth.air;
   mark("an aircraft is bought within two spaces of that infantry (PB-540's loader gate)",
     paces2(boughtAir.piece, boughtInf.piece) <= 4,
     planeId + " at " + boughtAir.cell.x + "," + boughtAir.cell.y + ", dist^2 " + paces2(boughtAir.piece, boughtInf.piece));
@@ -284,8 +398,8 @@ try {
   for (let r = 4; r <= 9 && !dropCell; r += 1) {
     for (let dy = -r; dy <= r && !dropCell; dy += 1) {
       for (let dx = -r; dx <= r && !dropCell; dx += 1) {
-        const x = ((Number(home.x) + dx) % BOARD_W + BOARD_W) % BOARD_W;
-        const y = Number(home.y) + dy;
+        const x = ((Number(berth.plan.site.x) + dx) % BOARD_W + BOARD_W) % BOARD_W;
+        const y = Number(berth.plan.site.y) + dy;
         if (y < 1 || y > 134) continue;
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
         if (occupied.has(x + "," + y) || siteCells.has(x + "," + y)) continue;
@@ -404,15 +518,24 @@ try {
   // PB-388: record the throw. Before this, a throw before the first check fell into `finally` with an
   // empty evidence array, printed "0 passed / 0 failed" and exited 0 - a green row over a leg that
   // graded nothing.
-  thrown = err;
-  console.log("FAIL the leg threw: " + (err && err.stack ? err.stack : err));
+  // PB-557: a start with no berth is not a throw and not a red - it is SKIP, and rcClass says so.
+  if (err && err.skip) {
+    skipped = String(err.message || err);
+    console.log("SKIP the berth precondition is not this start's to run: " + skipped);
+  } else {
+    thrown = err;
+    console.log("FAIL the leg threw: " + (err && err.stack ? err.stack : err));
+  }
 } finally {
   if (browser) await browser.close();
   if (server) server.kill("SIGKILL");
-  writeFileSync(path.join(OUT, "pb296b-page.json"), JSON.stringify({ base: BASE, expected: EXPECTED, thrown: thrown ? String(thrown && thrown.message ? thrown.message : thrown) : null, evidence }, null, 2));
+  writeFileSync(path.join(OUT, "pb296b-page.json"), JSON.stringify({ base: BASE, expected: EXPECTED, thrown: thrown ? String(thrown && thrown.message ? thrown.message : thrown) : null, skipped, evidence }, null, 2));
   console.log("");
-  console.log("pb296b page leg: " + (evidence.length - failed) + " passed / " + failed + " failed; evidence " + OUT);
+  const passed = evidence.filter((e) => e.ok === true).length;
+  const reds = evidence.filter((e) => e.status === "fail").length;
+  const skips = evidence.filter((e) => e.status === "skip").length;
+  console.log("pb296b page leg: " + passed + " passed / " + reds + " failed" + (skips ? " / " + skips + " skipped" : "") + "; evidence " + OUT);
   console.log("arm base=" + BASE + " checks=" + evidence.length + "/" + EXPECTED
-    + " rcClass=" + (thrown ? "threw" : (failed ? "red" : "clean")));
-  process.exit(reportLegVerdict("pb296b", legVerdict({ results: evidence, pageErrors, thrown, failed, expected: EXPECTED })));
+    + " rcClass=" + (skipped ? "skipped" : (thrown ? "threw" : (failed ? "red" : "clean"))));
+  process.exit(reportLegVerdict("pb296b", legVerdict({ results: evidence, pageErrors, thrown, failed, expected: EXPECTED, skipped })));
 }
