@@ -65,3 +65,6 @@ tests/e2e/pb429-levels-live-*/
 
 # PB-458 Previous Message page-leg runs: an evidence JSON per run, same rule as the rest.
 tests/e2e/pb458-previous-message-*/
+
+# PB-578 late-hold page-leg runs: one evidence JSON per probe run, same rule as the rest.
+tests/e2e/pb578-hold-*/

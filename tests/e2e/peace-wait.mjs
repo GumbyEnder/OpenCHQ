@@ -19,6 +19,13 @@
 // The helper clicks, asks the server for a whole room frame ({op:"sync"} - the op a page uses when
 // it notices a missing round, lobby.mjs syncSeat), and reads the clock off that NEW object. A pause
 // makes the new frame say "held", so the loop toggles again; only "running" from a new frame stops.
+//
+// PB-578 (PM 13216 AC1), the 5/5 proof: the click's own op can land one frame LATE - measured on
+// PB-577, a hold reached the room after the sync queued behind it, the first frame still read
+// "running", and the 4/4 helper called a pause a start. So the helper now takes TWO frames:
+//   1. click;                            2. first {op:"sync"}; wait for a new room object;
+//   3. settle 250 ms;                    4. second {op:"sync"} from a fresh probe object;
+//   5. require a FURTHER new object and read `clock` from that frame. No second frame = no proof.
 export async function peaceState(page) {
   return page.evaluate(() => {
     const cur = window.__chq.room() || {};
@@ -68,31 +75,57 @@ async function ensureClockState(page, want, { tries, frameTimeout }) {
     // page received after the click - identity, not contents, is the test.
     await page.evaluate(() => { window.__clockProbe = window.__chq.room() || null; });
     await page.click("#clockBtn");            // no .catch: a swallowed click is what this card is about
-    // Ask for a whole room frame, so the reading comes from a frame unambiguously newer than the
-    // click (the op is queued behind it on the same socket).
+    // Frame 1: ask for a whole room frame, so the reading comes from a frame unambiguously newer than
+    // the click (the op is queued behind it on the same socket).
     await page.evaluate(() => window.__chq.send({ op: "sync" }));
+    let firstFrame = false;
     try {
       await page.waitForFunction(() => {
         const cur = window.__chq.room();
         return Boolean(cur) && cur !== window.__clockProbe;
       }, null, { timeout: frameTimeout, polling: 60 });
+      firstFrame = true;
     } catch {
-      // Fall through: the read below still reports whatever the page holds, and the verdict says so.
+      // Fall through: the verdict below says the frame was never seen.
+    }
+    // Frame 2 (PB-578): the click's op can land one frame late, so frame 1 can still carry the state
+    // from BEFORE the click. Settle past it, take a fresh probe, ask again, and require a FURTHER new
+    // object - the clock is read from THAT frame, and a missing second frame is not a pass.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await page.evaluate(() => { window.__clockProbe = window.__chq.room() || null; });
+    await page.evaluate(() => window.__chq.send({ op: "sync" }));
+    let secondFrame = false;
+    try {
+      await page.waitForFunction(() => {
+        const cur = window.__chq.room();
+        return Boolean(cur) && cur !== window.__clockProbe;
+      }, null, { timeout: frameTimeout, polling: 60 });
+      secondFrame = true;
+    } catch {
+      // Fall through: a verdict without a second frame is a failure, not a reading.
     }
     const clock = await page.evaluate(() => (window.__chq.room() || {}).clock || null);
     toggles = i;
-    if (clock === want) {
+    if (secondFrame && clock === want) {
       const verdict = {
-        running: want === "running", clock, toggles, want,
-        proof: "a room frame received after the click reads " + want,
+        running: want === "running", clock, toggles, want, firstFrame, secondFrame,
+        proof: "two room frames received after the click; the second reads " + want,
       };
       console.log("[peace-clock] " + JSON.stringify(verdict));
       return verdict;
     }
-    console.log("[peace-clock] toggle " + i + " left the room " + JSON.stringify(clock) + " (want " + want + ") - toggling again");
+    if (secondFrame) {
+      console.log("[peace-clock] toggle " + i + " left the room " + JSON.stringify(clock) + " (want " + want + ") - toggling again");
+    } else {
+      console.log("[peace-clock] toggle " + i + ": no second frame after the click (clock " + JSON.stringify(clock)
+        + ", want " + want + ") - toggling again");
+    }
   }
   const clock = await page.evaluate(() => (window.__chq.room() || {}).clock || null);
-  const verdict = { running: clock === "running", clock, toggles, want, proof: "no frame received after a click read " + want };
+  const verdict = {
+    running: clock === "running", clock, toggles, want, firstFrame: false, secondFrame: false,
+    proof: "no second room frame received after a click read " + want,
+  };
   console.log("[peace-clock] " + JSON.stringify(verdict));
   return verdict;
 }

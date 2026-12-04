@@ -300,7 +300,12 @@ try {
       clearInterval(window.__hc.timer);
       return { samples: window.__hc.samples, passStart: window.__hc.passStart };
     });
-    if ((await roomOf(blue)).clock === "running") await blue.click("#clockBtn").catch(() => {});
+    // PB-578 AC3: this arm leaves its own hold on the clock. The bare click trusted a possibly stale
+    // `clock` field and swallowed its own error, so the hold could land or not and nothing said so.
+    // Prove the hold by state: the release below is then a proved run from a known held board.
+    const intelHold = await ensurePeaceHeld(blue);
+    console.log("[peace] intel-arm hold " + JSON.stringify(intelHold));
+    mark(intelHold.clock === "held", "the Intel arm's hold is proved by state", JSON.stringify(intelHold));
 
     const boardW = 320;
     const barCells = 20;
@@ -399,12 +404,17 @@ try {
     // PB-569: the window only counts while the room clock runs (stepPeace is stamp-driven), and an
     // earlier arm leaves the clock held. The page's own `clock` can be a stale frame, so prove the
     // clock by watching the counter move before waiting it out.
+    // PB-578 AC3: release the Intel arm's hold with a state-proved RUN, not a bare click.
     const clock = await ensurePeaceClock(blue);
     console.log("[peace] clock " + JSON.stringify(clock));
+    mark(clock.running === true, "the Intel-arm hold is released by a state-proved run", JSON.stringify(clock));
     const peace = await waitForPeaceElapsed(blue);
     console.log("[peace] " + JSON.stringify(peace));
     mark(peace.elapsed, "the mandatory peace elapses before the war is declared",
       JSON.stringify({ waitedMs: peace.waited, units: peace.units }));
+    // PB-578 AC3: the wait's restart count is part of the verdict. A restart means the clock stalled
+    // and the helper had to re-start it, so a wait that only reached 0 by restarting is a FAIL row.
+    mark(peace.restarts === 0, "the peace wait never restarted the clock", "restarts " + peace.restarts);
   }
   {
     await openDialog(blue, "war");
