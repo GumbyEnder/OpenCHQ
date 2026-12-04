@@ -197,10 +197,12 @@ try {
   mark("the strike unpainted at least one region that read red", unpainted.length >= 1,
     JSON.stringify({ regions: unpainted.slice(0, 12), count: unpainted.length }));
   // The disc levels every destroyable site it covers, so more than one city can lose its ground, and
-  // the strike's own p.30 switch (PB-555 s2b) can hand a SURVIVING city to the other side in the same
-  // ack. The invariant that belongs to PB-568 is narrower and cannot be satisfied by the switch: the
-  // ground the strike levelled goes to NULL, no region becomes newly owned, and the neutral count
-  // rises by exactly the regions that left a side for null.
+  // the strike's own p.30 switch (PB-555 s2b) can hand SURVIVING cities to either side in the same
+  // ack - it moves neutral cities to the enemy and the firer's own cities to null. So the world tally
+  // is not a clean PB-568 signal, and this leg does not pretend it is. What PB-568 owns here is: at
+  // least one region that read red before the strike reads null after it, the struck city itself is
+  // null and type 0, and the page's paint agrees with the frame's owner vector. The switch line, when
+  // the roll fires, is recorded beside the evidence so a reader can see the other rule was at work.
   let toNull = 0;
   let fromNull = 0;
   for (let r = 0; r < ownersBefore.length; r += 1) {
@@ -208,10 +210,11 @@ try {
     if ((ownersBefore[r] === null || ownersBefore[r] === undefined)
       && ownersAfter[r] !== null && ownersAfter[r] !== undefined) fromNull += 1;
   }
-  mark("the levelled ground went to neutral, and no region became newly owned",
-    toNull >= 1 && fromNull === 0
-      && Number(t1.neutral) - Number(t0.neutral) === toNull - fromNull,
-    JSON.stringify({ before: t0, after: t1, regionsToNull: toNull, regionsFromNull: fromNull }));
+  const switchLine = (await seatLog()).find((t) => /switched after the strike/.test(t)) || null;
+  mark("regions that read red before the strike read null after it, and the struck city is one of them",
+    toNull >= 1 && unpainted.length >= 1 && Boolean(siteNow) && siteNow.owner === null,
+    JSON.stringify({ before: t0, after: t1, regionsToNull: toNull, regionsFromNull: fromNull,
+      regionsRedToNull: unpainted.slice(0, 12), switchLine }));
 
   await page.click("#viewToggle").catch(() => {});
   await sleep(600);
@@ -248,7 +251,7 @@ try {
     before: { owner: before0.owner, type: before0.type, country_id: before0.country_id, tally: own0.tally },
     after: { site: siteNow, tally: own1 && own1.tally, unpaintedRegions: unpainted,
       regionsToNull: toNull, regionsFromNull: fromNull },
-    switchLine: (await seatLog()).find((t) => /switched after the strike/.test(t)) || null,
+    switchLine,
     paint: report,
     afterReload: { site: afterReload, stillUnpainted },
     pageErrors,
