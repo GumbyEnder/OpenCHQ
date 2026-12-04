@@ -43,6 +43,7 @@ import { packMatch, unpackMatch } from "../../server/rooms.mjs";
 import { forSeat } from "../../server/view.mjs";
 import { siteProvenance, SITE_TAKEN_BY_FORCE } from "../../server/provenance.mjs";
 import { eraGround } from "../../public/render.mjs";
+import { siteTypeOf } from "../../server/sitetype.mjs";
 import {
   blastCountries, blastDist2, homeCountriesOf, killRadius, nukeStrike, nukeTarget, wastelandTerrain,
 } from "../../server/nukestrike.mjs";
@@ -196,6 +197,7 @@ export async function run(ctx) {
         piece("out-red", "red", at.x + 3, at.y),
       ];
       const sitesBefore = match.sites.length;
+      const ownerBefore = new Map(match.sites.map((site) => [String(site.id), site.owner]));
       const cashBefore = match.sides.blue.cash;
       const result = useTool(match, "blue", "nuke", at);
       if (result.error) fail("(a-blast) the launch was refused: " + result.error);
@@ -209,7 +211,19 @@ export async function run(ctx) {
         "(a-blast) a site outside the manual's list was levelled: " + JSON.stringify(event.sites.map((s) => s.kind)));
       must(event.sites.every((site) => inside(at, site, dist2)),
         "(a-blast) a site outside the disc was levelled: " + JSON.stringify(event.sites));
-      eq("(a-blast) the board lost exactly those rows", match.sites.length, sitesBefore - doomedBefore.length);
+      // PB-546: the exe clears the record's type byte and keeps the slot (decompiled.c 12056-12057),
+      // so the board KEEPS every row. What changes is the subtype: a levelled site reads type 0
+      // through siteTypeOf (the reader the purse, readiness and paint already use) and pays nothing.
+      eq("(a-blast) the board kept every row; the levelled ones read type 0",
+        match.sites.length, sitesBefore);
+      for (const id of doomedBefore) {
+        const site = match.sites.find((row) => String(row.id) === String(id));
+        must(Boolean(site), "(a-blast) a levelled row left the board: " + id);
+        eq("(a-blast) the levelled row's type is the exe's cleared byte", siteTypeOf(site), 0);
+        must(site.owner === ownerBefore.get(String(id)),
+          "(a-blast) the levelled row lost its owner: " + id + " "
+          + JSON.stringify([ownerBefore.get(String(id)), site.owner]));
+      }
       must(match.sites.some((site) => String(site.id) === "99001"), "(a-blast) a base outside the square was levelled");
 
       for (const site of event.sites) {
@@ -238,10 +252,17 @@ export async function run(ctx) {
       eq("(a-blast) both sides' units inside the disc died, the one outside lived",
         match.pieces.map((p) => p.id), ["out-red"]);
 
-      // Membership and the burned ground survive the room's own writer/reader pair.
+      // Membership and the burned ground survive the room's own writer/reader pair. PB-546: the
+      // levelled rows are RESTORED as rows - packed, saved and unpacked - and arrive still cleared.
       const back = unpackMatch(JSON.parse(JSON.stringify(packMatch(match))));
-      const ids = new Set(back.sites.map((site) => String(site.id)));
-      eq("(a-blast) no levelled site comes back on reload", [...doomedBefore].filter((id) => ids.has(id)), []);
+      const backById = new Map(back.sites.map((site) => [String(site.id), site]));
+      eq("(a-blast) every levelled row comes back on reload",
+        [...doomedBefore].filter((id) => !backById.has(id)), []);
+      for (const id of doomedBefore) {
+        eq("(a-blast) a reloaded levelled row still reads the cleared type", siteTypeOf(backById.get(id)), 0);
+        must(backById.get(id).owner === ownerBefore.get(String(id)),
+          "(a-blast) a reloaded levelled row lost its owner: " + id);
+      }
       eq("(a-blast) the burned ground survives the reload", back.wasteland, match.wasteland);
       const seat = forSeat(back, "blue");
       eq("(a-blast) the seat view carries the burned ground", seat.wasteland, match.wasteland);
@@ -338,7 +359,9 @@ export async function run(ctx) {
         // saw - AFTER the blast - with the neutral rows the switch itself pushed to the enemy added
         // back (they were eligible by construction). Counting before the launch was equal only
         // because this fixture's target square happens to hold no city.
-        const eligibleCount = match.sites.filter((site) => String(site.kind) === "city"
+        // PB-546: the pool keeps its pre-card `kind` read and only excludes the cleared type - a
+        // levelled row keeps `kind: "city"` but is no longer eligible.
+        const eligibleCount = match.sites.filter((site) => String(site.kind) === "city" && site.type !== 0
           && site.country_id !== null && site.country_id !== undefined
           && (site.owner === "blue" || site.owner === null || site.owner === undefined)).length
           + event.switched.filter((row) => row.from === null).length;

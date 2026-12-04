@@ -1157,7 +1157,8 @@ function landmarks(match, side) {
     // PB-186: the same name predicate, so a placeholder row ("site_64") is never a landmark either -
     // otherwise the fix moves the token from the capture line into "3 cells east of site_64".
     if (!site || !usableName(site.name)) continue;
-    out.push({ site, own: site.owner === side && (site.kind === "city" || site.kind === "capital") });
+    // PB-546: a levelled site keeps its row and kind; the cleared type stops it counting as ours.
+    out.push({ site, own: site.owner === side && site.type !== 0 && (site.kind === "city" || site.kind === "capital") });
   }
   return out;
 }

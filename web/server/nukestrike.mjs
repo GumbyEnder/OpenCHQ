@@ -46,6 +46,7 @@ import { CELL_W, TERRAIN, boardPayload } from "./board.mjs";
 import { countryName } from "./countries.mjs";
 import { NO_REGION, regionAt, regionSites, territoryReady } from "./territory.mjs";
 import { siteAtCell } from "./siteindex.mjs";
+import { siteKindOf } from "./sitetype.mjs";
 import { capitalRows } from "./capitals.mjs";
 // PB-514: the capital shield is the exe's own squared tile distance, and PB-511 already ports
 // FUN_188b_0216 (wrap included) for the worldgen capital rule. One metric, one spelling.
@@ -439,31 +440,42 @@ export function nukeStrike(match, side, at) {
   if (!hits.ok) return { error: hits.error };
   match.pieces = hits.survivors;
 
+  // PB-546: the exe clears the record's type byte and keeps the slot (decompiled.c 12056-12057
+  // zeroes 0x1102 and nothing removes a row). A levelled site therefore KEEPS id/name/x/y, owner and
+  // country_id and loses only its subtype: `type: 0`. That is the ONE field every consumer already
+  // reads through siteTypeOf/siteKindOf, and ownersFor (territory.mjs) keeps answering the owner -
+  // which is the point of the card: the city's ground stops recolouring neutral at a distance.
+  // `kind` stays the levelled kind on purpose: the nuke EVENT keeps carrying it (late.mjs's p.30 city
+  // count and the Log line read the event, not the board).
   const doomed = [];
-  const kept = [];
   for (const site of Array.isArray(match.sites) ? match.sites : []) {
     if (!site) continue;
     const caught = DESTROYABLE.has(String(site.kind)) && inDisc(at, site, dist2);
-    if (caught) doomed.push(site);
-    else kept.push(site);
+    if (!caught) continue;
+    site.type = 0;
+    site.siteKind = siteKindOf(site);
+    doomed.push(site);
   }
-  if (doomed.length) match.sites = kept;
 
   const painted = addWasteland(match, wastelandCells(match, at, dist2));
 
   // PB-537 R2 (12791 §2a/§2b): the flash is the SITE records, read off the table AFTER the R1
-  // drop. The exe's ownership loop walks the site slots (decompiled.c 12167-12261): 12210 reads the
+  // pass. The exe's ownership loop walks the site slots (decompiled.c 12167-12261): 12210 reads the
   // record's type at 0x1102, 12216-12218 keeps the anchor inside a strict FUN_188b_0216(aim) <
-  // 0x1E, and 12225 paints that record. A site destroyed in R1 had its type zeroed at 12057, so it
-  // never reaches 12218 - reading match.sites after the drop is exactly that exclusion. Cosmetic:
+  // 0x1E, and 12225 paints that record. A site destroyed in R1 had its type zeroed at 12057, and
+  // PB-546 keeps that row instead of dropping it, so the exclusion has to be read rather than fall
+  // out of the list: `site.type !== 0` IS the exe's 12210 test - a type-0 record never reaches
+  // 12218. It is NOT `siteTypeOf(site) > 0`: docks and the world.json wells carry no subtype at all
+  // (sitetype.mjs header), and they are live site records the flash must still paint. Only a written
+  // 0 is the cleared byte. Cosmetic:
   // no strength moves, no cell is written; the page paints and sends nothing. Frame 1 for every
   // kind (the exe's frame-2 switch at 12219-12224 needs the 0x1102 subtype, which the port does not
   // carry - the gap is named in nukes.flashDist2Source). A config without the cosmetic threshold
   // loses the flash, never the launch.
   const fdist2 = flashDist2();
-  const sitesAfterDrop = Array.isArray(match.sites) ? match.sites : [];
-  const flash = fdist2 === null ? [] : sitesAfterDrop
-    .filter((site) => site && inDisc(at, site, fdist2))
+  const sitesAfterBlast = Array.isArray(match.sites) ? match.sites : [];
+  const flash = fdist2 === null ? [] : sitesAfterBlast
+    .filter((site) => site && site.type !== 0 && inDisc(at, site, fdist2))
     .map((site) => ({ id: site.id, kind: site.kind, x: site.x, y: site.y, owner: site.owner }));
 
   return { radius, dist2, cell: hits.cell, pieces: hits.killed, sites: doomed, wasteland: painted, flash };

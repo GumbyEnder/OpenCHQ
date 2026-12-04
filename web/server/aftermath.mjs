@@ -201,7 +201,12 @@ export function switchCities(match, firer, countries, { struckCities = [], frien
 
   const sites = Array.isArray(match.sites) ? match.sites : [];
   const eligible = sites
-    .filter((site) => site && site.kind === "city")
+    // PB-546: a levelled site keeps its row and its asset-list kind, so the pool excludes the
+    // cleared type explicitly. It does NOT switch the pool to `siteTypeOf === 4`: this list keyed
+    // on `kind` before the card, and re-reading all 84 sites through the subtype would reclassify
+    // the 14 kind/type mismatches (pb263's Archangel among them) - a gameplay move PB-546 did not
+    // measure. The card's claim is only that a ruin leaves the pool.
+    .filter((site) => site && site.kind === "city" && site.type !== 0)
     .filter((site) => site.country_id !== undefined && site.country_id !== null)
     .filter((site) => site.owner === firer || site.owner === null || site.owner === undefined)
     .sort((a, b) => Number(a.id) - Number(b.id));

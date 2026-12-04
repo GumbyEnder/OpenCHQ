@@ -132,9 +132,14 @@ export function packMatch(match) {
   // all 150 docks and 9 wells and gained 59 cities the year does not hold, which is a refused hull
   // for every side whose berths were docks and an income scan over the wrong ground.
   const siteIds = [];
+  // PB-546: a levelled site KEEPS its row with `type: 0` (the exe's cleared type byte). The pack row
+  // rebuilds every site from the era/world static half, which would hand the old subtype back on
+  // load, so the cleared ids ride the row as their own list - the same shape as siteOwners.
+  const sitesLevelled = [];
   for (const site of sites || []) {
     if (!site) continue;
     siteIds.push(site.id);
+    if (site.type === 0) sitesLevelled.push(site.id);
     if (SIDES.includes(site.owner)) siteOwners[site.owner].push(site.id);
     // T-011 replaced the boolean with the round a site comes back. The boolean is still written
     // for a row read by an older build, and the round is what a current build reads back.
@@ -153,6 +158,7 @@ export function packMatch(match) {
     sitesUnready,
     siteReadyRounds,
     siteKnown,
+    sitesLevelled,
     // PB-381: whether the match ever DECIDED its owners, written as a row fact rather than inferred.
     // A match saved before economy.seedOwners first ran (lobby/setup/round-0) says false, and the
     // loader must not hand it back marked as seeded. In this build every room's match is seeded at the
@@ -174,7 +180,7 @@ export function unpackMatch(packed) {
   // PB-381: NOT marked. A row without `siteOwners` is either a pre-T-001 row or a match saved before
   // its owners were ever decided; both have to be seeded, and the marker would stop it.
   if (!packed.siteOwners && Array.isArray(packed.sites)) return withCapitalSet(migrateMatch({ ...packed }));
-  const { siteOwners, sitesUnready, siteIds, sites, siteKnown, ...rest } = packed;
+  const { siteOwners, sitesUnready, siteIds, sites, siteKnown, sitesLevelled, ...rest } = packed;
   const owners = new Map();
   for (const side of SIDES) {
     for (const id of (siteOwners && siteOwners[side]) || []) owners.set(String(id), side);
@@ -184,6 +190,9 @@ export function unpackMatch(packed) {
   // PB-472: the concealed era's per-seat known bits, keyed by site id. A row written before the map
   // existed has no marks, which is the honest reading of that row: nothing was recorded.
   const knownMasks = siteKnown && typeof siteKnown === "object" ? siteKnown : {};
+  // PB-546: the ids the strike levelled. Their cleared subtype is a ROW fact, not a property of the
+  // era static half the rebuild starts from.
+  const levelled = new Set((Array.isArray(sitesLevelled) ? sitesLevelled : []).map((id) => String(id)));
 
   const rebuilt = [];
   // PB-124: a row that recorded its membership rebuilds exactly that list, in that order, with the
@@ -226,6 +235,8 @@ export function unpackMatch(packed) {
     rebuilt.push({
       ...base,
       owner,
+      // PB-546: a levelled row is restored as a levelled row, whatever subtype the static half had.
+      ...(levelled.has(key) ? { type: 0, siteKind: "" } : {}),
       ...(Number.isFinite(readyRound) && readyRound > 0 ? { readyRound } : {}),
       ...(Number.isFinite(known) && known > 0 ? { known: Math.floor(known) } : {}),
     });

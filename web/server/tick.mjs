@@ -59,7 +59,8 @@ function cityThreatIndex(match, rebuild) {
 function buildCitySide(sites, side, capitals) {
   const cities = [];
   for (const site of sites) {
-    if (!site || site.owner !== side || site.kind !== "city") continue;
+    // PB-546: a levelled site keeps its row and kind; the cleared type says it is no longer one.
+    if (!site || site.owner !== side || site.kind !== "city" || site.type === 0) continue;
     if (capitals.has(String(site.id))) continue;
     const x = Number(site.x);
     const y = Number(site.y);

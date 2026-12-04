@@ -206,11 +206,12 @@ export async function run(ctx) {
           "a flash row has no cell for the page to paint: " + JSON.stringify(row));
         must(!("strength" in row) && !("hp" in row), "a flash row carries unit state: " + JSON.stringify(row));
       }
-      // The same list the module computes over the table after the drop: the event is a carrier,
-      // not a second rule.
+      // PB-546 keeps the levelled rows, so the module's own read is the table with the cleared type
+      // excluded - `type !== 0` is the exe's 12210 test. The event is a carrier, not a second rule.
       eq("the event's list equals the module's own read of the surviving table",
         event.flash.map((row) => String(row.id)).sort(),
-        match.sites.filter((row) => inDisc(at, row, flashDist2())).map((row) => String(row.id)).sort());
+        match.sites.filter((row) => row.type !== 0 && inDisc(at, row, flashDist2()))
+          .map((row) => String(row.id)).sort());
 
       // ---- it is a DRAW, not a write -----------------------------------------------------------
       const sitesAfter = JSON.stringify(match.sites);

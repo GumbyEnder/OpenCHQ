@@ -39,6 +39,7 @@ import { blastRadius, STAND_IN } from "../../server/blast.mjs";
 import { forSeat } from "../../server/view.mjs";
 import { NO_REGION, regionAt, regionSites } from "../../server/territory.mjs";
 import { assertShippedNukesArmed } from "./_nuke_default.mjs";
+import { siteTypeOf } from "../../server/sitetype.mjs";
 
 export const name = "pb230_nuke_strike";
 
@@ -516,11 +517,16 @@ export async function run(ctx) {
       const result = useTool(match, "blue", "nuke", at);
       if (result.error) fail("the launch was refused: " + result.error);
       const ids = new Set(match.sites.map((site) => site.id));
+      const rowOf = (id) => match.sites.find((site) => site.id === id);
+      // PB-546: the slot stays and only its type byte clears (decompiled.c 12056-12057).
       for (const [label, site] of [["city", city], ["base", base], ["oil field", oil]]) {
-        must(!ids.has(site.id), "the " + label + " in the blast survived");
+        must(ids.has(site.id), "the " + label + " in the blast lost its row (PB-546 keeps it)");
+        eq("the " + label + " in the blast reads the cleared type", siteTypeOf(rowOf(site.id)), 0);
       }
-      must(ids.has(capital.id), "a capital site was levelled by the blast");
-      must(ids.has(dock.id), "a dock was levelled; the manual's list is cities, bases and oil fields");
+      must(ids.has(capital.id), "a capital site lost its row");
+      must(rowOf(capital.id).type === undefined, "a capital site was levelled by the blast");
+      must(ids.has(dock.id), "a dock lost its row");
+      must(rowOf(dock.id).type === undefined, "a dock was levelled; the manual's list is cities, bases and oil fields");
       must(ids.has(outside.id), "a site outside the blast was levelled");
     }
 

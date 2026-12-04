@@ -283,7 +283,8 @@ export function kitBriefing(match, side) {
   // offered either - the same lie the home-country filter above exists to prevent.
   const homeKnown = homeSetComplete(match);
   const turnable = homeKnown ? (match && Array.isArray(match.sites) ? match.sites : [])
-    .filter((site) => site && site.kind === "city" && site.owner !== side
+    // PB-546: a ruin keeps its row and kind; the cleared type takes it out of the sway list.
+    .filter((site) => site && site.kind === "city" && site.type !== 0 && site.owner !== side
       // PB-374 R1: a city the enemy took by force is never swayable, so it must not keep the row
       // enabled either - the same "a row that opens onto nothing but refusals is a lie" rule.
       && siteSwayable(match, site)
@@ -382,7 +383,7 @@ export function nationOf(match, city) {
     ? Number(city.country_id)
     : null;
   if (country === null) return { key: "site:" + city.id, country: null, cities: [city] };
-  const cities = sites.filter((site) => site && site.kind === "city" && Number(site.country_id) === country);
+  const cities = sites.filter((site) => site && site.kind === "city" && site.type !== 0 && Number(site.country_id) === country);
   return { key: String(country), country, cities: cities.length ? cities : [city] };
 }
 
@@ -569,7 +570,8 @@ function aidTarget(match, side, target) {
     return { error: AID_OFF_MAP };
   }
   const site = siteAtCell(match.sites, x, y);
-  if (!site || site.kind !== "city") return { error: AID_NO_CITY };
+  // PB-546: a levelled city keeps its row, so "is it still a city" needs the cleared-type test.
+  if (!site || site.kind !== "city" || site.type === 0) return { error: AID_NO_CITY };
   if (site.owner === side) return { error: AID_OWN_CITY };
   // PB-228 (PM 8872 §2b): an incomplete capital set cannot say what home ground is, so the tool
   // refuses rather than guess. Above charge(), like every other refusal here.

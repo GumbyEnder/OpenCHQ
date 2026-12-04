@@ -31,6 +31,7 @@ import {
 } from "../../server/nukestrike.mjs";
 import { blastHits, blastRadius, discCells, discSpan, inDisc, inSquare } from "../../server/blast.mjs";
 import { distanceSquared } from "../../server/worldgen.mjs";
+import { siteTypeOf } from "../../server/sitetype.mjs";
 import { assertShippedNukesArmed } from "./_nuke_default.mjs";
 
 export const name = "pb537_nuke_disc";
@@ -254,12 +255,18 @@ export async function run(ctx) {
       const result = useTool(match, "blue", "nuke", at);
       if (result.error) fail("the launch was refused: " + result.error);
       const ids = new Set(match.sites.map((site) => site.id));
+      const rowOf = (id) => match.sites.find((site) => site.id === id);
+      // PB-546: the exe clears the type byte and KEEPS the slot (decompiled.c 12056-12057), so a
+      // levelled site is still a row - it is a row that reads subtype 0.
       for (const [label, site] of [["city", city], ["base", base], ["oil field", oil]]) {
-        must(!ids.has(site.id), "the " + label + " inside the disc survived");
+        must(ids.has(site.id), "the " + label + " inside the disc lost its row (PB-546 keeps it)");
+        eq("the " + label + " inside the disc reads the cleared type", siteTypeOf(rowOf(site.id)), 0);
       }
       must(ids.has(cornerCity.id), "a city on a (2,2) corner was levelled: d^2 = 8 is outside the disc");
-      must(ids.has(capital.id), "a capital inside the disc was levelled (the exemption is held until PB-547)");
-      must(ids.has(dock.id), "a dock inside the disc was levelled (the exemption is held until PB-547)");
+      must(ids.has(capital.id), "a capital inside the disc lost its row");
+      must(rowOf(capital.id).type === undefined, "a capital inside the disc had its type cleared (the exemption is held until PB-547)");
+      must(ids.has(dock.id), "a dock inside the disc lost its row");
+      must(rowOf(dock.id).type === undefined, "a dock inside the disc had its type cleared (the exemption is held until PB-547)");
       must(ids.has(outside.id), "a site outside the disc was levelled");
     }
 

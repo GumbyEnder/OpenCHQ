@@ -405,6 +405,10 @@ export function selectCombatTargets(match, side) {
 }
 
 function threatRadius(site) {
+  // PB-546: a levelled site keeps its row and its asset-list kind, so the ruin test comes first.
+  // The kind checks below are the pre-card read on purpose: switching them to the subtype would
+  // reclassify every kind/type mismatch on the board, which this card did not measure.
+  if (site.type === 0) return DEFEND_RADIUS_SITE;
   if (site.kind === "capital") return DEFEND_RADIUS_CAPITAL;
   if (site.kind === "city" || site.kind === "base") return DEFEND_RADIUS_OWN_CITY;
   return DEFEND_RADIUS_SITE;

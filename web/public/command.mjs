@@ -826,6 +826,10 @@ const PRODUCING = new Set(["city", "capital", "base"]);
 const SITE_SUBTYPE_KINDS = Object.freeze({ 1: "capital", 2: "capital", 3: "base", 4: "city", 5: "oil field" });
 
 function siteKindLabel(site) {
+  // PB-546: a levelled site is `siteKind: ""` AND `type: 0` - the cleared byte. The empty label
+  // alone is not a marker: world.json's drawn wells carry "" honestly (PB-385) and keep their kind
+  // word. Falling through on the ruin would print "City" over ground the player just nuked.
+  if (site && site.siteKind === "" && site.type === 0) return "site";
   const served = String((site && site.siteKind) || "").toLowerCase();
   if (served === "oil") return "oil field";
   if (SITE_KINDS[served]) return SITE_KINDS[served];
@@ -838,6 +842,9 @@ function siteKindLabel(site) {
 // The production timer belongs to the site's SUBTYPE, the same reader the label uses: a type-3 base
 // carries one and a type-5 oil field does not, whatever the asset list called them.
 function siteProduces(site) {
+  // PB-546: the same rule as the label - a cleared ruin (siteKind "" AND type 0) has no production
+  // timer; an honest empty label on a drawn well keeps the old fallback.
+  if (site && site.siteKind === "" && site.type === 0) return false;
   const served = String((site && site.siteKind) || "").toLowerCase();
   if (served) return PRODUCING.has(served);
   const type = Number(site && site.type);

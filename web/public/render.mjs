@@ -1202,6 +1202,8 @@ export function paintSiteOwnerInk(ctx, sites, view, opts = {}) {
   let drawn = 0;
   for (const site of list) {
     if (!site) continue;
+    // PB-546: a levelled site keeps its row; the cleared type is what stops its owner ink.
+    if (site.type === 0) continue;
     const kind = String(site.siteKind || site.kind || "").toLowerCase();
     if (!SITE_INK_KINDS.has(kind)) continue;
     const owner = String(site.owner || "").toLowerCase();
@@ -1668,7 +1670,8 @@ export function citySquareBoxes(sites, view, markers) {
   const scale = Math.max(1, Number(view.scale) || 1);
   const side = Math.max(2, Math.round(scale));
   for (const site of list) {
-    if (!site || site.kind !== "city") continue;
+    // PB-546: a levelled site keeps its row; subtype 0 is the exe's cleared type byte, no tick.
+    if (!site || site.type === 0 || site.kind !== "city") continue;
     const x = Number(site.x);
     const y = Number(site.y);
     if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
