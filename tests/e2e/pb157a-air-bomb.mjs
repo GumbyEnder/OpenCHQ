@@ -9,6 +9,10 @@
 // already armed it, so the two doors disagreed - the Air door could not produce a bombing run at all.
 //
 // What is measured, on a real page, a real socket and a real server:
+//   0. PB-573: the 1986 match opens inside the mandatory peace and the air door refuses every
+//      mission until war. The leg waits the window out (a real-time countdown, ~130 s) and presses
+//      War > Begin Hostilities before it arms anything - the peace is a precondition, not a timer
+//      this leg may race;
 //   1. one aircraft is bought and placed through the Buy panel and a canvas click;
 //   2. Air > Bomb sends NOTHING - the dialog closes and the board note hands the player the map
 //      ("Bomb: pick an empty enemy city, base, oil field or capital."), and the plane is still ready;
@@ -32,6 +36,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
 import { LOCAL_TEST_TOKEN } from "./testaccount.mjs";
+import { ensurePeaceClock, waitForPeaceElapsed } from "./peace-wait.mjs";
 
 // PB-440: the debug dumps are flag AND a test credential now; these legs read their own
 // loopback host, so they send the same secret that host was started with.
@@ -210,6 +215,47 @@ try {
   await page.waitForFunction((wanted) => window.__chq.room() && String(window.__chq.room().era) === wanted, ERA, { timeout: 25000, polling: 100 });
   let cur = await room();
   mark("Play a bot opens a 1986 match", Boolean(cur && cur.seat), "round " + (cur && cur.round));
+
+  // ---------------------------------------------------------------- leave the cold war
+  // PB-573: 1986 opens inside the mandatory peace, and the air door refuses every mission while
+  // it stands ("Only during war"). This leg used to bomb without ever declaring war, so whether it
+  // was green depended on the leg's own wall clock: the window is 7646 units at 59.17 u/s (~2:00,
+  // config/game.json PB-507), and a run whose earlier steps happened to take longer than 2:00 found
+  // the peace gone by accident. A run that reached the click at 1:59 got `error · Only during war`
+  // on the socket, the plane still ready, and no bomb_hit - measured red with AIR_SEED unset
+  // (3 taps: buy, arm, target; empty toast; no effect), green with it.
+  //
+  // The product's own control is the fix, not a sleep: War > Begin Hostilities (PB-245b). The
+  // window only counts while the room clock runs, so prove the counter is moving first
+  // (tests/e2e/peace-wait.mjs, PB-569), wait it out, then press the button and read the seat frame.
+  if (cur && cur.peace && cur.peace.active) {
+    const peaceClock = await ensurePeaceClock(page);
+    mark("the peace counter is running while the window is live", peaceClock.running === true, JSON.stringify(peaceClock));
+    const peace = await waitForPeaceElapsed(page);
+    mark("the mandatory peace elapses", peace.elapsed === true, JSON.stringify(peace));
+    await page.click('.navbtn[data-dialog="war"]').catch(() => {});
+    await page.waitForSelector("#dialogBody button", { timeout: 8000 }).catch(() => {});
+    const began = await page.evaluate(() => {
+      const buttons = [...document.querySelectorAll("#dialogBody button")];
+      const button = buttons.find((b) => /begin hostilities/i.test(b.textContent));
+      if (!button) return { ok: false, seen: buttons.map((b) => b.textContent.trim()) };
+      if (button.disabled) return { ok: false, disabled: true, title: button.title };
+      button.click();
+      return { ok: true, label: button.textContent.trim() };
+    });
+    mark("the War panel takes Begin Hostilities", began.ok === true, JSON.stringify(began));
+    await page.waitForFunction(() => {
+      const peace = window.__chq.room().peace;
+      return !peace || peace.active !== true;
+    }, null, { timeout: 8000, polling: 100 }).catch(() => {});
+    await page.click("#dialogClose").catch(() => {});
+    cur = await room();
+    mark("the war is on for this seat", !(cur.peace && cur.peace.active),
+      JSON.stringify((cur.peace && { active: cur.peace.active, by: cur.peace.by }) || null));
+  } else {
+    mark("the 1986 match opens out of the peace, so the air door is open", true, JSON.stringify(cur && cur.peace || null));
+  }
+
   if (cur && cur.clock === "running") {
     await page.click("#clockBtn").catch(() => {});
     await sleep(300);
@@ -251,8 +297,13 @@ try {
     const taken = new Set((view.pieces || []).map((p) => p.x + "," + p.y));
     const ports = (view.sites || []).filter((s) => s.owner === "red" && (s.kind === "city" || s.kind === "base"));
     const cells = await page.evaluate(() => window.__chq.legalCells(8000));
+    // PB-573: `legalCells` reports the mask's own box code, not just membership - box 1 is a site
+    // that can take a unit now, box >1 is one still on its production timer. A bought aircraft
+    // clicked onto an unready city is refused by the server, so the berth search takes ready cells
+    // only; without this the fallback berth was a box-2 cell on some boards and the plane never
+    // appeared (measured: pick 272,45 box 2, buy frame sent, no piece, empty toast).
     const scored = (cells || [])
-      .filter((c) => mine.has(c.x + "," + c.y) && !taken.has(c.x + "," + c.y))
+      .filter((c) => c.ready === true && mine.has(c.x + "," + c.y) && !taken.has(c.x + "," + c.y))
       .map((c) => ({ c, near: ports.length ? Math.min(...ports.map((s) => awayOn(c, s))) : 999 }));
     // PB-178: stand the plane at the EDGE of the restricted circle, not on the front - a berth 3
     // cells from the nearest port sits inside the bot's opening march line and the aircraft is lost
