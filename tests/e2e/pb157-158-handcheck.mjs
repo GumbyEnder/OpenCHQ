@@ -39,6 +39,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
+import { ensurePeaceClock, waitForPeaceElapsed } from "./peace-wait.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -390,6 +391,21 @@ try {
   // Begin Hostilities is the product's own control (PB-245b): the server owns the counter and the
   // refusal, the page only sends the order. Every bombing arm below needs the war - T-035 runs no
   // round at peace, and a mission's round cost and its log line are war facts.
+  //
+  // PB-569: 1986 opens inside a REAL-TIME window (peace.mandatoryUnits 7646 at 59.17 u/s = 2:00 of
+  // wall clock), so the button is disabled until `peace.units` reaches 0. Pressing it on the first
+  // frame graded the product's own refusal as a red. Wait the counter out, then press it.
+  {
+    // PB-569: the window only counts while the room clock runs (stepPeace is stamp-driven), and an
+    // earlier arm leaves the clock held. The page's own `clock` can be a stale frame, so prove the
+    // clock by watching the counter move before waiting it out.
+    const clock = await ensurePeaceClock(blue);
+    console.log("[peace] clock " + JSON.stringify(clock));
+    const peace = await waitForPeaceElapsed(blue);
+    console.log("[peace] " + JSON.stringify(peace));
+    mark(peace.elapsed, "the mandatory peace elapses before the war is declared",
+      JSON.stringify({ waitedMs: peace.waited, units: peace.units }));
+  }
   {
     await openDialog(blue, "war");
     const began = await blue.evaluate(() => {
