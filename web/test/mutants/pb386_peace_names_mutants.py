@@ -16,7 +16,6 @@ The tree must be clean before and after; every mutant is restored byte-for-byte,
 against a throwaway OPENCHQ_WEB_DATA so the real account database is never opened.
 """
 import os
-import pathlib
 import re
 import subprocess
 import sys
@@ -81,10 +80,6 @@ def main():
         verdict = "PASS(red)" if (rc != 0 and hit) else "FAIL(%s)" % ("green" if rc == 0 else "red, wrong arm")
         rows.append((name, verdict, rc, out))
 
-    log = os.environ.get("PB386_LOG", "")
-    if log:
-        pathlib.Path(log).write_text("\n\n".join(
-            "=== %s rc=%s\n%s" % (name, code, body) for name, verdict, code, body in rows))
     for name, verdict, code, body in rows:
         tail = ""
         if code not in (0, None):

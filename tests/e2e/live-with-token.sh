@@ -141,6 +141,13 @@ fi
 field() {
   node -e 'const b = JSON.parse(process.argv[1]); const v = b[process.argv[2]]; process.stdout.write(v === null || v === undefined ? "" : String(v))' "$LAST" "$1"
 }
+
+# PB-558: the pin the runner measured is the pin its legs grade with. Five legs read CHQ_EXPECT and
+# compare with startsWith, so a short or full form both clear a correct build; pb506-leg-url-arms.mjs
+# sets CHQ_EXPECT="" on purpose for the unset path, so an EMPTY --expect is not exported and the legs'
+# honest "expect (none)" label stays true.
+[ -n "$EXPECT" ] && export CHQ_EXPECT="$EXPECT"
+
 BEFORE=$(field total)
 echo "HARNESS live-with-token ready after $(( $(date +%s) - WAIT_START ))s tries=$TRIES: /api/version $(field short) commit=$(field version) source=$(field source) total=$BEFORE"
 

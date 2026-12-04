@@ -34,8 +34,6 @@ means the arm it targets does not exist, whatever the arm is called.
 Usage:  python3 pb374_aid_rules_mutants.py [--worktree <path>] [--log <path>]
 The tree must be clean before and after; every mutant is restored byte-for-byte.
 """
-import os
-import pathlib
 import re
 import subprocess
 import sys
@@ -214,10 +212,6 @@ def main():
             "green" if rc == 0 else "red without the %s arm" % arm)
         rows.append((name, verdict, rc, out))
 
-    log = os.environ.get("PB374_LOG", "")
-    if log:
-        pathlib.Path(log).write_text("\n\n".join(
-            "=== %s rc=%s\n%s" % (name, rc, out) for name, verdict, rc, out in rows))
     for name, verdict, rc, out in rows:
         tail = ""
         if rc not in (0, None):

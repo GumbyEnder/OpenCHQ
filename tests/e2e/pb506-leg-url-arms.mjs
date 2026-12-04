@@ -189,6 +189,9 @@ function run(file, args, env) {
 
 const baseEnv = { ...process.env, OPENCHQ_TEST_TOKEN: "arm-token" };
 for (const key of BASE_ENV_KEYS) delete baseEnv[key];
+// PB-558: the runner's pin must come from --expect in this arm file, never from the shell that runs it.
+delete baseEnv.CHQ_EXPECT;
+delete baseEnv.PB534_OUT;
 
 const withStubs = async (fn) => {
   const a = await stub();
@@ -209,6 +212,10 @@ const legSaw = path.join(legDir, "leg-saw.mjs");
 writeFileSync(legSaw, "console.log('LEGSAW ' + JSON.stringify({ env: process.env.CHQ_BASE || null, argv: process.argv.slice(2) }));\n");
 const legGraded = path.join(legDir, "leg-graded.mjs");
 writeFileSync(legGraded, "console.log('GRADED ' + process.argv.slice(2).join(' '));\n");
+// PB-558: a leg that prints the pin it was handed, so "the runner forwarded --expect" is measured in
+// the leg's own environment rather than read off the runner's source.
+const legExpect = path.join(legDir, "leg-expect.mjs");
+writeFileSync(legExpect, "console.log('LEGEXPECT ' + JSON.stringify({ pin: process.env.CHQ_EXPECT || null, env: process.env.CHQ_BASE || null }));\n");
 await withStubs(async (a, b) => {
   const { rc, out } = await run("bash", [RUNNER, "--url=" + a.url, "--wait=5", "--", process.execPath, legSaw], baseEnv);
   check(rc === 0, "A-RUNNER the leg runs once the host is ready", "rc=" + rc + " " + out.trim().split("\n").slice(-1)[0]);
@@ -218,6 +225,42 @@ await withStubs(async (a, b) => {
   check(Boolean(parsed) && parsed.env === a.url, "A-RUNNER CHQ_BASE is the host the runner measured", saw);
   check(Boolean(parsed) && parsed.argv.includes("--url=" + a.url), "A-RUNNER the leg argv carries the same host", saw);
   check(b.state.version === 0 && b.state.board === 0 && b.state.other === 0, "A-RUNNER the other stub saw no request", b.state);
+});
+
+// A-EXPECT-FORWARDS (PB-558 iv): the pin the runner measured is the pin the leg grades with. Before
+// the export, live-with-token.sh measured the right build and the leg graded blind - pb546's accepted
+// row is the recorded case ("served c5c5e75 expect (none)" while the runner was handed --expect).
+await withStubs(async (a, b) => {
+  const { rc, out } = await run("bash",
+    [RUNNER, "--url=" + a.url, "--expect=0123456", "--wait=5", "--", process.execPath, legExpect], baseEnv);
+  check(rc === 0, "A-EXPECT-FORWARDS a leg runs under a pinned runner", "rc=" + rc + " " + out.trim().split("\n").slice(-1)[0]);
+  const saw = JSON.parse((out.match(/LEGEXPECT (\{.*\})/) || [])[1] || "null");
+  check(Boolean(saw) && saw.pin === "0123456", "A-EXPECT-FORWARDS CHQ_EXPECT is the runner's --expect", JSON.stringify(saw));
+  check(Boolean(saw) && saw.env === a.url, "A-EXPECT-FORWARDS the host is still the one the runner measured", JSON.stringify(saw));
+  check(b.state.version === 0 && b.state.board === 0 && b.state.other === 0, "A-EXPECT-FORWARDS the other stub saw no request", b.state);
+});
+
+// A-EXPECT-UNSET: no --expect is NO pin. The leg must see the variable absent (not ""), because five
+// legs print "expect (none)" from exactly that distinction and pb506 itself sets CHQ_EXPECT="" for the
+// unset path - forwarding an empty value would make the label a lie.
+await withStubs(async (a) => {
+  const { rc, out } = await run("bash", [RUNNER, "--url=" + a.url, "--wait=5", "--", process.execPath, legExpect], baseEnv);
+  check(rc === 0, "A-EXPECT-UNSET a runner with no pin still runs the leg", "rc=" + rc);
+  const saw = JSON.parse((out.match(/LEGEXPECT (\{.*\})/) || [])[1] || "null");
+  check(Boolean(saw) && saw.pin === null, "A-EXPECT-UNSET an absent --expect leaves CHQ_EXPECT unset", JSON.stringify(saw));
+});
+
+// A-EXPECT-REDS (PB-558 iv): the leg's own guard is armed. Run a real leg with a pin the host does not
+// serve, with the runner's probe bypassed: it must refuse by name BEFORE it measures, and the stub's
+// counters must prove no board read and no registration followed.
+await withStubs(async (a) => {
+  const { rc, out } = await run("pb534-peace-nuke-live.mjs", ["--url=" + a.url],
+    { ...baseEnv, CHQ_EXPECT: "deadbeefdeadbeef" });
+  check(rc === 2, "A-EXPECT-REDS a leg whose served commit is not the pin exits 2", "rc=" + rc);
+  check(/BAD_BUILD served 0123456789abcdef/.test(out) && out.includes("deadbeefdeadbeef"),
+    "A-EXPECT-REDS the refusal names both shas", out.trim().split("\n").slice(-1)[0]);
+  check(a.state.version === 1 && a.state.board === 0 && a.state.other === 0,
+    "A-EXPECT-REDS nothing was measured after the refusal", a.state);
 });
 
 // A-RUNNER-MISMATCH (AC b): the runner is told A, the leg is told B. Refuse before any request.
