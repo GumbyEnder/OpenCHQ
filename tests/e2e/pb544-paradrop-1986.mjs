@@ -19,8 +19,8 @@
 //          early press is refused by design), Begin Hostilities is disabled while units remain and
 //          accepted at zero, and the seat reads peace.active false;
 //   arm 3  a fresh plane is bought at war and the same page path drops the second infantry: it lands,
-//          pays the exe's S - trunc(S/5) (PB-542: decompiled.c:8646; config combat.paradropLoss 0.2
-//          only sizes the divisor), the plane stays home and goes unready for
+//          pays the exe's S - trunc(S/5) (PB-542: decompiled.c:8655, `- *(byte *)(local_4 + 0x89e) / 5`;
+//          config combat.paradropLoss 0.2 only sizes that divisor), the plane stays home and goes unready for
 //          config air.strikeRounds - all three effects graded on ONE waitForFunction.
 //
 // The peace pair and the war pair are separate on purpose: the gate mutant below lets the drop fire at
@@ -544,7 +544,7 @@ try {
   const airEnd = ((after.seat && after.seat.air) || []).find((p) => p.id === planeB.id) || null;
   mark("arm 3: the infantry lands on the drop cell", Boolean(infEnd) && Number(infEnd.x) === warCell.x && Number(infEnd.y) === warCell.y,
     infEnd ? infEnd.x + "," + infEnd.y + " wanted " + warCell.x + "," + warCell.y : "gone");
-  mark("arm 3: the drop costs S - trunc(S/5) (PB-542: decompiled.c:8646, not p.50's 25%)",
+  mark("arm 3: the drop costs S - trunc(S/5) (PB-542: decompiled.c:8655, not p.50's 25%)",
     Boolean(infEnd) && Number(infEnd.strength) === expected,
     infEnd ? "before " + (infBefore && infBefore.strength) + ", strength " + infEnd.strength + " (100 - trunc(100 x " + LOSS + ") = " + expected + ")" : "gone");
   mark("arm 3: the aircraft stays home (p.25 rule 2)",
