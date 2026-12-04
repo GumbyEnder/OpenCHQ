@@ -269,9 +269,16 @@ try {
   // nearest one.
   const board0 = await page.evaluate(() => (window.__chq.boardWidth ? window.__chq.boardWidth() : 320)).catch(() => 320);
   const WIDTH = Number(board0) || 320;
+  // PB-573: the circle is EUCLIDEAN squared with x-wrap, not Chebyshev. The exe measures with
+  // FUN_188b_0216 and compares the square (air.mjs:917); the page's refusal prints
+  // Math.sqrt(d2) ("That target is 92.0 cells"). A Chebyshev stand-in over-states the distance on
+  // diagonals, so a cell the page would accept was scored as out of the circle and the leg read the
+  // radius refusal as a red.
   const awayOn = (a, b) => {
     const dx = Math.abs(Number(a.x) - Number(b.x));
-    return Math.max(Math.min(dx, Math.abs(WIDTH - dx)), Math.abs(Number(a.y) - Number(b.y)));
+    const wx = Math.min(dx, Math.abs(WIDTH - dx));
+    const dy = Math.abs(Number(a.y) - Number(b.y));
+    return Math.sqrt(wx * wx + dy * dy);
   };
   const reachOf = (id, view) => {
     const frame = view || cur;
@@ -410,9 +417,22 @@ try {
       .filter((s) => s.owner === "red" && (s.kind === "city" || s.kind === "base"))
       .filter((s) => !capCells.has(Number(s.x) + "," + Number(s.y)))
       .filter((s) => !busy.has(Number(s.x) + "," + Number(s.y)))
-      .filter((s) => !plane || reach == null || awayOn(plane, s) <= reach)
-      .sort((a, b) => (plane ? awayOn(plane, a) - awayOn(plane, b) : 0));
-    return sites[0] || null;
+      .filter((s) => !plane || reach == null || awayOn(plane, s) <= reach);
+    // PB-573: the run has to MEASURE THE BOMB, so the target must not sit in an enemy scrambler's
+    // circle. FUN_1ac5_1206 starts at 101 and takes dist^2 < 101 (ten cells, doubling an unready
+    // plane), and FUN_1ac5_0dbe then flies a dogfight or a shoot-down for that plane - a target
+    // inside it grades the interceptor's roll, not the 125 M. Measured red once unseeded: the
+    // attacker was lost and the seat's air brief came back empty.
+    const enemyAir = ((dump && dump.pieces) || []).filter((p) => p && p.side !== "blue" && p.domain === "air");
+    const scramblerNear = (site) => enemyAir.some((p) => {
+      const dx = Math.abs(Number(p.x) - Number(site.x));
+      const wx = Math.min(dx, Math.abs(WIDTH - dx));
+      const dy = Math.abs(Number(p.y) - Number(site.y));
+      return wx * wx + dy * dy < 101;
+    });
+    const ranked = sites.map((s) => ({ s, away: plane ? awayOn(plane, s) : 0, hot: scramblerNear(s) }));
+    ranked.sort((a, b) => (Number(a.hot) - Number(b.hot)) || (a.away - b.away));
+    return ranked.length ? ranked[0].s : null;
   }
 
   const target = await pickEmptyTarget(dumpBefore, planeId);
