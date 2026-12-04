@@ -1,5 +1,8 @@
 // PB-546 - a levelled site KEEPS its row; the strike clears the exe's type byte (decompiled.c
-// 12056-12057) and leaves the owner and the country links standing.
+// 12056-12057) and keeps the row and the country link; PB-568 then ruled that the same zeroed byte
+// clears the OWNER too (bits 7:6, decompiled.c 2693), so the ruin is ownerless. The two arms below
+// that used to assert "owner kept" now assert PB-568's shape - the type/country half of this card is
+// otherwise unchanged.
 //
 // Why this node exists: PB-537 shipped the row DROP (option b) and recorded it as a deviation. The
 // drop is what made a nuked city's ground recolour neutral at a distance, because territory.mjs's
@@ -144,18 +147,17 @@ export async function run(ctx) {
       must(Boolean(site), "a levelled row left the board: " + id);
       const was = before.get(String(id));
       eq("the levelled row's type is the exe's cleared byte", siteTypeOf(site), 0);
-      must(site.owner === was.owner,
-        "the levelled row lost its owner: " + id + " " + JSON.stringify([was.owner, site.owner]));
+      // PB-568: the same zeroed byte carries the owner in bits 7:6, so a levelled row is ownerless.
+      eq("the levelled row's owner is null (PB-568)", site.owner, null);
       must(String(site.kind) === String(was.kind),
         "the levelled row's asset-list kind changed: " + id + " " + JSON.stringify([was.kind, site.kind]));
     }
 
     // ---- (regions) the region recolour this card exists to stop --------------------------------
     const ownersAfter = ownersFor(match);
-    const targetOwner = before.get(String(target.id)).owner;
     for (const rid of targetRegions) {
-      eq("ownersFor still answers the levelled city's owner for region " + rid,
-        ownersAfter[rid], targetOwner);
+      eq("ownersFor answers null for the levelled city's region " + rid + " (PB-568)",
+        ownersAfter[rid], null);
     }
 
     // ---- (purse) a ruin pays nothing and reads as no site -------------------------------------
@@ -239,10 +241,11 @@ export async function run(ctx) {
       must(Boolean(restored), "(resume) the levelled row did not come back from the room store");
       eq("a resumed ruin still carries the cleared type", siteTypeOf(restored), 0);
       eq("a resumed ruin reads as no site kind", siteKindOf(restored), "");
-      eq("a resumed ruin keeps its owner", restored.owner, target.owner);
+      // PB-568: the owner is part of the cleared byte, so a resumed ruin is ownerless too.
+      eq("a resumed ruin is ownerless (PB-568)", restored.owner, null);
     }
 
-    console.log("pb546_ruin_row ok: row kept, owner + regions kept, pays nothing, out of flash, "
+    console.log("pb546_ruin_row ok: row kept, owner cleared by PB-568, pays nothing, out of flash, "
       + "out of the switch pool, no city tick, survives a reload");
   } finally {
     restoreConfig();
