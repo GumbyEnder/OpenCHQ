@@ -208,9 +208,9 @@ export async function run() {
     eq("(d) dist^2 8 is a dogfight", gate.localE, 8);
     must(String(gate.branch).startsWith("dogfight"),
       "(d) local_e 8 did not take the dogfight branch, it read " + gate.branch);
-    const out = match([plane("p1", "blue", 80, 44), plane("e1", "red", 83, 44)]);
-    eq("(d) dist^2 9 is not a dogfight", resolveAirMission(withRolls(out, [0, 60]), "blue", at, null).localE, 9);
-    eq("(d) and a roll of 0 flies it", resolveAirMission(withRolls(out, [0, 60]), "blue", at, null).branch, "flown");
+    const out = () => match([plane("p1", "blue", 80, 44), plane("e1", "red", 83, 44)]);
+    eq("(d) dist^2 9 is not a dogfight", resolveAirMission(withRolls(out(), [0, 60]), "blue", at, null).localE, 9);
+    eq("(d) and a roll of 0 flies it", resolveAirMission(withRolls(out(), [0, 60]), "blue", at, null).branch, "flown");
 
     const count = (ready) => {
       const tally = { 0: 0, 1: 0, 2: 0, 3: 0 };
