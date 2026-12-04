@@ -202,6 +202,7 @@ const NEVER_ENDS = {
   "pb491-peace-air-live.mjs": "read: opens a bot war (Begin Hostilities) and flies one mission; never ends the war",
   "pb502-worldgen-live.mjs": "read: opens a 9999 room and samples the oil row for 21 rounds; no ending action",
   "pb507-peaceclock-live.mjs": "read: runs the 1986 peace window to zero and opens the war; no ending action",
+  "pb544-paradrop-1986.mjs": "measured: two live runs at 7870ca8, ranked rows 0 -> 0 (/api/leaderboard total unchanged both runs) - it opens a 1986 bot room, drops once and never ends the war",
   "t034-pages-live.mjs": "read: reads /leaderboard and /player and registers one marked account; starts no match",
 };
 
