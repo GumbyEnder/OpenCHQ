@@ -48,6 +48,19 @@ async function clearDialogs(page) {
 
 // AC1/AC3: prove the start by a frame received after the click, and report the toggle count.
 export async function ensurePeaceClock(page, { tries = 4, frameTimeout = 6000 } = {}) {
+  return ensureClockState(page, "running", { tries, frameTimeout });
+}
+
+// The symmetric control for the other direction: hold the clock for a still-board measurement, and
+// prove THAT by state too. PB-569 4/4: the war's money arms read the seat's cash before and after a
+// purchase, and peace pays 500/s while the clock runs (T-035), so a running board shrank the delta
+// measured on a live leg (92500 -> 74050 where the roster price is 20000: 1550 of income landed
+// between the two reads). A hold, proved the same way as the start, is what those arms need.
+export async function ensurePeaceHeld(page, { tries = 4, frameTimeout = 6000 } = {}) {
+  return ensureClockState(page, "held", { tries, frameTimeout });
+}
+
+async function ensureClockState(page, want, { tries, frameTimeout }) {
   let toggles = 0;
   for (let i = 1; i <= tries; i += 1) {
     await clearDialogs(page);
@@ -58,7 +71,6 @@ export async function ensurePeaceClock(page, { tries = 4, frameTimeout = 6000 } 
     // Ask for a whole room frame, so the reading comes from a frame unambiguously newer than the
     // click (the op is queued behind it on the same socket).
     await page.evaluate(() => window.__chq.send({ op: "sync" }));
-    let clock = null;
     try {
       await page.waitForFunction(() => {
         const cur = window.__chq.room();
@@ -67,30 +79,55 @@ export async function ensurePeaceClock(page, { tries = 4, frameTimeout = 6000 } 
     } catch {
       // Fall through: the read below still reports whatever the page holds, and the verdict says so.
     }
-    clock = await page.evaluate(() => (window.__chq.room() || {}).clock || null);
+    const clock = await page.evaluate(() => (window.__chq.room() || {}).clock || null);
     toggles = i;
-    if (clock === "running") {
-      const verdict = { running: true, toggles, clock, proof: "a room frame received after the click reads running" };
+    if (clock === want) {
+      const verdict = {
+        running: want === "running", clock, toggles, want,
+        proof: "a room frame received after the click reads " + want,
+      };
       console.log("[peace-clock] " + JSON.stringify(verdict));
       return verdict;
     }
-    console.log("[peace-clock] toggle " + i + " left the room " + JSON.stringify(clock) + " - toggling again");
+    console.log("[peace-clock] toggle " + i + " left the room " + JSON.stringify(clock) + " (want " + want + ") - toggling again");
   }
   const clock = await page.evaluate(() => (window.__chq.room() || {}).clock || null);
-  const verdict = { running: false, toggles, clock, proof: "no frame received after a click read running" };
+  const verdict = { running: clock === "running", clock, toggles, want, proof: "no frame received after a click read " + want };
   console.log("[peace-clock] " + JSON.stringify(verdict));
   return verdict;
 }
 
-export async function waitForPeaceElapsed(page, { timeout = 180000, poll = 250 } = {}) {
+// The wait keeps the window MOVING: measured on this box, a live two-seat 1986 room pauses ~21.5 s
+// after a start (units frozen at 7646-1270 for the rest of a 180 s wait, twice independently), and a
+// stalled counter can never reach 0. So the wait does not just poll - when the counter stops falling
+// while the peace is still on, it re-proves the clock by state (ensurePeaceClock) and carries on,
+// counting the restarts. A wait that cannot restart fails with the freeze on the record.
+export async function waitForPeaceElapsed(page, { timeout = 300000, poll = 250, keepRunning = true } = {}) {
   const started = Date.now();
   let last = null;
+  let restarts = 0;
+  let stillSince = Date.now();
+  let lastValue = null;
   while (Date.now() - started < timeout) {
     const state = await peaceState(page);
-    if (!state || state.active !== true) return { elapsed: true, waited: Date.now() - started, units: state ? state.units : null };
+    if (!state || state.active !== true) return { elapsed: true, waited: Date.now() - started, units: state ? state.units : null, restarts };
     last = state.units;
-    if (Number.isFinite(last) && last <= 0) return { elapsed: true, waited: Date.now() - started, units: last };
+    if (Number.isFinite(last) && last <= 0) return { elapsed: true, waited: Date.now() - started, units: last, restarts };
+    if (keepRunning) {
+      if (lastValue !== null && Number.isFinite(last) && Number.isFinite(lastValue) && last < lastValue - 0.01) {
+        stillSince = Date.now();
+      }
+      lastValue = last;
+      if (Date.now() - stillSince > 2500) {
+        const again = await ensurePeaceClock(page);
+        restarts += 1;
+        console.log("[peace-wait] the counter stalled at " + last + " for " + Math.round((Date.now() - stillSince) / 1000)
+          + "s - re-proved the clock (" + JSON.stringify(again) + "), restart " + restarts);
+        stillSince = Date.now();
+        lastValue = null;
+      }
+    }
     await new Promise((resolve) => setTimeout(resolve, poll));
   }
-  return { elapsed: false, waited: Date.now() - started, units: last };
+  return { elapsed: false, waited: Date.now() - started, units: last, restarts };
 }
