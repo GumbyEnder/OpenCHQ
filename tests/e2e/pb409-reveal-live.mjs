@@ -37,6 +37,7 @@ import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
 import { echoStart, echoEnd, legMarker } from "./build-echo.mjs";
+import { ensurePeaceClock, waitForPeaceElapsed } from "./peace-wait.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -171,6 +172,15 @@ async function main() {
     mark(true, "a 1986 blue seat is open", JSON.stringify({ name, boardW, sight }));
 
     // ---- the cold war ends, the clock runs, speed 6 ----------------------------------------
+    // PB-569: 1986 opens inside a REAL-TIME window (peace.mandatoryUnits 7646 at 59.17 u/s), and
+    // stepPeace only counts while the room clock runs. The old leg pressed Begin Hostilities on the
+    // first frame of a held room and then waited 15 s for a 130 s counter: the product's own refusal
+    // read back as "the war is on :: true". Prove the clock, wait the window out, THEN press.
+    const coldClock = await ensurePeaceClock(page);
+    const coldPeace = await waitForPeaceElapsed(page);
+    console.log("[peace] clock " + JSON.stringify(coldClock) + " window " + JSON.stringify(coldPeace));
+    mark(coldPeace.elapsed, "the mandatory peace elapses before the war is declared",
+      JSON.stringify({ waitedMs: coldPeace.waited, units: coldPeace.units }));
     await page.evaluate(() => {
       const nav = [...document.querySelectorAll("#nav button")].find((b) => b.getAttribute("data-dialog") === "war");
       if (nav) nav.click();
@@ -184,11 +194,10 @@ async function main() {
     });
     await page.keyboard.press("Escape").catch(() => {});
     mark(began, "War Status offers Begin Hostilities and the seat presses it");
-    for (let i = 0; i < 100; i += 1) {
-      const peace = await page.evaluate(() => (window.__chq.room() || {}).peace && window.__chq.room().peace.active);
-      if (peace === false) break;
-      await sleep(150);
-    }
+    await page.waitForFunction(() => {
+      const peace = (window.__chq.room() || {}).peace;
+      return Boolean(peace && peace.active === false);
+    }, null, { timeout: 20000, polling: 100 }).catch(() => {});
     const atWar = await page.evaluate(() => (window.__chq.room() || {}).peace && window.__chq.room().peace.active);
     mark(atWar === false, "the war is on", String(atWar));
     if (await page.evaluate(() => (window.__chq.room() || {}).clock) !== "running") {
