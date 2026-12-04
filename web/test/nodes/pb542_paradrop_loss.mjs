@@ -71,6 +71,14 @@ export async function run(ctx) {
   }
   const source = String((ctx.config && ctx.config.combat && ctx.config.combat.paradropLoss
     && ctx.config.combat.paradropLoss.source) || "");
+  // PB-550: the address pin is structural. Exactly one decompiled.c:<n> token, digits 8655. Two
+  // tokens or any other address fails, so a source that keeps the old address AND adds the right
+  // one is red, and no stale address has to be spelled in this file to say so.
+  const cited = [...source.matchAll(/decompiled\.c:(\d+)/g)].map((m) => m[1]);
+  if (cited.length !== 1 || cited[0] !== "8655") {
+    fail("combat.paradropLoss.source must carry exactly one decompiled.c:<n> token and its digits must be 8655: found "
+      + JSON.stringify(cited));
+  }
   for (const [name, pattern] of [
     ["DECODED", /DECODED/],
     ["decompiled.c:8655", /8655/],

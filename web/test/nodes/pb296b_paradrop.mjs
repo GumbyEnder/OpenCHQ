@@ -244,9 +244,13 @@ export async function run(ctx) {
     if (!/DECODED/.test(source)) {
       fail("combat.paradropLossSource does not claim the decode: " + JSON.stringify(source));
     }
-    if (!/8655/.test(source) || /8646/.test(source) || !/FUN_1ac5_0afc/.test(source)) {
-      fail("combat.paradropLossSource does not cite decompiled.c:8655 (and still names 8646) in FUN_1ac5_0afc: "
-        + JSON.stringify(source));
+    // PB-550: the reject must be structural, not a second literal. The source carries exactly one
+    // decompiled.c:<n> token and those digits are 8655; two tokens, or any other address, fails.
+    // A reject spelled as a literal here would keep the address in the tree forever.
+    const cited = [...source.matchAll(/decompiled\.c:(\d+)/g)].map((m) => m[1]);
+    if (cited.length !== 1 || cited[0] !== "8655" || !/FUN_1ac5_0afc/.test(source)) {
+      fail("combat.paradropLossSource must carry exactly one decompiled.c:<n> token and its digits must be 8655, in FUN_1ac5_0afc: found "
+        + JSON.stringify(cited) + " in " + JSON.stringify(source));
     }
     if (!/trunc\(S\/5\)/.test(source)) {
       fail("combat.paradropLossSource does not carry the exe's arithmetic S - trunc(S/5): "
