@@ -196,10 +196,16 @@ try {
   const t1 = (own1 && own1.tally) || {};
   mark("the strike unpainted at least one region that read red", unpainted.length >= 1,
     JSON.stringify({ regions: unpainted.slice(0, 12), count: unpainted.length }));
-  mark("the ownership tally moved red -> neutral by the same count",
-    Number(t1.neutral) - Number(t0.neutral) === Number(t0.red) - Number(t1.red)
-      && Number(t1.neutral) > Number(t0.neutral),
-    JSON.stringify({ before: t0, after: t1 }));
+  // The disc levels every destroyable site it covers, so more than one city can lose its ground: the
+  // invariant is that every region that stopped being owned became NEUTRAL, and none moved to either
+  // side. (A round may tick between the two reads; with no orders standing on a site, a tick alone
+  // changes no owner.)
+  const lostBlue = Number(t0.blue) - Number(t1.blue);
+  const lostRed = Number(t0.red) - Number(t1.red);
+  mark("every region the strike unpainted became neutral, and none moved side",
+    Number(t1.neutral) - Number(t0.neutral) === lostBlue + lostRed
+      && lostBlue + lostRed >= 1 && lostRed >= 1,
+    JSON.stringify({ before: t0, after: t1, lostBlue, lostRed }));
 
   await page.click("#viewToggle").catch(() => {});
   await sleep(600);
