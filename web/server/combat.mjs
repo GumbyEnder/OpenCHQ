@@ -285,15 +285,33 @@ const OPPOSITE = { n: "s", s: "n", e: "w", w: "e" };
 // entrenched infantry DEFENDER is kind 3 - that is where the entrench discount lives, so there is
 // no separate multiplier. Returns 0 for a pairing the table zeroes (a submarine against land, a
 // transport). `baseDamage` is read only for a kind the table has no row for.
+// PB-608: the numeric kind the damage table indexes for a piece - `0x906 & 0xf` in the original.
+// Two modifiers below are gated on THIS code, not on the remake's `domain` spelling, because
+// `FUN_194c_000e` tests the kind nibble: `uVar5 < 7` before flank/rear (decompiled.c 7064) and
+// `6 < uVar5` / `uVar6 < 5` before the shore cap (7082). A transport at sea is kind 5/6 there
+// (PB-202's cargo row), so it is < 7 (may flank) and NOT > 6 (never takes the shore cap); gating on
+// `domain === "sea"` got both of those backwards for cargo.
+function damageCodeOf(kind, block) {
+  return Number(block.damageKind[String(kind)] ?? (Number(kind) || 0));
+}
+
+function attackerDamageCode(piece, block) {
+  return damageCodeOf(piece.transport === true ? block.transportDamageKind : piece.kind, block);
+}
+
+// The DEFENDER's code: cargo indexes the sea cargo row (PB-202), and a dug-in infantry defender is
+// kind 3 - the entrench column, not a multiplier (docs/re/COMBAT.md s4).
+function defenderDamageCode(piece, block) {
+  if (!piece) return 0;
+  if (piece.transport === true) return Number(block.transportDamageKind) || 0;
+  if (piece.entrenched === true && String(piece.kind) === "infantry") return 3;
+  return damageCodeOf(piece.kind, block);
+}
+
 export function baseDamageFor(attackerKind, defender, combat = null) {
   const block = combat || combatRules();
-  const attacker = Number(block.damageKind[String(attackerKind)] ?? (Number(attackerKind) || 0));
-  let targetKind = defender && defender.kind;
-  // PB-202: a transport is a land piece at sea, so its own kind is infantry/tank and the sea rows
-  // in the table were never read. The sea cargo class is the row the original indexes for cargo.
-  if (defender && defender.transport === true) targetKind = block.transportDamageKind;
-  if (defender && defender.entrenched === true && String(defender.kind) === "infantry") targetKind = "entrenched infantry";
-  const target = Number(block.damageKind[String(targetKind)] ?? (Number(targetKind) || 0));
+  const attacker = damageCodeOf(attackerKind, block);
+  const target = defenderDamageCode(defender, block);
   if (attacker > 0 && target === 9) return Number(block.kindNine[attacker] ?? 0);
   if (attacker > 0 && target > 0 && Array.isArray(block.damageMatrix[attacker])) {
     return Number(block.damageMatrix[attacker][target]) || 0;
@@ -358,6 +376,8 @@ export function damageFor(attacker, defender, combat = null) {
   const block = combat || combatRules();
   // PB-202: cargo fires with the sea class's row, not its land kind's row (see the config entry).
   const attackerKind = attacker.transport === true ? block.transportDamageKind : attacker.kind;
+  const attackerCode = attackerDamageCode(attacker, block);
+  const defenderCode = defenderDamageCode(defender, block);
   const base = baseDamageFor(attackerKind, defender, block);
   let amount = coverDamage(base, defender);
   let flank = false;
@@ -367,7 +387,7 @@ export function damageFor(attacker, defender, combat = null) {
   const attackFacing = attacker.facing || bearing(attacker, defender);
   const defendFacing = defender.facing || null;
   const busy = defender.fighting !== null && defender.fighting !== undefined && defender.fighting !== attacker.id;
-  if (attacker.domain !== "sea" && defender.domain !== "sea" && attackFacing && defendFacing && busy) {
+  if (attackerCode < 7 && defenderCode < 5 && attackFacing && defendFacing && busy) {
     if (String(attackFacing) === String(defendFacing)) {
       // 7066 is `local_8 <<= 1`: a shift on the integer cell, so d*2 exactly.
       amount *= block.rearMultiplier;
@@ -392,14 +412,21 @@ export function damageFor(attacker, defender, combat = null) {
   // The range gate is the squared distance from FUN_188b_0216 (`2 < d^2`), not a Chebyshev cell
   // count, so a (2,2) diagonal is in range. Values stay labelled `disassembly` in config and are
   // NOT live-measured - see docs/re/T016_TERRAIN.md s5 and Q47.
+  //
+  // PB-608: two corrections against the exe, both read at 7082-7093 this turn.
+  //   - the clause is gated on the ATTACKER'S KIND (`6 < uVar5`, target `uVar6 < 5`), not on the
+  //     remake's `domain`. Only a real hull (sub 7, cruiser 8, carrier 9) caps; cargo is kind 5/6
+  //     and never does, so a transport two cells off the shore fires its table row unmodified.
+  //   - the halving is INTEGER: `local_8 = (int)local_8 / 2` truncates, so a 5 becomes 2, never
+  //     2.5. The port divided in floating point and carried the half point into strength.
   const shore = terrainTables().shoreFire;
   let shoreFire = false;
-  if (shore.enabled && attacker.domain === "sea" && defender.domain !== "sea"
+  if (shore.enabled && attackerCode > 6 && defenderCode < 5
       && squaredDistance(attacker, defender) > shore.range2) {
     shoreFire = true;
     const strength = Number(defender.strength);
     const cap = strength - shore.cap;
-    if (cap < shore.halveBelow) amount = amount / 2;
+    if (cap < shore.halveBelow) amount = Math.trunc(amount / 2);
     amount = Math.min(amount, Math.max(0, cap));
   }
   return { base, covered: coverDamage(base, defender), amount, flank, rear, entrenched, shoreFire };

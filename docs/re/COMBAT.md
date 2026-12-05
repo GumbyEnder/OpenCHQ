@@ -152,9 +152,27 @@ Three things about the table's shape matter when wiring it:
    not live-measured. The CLAUSE itself is the separate defect PB-347 fixed (the sequential
    subtract, and the range read as d² rather than d); cite PB-347 rather than reading this
    paragraph as an endorsement of what shipped before it.
+   **PB-608, two readings that the port had wrong** (decompiled.c 7082-7093 re-read 2026-12-05):
+   the gate is the ATTACKER'S KIND nibble (`6 < uVar5`, target `uVar6 < 5`), not the remake's
+   `domain` — cargo is kind 5/6 (PB-202), so a transport offshore fires its sea row **uncapped**
+   (18 where the domain gate produced 9, and a shot at all where the cap would have zeroed it).
+   The halving is **integer**: 7090 is `local_8 = (int)local_8 / 2`, so a carrier's 5 against
+   entrenched infantry reads **2**, never 2.5 — the port divided in floating point and carried the
+   half point into strength. Both are pinned by `web/test/nodes/pb608_land_damage.mjs`.
 4. **Subs cannot engage land at all**: the range matrix column for land is 0 for kind 7, so a sub
    never acquires a land target — and the damage cell 7→land is 0, so a pairing that slips through
    deals nothing.
+5. **The move-point bill, NOT PORTED** (PB-608): every exchange also spends movement, and manual
+   p.22 names it — "When a unit attacks or is attacked, some of its movement ability is lost. Units
+   that are heavily engaged can become 'pinned'". The exe charges both sides of the shot at 7096-7102
+   and 7197-7202: the ATTACKER's `0x6fe` loses the raw matrix byte (halved when the attacker is a
+   tank), and the TARGET's `0x6fe` loses `FUN_194c_03ba`'s third argument — the same byte, halved
+   when the target is a tank — floored at −25 (7198-7199) and written for land kinds only
+   (`kind < 5`, 7201).
+   These are the RAW cell, not the resolved damage: cover/flank/rear do not scale it. The port has
+   no move-point field (PB-357's note says the same), so only the pin half of that sentence is
+   modelled. Arithmetic read from the dump; the per-shot rate's effect on pacing is **UNVERIFIED**
+   and needs its own card (a resource model, not a damage figure).
 
 ## 3. Ranges (Q7, Q26)
 
