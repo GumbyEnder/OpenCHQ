@@ -31,6 +31,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
 
+import { pinAtStartup } from "./pin.mjs";
+
+await pinAtStartup(import.meta.url);
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
 

@@ -41,6 +41,10 @@ import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
 import { ensurePeaceClock, ensurePeaceHeld, waitForPeaceElapsed } from "./peace-wait.mjs";
 
+import { pinAtStartup } from "./pin.mjs";
+
+await pinAtStartup(import.meta.url);
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 function argOf(name, fallback = "") {
