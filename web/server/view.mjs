@@ -8,8 +8,9 @@
 // Radii are read from rules.mjs on every call. Nothing here hard-codes 8 or 3.
 //
 // Sight originates at the seat's own pieces, Chebyshev distance, X wrapping and Y not.
-// A submarine is only visible when it moved this round or is in a fight (a boat that fired
-// is not "still"). In era "9999" the other side is withheld entirely until its capital has
+// A submarine is only visible when it moved this round, is in a fight (a boat that fired is not
+// "still"), or is standing in one of the reader's own dock areas (PB-593, manual p.12-13). In era
+// "9999" the other side is withheld entirely until its capital has
 // been seen from one of that seat's pieces; that sighting is remembered on the match, so
 // pulling the scout back does not un-discover the enemy. That gate withholds ORDINARY SIGHT only:
 // the intel bar's reveal ("beneath which all units are revealed - including your opponents'",
@@ -145,6 +146,28 @@ function seatPieces(match, side) {
 // reveals every unit beneath it "including your opponents'", and p.31 does not make that wait for
 // a capital to be found. PB-223: with the gate in front of the whole enemy loop, era 9999 charged
 // a scan, stamped three enemy pieces and sent none of them, so a paid tool did nothing visible.
+// PB-593, manual printed p.12-13 (one sentence, split by the page break): "The only way to find an
+// enemy sub is if it moves within radar range of one of your units, enters one of your cities' dock
+// areas, or if one of your units runs into it." The other two doors are already above - moving is
+// `movedThisRound`, running into it is the contact that sets `fighting`. This is the third.
+//
+// A dock is a water cell that carries its port's owner (board.mjs:236-252, PB-355), so "one of YOUR
+// cities' dock areas" is a dock site owned by the reader's side and the boat standing on that cell.
+// The cell, not a radius: manual p.28 and placement.mjs:29-33 make a dock one water cell of its own.
+//
+// It is answered with ORDINARY SIGHT's weight, not the paid doors'. A harbor watch is an eye, so the
+// concealed era's `hidden` gate stands in front of it exactly as it stands in front of a cruiser;
+// the intel bar and a satellite reach a submarine on their own terms and need nothing from here.
+function inOwnDock(match, side, unit) {
+  const sites = (match && match.sites) || [];
+  for (const site of sites) {
+    if (!site || site.owner !== side) continue;
+    if (site.kind !== "dock" && site.kind !== "docks") continue;
+    if (Number(site.x) === Number(unit.x) && Number(site.y) === Number(unit.y)) return true;
+  }
+  return false;
+}
+
 function seenReason(unit, ownPieces, match, side, now, hidden) {
   // PB-245, manual printed p.31: "during peacetime, the opposing player's troops are 'invisible'."
   // A scan (or a satellite) still crosses this - the two reveal paths below answer after this
@@ -154,8 +177,10 @@ function seenReason(unit, ownPieces, match, side, now, hidden) {
   // Ordinary sight is what the concealed era withholds: the enemy is the secret until its capital
   // has been seen from one of this seat's own pieces.
   // A submarine that has not moved this round and is not fighting is not on the surface to be
-  // seen; the reveal doors below still reach it.
-  const subHidden = unit.kind === "submarine" && !movedThisRound(unit, match) && !unit.fighting;
+  // seen - unless it is in one of this seat's own dock areas (PB-593); the reveal doors below
+  // still reach it.
+  const subHidden = unit.kind === "submarine" && !movedThisRound(unit, match) && !unit.fighting
+    && !inOwnDock(match, side, unit);
   if (!peace && !hidden && !subHidden) {
     // PB-295 (PM 9855 section 3; manual printed p.24 and p.18): reconnaissance belongs to the
     // WITNESS, not the target. An aircraft reveals only while it is ready - "inactive aircraft do not
