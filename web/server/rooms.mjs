@@ -20,6 +20,7 @@ import { randomBytes } from "node:crypto";
 import { boardPayload, matchSites } from "./board.mjs";
 import { capitalSetFor } from "./match.mjs";
 import { matchSeedOf } from "./rng.mjs";
+import { rules } from "./rules.mjs";
 import { db } from "./db.mjs";
 import { migrateMatch } from "./migrate.mjs";
 
@@ -169,6 +170,36 @@ export function packMatch(match) {
   };
 }
 
+// A row written while the port carried a resource kind the config no longer defines can still
+// name that kind on a seat. Nothing reads an unknown kind at runtime, but leaving the field in
+// the restored match would let a future config reuse the name and resurrect a stock from an old
+// save. The config table is the schema: drop every kind this era does not define, at the load
+// boundary, and leave the rest of the row untouched.
+function dropRetiredResources(match) {
+  if (!match || typeof match !== "object") return match;
+  const table = rules().resources;
+  const era = String(match.era ?? "");
+  const live = new Set();
+  if (table && typeof table === "object") {
+    for (const [kind, spec] of Object.entries(table)) {
+      if (kind.startsWith("_") || !spec || typeof spec !== "object") continue;
+      if (Array.isArray(spec.eras) && !spec.eras.map(String).includes(era)) continue;
+      live.add(kind);
+    }
+  }
+  for (const side of SIDES) {
+    const seat = match.sides && match.sides[side];
+    if (!seat || typeof seat !== "object") continue;
+    const resources = seat.resources;
+    if (!resources || typeof resources !== "object") continue;
+    for (const kind of Object.keys(resources)) {
+      if (!live.has(kind)) delete resources[kind];
+    }
+    if (Object.keys(resources).length === 0) delete seat.resources;
+  }
+  return match;
+}
+
 // Rows written before T-001 stored cash in whole billions and could carry the generic "ship"
 // kind. migrate.mjs owns that migration; unpack runs it on every load.
 
@@ -179,7 +210,9 @@ export function unpackMatch(packed) {
   if (!packed || typeof packed !== "object") return null;
   // PB-381: NOT marked. A row without `siteOwners` is either a pre-T-001 row or a match saved before
   // its owners were ever decided; both have to be seeded, and the marker would stop it.
-  if (!packed.siteOwners && Array.isArray(packed.sites)) return withCapitalSet(migrateMatch({ ...packed }));
+  if (!packed.siteOwners && Array.isArray(packed.sites)) {
+    return dropRetiredResources(withCapitalSet(migrateMatch({ ...packed })));
+  }
   const { siteOwners, sitesUnready, siteIds, sites, siteKnown, sitesLevelled, ...rest } = packed;
   const owners = new Map();
   for (const side of SIDES) {
@@ -242,7 +275,7 @@ export function unpackMatch(packed) {
     });
   }
   const match = migrateMatch({ ...rest, sites: rebuilt });
-  return seededOnLoad(withCapitalSet(match), packed.ownersSeeded);
+  return dropRetiredResources(seededOnLoad(withCapitalSet(match), packed.ownersSeeded));
 }
 
 // PB-381: a row's owners ARE the record - every site it names is blue or red, and every null

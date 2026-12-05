@@ -311,9 +311,8 @@ export function foeIncomeValue(model) {
 export function reserveLine(meter) {
   const held = meter.held === null ? "unknown" : String(meter.held);
   const rate = meter.rate === null ? "rate unknown" : String(meter.rate) + " a round";
-  // PB-244: steel is an owner-designed second resource, and "non-original stand-in" is a note for a
-  // maintainer, not something to print at a player. The provenance lives in config.resources.steel
-  // ("choice": "non-original ..."), where whoever tunes the number will read it.
+  // A resource kind's provenance is a maintainer's note, not something to print at a player. It
+  // lives beside the kind's numbers in config, where whoever tunes them will read it.
   return meter.kind + ": " + held + " held · " + rate + (meter.dry ? " · dry" : "");
 }
 

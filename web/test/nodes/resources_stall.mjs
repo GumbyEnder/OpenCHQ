@@ -1,7 +1,8 @@
-// Steel ran out at round 40 and the log blamed fuel while the fuel meter still read 9,900. Steel
-// is not in the original (Manual p.27: oil is the only resource), so it must never stall a
-// match. This runs 200 rounds and checks the army is still walking long after the steel meter is
-// empty, and that a stall line names the resource that actually ran out.
+// A phantom second resource ran out at round 40 and the log blamed fuel while the fuel meter
+// still read 9,900. The resource was never in the original (Manual p.27: cities make cash,
+// oilfields make oil), and D-003 removed it on 2026-12-04. This runs 200 rounds and checks the
+// army is still walking with no dry line for a kind the config does not define, and that fuel -
+// the one resource the original had - still blocks and is still named.
 import { CELL_W, boardPayload, matchSites } from "../../server/board.mjs";
 import { openMatch } from "../../server/match.mjs";
 import { seedOwners } from "../../server/economy.mjs";
@@ -84,10 +85,10 @@ export async function run(ctx) {
     if ([30, 40, 41, 90, 100].includes(round)) at.push({ round, x: army.x, y: army.y });
   }
 
-  // The steel meter is empty well before round 100, exactly as the owner saw.
-  const steel = meterOf(match, "blue", "steel");
-  if (!steel) fail("resources_stall: 1942 carries no steel meter");
-  if (Number(steel.held) !== 0) fail("resources_stall: steel should be empty after 200 rounds, is " + steel.held);
+  // The retired kind is not a meter on a 1942 seat any more, and nothing was charged for it.
+  if (meterOf(match, "blue", "steel") !== null) {
+    fail("resources_stall: 1942 still carries a retired resource meter");
+  }
 
   const pick = (round) => at.find((p) => p.round === round);
   const same = (a, b) => a.x === b.x && a.y === b.y;
@@ -97,7 +98,7 @@ export async function run(ctx) {
   if (same(pick(90), pick(100))) {
     // T-004 makes the march a straight line, so the army reaches the Moscow ring sooner than the
     // old bent A* route and then stands there. Standing still at the destination is arrival, not a
-    // stall - the stall this test exists for is steel stopping the march, reported below.
+    // stall.
     const arrived = { x: pick(90).x, y: pick(90).y };
     const atDest = Math.abs(arrived.x - dest.x) <= 1 && Math.abs(arrived.y - dest.y) <= 1;
     if (!atDest) {
@@ -111,30 +112,25 @@ export async function run(ctx) {
     fail("resources_stall: no step was taken around round 41; moves " + JSON.stringify(movedAt.slice(0, 8)));
   }
   if (!movedAt.some((round) => round > 41)) {
-    fail("resources_stall: no step was taken after the steel meter ran out; moves " + JSON.stringify(movedAt));
+    fail("resources_stall: no step was taken in the second half of the march; moves " + JSON.stringify(movedAt));
   }
   if (movedAt.length < 40) {
     fail("resources_stall: the march took only " + movedAt.length + " moving rounds");
   }
   if (movementBlocked(match, "blue") !== null) {
-    fail("resources_stall: steel is blocking movement for blue: " + movementBlocked(match, "blue"));
+    fail("resources_stall: a resource is blocking movement for blue: " + movementBlocked(match, "blue"));
   }
 
-  // The line names the right resource. Steel is non-original and stops nobody; fuel is the one
-  // resource the original had, and a dry fuel meter is the only thing allowed to stop a unit.
-  const steelLines = logLines(match, "blue", [{ type: "dry", side: "blue", kind: "steel" }], 40);
-  if (!steelLines.some((line) => line.text === "out of steel")) {
-    fail("resources_stall: a dry steel meter did not say 'out of steel': " + JSON.stringify(steelLines));
+  // A dry event for a kind the config does not define never reaches the log: it is not a
+  // resource in this game, so it has no sentence.
+  const retiredLines = logLines(match, "blue", [{ type: "dry", side: "blue", kind: "steel" }], 40);
+  if (retiredLines.some((line) => /out of/i.test(line.text))) {
+    fail("resources_stall: a retired kind still printed a log line: " + JSON.stringify(retiredLines));
   }
-  if (steelLines.some((line) => /out of fuel/.test(line.text))) {
-    fail("resources_stall: a dry steel meter was reported as fuel: " + JSON.stringify(steelLines));
-  }
+  // Fuel is the original's own resource and names itself.
   const fuelLines = logLines(match, "blue", [{ type: "dry", side: "blue", kind: "fuel" }], 40);
   if (!fuelLines.some((line) => line.text === "out of fuel: units are not moving")) {
     fail("resources_stall: a dry fuel meter did not say 'out of fuel': " + JSON.stringify(fuelLines));
-  }
-  if (fuelLines.some((line) => /out of steel/.test(line.text))) {
-    fail("resources_stall: a dry fuel meter was reported as steel: " + JSON.stringify(fuelLines));
   }
 
   // Fuel, the original's own resource, does stop a unit when it is truly empty.
@@ -156,7 +152,7 @@ export async function run(ctx) {
     fail("resources_stall: a unit moved with an empty fuel meter");
   }
 
-  console.log("resources_stall: 200 rounds, steel 0, army " +
+  console.log("resources_stall: 200 rounds, no retired meter, army " +
     at.map((p) => "r" + p.round + " " + p.x + "," + p.y).join(" / ") +
-    "; steel does not block; fuel does and is named");
+    "; a retired kind is silent; fuel blocks and is named");
 }

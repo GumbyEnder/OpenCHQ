@@ -3660,10 +3660,7 @@ const DIALOG_PAINTERS = {
     const stocks = [];
     if (model.oil) stocks.push({ text: oilLine(model.oil), title: "T-033's oil budget: the reserve, and the next round's In and Out." });
     for (const meter of model.reserves) {
-      stocks.push({
-        text: reserveLine(meter),
-        title: meter.kind === "steel" ? "Steel is a non-original owner choice (D-003); the 1990 game had oil only." : "",
-      });
+      stocks.push({ text: reserveLine(meter), title: "" });
     }
     if (stocks.length) {
       const label = document.createElement("p");

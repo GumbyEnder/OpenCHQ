@@ -70,7 +70,7 @@ export async function run(ctx) {
   eq("the top bar's In is 200 per type-5 field", model.oil.in, model.oil.wells * 200);
   eq("the oil line reads as the player sees it", oilLine(model.oil),
     "oil: 3000 of 10000 held · In 2200 / Out 1754 a round");
-  eq("no generic fuel meter is drawn beside the oil budget", model.reserves.map((meter) => meter.kind), ["steel"]);
+  eq("no generic fuel meter is drawn beside the oil budget", model.reserves.map((meter) => meter.kind), []);
   eq("a scenario that never spends the reserve says so",
     oilLine({ uses: false }), "oil: no oil use in this scenario");
 
