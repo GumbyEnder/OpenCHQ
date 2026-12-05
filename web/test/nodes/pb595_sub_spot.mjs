@@ -120,12 +120,17 @@ export async function run(ctx) {
   }
 
   // (d) aircraft: PB-295's door, not a distance. The control is the same plane on a surface hull.
+  // The 20 below is the exe's own bound for a kind-10/11 viewer - class 5, column 5 of the same 36
+  // bytes - read through subSpotBound2() and asserted, so the decoded value is pinned even though
+  // the door keeps it from ever deciding a submarine's visibility (PM 13480 ruling (1)).
   {
     const plane = (x, y) => piece("blue:air", "blue", "aircraft", x, y);
     const boat = piece("red:boat", "red", "submarine", BX + 1, BY + 1, { fighting: "blue:inf" });
     if (visible(plane(BX, BY), boat)) fail("pb595: (d) a ready aircraft is revealing a submarine (PB-295 / manual p.18)");
     const hull = piece("red:hull", "red", "cruiser", BX + 1, BY + 1);
     if (!visible(plane(BX, BY), hull)) fail("pb595: (d) control failed - a ready aircraft does not see a surface hull at d2 = 2");
+    const bound = subSpotBound2(plane(BX, BY), boat, build(plane(BX, BY), boat));
+    if (bound !== 20) fail("pb595: (d) aircraft bound is " + bound + ", DS:0x1956 row 5 column 5 is 20");
   }
 
   // (e) queued but not stepped, viewer standing still: 0 for a land viewer.

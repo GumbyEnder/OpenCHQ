@@ -94,8 +94,11 @@ export function withinSight(from, to) {
 //   - PB-283/PB-593: a boat that has neither moved nor been run into is not on the surface at all,
 //     so the exe's "still, no orders" case is the CONTACT case here, which the port already models
 //     as `fighting` (PB-593 row 2).
-//   - PB-295: an aircraft never reveals a submarine (manual p.18). The exe's bound for a kind-10/11
-//     viewer is 20; it is named here so the table read stays complete, but the door stays shut.
+//   - PB-295: an aircraft never reveals a submarine (manual p.24 "except submarines", p.18 "always
+//     hidden from air"). The exe's own bound for a kind-10/11 viewer IS 20 - class 5, column 5 of
+//     the same 36 bytes - and subSpotBound2() returns it as decoded, so the table read is complete
+//     and live; the door below (seenReason: an aircraft own-piece never sources a sub) is what keeps
+//     the behaviour unchanged. Two facts, both measured, neither standing in for the other.
 function exeKindOf(unit) {
   const block = combatRules();
   const table = block && block.damageKind ? block.damageKind : {};
