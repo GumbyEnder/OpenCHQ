@@ -159,7 +159,7 @@ export async function run(ctx) {
     const exempt = poolReadiness(match, "blue", site(match, 10), "infantry");
     // caps 2; floor(266/2)=133; count 8 -> floor(133/8)=16, 5 > 4 -> +1 = 17.
     eq(exempt.rounds, 17, "concealed era, first build: pooled timer with the capital in the list", fail);
-    eq(readyRoundOf(site(match, 0)), 0, "build 1: the capital is exempt and keeps its timer", fail);
+    eq(readyRoundOf(site(match, 0)), 0, "build 1: the capital is cleared to 0 (PB-589)", fail);
     eq(readyRoundOf(site(match, 10)), 17, "build 1: the city is still tired", fail);
     match.sides.blue.bought = 5;
     for (const entry of match.sites) delete entry.readyRound;
