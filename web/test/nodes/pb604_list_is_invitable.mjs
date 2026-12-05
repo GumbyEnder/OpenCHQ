@@ -92,6 +92,24 @@ export async function run({ fail } = {}) {
       boom("(b): a marked viewer must still see itself: " + JSON.stringify(names(markedRows)));
     }
 
+    // ---- (b2) the marker is users.is_test, not a name -----------------------------------------
+    // A marked account is off an ordinary viewer's list whatever it is called, and an unmarked
+    // account with a leg-looking name is still a row an ordinary player can invite. Both halves
+    // are PB-422's marker rule; a name pattern would pass the arms above and fail these two.
+    const plainNamedLeg = join("pb604_marked_plain", true);
+    if (names(rowsOf(player)).includes("pb604_marked_plain")) {
+      boom("(b2): a marked account with an ordinary-looking name reached a player's list");
+    }
+    const legNamedPlayer = join("e2e-pb604-unmarked", false);
+    if (!names(rowsOf(player)).includes("e2e-pb604-unmarked")) {
+      boom("(b2): an unmarked account must stay visible whatever it is called: " + JSON.stringify(names(rowsOf(player))));
+    }
+    const namedInvite = gate.handle("pb604_PlayerOne", { op: "invite", user: "e2e-pb604-unmarked", era: "1986", side: "blue" });
+    if (!namedInvite || namedInvite.error) {
+      boom("(b2): an unmarked account with a leg-looking name must be invitable: " + JSON.stringify(namedInvite));
+    }
+    gate.handle("e2e-pb604-unmarked", { op: "answer", id: inviteTo(legNamedPlayer).id, accept: false });
+
     // ---- (c) PB-467's leg guard: two marked accounts still see and invite each other ----------
     const legTwo = join("e2e-pb604-leg2", true);
     if (!names(rowsOf(leg)).includes("e2e-pb604-leg2")) {
