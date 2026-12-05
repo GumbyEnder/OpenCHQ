@@ -53,6 +53,9 @@ import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
 import { formatBillions, formatRate, formatWholeBillions } from "../../web/public/command.mjs";
+import { pinAtStartup } from "./pin.mjs";
+
+await pinAtStartup(import.meta.url);
 
 // The server's version precedence reads a committed web/data/build.json before `git rev-parse HEAD`,
 // and that stamp describes the last deploy, not this tree. OPENCHQ_COMMIT is the documented override
