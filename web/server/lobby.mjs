@@ -423,7 +423,15 @@ export function createLobby() {
       // host: the live leg measured `#people` as "Nobody else is online." for 30 s against 6afab35
       // while both accounts were connected. A test viewer therefore still sees test peers, and a
       // real player still never sees one - PB-422's guarantee is unchanged.
-      if (username !== viewer && testOf.get(username) === true && testOf.get(viewer) !== true) continue;
+      // PB-604 (PM 13537): the marker has to MATCH, not just gate one side. PB-437 hid a marked
+      // account from every other viewer and PB-467 refused only a MIXED pairing, so the two rules
+      // disagreed about exactly one viewer - the marked account itself. It was handed a row for
+      // every ordinary player on the host, and the invite path then answered "That player is not
+      // online." to every one of them: a People list of people the server can see and will not
+      // invite. One predicate now: a viewer is handed the accounts its own invite accepts. A
+      // player still sees players, two legs still see each other, and no row is a dead end.
+      const viewerMarked = testOf.get(viewer) === true;
+      if (username !== viewer && (testOf.get(username) === true) !== viewerMarked) continue;
       users.push({ username: nameOf(username), busy: seatOf.has(username), roomId: seatOf.get(username) ?? "" });
     }
     users.sort((a, b) => a.username.localeCompare(b.username));
