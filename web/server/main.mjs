@@ -646,14 +646,25 @@ const server = createServer(async (req, res) => {
 });
 
 server.on("upgrade", (req, socket) => {
+  // PB-604b (measured on the 6fbb13b tree, PM 13537's session): an upgrade this server REFUSES is
+  // still a raw socket that nobody is reading. A peer that sends an unsigned upgrade and then
+  // resets (a port scanner, a page closing mid-handshake, an aborted leg) raises 'error' on that
+  // socket, and an uncaught 'error' on a socket takes the whole process down - one packet, no
+  // session, the live game gone. So the refusal path owns its socket: swallow the error, drain
+  // what the peer already sent, and close.
+  const refuse = (status) => {
+    socket.on("error", () => { try { socket.destroy(); } catch { /* already gone */ } });
+    socket.resume();
+    socket.end("HTTP/1.1 " + status + "\r\nConnection: close\r\n\r\n");
+  };
   const url = new URL(req.url || "/", "http://127.0.0.1");
   if (url.pathname !== "/ws") {
-    socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+    refuse("404 Not Found");
     return;
   }
   const user = userForToken(tokenFrom(req));
   if (!user) {
-    socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+    refuse("401 Unauthorized");
     return;
   }
   acceptWebSocket(req, socket, (peer) => {
