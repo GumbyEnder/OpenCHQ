@@ -27,6 +27,9 @@ import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
 import { LOCAL_TEST_TOKEN } from "./testaccount.mjs";
+import { pinAtStartup } from "./pin.mjs";
+
+await pinAtStartup(import.meta.url);
 
 // PB-440: the debug dumps are flag AND a test credential now; these legs read their own
 // loopback host, so they send the same secret that host was started with.
