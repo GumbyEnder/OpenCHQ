@@ -104,13 +104,17 @@ export async function run(ctx) {
   check(labels(y2023.after) === "13/10",
     "2023 seeded opening must read 13/10, read " + labels(y2023.after));
   // The capital pair is the second pre-seed read (frodo 9475 §3a): pre-seed it is the pair rolled on an
-  // ownerless board (22/32, both null); post-seed it is the pair the match actually uses (28 blue, 13 red).
+  // ownerless board (24/32, both null); post-seed it is the pair the match actually uses (28 blue, 8 red).
   // Seeding between openingCapitals and the start snapshot would fix citiesStart and leave this wrong.
+  //
+  // PB-607 moved red's id: rollCapitals' pool is now subtype 4 only (the exe's picker retries until it
+  // gets subtype 4), so the same seed's index lands on a different member of a smaller pool. The pin's
+  // JOB - the post-seed pair differs from the pre-seed pair - is unchanged; only the literal moved.
   const pairIds = (pair) => pair.map((row) => row[0]).join(",");
   const pairOwners = (pair) =>
     pair.map((row) => (row[1] === null || row[1] === undefined ? "null" : row[1])).join(",");
-  check(pairIds(y2023.capitalsAfter) === "28,13" && pairOwners(y2023.capitalsAfter) === "blue,red",
-    "2023 post-seed capital pair must be 28 blue / 13 red, read " + pairIds(y2023.capitalsAfter) +
+  check(pairIds(y2023.capitalsAfter) === "28,8" && pairOwners(y2023.capitalsAfter) === "blue,red",
+    "2023 post-seed capital pair must be 28 blue / 8 red, read " + pairIds(y2023.capitalsAfter) +
     " (" + pairOwners(y2023.capitalsAfter) + ")");
   check(pairIds(y2023.capitalsBefore) !== pairIds(y2023.capitalsAfter),
     "2023 pre-seed capital PAIR equals the post-seed pair, so this arm would not discriminate order");

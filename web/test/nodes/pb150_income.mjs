@@ -162,11 +162,15 @@ export async function run(ctx) {
     const match = opening("2023");
     must(match.sites.some((entry) => entry.owner === "blue" || entry.owner === "red"),
       "seedOwners must give 2023 an opening owner", fail);
-    eq(payoutFor(match, "blue").cities, 13, "2023 Blue paying sites (seedOwners opening)", fail);
-    eq(payoutFor(match, "red").cities, 7, "2023 Red paying sites (seedOwners opening)", fail);
-    eq(payoutFor(match, "blue").amount, 650, "2023 Blue pays .650 b (seedOwners opening)", fail);
-    eq(payoutFor(match, "red").amount, 350, "2023 Red pays .350 b (seedOwners opening)", fail);
-    console.log("pb150 criterion 5 ok: 2023 13/7 paying sites off seedOwners (rolled, 0 file owners)");
+    // PB-607: 13/7 and 650/350 were the counts before the draw wrote the site's subtype. The exe's
+    // setup hands each drawn site to FUN_23aa_0b46 (:17091-17092, called for 2023 at :17346), which
+    // stores subtype 1/2, so a rolled capital stops paying as a type-4 city: each side loses exactly
+    // its own drawn site, Blue 13 -> 12 (650 -> 600 at 50b a city) and Red 7 -> 6 (350 -> 300).
+    eq(payoutFor(match, "blue").cities, 12, "2023 Blue paying sites (seedOwners opening)", fail);
+    eq(payoutFor(match, "red").cities, 6, "2023 Red paying sites (seedOwners opening)", fail);
+    eq(payoutFor(match, "blue").amount, 600, "2023 Blue pays .600 b (seedOwners opening)", fail);
+    eq(payoutFor(match, "red").amount, 300, "2023 Red pays .300 b (seedOwners opening)", fail);
+    console.log("pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)");
   }
 
   console.log("pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners");

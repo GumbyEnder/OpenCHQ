@@ -17,6 +17,7 @@
 // "sites the side already owns", and on the unseeded board every owner is still null. A literal "????"
 // string is not an era id: eraOf sends it to 1986, so only the code's own 9999 rolls.
 import { eraTable } from "./era.mjs";
+import { siteTypeOf } from "./sitetype.mjs";
 // One generator for the whole server (PB-156): the nuke rolls and the capital draw share it.
 import { mulberry32, seedOf } from "./rng.mjs";
 
@@ -76,18 +77,28 @@ export function capitalsFromFile(era, sites) {
   return { era: String(era), source, list, missing };
 }
 
-// A site that can hold a capital: on the map, a city or a capital by the asset list's word, not a
-// dock or an oil well.
+// A site the draw may pick: on the map, and SUBTYPE 4, never the asset list's word.
+//
+// PB-607: the exe's picker FUN_23aa_0b18 @ 23aa:0b18 (decompiled.c:17064-17077) folds a random byte
+// into 0..63 and RETRIES until the record's subtype is exactly 4, so a base (3) can never be drawn
+// there. This function used to admit kind city/capital/base, and `kind` disagrees with the subtype on
+// 14 of 84 sites - site 0 at 182,13 is `kind:"city"` with subtype 3. Measured on the pre-fix tree,
+// 500 seeds of 2023: blue drew a subtype-4 site 500/500, red drew subtype-3 site 0 on 153 of them
+// (30.6%), and a drawn base never pays, so red's income stayed 7 where the exe has 6. The filter is
+// on siteTypeOf for that reason, not on kind.
 function holdable(site) {
   if (!site) return false;
   if (!Number.isFinite(Number(site.x)) || !Number.isFinite(Number(site.y))) return false;
-  const kind = String(site.kind || "");
-  return kind === "city" || kind === "capital" || kind === "base";
+  return siteTypeOf(site) === 4;
 }
 
 // ROLLED YEARS (2023, and 9999 - the concealed start, labelled ???? in the UI): two capitals, one for each side, drawn at launch from the sites that
 // side already owns, so a rolled capital is always inside its own territory and never lands in
 // enemy ground at round 0. Deterministic in `seed`, distinct by construction, and blue draws first.
+//
+// PB-607: the draw only PICKS. The subtype write that makes the pick a capital in the board's own
+// terms is `applyCapitalSubtypes` below, called from seedOwners on the same list. Keeping the two
+// apart is why the pinned seeds can check "the site the draw named is the site that changed".
 //
 // The distribution is a choice, not a measurement: what the original's overlay functions
 // (FUN_23aa_0e1c, FUN_23aa_054c) actually do is still UNVERIFIED. This rule is recorded here and in
@@ -118,6 +129,32 @@ export function rollCapitals(sites, seed) {
     });
   }
   return picked;
+}
+
+// The subtype write the draw owes. The exe hands each drawn site to FUN_23aa_0b46 @ 23aa:0b46
+// (decompiled.c:17091-17092, called for 2023 at :17346), which stores `side + 1` into the site's
+// subtype: blue (side 0) -> 1, red (side 1) -> 2. Without it a rolled year carries no subtype-1/2
+// site at all, readiness.capitalDivisor counts no capital, and the divisor stays at the base 1 where
+// the exe reads 1 + 1 = 2 for the one capital a side owns.
+//
+// The write is keyed on the row's `drawnBy`, never on the row's index. Index 0 is blue only because
+// blue draws first; a list with one row (a side with no subtype-4 site to draw from) would take
+// subtype 1 whatever side it belongs to, and that is the failure PB-607's M-5 pins.
+export function applyCapitalSubtypes(match) {
+  const capitalSet = match && match.capitalSet;
+  if (!capitalSet || capitalSet.source !== "rolled") return [];
+  const sites = Array.isArray(match.sites) ? match.sites : [];
+  const written = [];
+  for (const row of capitalSet.list || []) {
+    if (!row) continue;
+    const type = row.drawnBy === "blue" ? 1 : row.drawnBy === "red" ? 2 : 0;
+    if (!type) continue;
+    const site = sites.find((place) => place && Number(place.id) === Number(row.siteId));
+    if (!site) continue;
+    site.type = type;
+    written.push({ siteId: Number(row.siteId), side: row.drawnBy, type });
+  }
+  return written;
 }
 
 // The set the match and the win check use: the file's capitals for the measured years, two rolled

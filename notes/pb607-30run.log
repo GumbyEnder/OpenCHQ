@@ -1,0 +1,211 @@
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+ONE_CTX_OK pb150_income.mjs
+30-run random-seed batch: 30 pass / 0 red

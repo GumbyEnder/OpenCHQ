@@ -24,6 +24,7 @@ import { eraTable } from "./era.mjs";
 // A rolled era's capital set has to be drawn after owners exist, so seeding rebuilds it here.
 // PB-483: `eraOf` names the era for the fuel-shortage line's own 1986/2023 test.
 import { capitalSetFor, eraOf } from "./match.mjs";
+import { applyCapitalSubtypes } from "./capitals.mjs";
 import { isConcealedEra } from "./worldgen.mjs";
 import { matchSeedOf } from "./rng.mjs";
 // The berth list is air.mjs's, not a second copy here: capture destroys the enemy aircraft on the
@@ -213,6 +214,11 @@ export function seedOwners(match) {
   if (match.capitalSet && match.capitalSet.source === "rolled") {
     const seed = matchSeedOf(match);
     match.capitalSet = capitalSetFor(match.era, match.sites, seed);
+    // PB-607: the draw also WRITES the site's subtype, and the port never did. 2023 then opened with
+    // no subtype-1/2 site at all, so capitalDivisor read 1/1 and each drawn capital still paid as a
+    // city (13/7). The write is the exe's FUN_23aa_0b46 (:17091-17092); it lives in capitals.mjs so
+    // a one-row fixture can call it without a whole board.
+    applyCapitalSubtypes(match);
   }
 }
 

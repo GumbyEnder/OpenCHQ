@@ -1,0 +1,32 @@
+clean                    PASS             rc=0  PASS
+M-1-no-write             RED-AS-REQUIRED  rc=1  blue's drawn site is subtype 1
+M-2-always-blue          RED-AS-REQUIRED  rc=1  red's drawn site is subtype 2
+M-3-stale-draw           RED-AS-REQUIRED  rc=1  blue's drawn site is subtype 1
+M-4-no-pool-filter       RED-AS-REQUIRED  rc=1  red drew a subtype-4 site
+M-5-index-write          RED-AS-REQUIRED  rc=1  one-row RED set takes subtype 2
+
+clean rc=0
+pb607 criterion A-F ok: 30 pinned seeds 1..30, subtype 1/2 written from drawnBy, caps 2/2, income 12/6, 1942 4/4 31/18 and 9999 generated 2/2 0/0 unchanged, seed 1 id 38 survives the swap as 2/2 -> 1/3, one-row red fixture writes 2
+ONE_CTX_OK pb607_capital_subtype.mjs
+(node:188837) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+M-1-no-write rc=1
+ONE_CTX_FAIL pb607_capital_subtype.mjs: node test pb607_capital_subtype: A seed 1 blue's drawn site is subtype 1: expected 1, got 4
+
+
+M-2-always-blue rc=1
+ONE_CTX_FAIL pb607_capital_subtype.mjs: node test pb607_capital_subtype: A seed 1 red's drawn site is subtype 2: expected 2, got 1
+
+
+M-3-stale-draw rc=1
+ONE_CTX_FAIL pb607_capital_subtype.mjs: node test pb607_capital_subtype: A seed 1 blue's drawn site is subtype 1: expected 1, got 4
+
+
+M-4-no-pool-filter rc=1
+ONE_CTX_FAIL pb607_capital_subtype.mjs: node test pb607_capital_subtype: B seed 1 red drew a subtype-4 site (a subtype-3 base is never drawn): expected 4, got 3
+
+
+M-5-index-write rc=1
+ONE_CTX_FAIL pb607_capital_subtype.mjs: node test pb607_capital_subtype: F a one-row RED set takes subtype 2, not index 0's 1: expected 2, got 1
