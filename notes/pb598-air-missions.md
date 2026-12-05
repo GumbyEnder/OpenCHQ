@@ -74,10 +74,13 @@ fixed (below).**
   its distance is doubled in the search (`:8883-8885`), and if it still reaches the mission the
   dogfight's edge is `0x19` instead of 0 (`:8838-8841`) — the low 25 rolls are a **no-engagement**
   band (`:8845-8847`), so its 50% "return 0" is 25 no-engagement + 25 interceptor-lost.
-- The dogfight bands, read out of the branch itself: ready (edge 0) 50 both-fly / 25 interceptor-lost
-  / 25 attacker-lost; unready (edge 25) 25 no-engagement / 40 both-fly / 25 interceptor-lost / 10
-  attacker-lost. p.25's "the resulting dogfights are always an even battle" is therefore
-  **MANUAL-CONTRADICTED for the inactive case** (it is even only at edge 0) — kept as a noted
+- The dogfight bands, read out of the branch itself: edge 0 -> 50 both-fly / 25 interceptor-lost / 25
+  attacker-lost; edge 25 -> 25 no-engagement / 40 both-fly / 25 interceptor-lost / 10 attacker-lost.
+  **Every dogfight in the mission path runs the edge-25 bands**, because the `:8739` scramble already
+  cleared the ready bit (`FUN_1c0d_0cb4` `:9561`) before `FUN_1ac5_1156` reads it at `:8839`; the
+  edge-0 band is reachable only from `FUN_1ac5_0afc` (`:8603`), which calls the same dogfight with no
+  scramble write. p.25's "the resulting dogfights are always an even battle" is therefore
+  **MANUAL-CONTRADICTED in the one case a mission can produce** (25/40/25/10 is not even) — a noted
   deviation, not ported.
 
 Port: `web/server/air.mjs:713-721` (the four outcomes and the edge), `:755-792` (the branch, the
