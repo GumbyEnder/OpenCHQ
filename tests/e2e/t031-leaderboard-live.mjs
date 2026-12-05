@@ -30,6 +30,9 @@ import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
 import { LOCAL_TEST_TOKEN, liveTestToken, localServerEnv, registerTestAccount } from "./testaccount.mjs";
 import { echoStart, echoEnd, legMarker } from "./build-echo.mjs";
+import { pinAtStartup } from "./pin.mjs";
+
+await pinAtStartup(import.meta.url);
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
