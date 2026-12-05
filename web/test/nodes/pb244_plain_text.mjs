@@ -273,7 +273,6 @@ export async function run() {
     ["air.restrictedReachSource", config.air && config.air.restrictedReachSource, /MEASURED/],
     ["blast.source", config.blast && config.blast.source, /STAND-IN|NOT recovered|not recovered|UNVERIFIED/],
     ["satellite.note", config.satellite && config.satellite.note, /STAND-IN|UNMEASURED|UNVERIFIED/],
-    ["resources.steel.choice", config.resources && config.resources.steel && config.resources.steel.choice, /non-original/],
     ["sources.prices.killerSat", config.sources && config.sources.prices && config.sources.prices.killerSat, /UNVERIFIED/],
     // frodo 9108 §6, his m4b: the aid briefing's doubt lives at these two keys, and nothing asserted
     // them — blanking both skipped the sentence check entirely and the suite stayed green. One key at

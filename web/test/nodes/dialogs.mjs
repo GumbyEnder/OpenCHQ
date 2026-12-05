@@ -57,7 +57,7 @@ const room = {
     income: { cities: 2, wells: 1, cashWells: 0, amount: 100 },
     reserves: [
       { kind: "fuel", held: 9997, reserve: 10000, rate: 1, dry: false },
-      { kind: "steel", held: NaN, reserve: 40, rate: null, dry: false },
+      { kind: "tin", held: NaN, reserve: 40, rate: null, dry: false },
     ],
   },
 };
@@ -115,21 +115,20 @@ export async function run(ctx) {
   eq("held sites are counted by subtype, not kind (PB-162)",
     model.held, { city: 2, capital: 1, base: 0, dock: 1, oilfield: 0 });
   eq("the unit counts are the visible pieces", model.units, { own: 3, known: 3 });
-  eq("the stocks are the seat's own meters", model.reserves.map((meter) => meter.kind), ["fuel", "steel"]);
+  eq("the stocks are the seat's own meters", model.reserves.map((meter) => meter.kind), ["fuel", "tin"]);
 
   // A rate nobody recovered says so instead of printing a number.
   eq("a missing rate is said in words",
-    reserveLine(model.reserves[1]), "steel: unknown held · rate unknown");
+    reserveLine(model.reserves[1]), "tin: unknown held · rate unknown");
   eq("a known rate is printed", reserveLine(model.reserves[0]), "fuel: 9997 held · 1 a round");
   // PB-244: "non-original" was a maintainer's note printed at the player. The readout names the
-  // resource and its numbers; the fact that steel is an owner-designed addition lives in
-  // config.resources.steel.choice, which this arm still checks.
+  // resource and its numbers; provenance lives in config beside the kind, never in the sentence.
   if (/non-original|stand-in/i.test(reserveLine(model.reserves[1]))) {
-    fail("the steel readout hands the player a developer tag: " + reserveLine(model.reserves[1]));
+    fail("the second-kind readout hands the player a developer tag: " + reserveLine(model.reserves[1]));
   }
-  const steelConfig = JSON.parse(readFileSync(new URL("../../../config/game.json", import.meta.url), "utf8")).resources.steel;
-  if (!/non-original/i.test(String(steelConfig.choice))) {
-    fail("config.resources.steel lost the non-original provenance");
+  const gameConfig = JSON.parse(readFileSync(new URL("../../../config/game.json", import.meta.url), "utf8"));
+  if (gameConfig.resources && Object.hasOwn(gameConfig.resources, "steel")) {
+    fail("the retired resource row is back in config");
   }
 
   // --- the server sends the figure the dialogue prints -----------------------

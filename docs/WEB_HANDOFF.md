@@ -131,9 +131,9 @@ checks the 23 Ghidra rename rows against `functions.txt` (`107e:3bd0` = `ai_turn
   after the first; 50 million per paying site every `payEvery` round (1). Bases, oil fields and
   wells pay no cash. A finished match stops paying.
 - Resources are per side and data-driven (`config/game.json` → `resources`). Fuel is a stand-in
-  (reserve 10000, burn 1, blocks movement, refilled at a well/oilfield). Steel is a non-original
-  owner choice (D-003): 40 held, 1 a round, does not block movement, 1942/1986 only. The UI must
-  label the steel readout as non-original.
+  (reserve 10000, burn 1, blocks movement, refilled at a well/oilfield). The port carries no second
+  kind: D-003's steel was REMOVED on 2026-12-04 and follows the original (Manual p.27 - cash from
+  cities, oil from oilfields), so no buy or move is ever refused for it. PB-582.
 - Sight 8, Chebyshev, X wraps; enemy routes show 3 steps. `HITS` stays 6.
 - A fight stops pieces one cell short; shots fall every other round; no damage number is invented.
 - Sea lanes: 151 waypoints decoded from `CHQ_unpacked.EXE`. The server may read that file locally;

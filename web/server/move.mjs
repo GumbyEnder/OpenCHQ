@@ -1226,8 +1226,8 @@ export function advance(match) {
   const events = [];
   if (!match || !Array.isArray(match.pieces) || match.over) return events;
   const doomed = new Set(); // pieces a round of overrun removed; filtered once, after the walk
-  // A dry blocking resource stops that side's pieces; a non-blocking one (steel, which is not in
-  // the original) never does. The answer is per side and does not change inside one round.
+  // A dry blocking resource stops that side's pieces; a kind that does not block them never does.
+  // The answer is per side and does not change inside one round.
   // T-033 hot path: the bench ticks 1,000 rooms x 8 pieces and each moved cell debits the side's
   // oil meter. Resolving the per-kind price and the side's meter per PIECE meant a config lookup
   // and a seat walk per piece; both are per-round facts, so they are cached for this call and the

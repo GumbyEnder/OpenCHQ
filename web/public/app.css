@@ -711,7 +711,7 @@ body.in-match .stripinfo {
      the WHOLE string costs 176 px, and at 1280x800 the strip is packed to the pixel — that version
      squeezed #purseChip to 0 px wide. Slot only what varies.
    It is also `flex: 0 0 auto`: with the default shrink it was the item that gave way when the
-   purse's own string grew (fuel/steel appear a round in), so the readout moved 17.35 px for a
+   purse's own string grew (a second resource appears a round in), so the readout moved 17.35 px for a
    reason that had nothing to do with the clock. The purse chip is the one elastic box in the row. */
   flex: 0 0 auto;
 }

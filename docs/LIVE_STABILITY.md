@@ -84,6 +84,10 @@ three running rounds move the hull onto a later cell of its route.
 
 ## (c) Steel ran out at round 40 and the log blamed fuel
 
+**Superseded 2026-12-04 (PB-582):** D-003 removed the resource entirely. The section below is the
+historical fix that made it non-blocking; the current test proves a 200-round march with no retired
+meter, no dry line for a kind the config does not define, and the fuel control unchanged.
+
 `config/game.json` burned steel 1 a round from 40 with no yield, and `log.mjs` printed
 "out of fuel: units are not moving" for any `dry` event regardless of `kind`.
 

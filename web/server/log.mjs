@@ -624,12 +624,14 @@ export function logLines(match, side, events, round) {
         if (mine) push("out of oil: that unit stopped");
         break;
       case "dry": {
-        // Name the resource that actually ran out. Saying "out of fuel" when the steel meter
-        // emptied sent the owner looking at a fuel figure that was still 9,900.
+        // Name the resource that actually ran out, rather than a fixed one.
         if (!mine) break;
         const kind = String(event.kind || "fuel");
         const spec = resourceSpec(kind);
-        const stops = !spec || spec.blocksMovement !== false;
+        // A kind the config does not define is not a resource in this game. A stale event naming
+        // one has no sentence to print.
+        if (!spec) break;
+        const stops = spec.blocksMovement !== false;
         push("out of " + kind + (stops ? ": units are not moving" : ""));
         break;
       }
