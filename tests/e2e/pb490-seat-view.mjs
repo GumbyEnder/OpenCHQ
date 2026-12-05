@@ -24,6 +24,9 @@ import { evidenceDir } from "./evidence.mjs";
 // PB-422: the one registration path. On loopback it is the page's own form; against a live host it
 // demands OPENCHQ_TEST_TOKEN and marks the account, so this leg can never mint a ranked account.
 import { registerLegAccount } from "./testaccount.mjs";
+import { pinAtStartup } from "./pin.mjs";
+
+await pinAtStartup(import.meta.url);
 
 function argOf(name, fallback = "") {
   const hit = process.argv.find((value) => value.startsWith("--" + name + "="));
