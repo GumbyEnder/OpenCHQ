@@ -20,6 +20,9 @@ import { baseOrExit } from "./base.mjs";
 import { evidenceDir } from "./evidence.mjs";
 import { loadPlaywright } from "./playwright.mjs";
 import { registerLegAccount } from "./testaccount.mjs";
+import { pinAtStartup } from "./pin.mjs";
+
+await pinAtStartup(import.meta.url);
 
 // PB-508: this leg was written with a hard-coded production fallback and never read argv, which is the
 // PB-506 defect in a new file - a run told one host would have graded another. It now takes the one

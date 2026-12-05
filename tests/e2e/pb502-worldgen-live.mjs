@@ -21,6 +21,9 @@ import { baseOrExit } from "./base.mjs";
 import { evidenceDir } from "./evidence.mjs";
 import { loadPlaywright } from "./playwright.mjs";
 import { registerLegAccount } from "./testaccount.mjs";
+import { pinAtStartup } from "./pin.mjs";
+
+await pinAtStartup(import.meta.url);
 
 // PB-506: the host comes from --url, or from CHQ_BASE when live-with-token.sh exports it. There is no
 // production default here any more: that fallback is what let a loopback run grade production

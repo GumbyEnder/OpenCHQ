@@ -27,6 +27,9 @@ import { baseOrExit } from "./base.mjs";
 import { evidenceDir } from "./evidence.mjs";
 import { loadPlaywright } from "./playwright.mjs";
 import { registerLegAccount } from "./testaccount.mjs";
+import { pinAtStartup } from "./pin.mjs";
+
+await pinAtStartup(import.meta.url);
 
 const BASE = baseOrExit();
 const EXPECT = process.env.CHQ_EXPECT || "";
