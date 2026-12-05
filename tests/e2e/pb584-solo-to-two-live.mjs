@@ -5,6 +5,13 @@
 //   node tests/e2e/pb584-solo-to-two-live.mjs --url=<base>   # a running server
 //   node tests/e2e/pb584-solo-to-two-live.mjs --out=<dir>
 //
+// Accounts (PB-606): both seats register through registerLegAccount (testaccount.mjs). Against a
+// loopback server that is the page's form, because the row can never reach a ranked board. Against
+// --url it is the marked path, so a live run mints two test accounts and needs OPENCHQ_TEST_TOKEN
+// (live-with-token.sh supplies it); with no token the leg fails before touching an account instead
+// of minting an ordinary one. Ordinary live accounts are reachable only by explicit opt-in -
+// PB606_ORDINARY=1 (or --ordinary) - and the leg prints the handles it minted as debt.
+//
 // What is graded, per width (1280x800 and 1024x768, twice):
 //   1. A opens a 1942 solo war, runs the clock to a round past the setup, then holds it. The War
 //      panel offers Solo to Two-Player; a two-human war does not.
@@ -27,6 +34,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
+import { legAccountMode, registerLegAccount } from "./testaccount.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -38,6 +46,8 @@ function argOf(name, fallback = "") {
 
 const GIVEN = (argOf("url", process.env.E2E_URL || "") || "").replace(/\/+$/, "");
 const OUT = evidenceDir("pb584-solo-to-two-live", argOf("out"));
+// PB-606: a live host gets the marked pair unless the operator opts in, by name, to ordinary rows.
+const ORDINARY = /^(1|true|yes)$/i.test(argOf("ordinary", process.env.PB606_ORDINARY || ""));
 const VIEWPORTS = [
   { width: 1280, height: 800 },
   { width: 1024, height: 768 },
@@ -92,12 +102,33 @@ async function startServer(port, dataDir) {
 const roomOf = (page) => page.evaluate(() => window.__chq.room());
 const textOf = (page, sel) => page.evaluate((s) => String(document.querySelector(s)?.textContent || "").trim(), sel);
 
+// PB-606: the account mode comes from testaccount.mjs's one decision (form on loopback, marked by
+// default on a live host, ordinary only under PB606_ORDINARY). The --ordinary argument is the same
+// opt-in spelled on the command line.
+let accountMode = "";
+const ordinaryDebt = [];
+
+function accountModeFor(base) {
+  if (!accountMode) accountMode = legAccountMode(base, { PB606_ORDINARY: ORDINARY ? "1" : "" });
+  return accountMode;
+}
+
 async function signIn(page, name, password) {
+  const mode = accountModeFor(BASE);
   await page.goto(BASE, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => !document.body.classList.contains("booting"), null, { timeout: 30000 });
-  await page.fill("#register input[name=username]", name);
-  await page.fill("#register input[name=password]", password);
-  await page.click("#register button[type=submit]");
+  if (mode === "ordinary") {
+    // The opt-in path: a ranked row on a live host. It cannot be swept by the test-account cleanup,
+    // so the handle is printed as debt at the end of the run.
+    await page.fill("#register input[name=username]", name);
+    await page.fill("#register input[name=password]", password);
+    await page.click("#register button[type=submit]");
+    ordinaryDebt.push(name);
+  } else {
+    // Marked path for a live host (the token is required and its absence throws here); the page's
+    // form for a loopback server, where the row can never reach a ranked board.
+    await registerLegAccount(page, { username: name, password, base: BASE });
+  }
   await page.waitForSelector("#play:not(.hidden)", { timeout: 30000 });
 }
 
@@ -135,6 +166,10 @@ async function main() {
   mark("a server answers", true, BASE);
   const version = await (await fetch(BASE + "/api/version", { cache: "no-store" })).json();
   mark("the server names its literal", Boolean(version && version.commit), JSON.stringify(version));
+  mark("account mode: " + accountModeFor(BASE), true,
+    accountMode === "form" ? "loopback base: the page's form (registerLegAccount's own branch)"
+      : accountMode === "ordinary" ? "live base with the PB606_ORDINARY opt-in; handles printed as debt"
+        : "live base, marked pair via registerLegAccount (needs OPENCHQ_TEST_TOKEN; no token throws)");
 
   const browser = await chromium.launch({ headless: true });
 
@@ -272,6 +307,10 @@ async function main() {
 
   await browser.close();
   const passed = evidence.filter((e) => e.ok).length;
+  if (ordinaryDebt.length) {
+    // PB-606: opt-in ordinary rows are named, never silent. This is the line the PM sweeps by hand.
+    console.log("ORDINARY ACCOUNTS MINTED (debt, " + ordinaryDebt.length + "): " + ordinaryDebt.join(", "));
+  }
   console.log("\npb584 solo-to-two leg: " + (failed === 0 ? "PASS" : "FAIL") +
     " (" + passed + " passed, " + failed + " failed) at " + BASE + " — " + OUT);
   return failed === 0 ? 0 : 1;

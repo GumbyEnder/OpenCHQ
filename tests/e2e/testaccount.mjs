@@ -35,6 +35,16 @@ export function isLoopback(base) {
   return /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(\/|$)/i.test(String(base || ""));
 }
 
+// PB-606: ONE decision for what a leg's accounts are, so a live run cannot drift into ordinary rows.
+//   "form"     - a loopback base: the page's form, because that row can never reach a ranked board.
+//   "marked"   - a live base, the default: registerLegAccount's token path (and its hard refusal when
+//                the token is missing).
+//   "ordinary" - a live base with the operator's explicit opt-in, PB606_ORDINARY=1/true/yes.
+export function legAccountMode(base, env = process.env) {
+  if (isLoopback(base)) return "form";
+  return /^(1|true|yes)$/i.test(String(env.PB606_ORDINARY || "")) ? "ordinary" : "marked";
+}
+
 export async function registerLegAccount(page, { username, password, base }) {
   if (isLoopback(base)) {
     await page.fill("#register input[name=username]", username);

@@ -65,3 +65,6 @@ tests/e2e/pb429-levels-live-*/
 
 # PB-458 Previous Message page-leg runs: an evidence JSON per run, same rule as the rest.
 tests/e2e/pb458-previous-message-*/
+
+# PB-606: the solo-to-two live leg writes screenshots + a json per run; evidence stays on the machine.
+tests/e2e/pb584-solo-to-two-live-*/
