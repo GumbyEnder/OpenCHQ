@@ -48,7 +48,7 @@ RUNNER = "web/test/run-one-node.mjs"
 MUTANTS = [
     (
         "M-1-underwater-half-off", "web/server/view.mjs",
-        '  const subHidden = unit.kind === "submarine" && !movedThisRound(unit, match) && !unit.fighting;',
+        '  const subHidden = unit.kind === "submarine" && !movedThisRound(unit, match) && !unit.fighting\n    && !inOwnDock(match, side, unit);',
         '  const subHidden = false;  // MUTANT M-1: the underwater half is off',
         "(a) a stationary red submarine inside blue's cruiser ring leaked into blue's view",
     ),
@@ -91,12 +91,14 @@ def dirty_set(wt):
 
 
 def failure_sentences(out):
-    """The node's own failure sentence(s): `Error: pb413: <sentence>`.
+    """The node's own failure sentence(s): `Error: pb413: <sentence>` (in-process) or
+    `ONE_CTX_FAIL <file>: pb413: <sentence>` (web/test/run-one-node.mjs, which is what this battery
+    actually drives - the older shape stays accepted so the parser does not depend on the runner).
 
-    Matched on that line only. A stack frame, a log line or a summary that happens to carry the
+    Matched on those lines only. A stack frame, a log line or a summary that happens to carry the
     same words cannot credit an arm the node never reached.
     """
-    pattern = re.compile(r"^Error: pb413: (.*)$")
+    pattern = re.compile(r"^(?:Error: pb413: |ONE_CTX_FAIL \S+: pb413: )(.*)$")
     return [hit.group(1) for hit in (pattern.match(line) for line in out.splitlines()) if hit]
 
 

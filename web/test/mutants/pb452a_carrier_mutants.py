@@ -44,8 +44,8 @@ MUTANTS = [
     ),
     (
         "M-2-carrier-untagged", "web/server/log.mjs",
-        '        tag: "engaged",',
-        "        // MUTANT M-2: no warning tag, so every level paints it",
+        '        // exactly that: showsLineAt keeps it at 3 and silences it everywhere below.\n        tag: "engaged",',
+        '        // MUTANT M-2: no warning tag, so every level paints it',
         "(d)",
     ),
     (
@@ -62,8 +62,8 @@ MUTANTS = [
     ),
     (
         "M-5-cell-from-the-sub", "web/server/log.mjs",
-        "        x: wrapX(first.x),",
-        "        x: (match.pieces.find((u) => u.side !== side && u.kind === \"submarine\") || first).x,  // MUTANT M-5",
+        '        text: engaged.length === 1 ? "Our carrier engaged" : "Our carriers engaged",\n        // PB-452a AC3: the manual\'s p.32 l.1031 scale puts this warning at level three, the same\n        // rung as "enemy units spotted". A tag the level vocabulary does not admit at 2, 1 or 0 is\n        // exactly that: showsLineAt keeps it at 3 and silences it everywhere below.\n        tag: "engaged",\n        x: wrapX(first.x),',
+        '        text: engaged.length === 1 ? "Our carrier engaged" : "Our carriers engaged",\n        // MUTANT M-5: the line\'s cell is the boat\'s, not the carrier\'s\n        tag: "engaged",\n        x: (match.pieces.find((u) => u.side !== side && u.kind === "submarine") || first).x,',
         "(a)",
     ),
 ]

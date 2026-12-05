@@ -44,7 +44,7 @@ MUTANTS = [
     ),
     (
         "M-3-sub-rule-dropped", "web/server/view.mjs",
-        '  const subHidden = unit.kind === "submarine" && !movedThisRound(unit, match) && !unit.fighting;',
+        '  const subHidden = unit.kind === "submarine" && !movedThisRound(unit, match) && !unit.fighting\n    && !inOwnDock(match, side, unit);',
         "  const subHidden = false;  // MUTANT M-3: a still boat is on the surface",
         "(e)",
     ),
