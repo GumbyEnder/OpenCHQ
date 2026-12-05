@@ -14,11 +14,23 @@ export const PING_MS = Number(process.env.OPENCHQ_WS_PING_MS) > 0
 // not "the server died", so the older page stops instead of reconnecting and stealing it back.
 export const TAKEOVER_CLOSE_CODE = 4001;
 
+// PB-605 (PM 13546): an upgrade this server REFUSES is still a raw socket nobody is reading.
+// A peer that sends an upgrade and then resets - a port scanner, a page closing mid-handshake, an
+// aborted leg - raises 'error' (ECONNRESET) on that socket after the status line was written, and an
+// uncaught 'error' on a socket takes the process down: one packet with no session, and every live
+// room with it. So every refusal path (404, 401 in main.mjs; 400 here) owns its socket through this
+// one function: swallow the error, drain what the peer already sent, then close.
+export function refuseUpgrade(socket, status) {
+  socket.on("error", () => { try { socket.destroy(); } catch { /* already gone */ } });
+  socket.resume();
+  socket.end("HTTP/1.1 " + status + "\r\nConnection: close\r\n\r\n");
+}
+
 export function acceptWebSocket(req, socket, onPeer) {
   const key = req.headers["sec-websocket-key"];
   const upgrade = String(req.headers.upgrade ?? "");
   if (!key || upgrade.toLowerCase() !== "websocket") {
-    socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+    refuseUpgrade(socket, "400 Bad Request");
     return;
   }
   const accept = createHash("sha1").update(String(key) + MAGIC).digest("base64");

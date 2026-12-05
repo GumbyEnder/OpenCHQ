@@ -30,7 +30,7 @@ import {
   startPool,
 } from "./rules.mjs";
 import { createLobby } from "./lobby.mjs";
-import { acceptWebSocket } from "./ws.mjs";
+import { acceptWebSocket, refuseUpgrade } from "./ws.mjs";
 import { localName } from "./names.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -646,14 +646,16 @@ const server = createServer(async (req, res) => {
 });
 
 server.on("upgrade", (req, socket) => {
+  // PB-605: every refusal path owns its socket (see refuseUpgrade in ws.mjs). An unsigned upgrade
+  // that resets after the 401 used to take the whole process down with it.
   const url = new URL(req.url || "/", "http://127.0.0.1");
   if (url.pathname !== "/ws") {
-    socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+    refuseUpgrade(socket, "404 Not Found");
     return;
   }
   const user = userForToken(tokenFrom(req));
   if (!user) {
-    socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+    refuseUpgrade(socket, "401 Unauthorized");
     return;
   }
   acceptWebSocket(req, socket, (peer) => {
