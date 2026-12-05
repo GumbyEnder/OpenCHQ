@@ -30,6 +30,10 @@ import { boardPayload, resetBoardCache, TERRAIN } from "../../web/server/board.m
 import { damageFor } from "../../web/server/combat.mjs";
 import { boardDigest, gradeFight, terrainAt } from "./combat-handcheck-cell.mjs";
 
+import { pinAtStartup } from "./pin.mjs";
+
+await pinAtStartup(import.meta.url);
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
 

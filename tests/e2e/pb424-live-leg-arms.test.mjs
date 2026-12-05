@@ -66,7 +66,10 @@ const NOT_A_LEG = new Set(["testaccount.mjs", "pb424-live-leg-arms.test.mjs", "b
   "pb506-leg-url-arms.mjs", "pb506-mutants.mjs",
   // PB-508: the PB-435 pair is the runner's own instrument - a stub leg that asserts the env/token
   // contract and the shell arms that hand it to live-with-token.sh. Neither opens a browser.
-  "pb435-arm-leg.mjs", "pb435-readiness.test.mjs", "pb508-classify-mutants.mjs"]);
+  "pb435-arm-leg.mjs", "pb435-readiness.test.mjs", "pb508-classify-mutants.mjs",
+  // PB-560: the pin's own instrument - the arm that grades it and the stub leg it hands to the
+  // runner. Neither ends a war.
+  "pb560-arm-leg.mjs", "pb560-pin-arms.test.mjs", "pin.mjs"]);
 
 // Every other .mjs leg that takes --url, by name, with the reason it may keep the page's form.
 const NEVER_ENDS = {
@@ -210,6 +213,14 @@ const NEVER_ENDS = {
   "pb534-peace-nuke-live.mjs": "read: a 1986 Blue bot room fires one nuke inside the live peace window (:9, :162) and asserts Begin Hostilities stays refused (:204); the war is never ended",
   "pb535-oil-flash-live.mjs": "read: opens four bot rooms (9999/2023/1986/1942) and reads each oil chip once (:7-:18, :85-:129); no order that ends a war",
   "pb538-acknotes.mjs": "read: flies one drop and one CAP-while-inactive in a 9999 war and counts the bar notes (:273, :334) with the clock held (:190); no ending order",
+  // PB-560: three legs that landed after PB-553's sweep without an entry here, so A-EXH was red at
+  // web head 2fab3ad (148 legs, 3 unclassified - measured before this card touched the file). Each was
+  // scanned by notes/pb560-exh-measure.py on 2026-12-05: ZERO resign/quit/abandon/end_reason tokens,
+  // and the actions it does take are listed with their lines. No ending order means no match_results
+  // delta on the host it grades, so each is NEVER_ENDS by measurement, not by its name.
+  "pb562-seed-nuke-live.mjs": "measured: 0 ending orders in 253 lines; spends the 1986 peace at :130-:140, arms Nuke at :155, clicks one foreign city at :176, grades the nuke_attitude ack at :195-:230, then closes the page at :250 - no resign, quit or finish order",
+  "pb563-switch-log-live.mjs": "measured: 0 ending orders in 217 lines; spends the 1986 peace at :112-:121, arms Nuke at :136, clicks one foreign city at :154, reads the seat Log row and lets the toast expire at :177-:200, then closes the page at :214 - no ending order",
+  "pb568-ownerless-live.mjs": "measured: 0 ending orders in 271 lines; spends the 1986 peace at :112-:121, arms Nuke at :141, clicks one RED city at :159, grades owner/type/paint at :171-:214, reloads the seat at :231, then closes the page at :268 - no ending order",
 };
 
 const urlLegs = readdirSync(here)
@@ -287,16 +298,24 @@ console.log("INFO --url legs: " + urlLegs.length + " (ENDS " + Object.keys(ENDS)
   ", of which measured with 0 rows: " + measured + ", unclassified: " + unclassified.length + ")");
 
 // PB-560 (PM 13041): the per-leg BUILD PIN census. A leg is pinned when it calls pin.mjs (or reads
-// CHQ_EXPECT itself); blind is the rest. Printed every run so "blind 0" is a number a gate can read
-// rather than a claim, and so the number cannot silently fall back to zero. Measured baseline at
-// 2fab3ad on 2026-12-05: 145 / 5 / 140 (PM 13041, frodo 13040).
-const PIN_READER = /pinOrExit\(|CHQ_EXPECT/;
+// CHQ_EXPECT itself); blind is the rest. Printed every run so the number cannot read as zero by
+// accident and so each batch's move is a number a gate can read rather than a claim.
+//
+// Baseline PM 13353 at 2fab3ad on 2026-12-05: 148 legs / 9 pinned / 139 blind under the string
+// predicate (the 8 hand readers plus pb296b). This scan uses the stricter helper predicate, so the
+// same tree reads 1 / 147 (pb296b alone): eight legs read CHQ_EXPECT by hand before this card and
+// four of them graded a mismatch instead of reddening (pb544 marked it). Batch 2 reports both numbers.
+//
+// PB-560 AC4 is the END state (blind 0); it is enforced by the final batch's commit, not here. Mid-card
+// each batch asserts only that it moved the corpus and that the predicate can still see a blind leg.
+const PIN_READER = /pinAtStartup\(|pinOrExit\(/;
 const pinned = urlLegs.filter((name) => PIN_READER.test(readFileSync(path.join(here, name), "utf8")));
 const blind = urlLegs.filter((name) => !PIN_READER.test(readFileSync(path.join(here, name), "utf8")));
 console.log("INFO pins: legs " + urlLegs.length + " / pinned " + pinned.length + " / blind " + blind.length +
   (blind.length ? " (blind head: " + blind.slice(0, 12).join(", ") + (blind.length > 12 ? ", ..." : "") + ")" : ""));
-// PB-560 AC5: the first gated batch is pb296b. It must be pinned, and the census must be able to
-// go red - a scan that cannot see a reader would report every leg blind while one was pinned.
+// Batch 2 pins 27 legs on top of pb296b: 28/148 through the helper. Later batches raise this number;
+// the final batch replaces this threshold with blind 0.
+check(pinned.length >= 28, "PIN-CENSUS batch 2 moved the corpus: " + pinned.length + "/" + urlLegs.length + " legs pin", JSON.stringify(blind));
 check(PIN_READER.test(readFileSync(path.join(here, "pb296b-paradrop.mjs"), "utf8")),
   "PIN-296B the first gated leg compares CHQ_EXPECT");
 check(!PIN_READER.test("const expect = 1;"), "PIN-FIXTURE the pin scan does not match a file with no reader");
