@@ -1,0 +1,769 @@
+node test ok: server suite
+node test ok: account_ops
+node test ok: air
+node test ok: air_missions
+blocked_log: the owning seat is told once, the other seat never — "a unit could not step: the way was held" at r1
+node test ok: blocked_log
+bot node: routing degraded to notes - ship sail (lanes/move refused: Another piece holds that cell (Submarine).)
+node test ok: bot
+bot_activity: within 50 rounds 17 buys, 14 orders, 324 piece moves; debug view renders the last actions
+node test ok: bot_activity
+node test ok: bundled_board
+buy_message_text: article per kind, pool in truncated whole billions, no raw millions
+node test ok: buy_message_text
+node test ok: camera_pan
+camera_zoom op log: [{"key":"+","before":1,"after":2,"delta":1},{"key":"+","before":2,"after":3,"delta":1},{"key":"+","before":3,"after":4,"delta":1},{"key":"+","before":4,"after":5,"delta":1},{"key":"+","before":5,"after":6,"delta":1},{"key":"-","before":6,"after":5,"delta":-1},{"key":"-","before":5,"after":4,"delta":-1},{"key":"-","before":4,"after":3,"delta":-1},{"key":"-","before":3,"after":2,"delta":-1},{"key":"-","before":2,"after":1,"delta":-1},{"key":"+","before":4,"after":5,"delta":1},{"key":"-","before":5,"after":4,"delta":-1},{"key":"-","before":4,"after":4,"delta":0},{"key":"-","before":3,"after":3,"delta":0}]
+node test ok: camera_zoom
+node test ok: capital
+capital owners at round 0: file bytes live (1918 2 blue/1 red, 1942 3/3, 1986 3 blue/1 red); no era decided at round 0; 1918 blue needs Berlin, 1986 blue needs Moscow, 1986 red needs three
+node test ok: capital_open
+node test ok: capital_win
+node test ok: capitals_table
+node test ok: chrome
+bot cb2524bfada3e07a r1 buy infantry at 76,60
+bot cb2524bfada3e07a r1 order red:land -> 78,45
+bot cb2524bfada3e07a r2 buy infantry at 182,13
+bot cb2524bfada3e07a r2 order red:infantry:1 -> 80,43
+bot cb2524bfada3e07a r3 buy infantry at 292,23
+bot cb2524bfada3e07a r3 order red:infantry:2 -> 78,45
+bot cfc167f8dcb02a7e r1 buy infantry at 76,60
+bot cfc167f8dcb02a7e r1 order red:land -> 78,45
+clock gate: 140 beats of 50 ms, speed 0 = 0 rounds, speed 1 = 1 rounds, speed 6 = 11 rounds
+node test ok: clock_gate
+node test ok: combat
+node test ok: combat_depth
+node test ok: combat_rules
+combat_vs_doc: 1 deviations, 7 items UNVERIFIED; PB-347 fixed the s2.3 clause order and range unit, PB-348 the s6 per-kind sea amount and the land +1, PB-349 the s5 site-row drain, the neutral militia 20 and the beat's pin, the other rows stay open
+node test ok: combat_vs_doc
+node test ok: data_root_env
+node test ok: debug_room
+detour: straight line 4 steps; a friend on the line is passed through and never routed around; an enemy is contact
+node test ok: detour
+dialog_persistence: 30 refreshes kept Buy open with scroll 137 and focus kept
+node test ok: dialog_persistence
+node test ok: dialogs
+node test ok: disasm
+criterion 4 ok: 3 cities + 2 wells, 10 rounds, cash 0 -> 1500 million; each event 150 (0.15b), wells 0 in cash
+criterion 6 ok: a base pays 0, one capital is free, the second pays one city
+criterion 5 ok: held oil fields paid In for 10 rounds, left cash at 1000, reserve 2080
+node test ok: economy
+node test ok: era_roster
+node test ok: era_table
+node test ok: transport_escort
+first_arrival: every named order ends on its first arrival — destroyer 58,66->61,66 3 cells / 1 rounds; destroyer 3,3->10,3 7 cells / 3 rounds; infantry 80,45->90,45 13 cells / 8 rounds; destroyer 223,92->225,91 2 cells / 1 rounds
+node test ok: first_arrival
+node test ok: flash_expiry
+node test ok: fonts
+node test ok: footprints
+node test ok: human_orders
+node test ok: in_match_controls
+node test ok: city_labels
+lanes: 151 waypoints, 519 lane edges, first 0,15 / 0,28 / 3,64, last 318,10, long route 73 steps
+node test ok: lanes
+node test ok: late_kit
+node test ok: late_kit_visible
+node test ok: late_ops
+load_test: quiet window 3.0 s at start: baseline iowait 14% busy 4%; iowait threshold 40% = max(40% fixed, 14% baseline + 15% margin)
+load_test: sample 1/3 tick 12.7x / round 13.2x (clears >10x in the 0.14 s round), host busy 8% iowait 13% during the sample; iowait threshold 40% = max(40% fixed, 14% baseline + 15% margin) (load1=1.77 cpus=32)
+load_test: headroom floor 10x, 1000 rooms x 8 pieces, tick 12.7x, round 13.2x, held 0 writes, durable 1000/1000, 360 route steps round-tripped (1 sample, host busy 8% iowait 13% during the sample; iowait threshold 40% = max(40% fixed, 14% baseline + 15% margin) (load1=1.77 cpus=32))
+node test ok: load_test
+node test ok: log
+node test ok: measured_combat
+measured_round: original round 119.5 s nominal / 129.2 s wall at 59.19 units/s (DOSBox 0.74-3, cycles=auto settling at 3000 cycles), same at speeds 0-6; speed 0 stops pieces but not the clock; pass rates 7.37/12.23/49.11 per second; runtime keeps the 5 s deviation
+node test ok: measured_round
+node test ok: move_eta
+move_massed: a friend mid-route is passed through; 5 steps at 2/round arrived on round 3
+move_massed: three tanks kept their orders; blue:t3 occupies the cell; the other two hold on the last free cells they can legally stand on and speak once per hold; one walks in the round the cell frees
+node test ok: move_massed
+    1918 r0/r1 owners stable, seats London/Berlin, pieces 4
+    1942 r0/r1 owners stable, seats Washington/Berlin, pieces 60
+    1986 r0/r1 owners stable, seats Washington/Moscow, pieces 4
+    2023 r0/r1 owners stable, seats Norfolk/Kiev, pieces 0
+    9999 r0/r1 owners stable, seats Manila/Rome, pieces 0
+    1942 army 60: blue 29, dug in 25, 0 missing / 0 different
+node test ok: opening_dispositions
+order_ack_feedback: no ack in time says queued; an ack in time says nothing
+node test ok: order_ack_feedback
+node test ok: order_wire
+node test ok: orders
+node test ok: ownership
+node test ok: ownership_city_ink
+node test ok: pb073_capital_withhold
+pb097b_engage: an attack order completes as ENGAGE inside dist^2 <= 5 (silent at 8 and 9), a mid-path enemy still holds, with zero retry ticks
+node test ok: pb097b_engage
+pb108_cell_badge: 1..9-cell friends stay 2 badges at every zoom, a same-cell stack stays one badge with its count, 2556 swept group anchors all sit on their own cell; ladder 14/14/14/24/48/72
+node test ok: pb108_cell_badge
+node test ok: pb117_sea_hop
+node test ok: pb118_build_footer
+node test ok: pb120_capital_label
+pb122_ac6: PM shape 95,100->104,100 friend at 100,100: line control r9, detour r10 (1 re-plan, one blocked line 0), friend-steps-aside control r10; isthmus 159,26 holds 60 rounds, order kept, 1 blocked line
+node test ok: pb122_ac6
+pb122_convergence: 0 shared cells r0..r60 across the 4-unit convergence and 6 convergence shapes; a mid-path crossing still passes through (blue:crosser at 101,100)
+node test ok: pb122_convergence
+node test ok: pb123_place_prose
+node test ok: pb124_site_ids
+node test ok: pb125_pre_room_capitals
+node test ok: pb126_capital_ink
+pb127_capital_attrition ok: capital rate 0.5 = city 0.5; enemy-held 100 -> 99.5 (capital) and 100 -> 99.5 (city); owner-held 100 -> 100; source names STAND-IN + D-017
+node test ok: pb127_capital_attrition
+pb127_site_kind ok: 1918 62/63 city + paid (13 cities/650M blue, regressed shape 12/600M); 1942/1986 kinds unmoved; 14 _meta rows named; 2023 rolled skipped; 1918 capitalSet [10,11,17]; alarm names London; resumed 62/63 city/city
+node test ok: pb127_site_kind
+node test ok: pb129_speed_steps
+pb131_parked_freed: board run x170 y15 (terrain [8,8,8,8,9,9,9,9,9,8,8,9,9,9,8,9,8,9,9,9])
+  infantry path 3: r1:x171 rem2 cr0 blk0 | r2:x172 rem1 cr0 blk0 | r3:x172 rem1 cr0 blk1 | r4:x172 rem1 cr0 blk0 | r5:x172 rem1 cr0 blk0 -> freed r6:x173 rem0 cr0 blk0
+  tank: r1:x172 rem4 cr0 blk0 | r2:x174 rem2 cr0 blk0 | r3:x175 rem1 cr0 blk1 | r4:x175 rem1 cr0 blk0 | r5:x175 rem1 cr0 blk0 -> freed r6:x176 rem0 cr1 blk0
+  parks adjacent, order live, one blocked line per hold, credit 0 while held, rate on the free round
+node test ok: pb131_parked_freed
+node test ok: pb133_span_bound
+node test ok: pb134_clock_seat
+pb135_log_scroll: 240 retained painted in full (oldest round 4, 15 rounds reachable); resync merged 0 new; scrolled-up reader kept 120 and saw "5 new lines"
+node test ok: pb135_log_scroll
+node test ok: pb136_stage_box
+node test ok: pb138_ring_reserve
+node test ok: pb144_label_placement
+node test ok: pb145_over_guard
+node test ok: pb146_ring
+node test ok: pb147_buy_over
+pb150 criterion 1 ok: 1918 13/8, 1942 31/18, 1986 31/10 paying sites; .650/.400/1.550/1.550 b
+pb150 criterion 2 ok: type-4 capture +1, type-3 capture +0, two capitals pay 1
+pb150 criterion 3 ok: docks/wells/oil fields pay no cash
+pb150 criterion 4 ok: incomeGate(match, side) gates the payday
+pb150 criterion 5 ok: 2023 13/7 paying sites off seedOwners (rolled, 0 file owners)
+pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners
+node test ok: pb150_income
+node test ok: pb151_cash_ceiling
+node test ok: pb152_opponent_view
+pb153 criterion 1 ok: a tank on a friendly facility cell is refused with the land message
+pb153 criterion 2 ok: red infantry on site 64 takes it and the capture event names it
+pb153 criterion 3 ok: readiness lists no facility id
+pb153 criterion 4 ok: a world.json well produces, captures and pays nothing
+pb153 criterion 5 ok: DERIVED, RE-E6, FUN_15f4_0664 and FUN_1ac5_0dbe are cited
+pb153_facility ok: placement, capture, readiness, sketched wells, labels
+node test ok: pb153_facility
+pb154 constants ok: radiusSq 401, price 80/3, capital base 1; stand-ins gone
+pb154 AC1 ok: 10 b infantry, caps 2, count 7 -> 19 rounds on the build site and its 5 neighbours
+pb154 AC2 ok: a neighbour at 30 remaining joins the pool and lands at 23
+pb154 AC4 ok: tank and aircraft (20 b) both pool to 38 rounds
+pb154 caps ok: two capitals divide the base by 3 and the remainder rounds up
+pb154 timer ok: unready at 23, ready at 24, still ready at 25
+pb154 concealed ok: capitals exempt for builds 1-5 (counter 0x1580), tired from build 6
+pb154_readiness ok: constants, worked example, pooling, rounding, timer decay, exemption
+node test ok: pb154_readiness
+pb155 constants ok: captureReward 2000 M (2 b), captureRounds 15
+pb155 city capture ok: +2000 M once, loser 0, readyRound round+15
+pb155 gate ok: unready at 21, ready at 22 for a capture on round 7
+pb155 types ok: base pays, capital and oil field pay nothing and take no timer
+pb155 ceiling ok: 1499000 + 2000 clamps to 1500000 M
+pb155 log ok: red reads 'capture reward +2b', blue does not
+pb155_capture ok: once-only 2 b reward, 15-round capture timer, types, ceiling, log
+node test ok: pb155_capture
+node test ok: pb156_nuke
+node test ok: pb157_bomb
+node test ok: pb158_intel_server
+node test ok: pb159_scan_bar
+node test ok: pb162_economy_dialog
+pb163_inspect: sentence, click path and the purchase frame's timer all bound in both states (peace: none written; war: readyRound on the wire)
+node test ok: pb163_inspect
+pb163_readiness_pool: Detroit 11/5, Norfolk 10/6, Houston 8/7; membership both ways
+node test ok: pb163_readiness_pool
+pb164_speed_held: steps apply at a hold, Play keeps the number, the header explains itself
+node test ok: pb164_speed_held
+pb165_readiness_boxes: 3 states at 0x15, mask bytes 1/2/3, inks #55ff55/#ffff55/#ff5555
+node test ok: pb165_readiness_boxes
+pb169_late_order_line: the late warning is owned by its order id and comes down on that order's answer
+node test ok: pb169_late_order_line
+pb170_selection_rebind: the selection follows the frame, so the note counts down and reads ready at 0
+node test ok: pb170_selection_rebind
+pb172_mission_replay: the ack names the order; a replay is answered from memory, never refused, and charges nothing
+node test ok: pb172_mission_replay
+node test ok: pb175_city_inspect
+node test ok: pb177_bomb_note_offer
+node test ok: pb178_bomb_radius
+node test ok: pb180_purse_summary
+node test ok: pb182_placement_refresh
+node test ok: pb186_oil_log
+node test ok: pb191 self-order
+node test ok: pb194_oil
+pb197_bot_replan: held counter rises per blocked round, a stall of more than 3 rounds re-plans onto a new goal and walks
+node test ok: pb197_bot_replan
+pb197 crossing: [["blue:a",3],["blue:b",4]] rounds, N+2 = 6
+pb197_crossing: crossing pair passes, a standing friend is passed, a held destination stops one short, an enemy still blocks
+node test ok: pb197_crossing
+node test ok: pb199_endgame
+node test ok: pb200_ceasefire
+pb202_transport_fight: sub -> transport 100 (the first exchange sinks it), transport -> sub 5, 4 transports -> one kill a beat, no zero-shot beat, 5 per landed shot taken, log names both sides, sub firing at land still silent
+node test ok: pb202_transport_fight
+node test ok: pb204_sea_engage_squared
+node test ok: pb205_save_slots
+pb206_last_step_idle: blue:land reads moving on its step round (1) and idle on the next, from the walker's own movedRound stamp
+node test ok: pb206_last_step_idle
+node test ok: pb207_piece_ids
+pb208_dock_sub: infantry -> submarine = 35 from row 1 col 7, paid 23 on a dock cell after terrain cover, 2 militia back; both seats read the fight, and the seat that loses the unit still reads the shot that took it
+node test ok: pb208_dock_sub
+pb211_pair_beat: pair B fires [1,3,5,7,9] with damage 200.00 in the overrun arm and 200.00 in the control, the overrun pair fires [1,3,5,7,9,11], and neither pair ever exchanges twice in a round
+node test ok: pb211_pair_beat
+pb211_producers: the overrun's shots and losses and the militia's shot carry targetSide/attackerKind/targetKind, and the militia reads as a fight line for its city's owner and for the seat that took the 2, sight-blind on both
+node test ok: pb211_producers
+node test ok: pb214_arrival_badge
+pb216_militia: an undefended enemy city shoots the occupier every 2 rounds on the footprint and never on the anchor alone, and one overrun is one event that the winner reads as "an enemy infantry was overrun" and the loser as "lost an infantry"
+node test ok: pb216_militia
+node test ok: pb222_satellite_sub
+node test ok: pb223_intel_concealed
+pb224_ac1_buy: 14 assertions passed
+node test ok: pb224_ac1_buy
+pb224_ac2_fly: 9 assertions passed
+node test ok: pb224_ac2_fly
+pb224_ac3_scan: 6 assertions passed
+node test ok: pb224_ac3_scan
+pb224_ac3b_friendly: 4 assertions passed
+node test ok: pb224_ac3b_friendly
+pb224_ac4_fuel: 11 assertions passed
+node test ok: pb224_ac4_fuel
+pb224_ac5_view: 10 assertions passed
+node test ok: pb224_ac5_view
+pb224_satellite_room: 20 assertions passed
+node test ok: pb224_satellite_room
+pb224_satellite_start: 45 assertions passed
+node test ok: pb224_satellite_start
+node test ok: pb226_aid_target
+node test ok: pb228_nation_loyalty
+node test ok: pb230_nuke_strike
+node test ok: pb231_radius_kill
+node test ok: pb233_attitude
+node test ok: pb233_production
+node test ok: pb233_sources
+node test ok: pb233_switch
+node test ok: pb233_winter_source
+pb234 threshold: fixed 40%, margin 15% (stand-in), baseline-relative; raised 30% -> 45% suppresses 42%, low 10% fixed -> 17% fires, unknown stays unknown
+node test ok: pb234_threshold
+node test ok: pb235_pre_game_aid
+aid announcement: cut 4 cities; large USA (13 cities, 39,35); small China (3); directions 2, composites 2, fog arm 1
+node test ok: pb236_aid_announce
+node test ok: pb239_oil_warning
+node test ok: pb240_shop_text
+broken match: sea aim (25,3) ok on an intact match, refused "This match's capitals or territory did not resolve, so a nuke cannot tell your home country from a target." with capitalSet null, cash 500000 -> 500000
+node test ok: pb242_broken_match
+refusal payload: lake -> reason "no region" terrain "lake"; sea aim accepted at 10000
+node test ok: pb242_refusal_payload
+node test ok: pb242_sea_aim
+node test ok: pb244_plain_text
+node test ok: pb245_peace
+node test ok: pb245_peace_control
+node test ok: pb245b_coldwar
+node test ok: pb247_oil_word
+bot pb120-resume r1 buy infantry at 175,20
+bot pb120-resume r1 order red:land -> 147,30
+bot a81e1d82d13e515c r1 buy infantry at 76,60
+bot a81e1d82d13e515c r1 order red:land -> 78,45
+bot a81e1d82d13e515c r2 cease fire accepted (cities red 17 vs blue 38)
+bot 233472e44f8f89e7 r1 buy infantry at 173,42
+bot 233472e44f8f89e7 r1 order blue:land -> 184,24
+bot 233472e44f8f89e7 r2 cease fire declined (cities blue 38 vs red 17)
+bot 233472e44f8f89e7 r2 buy infantry at 133,14
+bot 233472e44f8f89e7 r2 order blue:infantry:1 -> 184,24
+pb250_bot_ceasefire: 27 assertions passed
+node test ok: pb250_bot_ceasefire
+pb263_message_level: filter 6/5/4/3 lines at levels 3/2/1/0; cycle 3->2->1->0->3; capital alarm serious, city approach 3 = threat then 1 = serious; sighting spotted (level 3 only)
+node test ok: pb263_message_level
+node test ok: pb268_peace_income
+node test ok: pb272_show_paths
+pb273_chat: 30 assertions passed
+node test ok: pb273_chat
+pb274 preset boxes: [{"cx":164.5,"cy":34,"w":43,"h":22,"mode":"terrain","label":"Europe","source":"preset"},{"cx":186.5,"cy":51.5,"w":31,"h":23,"mode":"terrain","label":"the Middle East","source":"preset"},{"cx":270,"cy":47,"w":12,"h":10,"mode":"terrain","label":"Japan","source":"preset"},{"cx":62.5,"cy":49.5,"w":51,"h":33,"mode":"terrain","label":"North America","source":"preset"}]
+pb274 keys: Alt+3 store, 3 recall, 0/P/T/F/D/S/B/E/+/- unclaimed
+node test ok: pb274_macros
+pb281 fit: zoom 18 survives an exact-viewport recall; a genuinely bigger box still caps
+node test ok: pb281_macro_fit
+node test ok: pb282_damage_cover
+node test ok: pb283_sub_hide
+node test ok: pb284_world_pin
+node test ok: pb285_flank_rear
+node test ok: pb286_militia_defender
+pb288_militia_reach: a piece on the site's cells pays 2 to the militia and a piece one cell outside the block pays it nothing
+node test ok: pb288_militia_reach
+pb289 resize: 18 at 960x408 / 12 at 640x272, cell 164.5,34 held, PB-280's crop untouched; Fit is the only drop
+node test ok: pb289_resize_keep
+pb290 arm (a) ok at l.709: field 64 blue->red on occupation, red through two empty rounds, blue on retake
+pb290 arm (b) ok at l.248-249: capturing city 0 destroyed red:plane:here only
+pb290 arm (c): city rises 5/round and caps at 100; `base` sites on the 1986 board: 0 (unprobeable)
+pb290 arm (c): draw-only well texas_permian does not repair (strength stays 60)
+node test ok: pb290_capture
+pb292 arm (a) ok at l.914-917: city 1 and 1 neighbour site(s) went unready until round 32
+pb292 arm (b) ok at l.914-917: infantry 22 rounds, tank 44 at the same city
+pb292 arm (d) ok at l.914-917: unready city refused with "Reykjavik isn't ready: it will be ready at round 17."
+pb292 arm (c) measured: alone 22 rounds (neighbours 2, caps 4); +1 ready city 16 (neighbours 3, caps 4); +1 capital 13 (neighbours 3, caps 5)
+pb292 arm (c) ok at l.914-917 (archive direction): +1 ready city 22 -> 16 (count 2 -> 3), +1 capital -> 13 (caps 4 -> 5)
+node test ok: pb292_readiness
+pb293 arm (a) ok at l.773-777: a strike sets 8 rounds (until 18), refuses a second, and flies again at 18
+pb293 arm (b) ok at l.773-777: CAP costs 4 rounds against a strike's 8
+pb293 arm (d) ok at l.773-777: strike/bomb refused while inactive, transfer allowed and stacked ({"strike":"refused","bomb":"refused","transfer":"allowed, +7"})
+pb293 arm (c) ok at l.773-777: CAP while inactive added 4 rounds (18 -> 22), a ready CAP is round + 4, and the plane flies again at 22
+pb293 arm (e) ok: an inactive briefing lists CAP and the transfer (both allowed; CAP adds 4 rounds), the server flies them, and the reduced-effectiveness lever is config's 1 (UNVERIFIED)
+node test ok: pb293_air_inactivity
+pb294 arm (l.114) ok: 1942 — all 6 capitals one side reads that side, both ways
+pb294 arm (l.114) ok: 1986 — all 4 capitals one side reads that side, both ways
+pb294 arm (l.475) ok: 1942 — one capital red, then neutral, both read no winner
+pb294 arm (l.475) ok: 1986 — one capital red, then neutral, both read no winner
+pb294 arm (tick) ok: the round that took Moscow ended the match, winner blue, reason "capitals"
+pb294 arm (l.442) ok: concealed "9999" — a red piece on red's capital is invisible to blue, the seat's view leaves the capital set unchanged, and the end check still requires that capital; 2023 rolls the same pair and reads [2,"blue"]
+node test ok: pb294_victory
+pb295 arm (a) active-reveal l.779 ok
+pb295 arm (b) radius-is-config l.779 ok
+pb295 arm (c) inactive-blind l.779 ok
+pb295 arm (d1) submarine-moved-exempt l.779 ok
+pb295 arm (d2) submarine-fighting-exempt l.779 ok
+pb295 arm (d3) surface-sight-control l.779 ok
+pb295 note: config sightCells = 8 carries NO source line; the recon radius stays as the port has it and is recorded UNVERIFIED in the ticket
+node test ok: pb295_air_recon
+pb296a arm (a) loaded-transfer-carries p.25 ok
+pb296a arm (b) load-radius p.25 ok
+pb296a arm (c) load-entrenched p.25 ok
+pb296a arm (d) load-restricted-radius p.25 ok
+pb296a arm (e) carrier-no-loaded-transfer p.25 ok
+pb296a arm (l) transfer-unready-owed p.25/p.22 ok
+node test ok: pb296a_transfer_load
+pb296b arm (f) carrier-no-paradrop p.25 ok
+pb296b arm (g) paradrop-land-only p.25 r1 ok
+pb296b arm (h) paradrop-not-enemy-city p.25 r1 ok
+pb296b arm (i) paradrop-not-enemy-unit p.25 r1 ok
+pb296b arm (j) paradrop-plane-home-unready p.25 r2 ok
+pb296b arm (k) paradrop-loss p.25 r3 ok
+pb296b arm (m) paradrop-needs-a-ready-plane p.25 ok
+pb296b arm (n) paradrop-needs-an-aircraft p.25 ok
+pb296b arm (o) loss-source 8655 owns the number, p.50's 25% is the recorded gap ok
+node test ok: pb296b_paradrop
+pb297 arm (a) land-(s>>1)+1 8795-8814 ok
+pb297 arm (b) sea-per-kind 8795-8814 ok
+pb297 arm (c) three-vs-four 8795-8814 / s6 :239 ok
+pb297 arm (d) sea-constant-from-config 8795-8814 ok
+pb297 note: the code's (s>>1)+1 reads [49,24,11,5,2,0] after six strikes from 100; the manual's "six strikes kill a land unit" IS reproduced by the integer shift (the retired float halving never reached zero).
+node test ok: pb297_air_strike
+pb299_piece_label: label mapping pinned off app.js, Air PLANE cell and toast go through it, wire id kept in data-piece
+node test ok: pb299_piece_label
+node test ok: pb300_refusal_labels
+node test ok: pb301_evidence_paths
+node test ok: pb302_sub_radar
+pb303 arm (l.114) ok: 1942 — one round took Moscow, ended the war blue, named it to both seats, and froze
+pb303 arm (l.114) ok: 1986 — one round took Moscow, ended the war blue, named it to both seats, and froze
+pb303 arm (air) ok: a plane over Moscow neither takes the cell nor ends the war
+pb303 arm (contest) ok: blue and red on Moscow leave it red and the war running
+pb303 arm (l.442) ok: blue never saw red's capital, took it in one round, and the end named Chicago from the real set
+pb303 arm (store) ok: the finished war reloaded over/winner/cause intact - "Blue wins: Moscow fell at round 6, and blue holds every capital (4 of 4)."
+node test ok: pb303_endgame
+pb304 peace counter in layout mode: {"active":true,"since":0,"units":0,"seconds":0,"label":"0:00.0","canResume":true,"coldWar":true,"by":null,"brokenBy":null} -> {"active":true,"since":0,"units":0,"seconds":0,"label":"0:00.0","canResume":true,"coldWar":true,"by":null,"brokenBy":null} (round 0)
+node test ok: pb304_layouts
+pb305 (d) detail: red pieces moved after the cutover: true
+pb305 (d) detail: the film's start was at peace and the round-5 fork is not
+node test ok: pb305_film_to_game
+node test ok: pb308_layout_copy
+pb309 (measure): the flipped seat sees 44 piece(s), sides red,blue (own red 31); its cash 50000 -> 50000
+pb309 (a2): blue units the computer ordered/moved: 4 of 32; red units that moved (one human order was placed, no bot): 1 of 31; round 5
+pb309 (b): the two-human refusal: Switch Sides only works in a solo game or against no opponent. In a two-player game each player keeps the side they started with (manual p.35).
+pb309 (measure): a path in flight on the side being taken [{"x":268,"y":39,"pace":1}] -> [{"x":268,"y":39,"pace":1}]
+pb309 (measure): purses blue/red {"blue":50000,"red":60000} -> {"blue":50000,"red":60000}; the seat's own cash 50000 -> 60000; the flipped seat's log 0 line(s)
+node test ok: pb309_switch_sides
+node test ok: pb310_show_common
+node test ok: pb311_layout_strip
+pb312 (b): round 5, five rounds, no order sent, pieces unchanged (60 on the board), botActions 0
+pb312 (c): after the switch round 10, blue (nobody's) units unchanged: 29; the human's red order landed on 0
+pb312 (c): Show Common on/off in the no-opponent war, spotted ids 13
+pb312 (e): saved at round 10; players ["human:pb312_none","none:No opponent"]
+pb312 (e): the film is listed at round 10, mode bot
+pb312 (e): Film to Game on that film: 400 That film is a war against no opponent. Film to Game opens a game against the computer, and that war had none.
+pb312 (b2): starting destinations 2 pending at the press; launched blue 1 / red 1 step(s); after 2 rounds 2 of 2 units had left their opening cell
+pb312 (d): the two-human refusal: Switch Sides only works in a solo game or against no opponent. In a two-player game each player keeps the side they started with (manual p.35).
+node test ok: pb312_no_opponent
+node test ok: pb315_pause_handshake
+node test ok: pb316_mission_log_at_order
+node test ok: pb317_show_common_persist
+node test ok: pb318_engage_named
+node test ok: pb319_common_census
+node test ok: pb320_dock_owner
+node test ok: pb321_delivery
+node test ok: pb321_log_scope
+node test ok: pb322_delivery
+node test ok: pb322_log_scope
+node test ok: pb323b_round_readout_compact
+node test ok: pb324_mission_ack
+node test ok: pb325_air_base
+node test ok: pb326_save_row_pick
+node test ok: pb329_anchor
+node test ok: pb330_one_line
+node test ok: pb335_both_seats
+node test ok: pb338_mission_rounds_label
+node test ok: pb339_signin_inline
+pb344 era ok: 1942 took Orland (site 2 at 157,15) r1 - reward 2000 M, income 1550 M, cash +3550, readyRound r16 (+15)
+pb344 era ok: 1986 took Archangel (site 0 at 182,13) r1 - reward 2000 M, income 0 M, cash +2000, readyRound r16 (+15)
+pb344 gate ok: city capture did not evaluate the win check - set was already blue, match still running (site 0 Archangel)
+pb344 pays-nothing ok: oil field site 65 (site_65) and capital site 11 (Berlin) changed hands for 0 M; the capital fired the win check, the oil field did not
+node test ok: pb344_capture_vs_doc
+node test ok: pb346_crossing
+node test ok: pb349b_docks_rate
+pb351 arm (a) destroyer-reports-paid-kind ok
+pb351 arm (b) kind-11-reports-paid-kind ok
+pb351 arm (c) named-kinds-unchanged ok
+pb351 arm (d) no-zero-kind-on-a-paid-row ok
+node test ok: pb351_strike_kind
+pb355 (a) extract 1942 census: {"docks":150,"withPort":150,"noPort":0,"blue":90,"red":60,"neutral":0,"portAbsent":0,"baseDivergent":150}
+pb355 (a) bundled 1942 census: {"docks":150,"withPort":150,"noPort":0,"blue":90,"red":60,"neutral":0,"portAbsent":0,"baseDivergent":150}
+node test ok: pb355_dock_owner
+pb360 ok: Sevastopol (site 21) is subtype 3 on 1942 — capture pays 2 b and adds no income; a type-4 capture moves the chip 1.55 -> 1.6 b/rd
+node test ok: pb360_capture_income_board
+node test ok: pb363_single_paying_rule
+node test ok: pb364_site_kind
+node test ok: pb365_purse_oil_eras
+node test ok: pb366_oil_crunch
+node test ok: pb367_foe_income
+pb368 ok: shortage 600/850 unmet, partial 800/850 unmet, covered 850/850 quiet, free eras silent, seat payload + both strings carry the leg
+node test ok: pb368_oil_demand
+node test ok: pb369_purse_hint
+node test ok: pb370_buy_known
+node test ok: pb371_buy_flow
+node test ok: pb372_resource_comparison
+node test ok: pb373_repair_cue
+node test ok: pb374_aid_rules
+node test ok: pb375_hover_nations
+pb376: one 1986 launch levelled the square's sites and burned their ground (view + overlay too), a burned cell passed the 20% floor and destroyed a unit, and cities moved by the named count rule
+node test ok: pb376_nuke_effects
+pb377_killer_sat: pb377_killer_sat arms p1-p7 green (radius 6, speed 12 cells a round)
+node test ok: pb377_killer_sat
+node test ok: pb378-crisis-cells
+pb380_one_loss: 21 loss lines over 40 seeded rounds, one per piece id; the overrun pair at r18 reads once; a payday re-emit and a save/resume re-emit read nothing; two real deaths on one cell still read twice
+node test ok: pb380_one_loss
+pb381: 13 blue cities seeded once, Seattle held null across a second seed, a save/reload and one capture, from a row written before the marker, and a pre-seed row seeded once on load
+node test ok: pb381_seed_once
+pb382 nation names: 48 board ids, table 48, bake 38 (untouched), overrides 33/34
+node test ok: pb382_nation_names
+node test ok: pb385_oil_nations
+pb389 blue launch :: blue pane "you (Blue) launched a nuke" :: red pane "Blue launched a nuke"
+pb389 red launch :: red pane "you (Red) launched a nuke" :: blue pane "Red launched a nuke"
+pb389 sideless event :: blue "the other side launched a nuke" :: red "the other side launched a nuke"
+node test ok: pb389_strike_names_firer
+node test ok: pb393-sight-entry
+node test ok: pb394-drawn-gate
+node test ok: pb394_intel_bar
+node test ok: pb400-quit-scan
+node test ok: pb403_capital_win
+node test ok: pb404_reveal_attribution
+node test ok: pb406_capital_win_eras
+node test ok: pb408_stacked_reveal
+pb411_site_wire_keys: 269 blue / 269 red site(s), 13 wire field(s), marker held server-side only, readyRound stamped on 3
+node test ok: pb411_site_wire_keys
+node test ok: pb413_sub_doors
+node test ok: pb421_opponent_split
+node test ok: pb422_test_accounts
+node test ok: pb426_plain_copy
+node test ok: pb431_version_source
+node test ok: pb437_lobby_test_names
+node test ok: pb438_oil_bleed
+pb439 (a) l.190 (friendly city Reykjavik): 60 -> 100 at 5/round, full at round 8, silent from round 9; rows [65,70,75,80,85,90,95,100,100,100]
+pb439 (b) l.190 (own oil field 64): 60 -> 100 at 5/round, full at round 8, silent from round 9; rows [65,70,75,80,85,90,95,100,100,100]
+pb439 (c)/(d): base and dock rose 5/round for four rounds; the 98-strength piece capped at 100; the off-dock hull and the open-ground unit did not (off dock 60, open 60)
+pb439 (e): the draw-only well texas_permian repaired nothing over three rounds (kind oilfield, strength 60)
+node test ok: pb439_repairs
+node test ok: pb440_debug_token
+pb441 (a) contact: blue tank at 1,1 (plain, terrain 0), red tank at 2,1; no order, no path; round 1 fighting blue->red:tank:441 red->blue:tank:441
+pb441 (b)/(c): exchanges on rounds [1,3,5] (combat.shotEveryRounds=2), each side hit for 20 (matrix tank->tank); rows [[1,80,40],[2,80,40],[3,60,20],[4,60,20],[5,40,0],[6,40,null],[7,40,null],[8,40,null]]
+pb441 (d): red spent its last 20 at round 5 (destroyed side=red kind=tank by=blue:tank:441 note="Strength spent. The unit is gone."); blue survives at 40
+pb441 (e): red log "an enemy tank landed a hit on your tank for 20 (0 left) | your tank landed a hit on an enemy tank for 20 (40 left) | lost a tank 30 cells north-east of Kamchatskiy | paid 0.9b from 18 cities" | blue log "your tank landed a hit on an enemy tank for 20 (0 left) | an enemy tank landed a hit on your tank for 20 (40 left) | an enemy unit was destroyed 30 cells north-east of Kamchatskiy | paid 1.55b from 31 cities"
+pb441 (f): three quiet rounds after removal [{"round":9,"shots":0,"downs":0,"blue":40},{"round":10,"shots":0,"downs":0,"blue":40},{"round":11,"shots":0,"downs":0,"blue":40}]
+node test ok: pb441_combat
+pb442 ladder: carrier 4 cells (threshold 17), cruiser 3 cells (threshold 10), submarine 2 cells
+pb442 (a) one empty cell at 1,1 vs 3,1 (dist^2=4): carrier fired for 20, cruiser returned fire; rows carrier 66 cruiser 80 - the card's 'no return fire' is not what the recovered matrix says at this distance
+pb442 (b) four cells at 1,1 vs 5,1 (dist^2=16): carrier fired for 20, cruiser silent; rows carrier 100 cruiser 80; blue seat read "your carrier landed a hit on an enemy cruiser for 20 (80 left) | paid 1.55b from 31 cities | an enemy is in sight 33 cells north-east of Kamchatskiy"
+node test ok: pb442_carrier_range
+pb443 (2) blink: BLINK_MS=250, phase flips across a phase, reduced motion holds visible
+pb443 (1)/(4) ordered walk: [[0,3],[1,1]]
+pb443 (1) last moving tip: "Tank · strength 100/100 · Moving"
+pb443 (3) arrival: tip "Tank · strength 100/100" (identical to an idle tank's), no caption, no Moving
+node test ok: pb443_unitpath
+pb446: rules.sightCells = 8 (Chebyshev, X wraps; CONTRACTS.md:114; UNVERIFIED as an RE figure, air.mjs says so and no per-kind table exists)
+pb446 (a): enemy 9 cells out is absent, own piece present, id nowhere in 32449 payload chars, no visibility flag
+pb446 (b): boundary 8 -> present source=sight; 9 -> absent; x-wrap 3 cells in, y-wrap out
+pb446 (c)/(d): the frame flips on the step that reaches 8 and the enemy drops out on the next frame after the scout leaves (no contact memory in this build; POLISH_LOOP.md:82 lists it as future)
+pb446 (e): still submarine absent; moving submarine present source=sight; movedRound stamp honoured
+node test ok: pb446_fog
+pb447 (a): type-3 site id 0 "Archangel", label kind "city", owner blue: [[1,65],[2,70],[3,75],[4,80]] at 5/round, event site id/name match
+pb447 (b): the same type-3 cell owned by red: no repair event in that round (attrition took 60 -> 57.5), and the tick captured it to blue - the gate is the owner, not the kind
+pb447 (c): city 5 with a 98-strength piece capped at 100, no event once full
+pb447 (d): rising tip "Tank · strength 80/100 · Repairs"; full tip "Tank · strength 100/100"
+node test ok: pb447_base_repair
+pb451_msg_level_surfaces: alarm "Enemy troops 5 cells from Washington." at levels 3/2/1, silent at 0; strip at 3 = "an enemy is in sight 2 cells south-east of New York" cell 84,44, silent at 2/1/0; first fight "an enemy unit was destroyed 30 cells north-east of Kamchatskiy" survives every level
+node test ok: pb451_msg_level_surfaces
+pb452a_carrier: "Our carrier engaged" once on cell 5,5 (sub at 7,5), silent at levels 2/1/0, re-raised on return; "Enemy sub spotted" once per spotting; cruiser control reads "an enemy is in sight 30 cells north-west of Seattle"
+node test ok: pb452a_carrier
+node test ok: pb454_caption
+node test ok: pb456_titles
+node test ok: pb457_schematic_path
+pb458_previous_message: ring 30 (31st drops the oldest), one copy per message, push goes live; level 3/2/1/0 reach 5/4/3/2 of five lines; steps paid 0.6b from 5 cities <- enemy troops 3 cells from Paris <- enemy troops 6 cells from Tobruk <- order sent; forward past the newest goes live; a reviewed line is held, not toasted; the four producers reach the bar and the level gates them at entry
+node test ok: pb458_previous_message
+pb459_capture_wording: string table read at /mnt/nas/projects/Command HQ/modern/extracted/data/exe_strings.txt (line 629 = 'We liberated ')
+pb459_capture_wording: city 'We liberated Tobruk' / loser 'Tobruk was lost'; oil field 'We liberated the oil field 4 cells north-west of Baku' and bare 'We liberated an oil field'; observer 'Tobruk changed hands'; the row still carries the bar marker
+node test ok: pb459_capture_wording
+pb460_carrier_spotted: "Enemy carrier spotted" once on cell 12,5, re-raised on return, silent at levels 2/1/0; cruiser control reads "an enemy is in sight 30 cells north-west of Seattle"; stack reads "2 enemy units are in sight 30 cells north-west of Seattle"
+node test ok: pb460_carrier_spotted
+pb461_sub_engage: "Our sub engaged" once on cell 5,5 tagged engaged, silent at levels 2/1/0, re-raised on return; cruiser control silent; two boats in one round still one singular line; one boat in range of two foes still one singular line
+node test ok: pb461_sub_engage
+pb464_ally_line: string table read at /mnt/nas/projects/Command HQ/modern/extracted/data/exe_strings.txt (line 628 = "We gained an ally")
+pb464_ally_line: allied step -> "We gained an ally" once, on 133,14, bar=on, untagged; banked and neutral steps keep 'aid reached'; (its nation came over) gone from web/
+node test ok: pb464_ally_line
+pb465_end_sentences: resign -> ['We resigned','Our noble quest was lost!'] / ['Opponent resigned','We triumphed over villainy!']; capital win -> the outcome pair only; cease fire -> no end sentence; spectator -> no end key
+node test ok: pb465_end_sentences
+node test ok: pb466_bar_acks
+pb468_air_fail: local_e 101/100/101-bounds and the non-ready doubling; local_a 10 with roll 90 green and 91 red; nibble 8/9 add exactly 10; dogfight at dist^2 8 not 9, bands 50/25/25 ready and 50/40/10 unready (the unready 50 is 25 no-engagement + 25 interceptor-lost, and nothing dies in the first of them); a failed strike damages nothing and prints "Our air mission failed" / "We repelled an air mission" (sight-gated); a shoot-down removes the aircraft the branch names; a transfer never fails
+node test ok: pb468_air_fail
+pb472_discover_sites: string table at /mnt/nas/projects/Command HQ/modern/extracted/data/exe_strings.txt (:627 = "We discovered ")
+pb472_discover_sites: catalogue DS:0x5052 read from /mnt/nas/projects/Command HQ/modern/extracted/exe/CHQ_unpacked.EXE (0x14 anchor ok, 0xf3 -> 0x4e12)
+pb472_discover_sites: era index 4 (9999) only - the real concealed board prints it for a red city and oil field; first sight of an enemy capital/base/city/oilfield reads "We discovered "+argument once, bar on, untagged, no cell, on the site's 0x08/0x10 known bit; repeat sweeps silent; a ready aircraft discovers, one on a mission does not; neutral sites and docks silent; only the discovering seat is told; 1918/1942/1986/2023 print nothing over 20 rounds; the mark survives packMatch/unpackMatch
+node test ok: pb472_discover_sites
+pb473_crony_line: string table at /mnt/nas/projects/Command HQ/modern/extracted/data/exe_strings.txt (:583 = "The enemy got a crony")
+pb473_crony_line: catalogue DS:0x5052 read from /mnt/nas/projects/Command HQ/modern/extracted/exe/CHQ_unpacked.EXE (0x14 anchor ok, 0xe3 -> 0x4ce3)
+pb473_crony_line: allied step -> other seat reads "The enemy got a crony" once, bar=on, untagged, no cell; payer keeps "We gained an ally"; the large-nation step prints one line, not two; PB-236 unchanged on banked and neutral steps
+node test ok: pb473_crony_line
+pb474_shootdown_lines: string table at /mnt/nas/projects/Command HQ/modern/extracted/data/exe_strings.txt (:253 = "Enemy plane shot down", :455 = "Our plane shot down")
+pb474_shootdown_lines: catalogue DS:0x5052 read from /mnt/nas/projects/Command HQ/modern/extracted/exe/CHQ_unpacked.EXE (0x14 anchor ok, 0x0e -> 0x419f)
+pb474_shootdown_lines: a shoot-down reads "Our plane shot down" to the seat that lost the aircraft and "Enemy plane shot down" to the seat that did not (sight-gated), on the bar, untagged, no cell; the generic loss wording is gone; both literals read from the table and the EXE catalogue
+node test ok: pb474_shootdown_lines
+pb478_bomb_lines: string table at /mnt/nas/projects/Command HQ/modern/extracted/data/exe_strings.txt (:249/:252/:451/:454)
+pb478_bomb_lines: catalogue DS:0x5052 read from /mnt/nas/projects/Command HQ/modern/extracted/exe/CHQ_unpacked.EXE (0x14 anchor ok, 0x10 -> 0x41c9)
+pb478_bomb_lines: a bombing run reads the exe's 0x10-0x13 pair - "Enemy city bombed" / "Our city bombed" for a city, base or capital, "Enemy oil site bombed" / "Our oil site bombed" for a type-5 field - raider first, owner second, on the bar, untagged, no cell; the invented sentence is gone; a third seat keeps the sight gate; both literals read from the table and the EXE catalogue; two runs on one site in one round keep both rows
+node test ok: pb478_bomb_lines
+pb479_concealed_oil_scale: the fuel-shortage debt is `lost * 3 >> 1` in ???? only (the exe's `3 < 0x19e`, index 4 of [1918,1942,1986,2023,9999]); rows [[1,0,0],[2,0,0],[3,0,0],[4,0,0],[5,1,1],[6,1,1],[7,1,1],[8,1,1]] (count, lost-2023, lost-9999)
+node test ok: pb479_concealed_oil_scale
+node test ok: pb480_lake_pace
+pb481_bot_cash_floor: floors 1918=10 all game, 9999=10 before round 30 then 20 while the other capital is unfound (30 once found), every other era 30; a broke seat's pass is one bot_skip citing :3257 and its ordered units keep walking; the 1918 bot-vs-bot leg broke blue at round 2, was broke for 188 rounds (0 actions by the broke seat, 199 piece moves by it), the other seat took 17 actions, and the match ended at round 202 with winner blue
+node test ok: pb481_bot_cash_floor
+pb483: an aid step that moves cities prints one '<City> city changed alignment' on the bar (the picked city when it moved, no cell, no tag), a banked step prints none, the other seat never reads it; a 1986/2023 payday whose oil penalty strikes cities prints '<N> of our cities is/are short of fuel' with N = citiesBeforeOil - cities, silent in 1942 and 9999, and the exe's |last - now| > 1 hysteresis holds
+node test ok: pb483_lines
+node test ok: pb484b_seat_sites
+pb486_match_seed: 20 fresh 1986 rooms carry 20 distinct seeds; first draws [85,80,31,99,97,33,28,58] (the era constant drew 97 every time); first nuke draws [91,78,51,18,78,99]; 60 concealed rooms rolled 59/60 distinct capital sets (20/20 on the pinned batch); the film row carries the room's seed; 20 seedless legacy rows each minted and stored a seed (first air draws [69,27,89,33,22,56], none on the fixture constant); air/nuke/aftermath all read matchSeedOf and the nuke and switch streams differ
+node test ok: pb486_match_seed
+pb488: the actor keeps roll/roll2 on launch, strike_hit and air_mission_failed; the other seat gets the derived odds only, on the log beat and on the film frame; the stored record and its digest do not move.
+node test ok: pb488_mission_redact
+node test ok: pb490_capital_conceal
+node test ok: pb491_peace_air
+node test ok: pb492_discard
+node test ok: pb496_reserve_by_era
+node test ok: pb499_unit_cap
+pb502 note (j): r0 fuel 10000 cash 50000; r10 fuel 10000 cash 50000; r20 fuel 10000 cash 50000
+node test ok: pb502_worldgen
+node test ok: pb503_sitenames
+    pb504 notes: 0x5db = 1499 = 38.7^2 tiles (capital rule now on distanceSquared, PB-511); score check <0x10 skipped; 0x15 restart unreachable; 1eb5:03FB 0x1DDE noted; 9999 seats read from match.capitalSet
+node test ok: pb504_notes
+peace clock: 40 beats of 50 ms at speed 0 -> 7527.66 units (1:58.1), speed 1 -> 7527.66 units, held -> 7646 units
+node test ok: pb507_peaceclock
+pb509 (a) suite seed=0 shipped seed=7646 (suite fixture cleared the window - run.mjs:344)
+node test ok: pb509_layout_peace
+pb510_hover_noun ok: oil sentence carries one noun ("An oilfield in S Africa — S Africa — neutral"), city/capital/base still tagged, "Mexico City" keeps its tag, placeholder path unchanged, owner suffix intact
+node test ok: pb510_hover_noun
+pb511 (b) seeds=100 min=41.0122 median=117.9576 max=180.6239 band=[{"seed":1038,"tiles":41.0122},{"seed":1049,"tiles":46.4866},{"seed":1069,"tiles":46.1736},{"seed":1070,"tiles":43.4166}]
+node test ok: pb511_capital_distance
+node test ok: pb514_missile_shield
+pb515_inspect_noun ok: oil sentence carries one noun ("An oilfield in S Africa, unheld. No production timer."), city/capital/base/blank-oil still tagged, "Mexico City" keeps its tag, readiness sentences intact, hover still single-noun, aiming sentence names the ABM shield
+node test ok: pb515_inspect_noun
+pb516_refusal_order ok: home+shield+lead reads the home sentence, shield+lead reads the shield sentence, the lead alone still reads its own, nothing spent on any refusal
+node test ok: pb516_refusal_order
+bot 0097c882237180e5 r1 buy infantry at 76,60
+bot 0097c882237180e5 r1 order red:land -> 78,45
+bot 0097c882237180e5 r2 buy infantry at 182,13
+bot 0097c882237180e5 r2 order red:infantry:1 -> 80,43
+a: 1986 window 7646 units -> 0 in 70 beats (133.0 s); 50 round intervals at peace; press -> war at round 2; moved=0
+bot fa0080444269797f r1 buy infantry at 182,13
+bot fa0080444269797f r2 buy infantry at 219,26
+bot fa0080444269797f r2 order red:infantry:1 -> 78,45
+d: 2023 window 19115 units -> 0 in 172 beats (326.8 s); 50 round intervals at peace; press -> war at round 2; moved=0
+node test ok: pb521_coldwar_bot
+pb523_era_gate ok: 1942 refuses a hand-made nuke with "A nuke is refused." at every target shape and spends nothing, 1986 still fires, and the other late tools keep the era sentence
+node test ok: pb523_era_gate
+node test ok: pb526_air_transfer
+pb528_transfer_confirm ok: an accepted transfer emits one event whose line names the berth and the wait it produced (8 ready, 13 stacked), a refusal carries no event, and the page says a transfer's note while still suppressing the other missions'
+node test ok: pb528_transfer_confirm
+pb532_ack_survivors ok: the audited exemption list is exactly transfer + paradrop + cap_while_inactive; each is measured as the only carrier of its sentence, strike/strike_hit/destroyed/bomb_hit are Log-carried, and an inactive scramble repeats the cap sentence
+node test ok: pb532_ack_survivors
+pb534_peacetime_nuke: a strike at 1986 peace leaves peace.active true, spends 0 of the window, the counter keeps falling at config rate, and only Begin Hostilities opens the war
+node test ok: pb534_peacetime_nuke
+node test ok: pb535_oil_flash_1986
+pb537: the nuke's kill zone is the decoded disc (d^2 < 8, 21 cells) for pieces, sites and wasteland, with the seam wrapped and the corners outside
+node test ok: pb537_nuke_disc
+pb537: the nuke event carries the decoded flash list (surviving SITE records inside d^2 < 30, every kind on frame 1), the page paints it for one frame and writes nothing, and the kind-5 tolerance is named in config
+node test ok: pb537_nuke_flash
+pb540 arm (a) loader-within-three p.25 ok
+pb540 arm (b) metric-euclidean-strict-pick ok
+pb540 arm (c) loader-non-moving p.22 ok
+pb540 arm (d) destination-inside-restricted-radius p.25 ok
+pb540 arm (e1) water stays ok
+pb540 arm (e2) enemy city stays ok
+pb540 arm (e3) enemy unit stays ok
+pb540 arm (e4) carrier stays ok
+pb540 arm (f) page-loader-pick-ships-the-rule ok
+node test ok: pb540_paradrop_site
+pb540b arm config-maps ok
+pb540b arm config-addresses ok
+pb540b arm era-1986 ok
+pb540b arm era-2023 ok
+pb540b arm era-1942 ok
+pb540b arm era-1918 ok
+pb540b arm era-9999 ok
+pb540b arm metric-diagonal ok
+pb540b arm transfer-1986 ok
+pb540b arm transfer-1942 ok
+pb540b arm loader-strict ok
+pb540b arm briefing ok
+pb540b grep: no shipped file states 6 as the restricted air radius; air.reach min = 70
+pb540b arm no-six ok
+node test ok: pb540b_reach_eras
+pb542: a paradrop costs S - trunc(S/5) at every rung (100->80, 50->40, 24->20, 9->8, 4->4), in every era, and the manual's 25% is recorded as a known difference
+node test ok: pb542_paradrop_loss
+pb546_ruin_row ok: row kept, owner cleared by PB-568, pays nothing, out of flash, out of the switch pool, no city tick, survives a reload
+node test ok: pb546_ruin_row
+pb554 arm 2: ocean cell 78,28 (id 0 ocean) still refused with the existing sentence, strength untouched
+pb554 arm 1: lake cell 71,33 (id 3 lake) accepted; infantry 100 -> 80 (loss 20, lever 0.2)
+node test ok: pb554_lake_paradrop
+node test ok: pb555_loyalty_sweep
+node test ok: pb555_register_rows
+node test ok: pb562_seed_attitude
+node test ok: pb563_switch_log
+pb566_log_source: 171 legs scanned, 0 room().log reads; no exemptions
+PB566_LOCALOG OK
+node test ok: pb566_log_source
+pb567_ruin_placement_pin: owned type-0 city is legal (mask 1, canPlace site 1 at 80,50)
+pb567_ruin_placement_pin: unowned type-0 city is refused (You hold no city or base to place a land unit in.)
+pb567_ruin_placement_pin: type-0 non-city is refused by kind
+PB567_RUIN_PLACEMENT_PIN OK
+node test ok: pb567_ruin_placement_pin
+pb568_ownerless_ruin ok: struck city owner null, paint cleared, pays nothing, re-owned by a ground unit at type 0, survives a reload, out of the switch pool
+node test ok: pb568_ownerless_ruin
+node test ok: pb576_scramble
+pb589 A ok: capital in pool, caps 2, scan sum 42 + base 133 over 4 -> 44
+pb589 B ok: capital outside the pool, caps 2, scan sum 42 + base 133 over 3 -> 58
+pb589 C ok: builds 1-5 clear a capital's timer; build 6 tires it
+pb589_readiness_exe ok: exe sum over the scan, capital divisor, concealed-era clear
+node test ok: pb589_readiness_exe
+pb_era_key_throw arm unknown-era-throws ok
+pb_era_key_throw arm known-eras-resolve ok
+pb_era_key_throw arm absent-era-throws ok
+node test ok: pb_era_key_throw
+node test ok: placement
+placement_highlights: infantry 253 cells, hull 103 berths, painted at 1/2/5/12 px, first click placed
+node test ok: placement_highlights
+node test ok: political_map
+criteria 1-2 ok: 11 prices in millions match the p.28 column; tank = 2x infantry; nuke = 10b
+criterion 3 ok: priceOf(ship) is undefined; the generic kind is gone
+criterion 8 ok: every price, payEvery, cityIncome and the PB-150 payingCount carry their source; sub/cruiser/carrier carry the p.28 icon-row UNVERIFIED label; capitalPays is retired
+criterion 9 ok: no price or income literal in web/server or web/public outside config/game.json
+criterion 10 ok: no ship unit kind anywhere in web/ outside web/server/migrate.mjs
+criterion 12 ok: an old save ship loads as a cruiser, its cash scales once, infantry untouched
+node test ok: prices
+node test ok: privacy
+  schedule: 500, 1000, 2000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000, 4000 ms; worst case 10000 ms; patience 291500 ms
+  simulated 10 s drop: reconnected 3560 ms after the restore, after 3 attempts
+node test ok: reconnect
+node test ok: board_paint
+node test ok: resources
+resources_stall: 200 rounds, steel 0, army r30 244,35 / r40 239,34 / r41 238,34 / r90 192,26 / r100 182,24; steel does not block; fuel does and is named
+node test ok: resources_stall
+node test ok: ring_assault
+node test ok: selection_feedback
+node test ok: selection_hit
+session_reload: cookie flags present, /api/me after reload returned the same user, match and seat kept, logout ended it
+node test ok: session_reload
+node test ok: shell
+ship_routes: berth 68,54; mid-Atlantic 71 steps / 8 waypoints; 145,28 89 steps / 9 waypoints; 90 hull cells all route; lake refused; clock moved 68,54 -> 76,59
+node test ok: ship_routes
+node test ok: sight
+node test ok: site_assets
+node test ok: site_join_1918
+node test ok: speed_row_pin
+speeds: 0 / 5 / 3.5 / 2.4 / 1.6 / 1 / 0.6 s; speed 1 = 12 rounds/min, speed 6 = 100 rounds/min; rates infantry 1, transport 2, warship 3, tank 2; speed 0 froze 0 rounds over 15000 ms
+node test ok: speeds
+criteria 1-2 ok: per-era player pool wired with a source; 9999 still labelled UNVERIFIED
+criterion 3 ok: 1918 010 / 1942 030 / 1986 050 / 2023 600 (CAPTURED) / ???? 150; 0-999 step 1 labelled UNVERIFIED
+criterion 4 ok: player pool and opponent spinner are separate; 2023 carries the p.17 spinner
+criterion 6 ok: 1918 Blue buys the 10b infantry at round 1 and lands on 0b
+criterion 7 ok: an out-of-range spinner is refused with the range named
+node test ok: start_money
+node test ok: t015_capital
+node test ok: t016_terrain
+t017_placement_snap: 12 px / 2 cell snap, 18 land sites boxed at 1/2/5/12 px, dock-vs-city domain held, unready sentence kept, config -> wire -> page pinned
+node test ok: t017_placement_snap
+node test ok: t019_themes
+node test ok: t020_tokens
+node test ok: t021_layers
+node test ok: t022_scan
+node test ok: t029_air_predicate
+node test ok: t031_film_file
+node test ok: t031_film_view
+node test ok: t031_films
+node test ok: t031_history
+node test ok: t031_leaderboard
+[results] row not written for room restore-over: no such table: users
+node test ok: t031_lifecycle
+node test ok: t031_prune
+node test ok: t031_seams
+t032_bot_combat: real-board arm 1 buy(s), 1 dispatch(es)
+node test ok: t032_bot_combat
+node test ok: t032_bot_level
+t032_buy_draw_site: L4 refuses an unready site, a bare level 5 refuses too, the explicit intent buys there at the site's own readyRound, the click and L1 refuse, botBuy takes the anchor at L5 and not at L4, the player's buy is never escaped
+node test ok: t032_buy_draw_site
+node test ok: t032_pair_printer
+arm 1 (order, tools/t032-bot-vs-bot.mjs playMatch):
+  seedOwners(match) at +1212, openingCapitals at +1233, start snapshot at +1275
+arm 2 (board, pre-seed vs post-seed city counts, seed 2023):
+  1918 pre-seed 14/9 -> post-seed 14/9 (re-seed 14/9), owned sites 100, capitals 3 (file), pair [10:blue, 11:red, 17:blue] -> [10:blue, 11:red, 17:blue]
+  1942 pre-seed 40/23 -> post-seed 40/23 (re-seed 40/23), owned sites 217, capitals 6 (file), pair [10:blue, 11:red, 17:red, 35:red, 62:blue, 63:blue] -> [10:blue, 11:red, 17:red, 35:red, 62:blue, 63:blue]
+  1986 pre-seed 38/17 -> post-seed 38/17 (re-seed 38/17), owned sites 214, capitals 4 (file), pair [10:blue, 35:blue, 62:blue, 63:red] -> [10:blue, 35:blue, 62:blue, 63:red]
+  2023 pre-seed 0/0 -> post-seed 13/10 (re-seed 13/10), owned sites 82, capitals 2 (rolled), pair [22:null, 32:null] -> [28:blue, 13:red]
+PASS 2/2 arms
+node test ok: t032b_snapshot_order
+rates ok: reserve/cap/In/Out/per-kind/air all read from the spec with its source
+t033_oil ok: rates, In/Out, stall, air, income, ships, eras, foe readout, opening
+node test ok: t033_oil
+bot 37497bfb6ae72913 r1 buy infantry at 157,15
+bot 37497bfb6ae72913 r1 order red:open:tank:0 -> 181,32
+bot 37497bfb6ae72913 r1 order red:open:infantry:1 -> 181,31
+node test ok: t034_absence
+[rating] m-f left unrated: red account not found
+node test ok: t034_finish
+node test ok: t034_leaderboard
+t034_rating: zero-sum over the grid; closest approach to a .5 fraction was 0.5083 at 800/950 blue
+node test ok: t034_rating
+bot 8d4a6d3bc44097e6 r1 buy infantry at 157,15
+bot 8d4a6d3bc44097e6 r1 order red:open:tank:0 -> 181,32
+bot 8d4a6d3bc44097e6 r1 order red:open:infantry:1 -> 181,31
+bot 8d4a6d3bc44097e6 r2 buy infantry at 174,31
+bot 8d4a6d3bc44097e6 r2 order red:open:tank:2 -> 181,32
+bot 8d4a6d3bc44097e6 r2 order red:open:infantry:3 -> 225,40
+bot 8d4a6d3bc44097e6 r3 buy infantry at 153,39
+bot 8d4a6d3bc44097e6 r3 order red:open:tank:4 -> 181,32
+bot 8d4a6d3bc44097e6 r3 order red:open:tank:5 -> 181,30
+node test ok: t034_stats
+
+
+
+
+
+
+
+
+node test ok: t035_peacetime
+node test ok: territory
+node test ok: tick
+transports AC4: Paris(150,34) -> New York(83,42) 68 steps, land leg 3, sea leg 60 water cells, land leg 5, waypoints 57->53->49->34 in lane order; Archangel->Los Angeles 173 steps, 160 sea cells, waypoints 78->75->70->66->62->54->49->40->23->24->16->12->9; Archangel->Tokyo 259 steps, 258 sea cells, waypoints 88->90->85->71->50->49->51->58->65->69->76->82->89->97->103->105->108->111->116->128->122->123; 0 jumps in all three; all 1986 site pairs 60874 planned / 11218 refused, 0 paths with a non-adjacent step (28a4012: 48,265), 0 of 15252 water-waypoint sea routes with a dry cell (28a4012: 488 of 15,252), 0 dry cells; 6696 wet<->dry waypoint pairs, 0 routed (aa458de: 2,852)
+node test ok: transports
+unit_grammar: 13 unit names, one article rule, page and server agree
+node test ok: unit_grammar
+node test ok: unit_icons
+node test ok: unitglyphs
+node test ok: view_deltas
+walker: class table 0-5, cost sum 100 at desert 3/jungle 9/polar 13/wasteland 77, seam 15 steps, straight order 5 steps, no search outside AC6's bounded detour
+node test ok: walker
+ws_heartbeat: idle 45000 ms, server ping frames seen, production cap <= 20 s
+node test ok: ws_heartbeat
+ws_order_queue: one purchase across a drop, duplicate order acknowledged, no silent loss
+node test ok: ws_order_queue
+node test ok: ws_single_socket
+ws_takeover: newer tab wins, older tab told once, close 4001, no reconnect cycle
+node test ok: ws_takeover
+node tests: 378 passed, 0 failed, 0 skipped
+WEB_OK
+SUITE_RC=0

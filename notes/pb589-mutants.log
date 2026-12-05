@@ -1,0 +1,27 @@
+clean                    PASS             rc=0  PASS
+M-1-sum-double-count     RED-AS-REQUIRED  rc=1  A: exe 175 over 4
+M-2-capital-divisor      RED-AS-REQUIRED  rc=1  A: caps = 1 + Cap
+M-3-exempt-skips-write   RED-AS-REQUIRED  rc=1  C: the capital's 25
+
+clean rc=0
+pb589 A ok: capital in pool, caps 2, scan sum 42 + base 133 over 4 -> 44
+pb589 B ok: capital outside the pool, caps 2, scan sum 42 + base 133 over 3 -> 58
+pb589 C ok: builds 1-5 clear a capital's timer; build 6 tires it
+pb589_readiness_exe ok: exe sum over the scan, capital divisor, concealed-era clear
+ONE_CTX_OK pb589_readiness_exe.mjs
+(node:1870390) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+M-1-sum-double-count rc=1
+ONE_CTX_FAIL pb589_readiness_exe.mjs: A: exe 175 over 4 = 43, remainder 3 > 2 -> 44: expected 44, got 51
+
+
+M-2-capital-divisor rc=1
+ONE_CTX_FAIL pb589_readiness_exe.mjs: A: caps = 1 + Cap: expected 2, got 1
+
+
+M-3-exempt-skips-write rc=1
+pb589 A ok: capital in pool, caps 2, scan sum 42 + base 133 over 4 -> 44
+pb589 B ok: capital outside the pool, caps 2, scan sum 42 + base 133 over 3 -> 58
+ONE_CTX_FAIL pb589_readiness_exe.mjs: C: the capital's 25 is cleared to 0, not skipped: expected 0, got 25

@@ -1,15 +1,21 @@
 // Readiness: production pools the timers of the build site and the friendly sites around it.
 //
-// DECODED from FUN_2dfc_1874 @ 2dfc:1874 (PB-154). The manual's description (p.27) is the
-// shape; the archive is the arithmetic:
-//   caps  = 1 + the side's owned capitals (type 1/2) anywhere among records 0-63
+// DECODED from FUN_2dfc_1874 @ 2dfc:1874 (PB-154, re-read line by line for PB-589). The manual's
+// description (p.27/p.28) is the shape; the archive is the arithmetic:
+//   caps  = 1 + the side's owned capitals (subtype 1/2) anywhere among records 0-63
 //   list  = the build site + every site of the side among records 0-63 with d^2 < 401
 //           (Euclidean, X wrapped at 320). The build site is listed twice, as in the code.
-//   total = sum of the listed sites' current remaining timers
-//           + floor(floor(price_b * 80 / 3) / caps)
+//   total = sum of the listed sites' current remaining timers + floor(floor(price_b * 80 / 3) / caps)
 //   each listed site's new remaining timer = floor(total / count),
 //           +1 when total % count > count / 2
 // Timers drop by 1 per round, so a site is ready when its readyRound reaches the round.
+//
+// PB-589 deviations found against the exe (decompiled.c 25941-25988):
+//   1. the SUM walks the scan's records only (25969), so the build site's own remaining timer is
+//      added ONCE even though its id is pre-seeded into the list and counts twice in the divisor.
+//      Summing `listed` (the old code) added it twice.
+//   2. the concealed era writes 0 to a capital's timer (25985), it does not leave the old timer.
+// The 8-bit store at 25987 truncates a pooled timer above 255; see notes/pb589-readiness.md.
 //
 // The old per-billion / city-weight stand-ins and their exported helper are gone: the numbers
 // they invented are replaced by the decoded constants in config/game.json `readiness`, each
@@ -103,7 +109,8 @@ export function capitalDivisor(match, side) {
 
 // The unique sites a production pools: the build site plus every site of the side among records
 // 0-63 inside d^2 < radiusSq. The build site appears once here; poolReadiness appends it a second
-// time because the original counts it twice.
+// time because the original pre-seeds it into the list and then appends it again in the scan, so
+// it counts twice in the divisor (25962/25976) - but its timer is summed only by the scan.
 export function readinessNeighbours(match, side, site) {
   const { radiusSq } = readinessRules();
   const out = [];
@@ -117,9 +124,10 @@ export function readinessNeighbours(match, side, site) {
   return out;
 }
 
-// The concealed era's first five builds leave capitals untired (per-side counter 0x1580). The
-// original's skip sits on the write, so a capital stays in the count and in the pooled sum; it
-// just keeps its own timer.
+// The concealed era's first five builds write 0 to a capital's timer (25983-25985), so the
+// original does not merely spare the capital: it CLEARS whatever timer it carried. PB-589 fixed
+// the old skip-the-write reading. The original's counter 0x1580 increments before the test, so
+// `bought < 5` here matches `counter < 6` there.
 function capitalsExempt(match, side) {
   if (!CONCEALED_ERAS.has(String(match && match.era))) return false;
   const seat = seatOf(match, side);
@@ -156,7 +164,10 @@ export function poolReadiness(match, side, site, kind) {
   const base = Math.floor(scaled / caps);
 
   let total = base;
-  for (const entry of listed) total += Math.max(0, readyRoundOf(entry) - round);
+  // The original's sum (25969) walks the records the scan appended, so the build site's timer is
+  // added once even though the pre-seeded id makes it count twice in the divisor. Summing the
+  // duplicated list here added the build site's remaining timer twice (PB-589).
+  for (const entry of unique) total += Math.max(0, readyRoundOf(entry) - round);
 
   const count = listed.length;
   let timer = Math.floor(total / count);
@@ -166,8 +177,9 @@ export function poolReadiness(match, side, site, kind) {
   const exempt = capitalsExempt(match, side);
   const written = [];
   for (const entry of new Set(listed)) {
-    if (exempt && CAPITAL_TYPES.has(Number(entry.type))) continue;
-    entry.readyRound = readyAt;
+    // The original writes 0 for a capital in the concealed era's first five builds (25985), so a
+    // capital that already carried a timer is cleared to ready, not left running.
+    entry.readyRound = exempt && CAPITAL_TYPES.has(Number(entry.type)) ? 0 : readyAt;
     written.push(entry);
   }
   return { round: readyAt, rounds: timer, sites: written.map((other) => other.id) };
