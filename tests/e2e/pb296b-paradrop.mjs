@@ -127,14 +127,14 @@ try {
     const port = await freePort();
     server = await startServer(port, dataDir);
     BASE = "http://127.0.0.1:" + port;
-    mark("a local server answers", true, BASE);
-  } else {
-    mark("a given server answers", true, BASE);
   }
 
-  // PB-560: the build pin, BEFORE anything is measured. CHQ_EXPECT unset is a named "pin: absent"
+  // PB-560: the build pin, BEFORE anything is measured - including the base check below, so a
+  // wrong literal prints the PIN line and nothing else. CHQ_EXPECT unset is a named "pin: absent"
   // skip of the pin only (this leg still measures); a mismatch exits 2 with both shas.
-  await pinOrExit(BASE);
+  await pinOrExit(BASE, "pb296b-paradrop.mjs");
+
+  mark(server ? "a local server answers" : "a given server answers", true, BASE);
 
   const { chromium } = await loadPlaywright();
   browser = await chromium.launch({ headless: true });

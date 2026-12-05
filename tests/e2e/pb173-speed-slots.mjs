@@ -34,6 +34,10 @@ import { loadPlaywright } from "./playwright.mjs";
 import { purseSummary, purseText } from "../../web/public/command.mjs";
 import { evidenceDir } from "./evidence.mjs";
 
+import { pinAtStartup } from "./pin.mjs";
+
+await pinAtStartup(import.meta.url);
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
 const argOf = (name, fallback = "") => {
