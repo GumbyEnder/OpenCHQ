@@ -191,6 +191,41 @@ allowance, `4518`), `DS:0x19a2` = `35 5 31 0 0 12 24 0` (the alternate kind tabl
 `4811` for AI-owned kinds 5-6), and `DS:0x2e22` = `1 2 7 8 9` (kind written at purchase for
 unit slots 0-4, `8183`) with `DS:0x2e16` as the matching price/40 row.
 
+### The per-tick crawl (PB-610, 2026-12-05)
+
+There is **no per-tick sub-step**: a tick advances one *unit slot*, and a piece takes at most one cell
+per pass.
+
+```
+:4386  if (*(char *)0x3e91 != 0) return;          // countdown: no work this tick
+:4390  *(char *)0x3e91 = 7 - *(char *)0xc700;     // speed byte -> countdown
+:4506  *(uint *)0x147a = byte[0x0de2 + 0x147c];   // ONE slot per tick
+:4527  FUN_16ee_0008(0x147a, 0);                  // ONE cell for that slot
+:4589  points -= byte[0x19a6 + kind] >> 1;        // spend only if the cell landed
+:4592  *(int *)0x147c += 1;                        // next tick, next slot
+:4593  if (99 < *0x147c) FUN_15f4_0664();          // pass complete -> refill 0x6fe
+```
+
+One cell costs `byte[0x19a6+kind] >> 1`, so with the measured allowance bytes the cells per pass are:
+
+| kinds | points | cost | cells/pass |
+|---|---|---|---|
+| 1 infantry, 2 tank | 12, 24 | 6, 12 | 1 |
+| 5/6 transport cargo | 36 | 18 | 1 (18 left < 20 gate) |
+| 7 sub, 8 cruiser, 9 carrier | 40 | 20 | **2** (4579-4585 loop, `FUN_15f4_0dda`) |
+| 3 entrenched infantry | 0 | — | 0 (a move reverts it to 1 first, `:4523`) |
+
+Arrival is a snap, not an interpolation: `FUN_16ee_0dfc` compares current (0x1b6/0x286) with
+destination (0x426/0x4f6) and `FUN_16ee_0dce` places the piece on the destination (`FUN_16ee_130e`
+wraps x at 0x140). The only "crawl" is the pass cadence, which the speed byte sets through `0x3e91`.
+
+**`DS:0x011C` is not this routine** — it is the per-terrain path COST read on entry (T016_TERRAIN.md
+s1). The port (`web/server/move.mjs` `advance`) steps one cell per round with a beat per terrain,
+which is the same cell granularity; its `cellsPerRound` rates are the `STAND-IN, UNMEASURED` block,
+and the exe's ordering (transports exactly as fast as foot, warships twice that) does not match the
+stand-in's (transport 2 < warship 3 per infantry 1). Recorded, not changed: the rates are a playability
+deviation (D-017) and need a DOSBox leg before they move. Full report: `notes/pb610-move-crawl.md`.
+
 ## Pass rate by speed
 
 Two independent measurements, and they do not agree at speed 1. The 8 s sampler

@@ -56,7 +56,7 @@
         "warship": 3,
         "submarine": 3
       },
-      "source": "STAND-IN, UNMEASURED (orderings only: Manual p.9 tank at most 2x infantry; p.21 sea faster than land, transports slightly slower than other ships). No per-round cell rate was ever printed."
+      "source": "STAND-IN, UNMEASURED (orderings only: Manual p.9 tank at most 2x infantry; p.21 sea faster than land, transports slightly slower than other ships). No per-round cell rate was ever printed. PB-610 now has the exe arithmetic beside it: one cell per pass per piece, pass = 100 slots, cadence 11/16/63-64 passes per 129.2 s round at speeds 1/3/6, and the cell count per pass comes from the 0x6fe budget (0x19a6>>1): land 1, transport cargo 1, kinds 7/8/9 2. The exe therefore makes a loaded transport exactly as fast as a foot unit and a warship twice that - this block keeps its stand-in numbers until a DOSBox leg counts cells at a fixed speed (D-017)."
     }
   },
   "terrain": {
