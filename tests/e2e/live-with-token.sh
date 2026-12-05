@@ -88,6 +88,11 @@ export OPENCHQ_TEST_TOKEN
 # reads only the environment (or both) still grades the run's host. The argv --url below is the belt
 # to that braces; base.mjs refuses if the two ever disagree.
 export CHQ_BASE="$URL"
+# PB-560: the leg's own pin reads the SAME literal the readiness probe above just enforced. Before
+# this export the --expect literal stopped at the probe, so a leg on a host that had already moved
+# graded whatever it found while the log carried the old sha. Empty --expect exports empty, which is
+# the pin's named "absent" skip rather than a silent pass.
+export CHQ_EXPECT="$EXPECT"
 
 # One probe = both readiness facts, as JSON. Never prints a reading unless the reading exists: a
 # missing total is null here and is refused below, so "undefined" can never reach a BOARD line.

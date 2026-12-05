@@ -23,6 +23,10 @@ import { evidenceDir } from "./evidence.mjs";
 import { loadPlaywright } from "./playwright.mjs";
 import { registerLegAccount } from "./testaccount.mjs";
 
+import { pinAtStartup } from "./pin.mjs";
+
+const pinned = await pinAtStartup(import.meta.url);
+
 const BASE = baseOrExit();
 const EXPECT = process.env.CHQ_EXPECT || "";
 const OUT = evidenceDir("pb563-switch-log", process.env.PB563_OUT || "");
@@ -37,13 +41,10 @@ function mark(step, ok, detail = "") {
   return Boolean(ok);
 }
 
-const version = await (await fetch(BASE + "/api/version")).json();
-const served = String(version.commit || "");
+// PB-560: the served literal comes from the module-head pin (pin.mjs), which already refused a
+// mismatch with both shas; this leg does not fetch /api/version a second time.
+const served = String(pinned || "");
 console.log("served", served, "expect", EXPECT || "(none)");
-if (EXPECT && !served.startsWith(EXPECT)) {
-  console.error("BAD_BUILD served", served, "expect", EXPECT);
-  process.exit(2);
-}
 
 const { chromium } = await loadPlaywright();
 const browser = await chromium.launch({ headless: true });
