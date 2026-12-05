@@ -286,6 +286,21 @@ const measured = urlLegs.filter((name) => name in NEVER_ENDS && /^measured:/.tes
 console.log("INFO --url legs: " + urlLegs.length + " (ENDS " + Object.keys(ENDS).length + ", NEVER_ENDS " + Object.keys(NEVER_ENDS).length +
   ", of which measured with 0 rows: " + measured + ", unclassified: " + unclassified.length + ")");
 
+// PB-560 (PM 13041): the per-leg BUILD PIN census. A leg is pinned when it calls pin.mjs (or reads
+// CHQ_EXPECT itself); blind is the rest. Printed every run so "blind 0" is a number a gate can read
+// rather than a claim, and so the number cannot silently fall back to zero. Measured baseline at
+// 2fab3ad on 2026-12-05: 145 / 5 / 140 (PM 13041, frodo 13040).
+const PIN_READER = /pinOrExit\(|CHQ_EXPECT/;
+const pinned = urlLegs.filter((name) => PIN_READER.test(readFileSync(path.join(here, name), "utf8")));
+const blind = urlLegs.filter((name) => !PIN_READER.test(readFileSync(path.join(here, name), "utf8")));
+console.log("INFO pins: legs " + urlLegs.length + " / pinned " + pinned.length + " / blind " + blind.length +
+  (blind.length ? " (blind head: " + blind.slice(0, 12).join(", ") + (blind.length > 12 ? ", ..." : "") + ")" : ""));
+// PB-560 AC5: the first gated batch is pb296b. It must be pinned, and the census must be able to
+// go red - a scan that cannot see a reader would report every leg blind while one was pinned.
+check(PIN_READER.test(readFileSync(path.join(here, "pb296b-paradrop.mjs"), "utf8")),
+  "PIN-296B the first gated leg compares CHQ_EXPECT");
+check(!PIN_READER.test("const expect = 1;"), "PIN-FIXTURE the pin scan does not match a file with no reader");
+
 console.log("");
 if (failures.length) {
   console.log("PB425_ARMS FAIL " + failures.length + " (" + failures.join(", ") + ")");
