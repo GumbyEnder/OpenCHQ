@@ -133,6 +133,38 @@ export async function run() {
   eq(cityFlank.covered, 13, "city cover lands before the facing multiplier: 20 -> 13");
   eq(cityFlank.amount, 19, "and the flank is the exe's integer form: 13 + 13/2 = 19, not 19.5");
 
+  // ---- manual l.755 "there is no flanking at sea": the exe's target kind < 5 agrees -----------
+  // 7064 is `uVar5 < 7 && uVar6 < 5` on the two KIND nibbles, so the DEFENDER's kind is what stops
+  // a sea piece being flanked, not its domain. Every hull the eras field, plus a loaded transport
+  // (kind 5/6), is arranged the worst way - same/adjacent facings, defender already fighting a third
+  // piece - and must read the plain covered cell with no multiplier.
+  for (const hull of ["cruiser", "carrier", "submarine"]) {
+    const seeDef = piece("red:" + hull, "red", hull, plain.x, plain.y, { domain: "sea", facing: "e", fighting: "red:anchor" });
+    const rearHit = damageFor(piece("blue:rear-" + hull, "blue", "tank", plain.x - 1, plain.y, { facing: "e" }), seeDef, cfg);
+    eq(rearHit.rear, false, hull + ": a sea defender is never reared (manual l.755, exe 7064 target kind < 5)");
+    eq(rearHit.amount, rearHit.covered, hull + ": the covered cell lands unmultiplied");
+    const flankHit = damageFor(piece("blue:flank-" + hull, "blue", "tank", plain.x - 1, plain.y, { facing: "n" }), seeDef, cfg);
+    eq(flankHit.flank, false, hull + ": and never flanked, from any attacker kind");
+    eq(flankHit.amount, flankHit.covered, hull + ": no half is added");
+  }
+  const boatDef = piece("red:boat", "red", "infantry", plain.x, plain.y, { domain: "sea", transport: true, facing: "e", fighting: "red:anchor" });
+  const boatHit = damageFor(piece("blue:boat-atk", "blue", "tank", plain.x - 1, plain.y, { facing: "e" }), boatDef, cfg);
+  eq(boatHit.rear, false, "a transport defender is kind 5/6: inside the target < 5 gate, so never reared");
+  eq(boatHit.amount, boatHit.covered, "and its covered cell is unchanged");
+
+  // ---- what DOES change: CARGO may flank a LAND defender (attacker kind 5/6 < 7) --------------
+  // The port gated this on `domain` and forbade cargo firing a facing bonus at all; the exe's gate
+  // is the kind nibble, and a loaded transport is 5/6, which is under 7. The arm uses an INFANTRY
+  // cargo (kind 5), which is the row this tree reads for any transport: 14 against the entrenched
+  // column, plain cover leaves 14, and the flank adds its integer half. Which ROW a tank cargo uses
+  // is PB-609's map, not this card's.
+  const cargoAttacker = piece("blue:cargo", "blue", "infantry", plain.x - 1, plain.y, { domain: "sea", transport: true, facing: "n" });
+  const cargoFlank = damageFor(cargoAttacker, plainFoot, cfg);
+  eq(cargoFlank.flank, true, "cargo (kind 5) flanks a land defender: the 7064 gate reads the KIND, not the domain");
+  eq(cargoFlank.amount, 21, "an infantry cargo's 14-cell flanked is 14 + 14/2 = 21 (the old domain gate left it at 14)");
+  eq(damageFor(piece("blue:cargo-rear", "blue", "infantry", plain.x - 1, plain.y, { domain: "sea", transport: true, facing: "e" }), plainFoot, cfg).amount,
+    28, "and the rear doubles it: 14 -> 28");
+
   // ---- shore fire: the KIND gate and the INTEGER halve (the two fixes) -----------------------
   const ashore = (strength) => piece("red:shore", "red", "infantry", plain.x, plain.y, { strength });
   const cruiser = (dx) => piece("blue:cruiser", "blue", "cruiser", plain.x - dx, plain.y);

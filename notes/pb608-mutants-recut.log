@@ -1,0 +1,12 @@
+=== M0-clean-tree rc=0
+ONE_CTX_OK pb608_land_damage.mjs
+(node:1463047) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+=== M-1-shore-gated-on-domain rc=1
+ONE_CTX_FAIL pb608_land_damage.mjs: pb608: a transport is kind 5/6, not kind > 6: it never reads the shore cap: true !== false
+
+
+=== M-2-halve-in-floating-point rc=1
+ONE_CTX_FAIL pb608_land_damage.mjs: pb608: the exe halving is integer: the 9->3 cell of 5 becomes 2, never 2.5: 2.5 !== 2

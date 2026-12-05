@@ -83,9 +83,13 @@ read the numeric kind (`attackerDamageCode` / `defenderDamageCode`).
 did `amount / 2`, so a carrier's 5 against entrenched infantry read **2.5** and put half a point into
 strength. Now `Math.trunc`: **2**.
 
-Pinned by `web/test/nodes/pb608_land_damage.mjs` (26 arms: matrix cells, cover arithmetic,
-flank/rear on the covered cell, five shore values, resolve-level cargo and submarine arms) and
-`web/test/mutants/pb608_land_damage_mutants.py` (2 mutants, both red as required).
+Pinned by `web/test/nodes/pb608_land_damage.mjs` — **58 comparisons executed** (53 `eq` + 5 `must`;
+the sea-defender loop is 3 hulls x 4 arms, so the static count is 50 and the run is 58): matrix cells,
+cover arithmetic, flank/rear on the covered cell, the sea-defender/no-flank arms, the cargo-can-flank
+arms, five shore values, resolve-level cargo and submarine arms. The commit message on 3db5ae6 said
+"26 arms" — that was the PINNED VALUES list counted instead of the file (frodo 13694); the constant
+value 26 in that sentence is the tank->infantry cell, not an assertion count. Mutants:
+`web/test/mutants/pb608_land_damage_mutants.py`, 2 mutants, both red as required.
 Parent red at `abf04ed` with only the pin copied: rc 1,
 `the exe halving is integer: the 9->3 cell of 5 becomes 2, never 2.5: 2.5 !== 2`.
 
@@ -94,18 +98,33 @@ entrenched→tank 17, cruiser→cruiser 25, cruiser→carrier 34 (a*9+9), carrie
 sub→cruiser 34, sub→land 0; mountain 20→15/17, city 20→13/16, 17→14; flank 20→30 and 13→19, rear
 20→40.
 
+## 4b. Flanking at sea — manual l.755 vs the exe (PB-608 pin, owed in 13694)
+
+Manual l.755: "there is no 'flanking' at sea". The exe agrees, and it agrees by KIND, not by domain:
+the gate at `:7064` is `uVar5 < 7 && uVar6 < 5` — the DEFENDER's nibble must be a land kind, so a
+cruiser (8), carrier (9), submarine (7) or loaded transport (5/6) never takes the flank or rear
+multiplier from anything. The same gate lets a transport (kind 5/6 < 7) flank a LAND defender, which
+the old `domain === "sea"` spelling forbade — that is the behaviour change counted as "what does
+change" in the pin (a tank cargo's 7-cell flanked reads 10, reared 14; the old gate left both at 7).
+
+Pinned as 14 arms: three hulls x (no rear, no half) plus a transport defender, then the cargo-attacker
+flank and rear. **MANUAL-CONSISTENT**; nothing to report as contradicted.
+
 ## 5. Deviations and open items (marked)
 
-- **MANUAL-CONTRADICTED, not ported:** the manual's p.22 sentence "When a unit attacks or is attacked,
-  some of its movement ability is lost" is real in the exe (`0x6fe` on both sides, §6 below) and the
-  port has no move-point field at all — only the pin half is modelled. Arithmetic is read; the
-  pacing effect is **UNVERIFIED**.
+- **MANUAL-CONSISTENT, still not ported (PM 13693, card PB-613):** p.22's "when a unit attacks or is
+  attacked, some of its movement ability is lost" is real in the exe (`0x6fe` on both sides, §6), and
+  l.755's "sea units are never pinned" matches the land-kinds-only write. The port has no move-point
+  field at all, so only the pin half is modelled. Arithmetic is read; the pacing effect is
+  **UNVERIFIED**. PB-613 (after PB-612) owns it as a resource model, not a damage figure.
 - **MANUAL-CONTRADICTED, kept on purpose:** "causes damage to a single enemy unit once every other
   round" (p.22) vs the exe's once per pass. Port keeps 2 (`shotEveryRounds`), already recorded as
   D-017.
-- **UNVERIFIED:** which of kinds 5/6 a transport is (PB-202's open note). The two rows differ against
-  land (0,18,16,14 vs 5,9,8,7) and the shore/flank gate is identical under both, so this card's
-  arithmetic does not depend on the answer; the *damage numbers* for cargo ashore do (18 vs 9).
+- **PB-202's "which of 5/6" is answered by PB-609, not here:** boarding is a +4 on the land kind
+  (`FUN_16ee_0008` :5279), so an INFANTRY cargo is kind 5 and a TANK cargo is kind 6 — both exist,
+  and the row follows what is aboard. This card's arithmetic does not depend on it (the shore/flank
+  gates are identical under either); the damage numbers for cargo ashore do, 18 for row 5 and 9 for
+  row 6 (PB-609 pins the pair). COMBAT.md s2 still says "18 or 9" per the gate review.
 - **UNVERIFIED:** the frequency a cargo piece actually shoots ashore with no destination clear
   (`0xc46 & 0x40`), because `FUN_194c_0832:7474` doubles a submarine's notice range at a stationary
   target; the port models the sub rule, not a cargo variant, and no live leg covers it.
