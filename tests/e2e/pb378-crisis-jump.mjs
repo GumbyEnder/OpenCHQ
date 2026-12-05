@@ -24,6 +24,9 @@ import { evidenceDir } from "./evidence.mjs";
 // One Playwright resolver for every leg (PB-176): a leg that walks its own list of absolute paths
 // is not re-runnable on a fresh host.
 import { loadPlaywright } from "./playwright.mjs";
+import { pinAtStartup } from "./pin.mjs";
+
+await pinAtStartup(import.meta.url);
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
