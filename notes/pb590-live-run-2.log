@@ -1,0 +1,16 @@
+pin: pb590-combat-log-live.mjs 11349ca90e3c344f0d323642fcf294aece447137 (CHQ_EXPECT 11349ca)
+BUILD PB590_E2E start http://127.0.0.1:8291 /api/version 11349ca commit=11349ca90e3c344f0d323642fcf294aece447137 source=git
+PASS a 1942 blue seat opens with a red garrisoned city in reach :: {"name":"e2e-pb590-xa2h2w3","round":0,"pair":{"own":"blue:open:infantry:24","garrison":"red:open:infantry:27","city":"Sevastopol","at":[178,37],"gap":3}}
+[order] r0 blue:open:infantry:24 (infantry, gap 3) -> Sevastopol: true
+[order] r1 blue:open:infantry:24 (infantry, gap 2) -> Sevastopol: true
+PASS the assault was sent through the page's own order channel :: [{"round":0,"own":"blue:open:infantry:24","city":"Sevastopol","sent":true},{"round":1,"own":"blue:open:infantry:24","city":"Sevastopol","sent":true}]
+PASS (p.22) the exchange row names the named pair :: {"round":2,"text":"your infantry landed a hit on an enemy infantry for 10 (90 left)","attacker":"infantry","defender":"infantry"}
+PASS (p.10) the militia row names the attacker taking the city's 2 :: {"round":2,"text":"an enemy militia landed a hit on your infantry for 2 (85 left)","target":"infantry"}
+PASS both rows carry a round in the seat Log :: {"exchange":2,"militia":2}
+PASS zero page errors :: none
+PB590_E2E CHECKS 6 pass / 0 fail
+BOARD 0 -> 0 (open defects before -> after; this leg files none)
+  evidence /home/gumbyender/agents/game/worktrees/pb590-combat-log/tests/e2e/pb590-combat-log-2026-12-05T07-04-04-819Z
+BUILD PB590_E2E end   http://127.0.0.1:8291 /api/version 11349ca commit=11349ca90e3c344f0d323642fcf294aece447137 source=git
+LEG_VERDICT pb590-combat-log rc=0 checks=6 expected=6 failed=0 :: ok
+PB590_E2E OK 6/6
