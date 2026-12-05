@@ -43,6 +43,7 @@ import { terrainNameAt } from "../../web/server/move.mjs";
 import { evidenceDir } from "./evidence.mjs";
 import { legVerdict, reportLegVerdict } from "./legverdict.mjs";
 import { registerLegAccount } from "./testaccount.mjs";
+import { pinOrExit } from "./pin.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -130,6 +131,10 @@ try {
   } else {
     mark("a given server answers", true, BASE);
   }
+
+  // PB-560: the build pin, BEFORE anything is measured. CHQ_EXPECT unset is a named "pin: absent"
+  // skip of the pin only (this leg still measures); a mismatch exits 2 with both shas.
+  await pinOrExit(BASE);
 
   const { chromium } = await loadPlaywright();
   browser = await chromium.launch({ headless: true });
