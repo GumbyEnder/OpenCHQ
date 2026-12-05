@@ -1,0 +1,9 @@
+1cdd:01fb  CMP word ptr [0xefee],0x1b  in FUN_1cdd_0008 @1cdd:0008
+1cdd:0b93  CMP word ptr [0xefee],0x1b  in FUN_1cdd_0b82 @1cdd:0b82
+1cdd:1a8d  CMP word ptr [0xefee],0x1b  in FUN_1cdd_16fa @1cdd:16fa
+1eb5:0975  CMP word ptr [0xefee],0x1b  in FUN_1eb5_0912 @1eb5:0912
+23aa:00a0  CMP word ptr [0xefee],0x1b  in FUN_23aa_001a @23aa:001a
+2bad:0d4d  CMP word ptr [0xefee],0x1b  in FUN_2bad_0b18 @2bad:0b18
+2ffd:025f  CMP AX,0xc3  in FUN_2ffd_018c @2ffd:018c
+2ffd:1195  CMP AX,0xc3  in FUN_2ffd_10d0 @2ffd:10d0
+/* probe3 bound_imm hits=8 */

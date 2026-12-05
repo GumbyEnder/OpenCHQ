@@ -1,0 +1,28 @@
+/* PB-599: is the catalogue base 0x502c stored anywhere as DATA (u16 little-endian 2c 50)?
+   file = /mnt/nas/projects/Command HQ/modern/extracted/exe/CHQ_unpacked.EXE, size = 256848, data-side map file = 0x328b0 + DS offset */
+/* total byte-pair hits (whole file): 19 */
+  file=0x149a0  ctx=00 00 b8 02 00 50 ff 36 2c 50 2b c0 50 b8 1c 50
+  file=0x14b41  ctx=00 00 b8 02 00 50 ff 36 2c 50 2b c0 50 b8 1c 50
+  file=0x14dcc  ctx=8b 1e 9c 01 d1 e3 ff b7 2c 50 9a 2e 01 aa 13 83
+  file=0x1cf7a  ctx=d1 e3 ff b7 c6 ea b8 06 2c 50 9a b8 08 ca 29 83
+  file=0x1d096  ctx=5e 8b e5 5d cb 90 b8 0e 2c 50 b8 01 00 50 9a a0
+  file=0x1d0c3  ctx=5a 2b 2f 83 c4 04 b8 1a 2c 50 b8 01 00 50 9a a0
+  file=0x1d7fd  ctx=83 c4 0a a3 10 c4 b8 24 2c 50 9a b4 02 69 2d 83
+  file=0x1e9f4  ctx=00 50 b8 37 01 2b 06 3e 2c 50 b8 24 00 50 ff 36
+  file=0x1ea14  ctx=00 50 b8 3c 01 2b 06 3e 2c 50 ff 36 08 29 b8 2c
+  file=0x1eeaa  ctx=c4 04 0b c0 74 46 b8 42 2c 50 9a 9e 00 9b 15 83
+  file=0x1ef6b  ctx=01 df 28 83 c4 04 b8 6b 2c 50 9a ea 02 df 28 83
+  file=0x1ef86  ctx=03 df 28 83 c4 04 b8 79 2c 50 9a ea 02 df 28 83
+  file=0x1ef92  ctx=02 df 28 83 c4 02 b8 83 2c 50 9a ea 02 df 28 83
+  file=0x1ef9e  ctx=02 df 28 83 c4 02 b8 9a 2c 50 9a ea 02 df 28 83
+  file=0x1f005  ctx=02 df 28 83 c4 02 b8 a2 2c 50 9a ea 02 df 28 83
+  file=0x1f011  ctx=02 df 28 83 c4 02 b8 af 2c 50 9a ea 02 df 28 83
+  file=0x1f077  ctx=02 df 28 83 c4 02 b8 b7 2c 50 9a ea 02 df 28 83
+  file=0x1f0ba  ctx=00 a1 17 83 c4 02 b8 be 2c 50 9a 9e 00 9b 15 83
+  file=0x1f5bc  ctx=a3 ea 2c a1 3e 6e a3 ec 2c 50 ff 36 3c 6e ff 36
+/* hits at file >= 0x328b0 (i.e. inside the DS data image): 0 */
+/* hits at file < 0x328b0 (code/segment image): 19. These are byte coincidences of the shape
+   "b8 xx 2c 50" = mov ax,0x2cXX ; push ax, NOT base references. Ghidra's operand scan
+   (probe2_base.txt) resolves the real 0x502c operands: 3, all the SIDE OPTIONS menu. */
+/* 0x578c: 0 hits, offsets [] */
+/* 0x32dc: 2 hits, offsets ['0x1a86a', '0x1a8a8'] */

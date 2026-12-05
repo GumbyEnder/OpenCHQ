@@ -1,0 +1,4 @@
+SCALAR 20b1:088e  PUSH word ptr [0x502c]  in FUN_20b1_01b6 @20b1:01b6
+SCALAR 20b1:0a2f  PUSH word ptr [0x502c]  in FUN_20b1_01b6 @20b1:01b6
+SCALAR 20b1:0cba  PUSH word ptr [BX + 0x502c]  in FUN_20b1_01b6 @20b1:01b6
+/* probe2 scalar_hits=3 ref_hits=0 */

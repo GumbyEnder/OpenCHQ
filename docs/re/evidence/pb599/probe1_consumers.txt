@@ -1,0 +1,4 @@
+194c:02a2  AND AL,0xd8  in FUN_194c_000e @194c:000e
+35a3:13e2  AND AX,0xd8  in FUN_35a3_1324 @35a3:1324
+3711:167d  AND AL,0xd8  in FUN_3711_14fa @3711:14fa
+/* probe1 hits=3 */

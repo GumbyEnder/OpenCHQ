@@ -1,0 +1,2 @@
+20b1:1210  MOV word ptr [0x157e],0x4aab  in FUN_20b1_01b6 @20b1:01b6
+/* hits=1 funcs=1 */
