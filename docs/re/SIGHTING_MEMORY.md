@@ -45,8 +45,13 @@ Two consequences that matter more than the dwell:
    with two human seats it is not, and the note proposes per-seat storage below (a PORT DECISION).
 
 Short-circuits: `0xe948` the Show-Who toggle (`:10411-10441`) and `0xe296` reveal-all override the
-gate. A third global, `0x1478`, zeroes every spot byte inside the tick itself (`:7323-7324`); it also
-gates a dozen menu and phase paths (`:57`, `:106`, `:1241`), and what it *is* remains UNVERIFIED here.
+gate. A third global, `0x1478`, is a screen/mode word, and the clear it guards cannot run. The ticker does
+carry `if (0x1478 != 0) spot &= 0xf8` (`:7323-7324`), but both callers of the ticker hold the word at
+zero across the call: the war-room pass skips the tick when a screen is up (`:4696`), and the only
+recompute call zeroes the word two lines before it and restores it two lines after (`:11271-11276`).
+So no game event — load, new game, era change or war start — clears a spot byte. It also gates a
+dozen menu and phase paths (`:57`, `:106`, `:1241`). **PB-602** measured this; the writers, both
+call sites and the port side are in `docs/re/PB602_0x1478_SPOT_CLEAR.md`.
 
 ## 2. What the port does today
 
