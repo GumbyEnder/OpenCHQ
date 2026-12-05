@@ -1,0 +1,12 @@
+=== M0-clean-tree rc=0
+ONE_CTX_OK pb609_kind_map.mjs
+(node:1404605) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+=== M-1-constant-cargo-row rc=1
+ONE_CTX_FAIL pb609_kind_map.mjs: pb609: a TANK cargo reads kind 6, not the old constant: 5 !== 6
+
+
+=== M-2-swapped-cargo-rows rc=1
+ONE_CTX_FAIL pb609_kind_map.mjs: pb609: config carries the infantry cargo row (5): 6 !== 5

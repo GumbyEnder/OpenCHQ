@@ -36,7 +36,7 @@
       "0": { "allowance": 0, "status": "PREDICTED", "cellsPerPass": [0, 0], "cellsPerRound": { "1": [0, 0], "3": [0, 0], "6": [0, 0] }, "note": "unused slot, zero byte; nothing moves without a budget" },
       "1": { "allowance": 12, "status": "MEASURED-HARNESS", "cellsPerPass": { "1": 0.45, "3": 0.62, "6": 0.59 }, "cellsPerRound": { "1": [5, 5], "3": [10, 10], "6": [37, 37] }, "evidenceRef": "docs/re/MOVEMENT.md 'Measured, open land - kind 1 (infantry), harness-labelled'" },
       "2": { "allowance": 24, "status": "MEASURED", "cellsPerPass": { "1": 1.0, "3": 1.0, "6": 1.0 }, "cellsPerRound": { "1": [10, 11], "3": [16, 16], "6": [63, 64] }, "evidenceRef": "docs/re/MOVEMENT.md 'Measured, open land - kind 2 tank (unit 39)'" },
-      "3": { "allowance": 0, "status": "PREDICTED", "cellsPerPass": [0, 0], "cellsPerRound": { "1": [0, 0], "3": [0, 0], "6": [0, 0] }, "note": "transport; zero byte, it moves as cargo" },
+      "3": { "allowance": 0, "status": "PREDICTED", "cellsPerPass": [0, 0], "cellsPerRound": { "1": [0, 0], "3": [0, 0], "6": [0, 0] }, "note": "entrenched infantry, not a transport: 0x1a01 maps kind 3 to class 1 and a move reverts it to kind 1 first (4523-4525, PB-609); zero byte, so a dug-in piece makes no move of its own" },
       "4": { "allowance": 0, "status": "PREDICTED", "cellsPerPass": [0, 0], "cellsPerRound": { "1": [0, 0], "3": [0, 0], "6": [0, 0] }, "note": "zero byte, no kind 4 on any checked start board" },
       "5": { "allowance": 36, "status": "PREDICTED", "cellsPerPass": [1.0, 1.8], "cellsPerRound": { "1": [11, 20], "3": [16, 29], "6": [64, 114] }, "note": "no run: predicted from byte 36; the 36-allowance band measured on kind 6 is 1.64-1.81 cells/pass, and 1.00 if the piece is land-capped at one visit per pass" },
       "6": { "allowance": 36, "status": "MEASURED", "cellsPerPass": { "1": [1.64, 1.73], "3": [1.81, 1.81], "6": [1.77, 1.81] }, "cellsPerRound": { "1": [18, 19], "3": [29, 29], "6": [113, 114] }, "evidenceRef": "docs/re/MOVEMENT.md 'Measured, open water - kind 6 carrier (unit 35)'" },
@@ -458,6 +458,11 @@
       "value": 5,
       "source": "DISASSEMBLY (T-009): DS:0x194c maps kinds 5-6 to range class 1, the sea cargo class (docs/re/COMBAT.md s3). A land piece at sea keeps its land kind (move.mjs syncTransport), so combat.mjs indexed it as infantry/tank and a submarine's row 7 columns 1 and 2 read 0 - PB-202's fight that never fires. Against a submarine both candidate rows agree: row 7 col 5 and col 6 are 100, row 5 and row 6 col 7 are 5 (the rows are 9 bytes, columns 1-8, column 0 being the stale byte). Kind 5 is used and the pairing is identical under kind 6. Which of 5/6 a transport is, and the land columns where the two rows differ (0,18,16,14 vs 5,9,8,7), stay UNVERIFIED.",
       "evidenceRef": "docs/re/COMBAT.md s3 (0x194c class map); config combat.measured.value.damageMatrix rows 5/6/7; web/test/nodes/pb202_transport_fight.mjs"
+    },
+    "transportDamageKindByCargo": {
+      "value": { "infantry": 5, "tank": 6 },
+      "source": "DISASSEMBLY, PB-609: the boarding transform is a +4 on the kind nibble and alighting is a -4. FUN_16ee_0008 @ 16ee:0008 reads the kind once at 5139 (bVar2 = 0x906 & 0xf), and at 5273-5280 a kind UNDER 5 stepping onto water (terrain < 3) stores 0x906 += 4; at 5305-5308, landing (terrain > 2) with the kind under 7 stores 0x906 -= 4. So 1 -> 5 and 2 -> 6 on boarding, and back again on landing: kind 5 is INFANTRY in a transport and kind 6 is a TANK in one. The class map at 0x1a01 says the same (index 5 -> 1 infantry-class, index 6 -> 2 tank-class) and its inverse 0x2e21 (00 01 02 07 08 09) maps both classes back to 1/2. Entrenched infantry never boards (4523-4525 reverts the kind when a move is ordered) and kind 4 is never fielded (allowance 0), so the two cargo rows are the whole map. transportDamageKind stays 5 as the base; this map is the per-cargo row.",
+      "evidenceRef": "decompiled.c 5105-5320 (FUN_16ee_0008), 0x1a01 file 0x342b1, 0x2e21/0x2e22 file 0x356d1/0x356d2; docs/re/COMBAT.md s3"
     },
     "measured": {
       "value": {

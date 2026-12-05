@@ -126,13 +126,26 @@ export function squaredDistance(a, b) {
   return wrap * wrap + dy * dy;
 }
 
+// PB-609: the cargo row. A transport's kind nibble is 5 for INFANTRY cargo and 6 for a TANK - the
+// walker stores a +4 on boarding and a -4 on landing (FUN_16ee_0008 @ 16ee:0008, decompiled.c 5279
+// and 5307), and the class map 0x1a01 confirms index 5 -> infantry-class, 6 -> tank-class. So the
+// damage row follows what the hull carries; `transportDamageKind` (5) stays the base for a cargo
+// the map has no name for, which is how PB-202 read it before this map was resolved.
+export function transportDamageKindFor(piece, combat = null) {
+  const block = combat || combatRules();
+  const map = block.transportDamageKindByCargo || {};
+  const named = map[String(piece && piece.kind)];
+  if (named !== undefined && named !== null) return Number(named);
+  return Number(block.transportDamageKind) || 0;
+}
+
 // DS:0x194c maps a kind to a range class: kinds 0-4 -> 0, 5-6 -> 1, 7 -> 2, 8 -> 3, 9 -> 4,
 // 10-11 -> 5. A transport keeps its land kind, so it is read as the sea cargo class here for the
 // same reason PB-202 reads it that way for damage: the sea rows are the ones the table has.
 function rangeClassOf(piece, block) {
   if (!piece) return 0;
   let kind = piece.kind;
-  if (piece.transport === true) kind = block.transportDamageKind;
+  if (piece.transport === true) kind = transportDamageKindFor(piece, block);
   const byte = Number(block.damageKind[String(kind)] ?? (Number(kind) || 0));
   if (byte <= 4) return 0;
   if (byte <= 6) return 1;
@@ -296,14 +309,14 @@ function damageCodeOf(kind, block) {
 }
 
 function attackerDamageCode(piece, block) {
-  return damageCodeOf(piece.transport === true ? block.transportDamageKind : piece.kind, block);
+  return damageCodeOf(piece.transport === true ? transportDamageKindFor(piece, block) : piece.kind, block);
 }
 
 // The DEFENDER's code: cargo indexes the sea cargo row (PB-202), and a dug-in infantry defender is
 // kind 3 - the entrench column, not a multiplier (docs/re/COMBAT.md s4).
 function defenderDamageCode(piece, block) {
   if (!piece) return 0;
-  if (piece.transport === true) return Number(block.transportDamageKind) || 0;
+  if (piece.transport === true) return transportDamageKindFor(piece, block);
   if (piece.entrenched === true && String(piece.kind) === "infantry") return 3;
   return damageCodeOf(piece.kind, block);
 }
@@ -375,7 +388,7 @@ export function coverDamage(base, defender) {
 export function damageFor(attacker, defender, combat = null) {
   const block = combat || combatRules();
   // PB-202: cargo fires with the sea class's row, not its land kind's row (see the config entry).
-  const attackerKind = attacker.transport === true ? block.transportDamageKind : attacker.kind;
+  const attackerKind = attacker.transport === true ? transportDamageKindFor(attacker, block) : attacker.kind;
   const attackerCode = attackerDamageCode(attacker, block);
   const defenderCode = defenderDamageCode(defender, block);
   const base = baseDamageFor(attackerKind, defender, block);

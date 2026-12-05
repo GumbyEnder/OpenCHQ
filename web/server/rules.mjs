@@ -574,6 +574,15 @@ export function combatRules() {
     // kind, and that kind's column in a submarine's row is 0, so the fight never fired. The sea
     // cargo class (0x194c class 1) is what the table has rows for.
     transportDamageKind: Math.max(0, Math.floor(finiteNumber(combatValue("transportDamageKind"), 5))),
+    // PB-609: the cargo rows. The exe's land hull at sea carries kind 5 for INFANTRY cargo and 6 for
+    // a TANK (boarding is a +4 on the nibble, landing a -4: FUN_16ee_0008 :5279/:5307), so the
+    // damage row follows the cargo, not one constant. The base above stays for a cargo with no name.
+    transportDamageKindByCargo: (() => {
+      const map = combatValue("transportDamageKindByCargo") || {};
+      const out = {};
+      for (const [name, value] of Object.entries(map)) out[String(name)] = Math.max(0, Math.floor(finiteNumber(value, 0)));
+      return out;
+    })(),
     flankMultiplier: Math.max(1, finiteNumber(combatValue("flankMultiplier"), 1)),
     rearMultiplier: Math.max(1, finiteNumber(combatValue("rearMultiplier"), 1)),
     entrenchDamageFactor: finiteNumber(combatValue("entrenchDamageFactor"), 1),

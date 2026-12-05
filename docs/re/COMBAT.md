@@ -174,6 +174,59 @@ Three things about the table's shape matter when wiring it:
    modelled. Arithmetic read from the dump; the per-shot rate's effect on pacing is **UNVERIFIED**
    and needs its own card (a resource model, not a damage figure).
 
+### 2.6 The kind nibble `0x906 & 0xf` — the full 0..15 map (PB-609)
+
+Every kind-dependent table in s2 and s3 is indexed by the low nibble of the piece's `0x906` byte.
+`FUN_16ee_0008` @ `16ee:0008` (size 1558, decompiled.c 5105-5320) is the one routine that WRITES it:
+it reads `bVar2 = *(byte *)(param_1 + 0x906) & 0xf` once (5139), and then, when a move settles:
+
+- **boarding** (5139-5145 gate, store at 5279): kind `< 5` stepping onto water (`get_terrain_type < 3`)
+  stores `0x906 += 4`;
+- **alighting** (5305-5308): landing (`terrain > 2`) with kind `< 7` stores `0x906 -= 4`.
+
+So the two cargo kinds are land kinds shifted by four, and the class table agrees at both ends:
+
+| nibble | `0x1a01` class | what it is | dump |
+|---|---|---|---|
+| 0 | 0 | empty slot — no unit (allowance 0, never created) | `0x1a01` idx 0 = `00` |
+| 1 | 1 | infantry | idx 1 = `01` |
+| 2 | 2 | tank | idx 2 = `02` |
+| 3 | 1 | **entrenched infantry** — the dug-in STATE, not a unit; a move reverts it to 1 (4523-4525) | idx 3 = `01` |
+| 4 | 2 | no unit: never fielded (`0x19a6` allowance 0, absent from `0x2e22`'s creation slots) | idx 4 = `02` |
+| 5 | 1 | **infantry in a transport** (1 + 4) | idx 5 = `01` |
+| 6 | 2 | **tank in a transport** (2 + 4) | idx 6 = `02` |
+| 7 | 3 | submarine | idx 7 = `03` |
+| 8 | 4 | cruiser | idx 8 = `04` |
+| 9 | 5 | carrier | idx 9 = `05` |
+| 10-13 | 0 | no unit — the table's tail is four zero bytes | idx 10-13 = `00 00 00 00` |
+| 14-15 | — | **past the table**: the 14-byte dump ends at 13, and idx 14-15 read `20 3a` = the `" :"` string that follows. Nothing in the image stores these. | `0x1a01+14` = `20 3a` |
+
+Dumped this turn from `modern/extracted/exe/CHQ_unpacked.EXE` (`file = 0x328b0 + DS`):
+
+```
+0x1a01 (file 0x342b1)  kind -> class     00 01 02 01 02 01 02 03 04 05 00 00 00 00 20 3a
+0x2e21 (file 0x356d1)  class -> kind     00 01 02 07 08 09
+0x2e22 (file 0x356d2)  creation slots   01 02 07 08 09
+0x194c (file 0x341fc)  kind -> range cls 00 00 00 00 00 01 01 02 03 04 05 05
+0x19a6 (file 0x34256)  kind -> allowance 00 0c 18 00 00 24 24 28 28 28
+```
+
+`0x2e21` is the inverse the creation path uses (class 1 → 1, 2 → 2, 3 → 7, 4 → 8, 5 → 9); `0x2e22`
+is the slot list a new piece can be written with, and it never writes 3, 4, 5 or 6. That is why the
+cargo kinds are reachable only through the boarding transform and never as a spawned unit.
+
+**Port consequence (fixed, PB-609).** PB-202 shipped one constant — `combat.transportDamageKind: 5`
+— for every cargo, which reads the INFANTRY row no matter what the hull carries. The two rows differ
+against land (row 5 `18 16 14`, row 6 `9 8 7`) and agree at sea (a submarine's row reads 100 against
+both), so one arm could not tell them apart. The port now maps cargo kind by name
+(`combat.transportDamageKindByCargo: {infantry: 5, tank: 6}`, `web/server/combat.mjs`
+`transportDamageKindFor`), and a tank cargo against infantry ashore reads **9** where it read **18**.
+Pinned nibble by nibble in `web/test/nodes/pb609_kind_map.mjs`.
+
+**UNVERIFIED:** whether the engine ever stores 10/11 in `0x906`. Nothing in the dump writes them and
+`0x2e22` holds only 1/2/7/8/9; the nibble table above records what a read would return rather than
+claiming a unit.
+
 ## 3. Ranges (Q7, Q26)
 
 `FUN_194c_0832` converts a kind into a range class (`0x194c`, live `0 0 0 0 0 1 1 2 3 4 5 5` for
