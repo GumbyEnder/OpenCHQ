@@ -2582,16 +2582,21 @@ export function createLobby() {
         // judgment the archive contradicts; PB-250's truce reasoning goes with it, because no bot
         // declares at all now. Evidence: host-ops/openchq/pb517/evidence/arm{1,2}-watch.log.
         let issued = [];
-        // T-035 (RE-E4): no round runs in the cold war, so a bot seat issues no orders there either -
-        // a queued destination would pile up against a round that never comes. PB-521 removed the one
+        // T-035 (RE-E4): no round runs in the cold war, so a bot seat issues no ORDERS there - a
+        // queued destination would pile up against a round that never comes. PB-521 removed the one
         // thing that used to run here (the bot's own hostilities declaration); the cold war now ends
-        // only on a human press, so this gate has no exception left.
-        if (!peaceActive(room.match)) {
-          try {
-            issued = botOrders(room.match, side) || [];
-          } catch (err) {
-            console.error("bot orders failed:", err && err.message ? err.message : err);
-          }
+        // only on a human press.
+        //
+        // PB-611: the gate is on the ORDERS, not on the pass. A purchase is not an order, and the
+        // cold war is the setup window in which both sides buy their army (p.31). Skipping the whole
+        // pass left the computer seat with nothing on a 2023 board - the one era that places no
+        // opening pieces - so a Solo to Two-Player handover gave the second human an empty seat
+        // (red's frame carried 0 pieces, measured on the served 78c5de1). The pass now runs in setup
+        // mode there: the buy, and nothing else.
+        try {
+          issued = botOrders(room.match, side, { setup: peaceActive(room.match) }) || [];
+        } catch (err) {
+          console.error("bot orders failed:", err && err.message ? err.message : err);
         }
         // Every bot decision is a line an operator can read without opening a browser, and the
         // owner's debug view keeps the last ten. Silent bots are indistinguishable from fog.

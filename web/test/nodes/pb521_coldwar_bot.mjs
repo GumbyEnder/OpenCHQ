@@ -14,7 +14,10 @@
 //   c  the counter reaching zero prints no line, so the player is never told the war is theirs
 //   d  a room past expiry does not stay at peace for 50 round intervals, and the one human press is
 //      not the thing that starts the war (2023 arm)
-//   f  report arm: the bot issues orders and pieces move during the cold war (the exe moved nothing)
+//   f  report arm: the bot issues ORDERS and pieces move during the cold war (the exe moved
+//      nothing). PB-611: a cold-war PURCHASE is not an order - it is the setup window's buy, and on
+//      a 2023 board it is the only army the computer ever has - so this arm reads motion and
+//      orders, and a piece that first appears is not a piece that moved.
 //
 // The lobby writes rooms to SQLite, so this node points OPENCHQ_WEB_DATA at a throwaway directory
 // BEFORE importing lobby.mjs. Like pb507, it grades the SHIPPED peace numbers (the suite's own
@@ -181,12 +184,17 @@ async function drive(era, tag, arm) {
     ok(!lines().some((text) => /began hostilities|peace is broken/.test(text)),
       arm + ": a hostilities line reached the log with no human press");
 
-    // ---- (f) report arm: no piece of ours moves, and the bot's own actions are empty -------
+    // ---- (f) report arm: no piece of OURS MOVES, and the bot issues no ORDER ----------------
+    // PB-611: the cold war is the setup window, so the computer buys there (2023 places no opening
+    // pieces and has no other army). A purchase is not a move and not an order: a piece that first
+    // appears tonight is placed, not walked. PB-517 measured 0 RED ORDER and 0 MOVE.
     const after = positions();
     const moved = [...after]
-      .filter(([id, cell]) => before.get(id) !== cell)
+      .filter(([id, cell]) => before.has(id) && before.get(id) !== cell)
       .map(([id, cell]) => id + ":" + before.get(id) + "->" + cell);
     eq(moved, [], "f: pieces moved during the cold war");
+    const botOrders = (gate.debugRoom(latestRoom().id).botActions || []).filter((row) => row.type === "order");
+    eq(botOrders, [], "f: the bot issued an order during the cold war");
 
     // ---- the one human press starts the war ----------------------------------------------
     const press = gate.handle(user, { op: "resume_war" });
