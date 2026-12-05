@@ -1081,6 +1081,47 @@ export function createLobby() {
     return startBot(username, era, mine, spinner, level);
   }
 
+  // PB-611 (second cut, openchq-pm 13668): the computer's setup buy is a SETUP routine, not a beat.
+  //
+  // A fresh room is dealt with the clock HELD - the player is not spending the peace window while
+  // still reading the board - and tickRooms skips a held room before it ever looks at a seat. So on
+  // the served d598510 the cold-war pass bought nothing until someone pressed play: a player who
+  // handed the far seat over first handed over 0 red pieces (measured live: peace.seconds 299.998
+  // at launch and after the handover, note "Clock held. The board is waiting for orders."). The buy
+  // needs no round, and p.31's setup window is not a round - production in peacetime does not make
+  // a city unready - so the same pass runs once when the board is DEALT. A seat that already holds
+  // units (1986's opening pair, 1942's army) is left alone: this fills an EMPTY computer seat, it
+  // is not a second opening move for the computer.
+  function setupBuyAtDeal(room, side) {
+    const seat = room.seats && room.seats[side];
+    if (!seat || seat.kind !== "bot" || !room.match) return [];
+    // Only the cold war is a setup window. A war-time handover of a seat that has lost its last
+    // unit is the war's business, not a reason to hand the new player a free infantry.
+    if (!peaceActive(room.match)) return [];
+    const own = (room.match.pieces || []).filter((piece) => piece && piece.side === side);
+    if (own.length) return [];
+    let issued = [];
+    try {
+      issued = botOrders(room.match, side, { setup: true }) || [];
+    } catch (err) {
+      console.error("setup buy failed:", err && err.message ? err.message : err);
+      return [];
+    }
+    if (issued.length) {
+      if (!Array.isArray(room.botActions)) room.botActions = [];
+      for (const event of issued) {
+        if (!event || event.type !== "bot_buy") continue;
+        console.log(
+          `bot ${room.id} r${Number(room.match.round) + 1} setup buy ${event.kind} at ` +
+          `${event.at ? event.at.x + "," + event.at.y : "?"}`
+        );
+        room.botActions.push({ round: Number(room.match.round) + 1, type: "buy", kind: event.kind, at: event.at || null });
+      }
+      if (room.botActions.length > 10) room.botActions = room.botActions.slice(-10);
+    }
+    return issued;
+  }
+
   function startBot(username, era, side, handicap, level, layoutId) {
     if (seatOf.has(username)) return { error: "Leave the current match first." };
     const mine = sideOf(side);
@@ -1179,6 +1220,9 @@ export function createLobby() {
         applied.count + " units. The clock is held.";
     }
     stampSeats(room);
+    // PB-611 (second cut): the computer's setup army exists the moment the board is dealt, not on
+    // the first beat - a held room is never ticked, and a handover can happen before any press.
+    setupBuyAtDeal(room, other);
     openFilm(room);
     rooms.set(room.id, room);
     saveRoom(room);
@@ -1610,6 +1654,10 @@ export function createLobby() {
     if (!room.seats[far] || room.seats[far].kind !== "bot") return { error: "That side is no longer the computer's." };
     if (seatUsername(room, inviteRow.from) !== near) return { error: "That war's other seat has changed." };
     if (seatOf.has(username)) return { error: "One of you is already in a match." };
+    // PB-611 (second cut): a room dealt before this build - or a deal where the buy could not
+    // place - still owes the far seat an army. This is the last moment it can be the COMPUTER's
+    // setup buy (the next lines make the seat a human's), so an empty far seat buys here.
+    setupBuyAtDeal(room, far);
     // The room converts: the far seat becomes this account's, and the bot's driver and level both
     // go. Clearing the level matters beyond the tick's own seat-kind gate: the frame's bot readout
     // and the stats writer key on it, and a human room must not carry either.

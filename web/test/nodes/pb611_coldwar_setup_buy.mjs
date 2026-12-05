@@ -15,6 +15,9 @@
 //   c  every era (1942, 1986, 2023, 9999): after the handover, red's frame carries red's pieces;
 //   d  the cold war still issues no ORDER: no red piece carries a path and botActions holds no
 //      order row while the peace is on (T-035 stays true - the setup pass buys and nothing else).
+//   e  a FRESH 2023 room with the clock HELD, no order and no tick: the computer already holds
+//      its setup army, and a handover from that held room carries it to the taker (PM 13668 live
+//      arms 1/2 - the served d598510 only bought on a beat, so a handover before play was empty).
 //
 // The lobby writes rooms to SQLite, so OPENCHQ_WEB_DATA points at a throwaway directory BEFORE
 // lobby.mjs is imported: a test must never touch the operator's room store.
@@ -108,6 +111,12 @@ export async function run(ctx) {
         fail("(a) the computer bought no 2023 army in the cold war: the board has 0 red pieces " +
           "(T-035 skipped the whole pass, purchases included)");
       }
+      // The cold war is a WINDOW, not one purchase: the pass keeps buying while the clock runs.
+      // A single deal-time buy would satisfy the empty-seat claim and hide T-035's return.
+      if (boardRed.length < 2) {
+        fail("(a) the 2023 cold-war window bought only " + boardRed.length + " red piece(s): the pass " +
+          "ran once at the deal and never again");
+      }
 
       const redRoom = await handover(gate, a, b, bPeer, fail);
       const frameRed = ownOf(redRoom, "red");
@@ -154,6 +163,37 @@ export async function run(ctx) {
       const redRoom = lastRoom(bPeer);
       if (ownOf(blueRoom, "blue").length === 0) fail("(b) blue's frame carries 0 blue pieces after its own buy");
       if (ownOf(redRoom, "red").length === 0) fail("(b) red's frame carries 0 red pieces after its own buy");
+      gate.handle(a, { op: "leave" });
+      gate.handle(b, { op: "leave" });
+    }
+
+    // ---- (e) a FRESH room, no order, no run: red still has an army (PM 13668 live arm 1) ------
+    {
+      const a = "pb611_held2023";
+      const b = "pb611_held_taker";
+      const aPeer = join(a);
+      const bPeer = join(b);
+      const started = gate.handle(a, { op: "bot", era: "2023", side: "blue", level: "3" });
+      if (!started || started.error) fail("(e) the 2023 solo war did not start: " + JSON.stringify(started));
+      const roomId = lastRoom(aPeer).id;
+      // No speed, no run, no order, no tick: exactly the live hand-check - the room is dealt HELD.
+      const dealt = gate.debugRoom(roomId);
+      const dealtRed = (dealt.pieces || []).filter((piece) => piece.side === "red");
+      if (lastRoom(aPeer).clock !== "held") {
+        fail("(e) a fresh room was not dealt with the clock held: " + lastRoom(aPeer).clock);
+      }
+      if (dealtRed.length === 0) {
+        fail("(e) fresh 2023 room, clock HELD, no order: the board holds 0 red pieces");
+      }
+      // At peace the enemy is hidden (p.31), so blue's frame is not the place to read red's army:
+      // the taker's own frame is. Same rule the live arm (2) uses.
+      const heldRed = await handover(gate, a, b, bPeer, fail);
+      if (heldRed.clock !== "held") fail("(e) the handover from a held room ran the clock: " + heldRed.clock);
+      const frameRed = ownOf(heldRed, "red");
+      if (frameRed.length === 0) {
+        fail("(e) the handover from a HELD 2023 room carried 0 red pieces (board holds " + dealtRed.length + ")");
+      }
+      if (heldRed.you !== "red") fail("(e) the accepting seat does not hold red: " + heldRed.you);
       gate.handle(a, { op: "leave" });
       gate.handle(b, { op: "leave" });
     }

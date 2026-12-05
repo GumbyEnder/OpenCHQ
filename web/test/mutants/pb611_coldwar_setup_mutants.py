@@ -11,6 +11,9 @@ web/test/nodes/pb611_coldwar_setup_buy.mjs grades, on real rooms:
 M-1 t035-gate-whole-pass  the peace gate goes back around the WHOLE bot pass (the shipped shape):
                           a setup buy is skipped too, so 2023's board keeps 0 red pieces and
                           (a) reds. This is the exact regression PB-611 repairs.
+M-2 no-setup-buy-at-deal  the deal-time buy is removed, so a FRESH 2023 room with the clock held
+                          carries 0 red pieces until someone presses play; (e) reds. This is the
+                          served d598510 shape the PM's live arms (1)/(2) measured.
 
 "red as required" means rc != 0 AND the output carries the arm's own FAIL line.
 The clean tree must be green first, or the mutant proves nothing.
@@ -37,6 +40,12 @@ MUTANTS = [
         "          issued = botOrders(room.match, side, { setup: peaceActive(room.match) }) || [];",
         "          if (!peaceActive(room.match)) issued = botOrders(room.match, side) || []; // MUTANT M-1",
         "(a)",
+    ),
+    (
+        "M-2-no-setup-buy-at-deal", LOBBY,
+        "    setupBuyAtDeal(room, other);",
+        "    // setupBuyAtDeal(room, other); // MUTANT M-2",
+        "(e) fresh 2023 room",
     ),
 ]
 
