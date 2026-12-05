@@ -753,6 +753,13 @@ export function resolveAirMission(match, side, at, targetKind) {
     branch: "flown",
   };
   if (localE < cfg.dogfightBelow) {
+    // PB-598: FUN_1ac5_1156's own first act (:8844) is FUN_1c0d_0cb4(param_2,4) - a SECOND +4 on the
+    // same plane, before it reads the second roll at :8845. FUN_1c0d_0cb4 ADDS and clamps the low
+    // nibble at 0xF (:9555-9559), so a scrambler that reaches the mission owes the :8739 four AND
+    // this four: 8 after starting ready, owed+8 (capped 15) after starting away. The distant CAP is
+    // still 4 (:8739 only) - the manual's "inactive for only four rounds" (p.24) describes that case,
+    // and this close case is the code's MANUAL-CONTRADICTED 8.
+    if (intercept) scrambleAircraft(intercept.piece, round, SCRAMBLE_ROUNDS);
     const outcome = dogfightOutcome(roll2, intercept ? inactiveRounds(intercept.piece, round) === 0 : false);
     if (outcome === 0) {
       // :8845-8847 - the scrambler never gets there. Both aircraft are set unready (:8842-8843) and
