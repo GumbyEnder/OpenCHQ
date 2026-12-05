@@ -425,6 +425,25 @@ export function filmFor(username, roomId, handle = sharedDb) {
   return { ...meta, stored_bytes: Number(meta.stored_bytes || 0), start: ungz(blob) };
 }
 
+// PB-591: the film's header row carries the seat NAMES written when the film opened. PB-584's
+// Solo to Two-Player converts a live room's far seat from the computer to a named human, but the
+// row kept "Bot" - so a finished handed-over war listed as "Alice v Bot". This moves the two
+// handles to the ROOM's seats and nothing else: start_state and every recorded frame stay the
+// bytes the war was played with, and a film of any other room is untouched.
+export function renameFilmSeats(roomId, seats, handle = sharedDb) {
+  const id = String(roomId || "");
+  if (!id || !seats) return 0;
+  const blue = seats.blue ? String(seats.blue.username || "") : "";
+  const red = seats.red ? String(seats.red.username || "") : "";
+  // A partial seat table is not a rename: never blank a column the war's header already names.
+  if (!blue || !red) return 0;
+  ensureHistorySchema(handle);
+  const row = handle.prepare("SELECT id FROM matches WHERE id = ?").get(id);
+  if (!row) return 0;
+  handle.prepare("UPDATE matches SET blue_user = ?, red_user = ? WHERE id = ?").run(blue, red, id);
+  return 1;
+}
+
 // A page asks for a window, never "everything": 400-round matches exist, and a client that pulls all
 // of one in a single answer is a client that stalls on a phone. 200 frames per call, clamped.
 export function framesFor(username, roomId, handle = sharedDb, from = 0, to = Number.POSITIVE_INFINITY) {

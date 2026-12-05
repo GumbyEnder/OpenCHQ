@@ -15,7 +15,7 @@ import { friendlySites, maskBase64, placementMask } from "./placement.mjs";
 import { logLines } from "./log.mjs";
 // T-031 step 1: the War Films recorder. A film is a recording of a finished match; nothing here is
 // read by a live page, and every call is wrapped so a storage fault can never stop a match.
-import { appendFrame, armRestoredFilm, closeFilm, filmFor, forkPackedMatch, framesOf, startFilm } from "./history.mjs";
+import { appendFrame, armRestoredFilm, closeFilm, filmFor, forkPackedMatch, framesOf, renameFilmSeats, startFilm } from "./history.mjs";
 // T-031 step 4: the leaderboard's raw record, written at the same transition to `over`.
 import { recordResults } from "./results.mjs";
 // T-034 step 2: the rating, applied at that same transition (and repaired at boot by main.mjs).
@@ -1611,6 +1611,13 @@ export function createLobby() {
     room.seats[far] = { username, kind: "human" };
     if (Object.prototype.hasOwnProperty.call(room.match, "opponentLevel")) delete room.match.opponentLevel;
     stampSeats(room);
+    // PB-591: the film row's header was written from the OLD seat table when the film opened, so
+    // the far column still reads "Bot". Move it with the room; the recorded bytes do not move.
+    try {
+      renameFilmSeats(room.id, room.seats);
+    } catch (err) {
+      console.warn(`[history] film header not renamed for room ${room && room.id}: ${err && err.message ? err.message : err}`);
+    }
     // The handover is a look-at-the-board moment: both seats see the same round and the clock is
     // held, so the new player is never dropped into a running war mid-order.
     room.clock = "held";
