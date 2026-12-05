@@ -8,7 +8,8 @@
 // Rows, all read from the real page:
 //   (a) a marked test account, idle, is in no ordinary player's #people;
 //   (b) the same account IN A MATCH (the gold/busy state the PM photographed) is still absent;
-//   (c) an invite a test account sends by clicking a real row is refused, and no invite row lands;
+//   (c) PB-604: a marked account is never handed a player it cannot invite - there is no such row
+//       to click, the list says "nobody else is online", and no invite row lands on the player;
 //   (d) after the leg's page closes, the server holds no socket for it (debug census) and the
 //       player's lobby is still clean - the "removed at the end, pass or fail" row;
 //   (e) no "e2e-" text anywhere in #lobby at 1280x800, and zero page errors on both pages.
@@ -199,7 +200,7 @@ async function main() {
       writeFileSync(path.join(OUT, "player-leg-busy.png"), await player.screenshot());
     }
 
-    // ---- (c) a test account's invite never reaches the player ---------------------------------
+    // ---- (c) a marked account is never handed a player it cannot invite (PB-604) ---------------
     if (player) {
       // Back to the lobby first: an invitation is a lobby act, and the server refuses a seated sender.
       // Quit asks a native confirm, which the page handler above accepts.
@@ -207,24 +208,20 @@ async function main() {
       await leg.waitForFunction(() => !document.body.classList.contains("in-match"), null, { timeout: 20000 });
       await sleep(600);
       const seen = await LOBBY_TEXT(leg);
+      // PB-604: this arm used to click the player's row and grade the offline refusal. The list is
+      // symmetric now, so there is no such row: a marked account is never shown a player it cannot
+      // invite, and the button that could only fail is gone. That is the stronger claim, and it is
+      // what keeps a page from announcing an account the same server will answer "not online".
+      // The refusal on the wire (a leg naming a player) stays pinned by
+      // web/test/nodes/pb437_lobby_test_names.mjs arm (c) and pb604_listed_is_invitable.mjs arm (e).
       const row = seen.personRows.find((item) => item.name === playerName);
-      if (!row) {
-        uncovered("the test account can address the player's row", "the leg's People list did not carry " + playerName);
-      } else {
-        await leg.evaluate((wanted) => {
-          const li = [...document.querySelectorAll("#people li.person")]
-            .find((item) => (item.querySelector("span")?.textContent || "").trim() === wanted);
-          const button = li && li.querySelector("button");
-          if (button) button.click();
-        }, playerName);
-        await sleep(900);
-        const after = await LOBBY_TEXT(player);
-        mark(after.invites === "", "no invite row reached the player", after.invites);
-        const said = await leg.evaluate(() => (document.getElementById("flash")?.innerText || "").trim());
-        mark(/not online/i.test(said), "the server refused the invite with the offline sentence", said);
-      }
+      mark(!row, "a test account is not handed a player it cannot invite", JSON.stringify(seen.personRows));
+      mark(/nobody else is online/i.test(seen.people), "the test account's People list offers no ordinary player", seen.people);
+      await sleep(400);
+      const after = await LOBBY_TEXT(player);
+      mark(after.invites === "", "no invite row reached the player", after.invites);
     } else {
-      uncovered("a test account's invite is refused on the wire", "no player account on this host");
+      uncovered("a test account's People list is honest about what it can invite", "no player account on this host");
     }
 
     // ---- (d) the leg goes away: the lobby object is removed, pass or fail ----------------------

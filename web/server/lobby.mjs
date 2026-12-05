@@ -418,12 +418,18 @@ export function createLobby() {
       // gold, bordered row named after a pb409 leg: `busy` draws in --gold while the leg's seat is
       // in a match, so a throwaway account was rendered as a box in a player's People list.
       //
-      // PB-467: "anyone else" now means any ORDINARY player. Two test accounts are two legs, and a
-      // two-seat e2e leg has to see its own second seat or it can never open a match on the live
-      // host: the live leg measured `#people` as "Nobody else is online." for 30 s against 6afab35
-      // while both accounts were connected. A test viewer therefore still sees test peers, and a
-      // real player still never sees one - PB-422's guarantee is unchanged.
-      if (username !== viewer && testOf.get(username) === true && testOf.get(viewer) !== true) continue;
+      // PB-467: two test accounts are two legs, and a two-seat e2e leg has to see its own second
+      // seat or it can never open a match on the live host: the live leg measured `#people` as
+      // "Nobody else is online." for 30 s against 6afab35 while both accounts were connected.
+      //
+      // PB-604: the filter is SYMMETRIC. It used to hide a leg from a player only, so a marked
+      // account was handed ordinary players in its own People list - and the pairing rule below
+      // refuses exactly that pair on purpose. A PM leg read its second seat's name off the list,
+      // clicked Invite (and Solo to Two-Player), and got "That player is not online." for an
+      // account the same server had just announced as online. A name on the wire is now always a
+      // name that can be invited: a player sees players (PB-422/437 unchanged), a leg sees legs
+      // (PB-467's two-leg pairing unchanged), and nothing listed can fail the mixed-pair rule.
+      if (username !== viewer && (testOf.get(username) === true) !== (testOf.get(viewer) === true)) continue;
       users.push({ username: nameOf(username), busy: seatOf.has(username), roomId: seatOf.get(username) ?? "" });
     }
     users.sort((a, b) => a.username.localeCompare(b.username));
