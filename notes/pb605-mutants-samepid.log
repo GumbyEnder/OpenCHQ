@@ -1,0 +1,50 @@
+===== clean (rc=0)
+(node:284738) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ONE_CTX_OK pb605_upgrade_reset.mjs
+
+
+===== M-1-no-handler-401 (rc=1)
+(node:285041) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ONE_CTX_FAIL pb605_upgrade_reset.mjs: (d): the server is a DIFFERENT process after the reset: pid 285056 -> 285086 - it restarted instead of surviving: 605-ws/web/server/ws.mjs:26:10)
+    at Server.<anonymous> (file:///home/gumbyender/agents/game/worktrees/pb605-ws/web/server/main.mjs:658:5)
+Emitted 'error' event on Socket instance at:
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3)
+    at process.processTicksAndRejections (node:internal/process/task_queues:89:21) {
+  errno: -104,
+  code: 'ECONNRESET',
+  syscall: 'write'
+}
+
+Node.js v22.23.5
+[history] auto_vacuum = 2 (INCREMENTAL): interval vacuum is armed
+round length 5 s at speed 1; base beat 50 ms; speeds 0-6
+(node:285086) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+OpenCHQ web shell http://127.0.0.1:41635
+
+
+
+===== M-2-bare-400 (rc=1)
+(node:285130) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ONE_CTX_FAIL pb605_upgrade_reset.mjs: (h): the server is a DIFFERENT process after the 400-path reset: pid 285145 -> 285161 - it restarted instead of surviving: 605-ws/web/server/ws.mjs:33:12)
+    at Server.<anonymous> (file:///home/gumbyender/agents/game/worktrees/pb605-ws/web/server/main.mjs:661:3)
+Emitted 'error' event on Socket instance at:
+    at emitErrorNT (node:internal/streams/destroy:170:8)
+    at emitErrorCloseNT (node:internal/streams/destroy:129:3)
+    at process.processTicksAndRejections (node:internal/process/task_queues:89:21) {
+  errno: -104,
+  code: 'ECONNRESET',
+  syscall: 'write'
+}
+
+Node.js v22.23.5
+[history] auto_vacuum = 2 (INCREMENTAL): interval vacuum is armed
+round length 5 s at speed 1; base beat 50 ms; speeds 0-6
+(node:285161) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+OpenCHQ web shell http://127.0.0.1:38727
+

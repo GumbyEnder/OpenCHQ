@@ -4,11 +4,16 @@
 web/test/nodes/pb605_upgrade_reset.mjs grades, over a real server:
   (b) an unsigned upgrade a client reads is answered 401;
   (c) an unsigned upgrade written and then RESET in the same tick aborts mid-refusal;
-  (d) the same process is still alive after the reset;
+  (d) the pid that owns the listening socket after the reset is the pid that owned it before
+      (a restarted server answers every liveness probe, so "alive" is not the claim);
   (e) a signed upgrade on the SAME server still upgrades and gets a welcome frame;
   (f) an ordinary request still answers;
-  (g)/(h) a SIGNED but malformed upgrade aborts on acceptWebSocket's 400 refusal, and the process
-          is still alive and answering.
+  (g)/(h) a SIGNED but malformed upgrade aborts on acceptWebSocket's 400 refusal, and the same pid
+          is still serving the port afterwards.
+
+The pin runs main.mjs under a 250 ms respawner, so a killed server really does come back with a new
+pid: on the un-fixed tree (d) reds with "pid X -> Y" while the port, the supervisor and every
+liveness probe are fine. These two mutants are what that arm grades.
 
 M-1 no-handler-401     refuseUpgrade's error handler is gone -> the 401 abort reds (d)
 M-2 bare-400           acceptWebSocket's 400 path ends its own socket -> (h)
