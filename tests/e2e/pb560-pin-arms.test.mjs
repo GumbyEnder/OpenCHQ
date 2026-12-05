@@ -6,8 +6,8 @@
 //   CENSUS   every --url leg in tests/e2e carries the pin, and the scan says so in numbers:
 //            "legs N / pinned P / blind B". Baseline PM 13353 at 2fab3ad: 148 / 9 / 139 under the
 //            string predicate (8 hand readers + pb296b); under this helper-only predicate 1 / 147.
-//            Batch 2 pinned 27 more (28/148); batch 3 carried 58/148, batch 4 carries 88/148 and
-//            prints blind 60. The END state (blind 0) is enforced by the final batch, not this one.
+//            Batch 2 pinned 27 more (28/148); batch 3 carried 58/148, batch 4 88/148, batch 5
+//            carries 118/148 and prints blind 30. The END state (blind 0) is the final batch.
 //            PIN-FIXTURE feeds a source with no reader through the same predicate, so a scan that
 //            cannot see a blind leg cannot report a moved census for the right reason either.
 //   ORDER    in every leg the pin call precedes the first request (fetch / page.goto / account
@@ -74,7 +74,7 @@ const pinned = legs.length - blind.length;
 console.log("PIN-CENSUS legs " + legs.length + " / pinned " + pinned + " / blind " + blind.length +
   " (baseline PM 13353 at 2fab3ad: 148 / 9 / 139 under the string predicate; 1 / 147 under this one)");
 check(legs.length >= 145, "PIN-CENSUS the corpus is the one the card measured, not a shrinkage", "legs " + legs.length);
-check(pinned >= 88, "PIN-CENSUS batch 4 moved the corpus: " + pinned + "/" + legs.length + " legs pin", JSON.stringify(blind));
+check(pinned >= 118, "PIN-CENSUS batch 5 moved the corpus: " + pinned + "/" + legs.length + " legs pin", JSON.stringify(blind));
 
 // ---- 2. the pin runs before the first request ---------------------------------------------------
 const late = legs.filter((name) => {
