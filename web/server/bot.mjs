@@ -780,7 +780,13 @@ export function botCashFloor(match, side) {
   return BOT_CASH_FLOOR;
 }
 
-export function ordersFor(match, side) {
+// PB-611: `options.setup` is the COLD WAR's pass - a buying window, not a turn. 2023 places no
+// opening pieces (match.mjs's openingPieces), so the computer's only setup army is what it buys
+// here; the port skipped the whole pass at peace (T-035) and handed an empty seat to whoever took
+// the far side over. The buy below is the only action a setup pass may take: there is no round to
+// consume a destination, so no dispatch (T-035's own reason), and no defence march either.
+export function ordersFor(match, side, options = {}) {
+  const setupOnly = Boolean(options && options.setup === true);
   const events = [];
   if (!match || !SIDES.has(side)) return events;
   if (!Array.isArray(match.pieces)) return events;
@@ -863,6 +869,11 @@ export function ordersFor(match, side) {
     spendRepeat(repeat);
     syncRepeatPool();
   }
+  // A setup pass ends at the buy. Nothing below can act without a round: defendSites dispatches a
+  // unit (a destination that would pile up against a round that never comes) and the army pass
+  // marches. The purchase itself is legal at peace - p.31's cold war is the window in which both
+  // sides buy their army - and it is the only thing that puts a red piece on a 2023 board.
+  if (setupOnly) return events;
   const defence = defendSites(match, side, events, threatened, budget - spent);
   const claimed = defence.claimed;
   spent += defence.actions;
