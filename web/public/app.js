@@ -2433,7 +2433,12 @@ function renderInvites() {
     const row = document.createElement("div");
     row.className = "invite";
     const text = document.createElement("span");
-    text.textContent = invite.from + " invited you. " + eraName(invite.era) + ".";
+    // PB-584: a handover offer is not a new-war invite. It names the war it would join by era and
+    // the round it stands at, and it never carries a piece or a purse.
+    text.textContent = invite.handover
+      ? invite.from + " wants you to take the computer's side in the " + eraName(invite.era) +
+        " war, round " + invite.handover.round + "."
+      : invite.from + " invited you. " + eraName(invite.era) + ".";
     row.append(text);
     const yes = document.createElement("button");
     yes.type = "button";
@@ -3952,6 +3957,24 @@ const DIALOG_PAINTERS = {
       swap.addEventListener("click", () => send({ op: "switch_sides" }));
       group.append(swap);
     }
+    // PB-584 (manual p.38 l.1465-1469): "You can turn this solo game into a two-player game by
+    // pressing Solo to Two-Player." The name prompt is the manual's transfer step, ported: the
+    // war stays on this server and the named account takes the computer's side where it stands.
+    // The server owns the seat table, so the button only asks who and then sends the op.
+    if (controls.twoPlayer) {
+      const solo = document.createElement("button");
+      solo.type = "button";
+      solo.id = "soloToTwoBtn";
+      solo.className = "ghost";
+      solo.textContent = "Solo to Two-Player";
+      solo.title = "Hand the computer's side to another player at this round. The board does not move until they accept.";
+      solo.addEventListener("click", () => {
+        const who = (window.prompt("Who takes the computer's side? Type their display name.", "") || "").trim();
+        if (!who) return;
+        send({ op: "solo_to_two", user: who });
+      });
+      group.append(solo);
+    }
     // PB-310 (manual p.35 l.1115-1120): "By pressing Toggle Show-Who, you can switch to 'Show Common'
     // mode, which displays only those enemy units in scanning range - and only those of your units
     // that are in the scanning range of an enemy!" The label carries the mode that is ON; the server
@@ -4729,6 +4752,9 @@ let saveSlots = [];
 // The two-player resume this page staked and is waiting on: the room appears when the other seat
 // selects the same war (manual p.37 l.1146-1150), and closing the panel abandons the claim.
 let pendingResume = null;
+// PB-584: the handover sentence is the manual's toast. One per room per page load, so a frame that
+// repeats the note (every full frame carries it) does not re-toast, and a reload still shows it once.
+const handoverToasted = new Set();
 const savePanel = document.getElementById("savePanel");
 const saveForm = document.getElementById("saveForm");
 const saveName = document.getElementById("saveName");
@@ -5315,9 +5341,14 @@ function connect() {
       pending = pending.filter((item) => item.id !== message.invite.id);
       pending.push(message.invite);
       renderInvites();
-      say(message.invite.from + " invited you.");
+      say(message.invite.handover
+        ? message.invite.from + " offers you the computer's side in the " + eraName(message.invite.era) +
+          " war at round " + message.invite.handover.round + "."
+        : message.invite.from + " invited you.");
     } else if (message.op === "invited") {
-      say("Invite sent to " + message.invite.to + ".");
+      say(message.invite.handover
+        ? "Offer sent to " + message.invite.to + ". The computer keeps playing until they accept."
+        : "Invite sent to " + message.invite.to + ".");
     } else if (message.op === "declined") {
       say(message.by + " declined.");
     } else if (message.op === "room") {
@@ -5334,6 +5365,13 @@ function connect() {
         economyView = "own";
       }
       room = message.room;
+      // PB-584 (manual p.38): the accept writes the handover sentence onto the room. Paint it as
+      // the toast the card asks for, once per room per page load, for BOTH seats - the originator
+      // whose War panel may be closed and the second human who has just been seated.
+      if (room && /^Solo to Two-Player:/.test(String(room.note || "")) && !handoverToasted.has(room.id)) {
+        handoverToasted.add(room.id);
+        say(room.note, { noRing: true });
+      }
       if (pendingResume && room) {
         // The other seat selected the same war: the room is open and this page already sits in its
         // seat, so the waiting panel has nothing left to wait for.
@@ -5951,6 +5989,9 @@ window.__chq = {
   me: () => me,
   users: () => users.slice(),
   room: () => room,
+  // PB-584 (manual p.38): the same op the War panel's button sends, so a leg can drive the
+  // handover by the server's own wire name instead of clicking through a name prompt.
+  soloToTwo: (user) => send({ op: "solo_to_two", user: String(user ?? "") }),
   // PB-323: paint the strip's line for a room object the leg supplies, through the same producer the
   // frame uses (PB-323b: including the width rule and the fit ladder, so a leg grades what the page
   // would actually paint). A cease-fire needs a negotiated peace a gate run cannot reach; this is

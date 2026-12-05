@@ -33,6 +33,13 @@ export function navFor(id) {
 export function warControls(room, layoutMode) {
   const inLayout = layoutMode === true;
   const peaceActive = !inLayout && Boolean(room && room.peace && room.peace.active);
+  // PB-584 (manual p.38 l.1465-1469): Solo to Two-Player is offered on a LIVE solo war where the
+  // computer still holds the far side. A film merely being watched has no live room, a layout has
+  // no clock, a two-human war has no computer side, and a PB-312 "no opponent" game has nobody in
+  // the far seat - in all of those the server refuses, so the page does not paint the door.
+  const you = room && room.you;
+  const far = you === "blue" ? room && room.red : you === "red" ? room && room.blue : null;
+  const solo = Boolean(room && room.mode === "bot" && room.bot && far && far.kind === "bot");
   return {
     clock: !inLayout,
     peace: peaceActive,
@@ -41,6 +48,9 @@ export function warControls(room, layoutMode) {
     // the server honours it, and a two-human one, where the server answers with the manual's own
     // limit and the player must be able to read it. Never in a layout, and never over a finished war.
     sides: !inLayout && !(room && room.over),
+    // PB-584: the same live-war rule. `solo` is the server's own answer (mode + the far seat's
+    // kind), never a guess from the page's side.
+    twoPlayer: !inLayout && !(room && room.over) && solo,
     // PB-310 (manual p.35 l.1115-1120): Toggle Show-Who is a view of a LIVE war. Not a layout (there
     // is no enemy), not a finished one (nothing left to show). The server refuses both as well.
     showWho: !inLayout && !(room && room.over),
