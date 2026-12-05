@@ -38,6 +38,9 @@ import { localServerEnv, registerLegAccount } from "./testaccount.mjs";
 import { terrainNameAt } from "../../web/server/move.mjs";
 import { evidenceDir } from "./evidence.mjs";
 import { legVerdict, reportLegVerdict } from "./legverdict.mjs";
+import { pinAtStartup } from "./pin.mjs";
+
+await pinAtStartup(import.meta.url);
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
