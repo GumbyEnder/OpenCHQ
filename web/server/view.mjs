@@ -26,7 +26,7 @@ import { peaceActive, peaceOf } from "./peace.mjs";
 // PB-484b: the site byte's per-seat known bit has ONE reader (discoveries.siteKnownTo), so the map
 // and the discovery sweep cannot disagree about whether a seat has found a site.
 import { siteKnownTo } from "./discoveries.mjs";
-import { ensureStrength } from "./combat.mjs";
+import { ensureStrength, squaredDistance } from "./combat.mjs";
 import { holderOf as capitalHolder } from "./capitals.mjs";
 import { ownershipOf } from "./territory.mjs";
 // PB-375 (manual L485): the nation a `country_id` names, so a held pointer can put the name in
@@ -71,6 +71,62 @@ export function distance(a, b) {
 
 export function withinSight(from, to) {
   return distance(from, to) <= sightCells();
+}
+
+// PB-595: against a SUBMARINE target the exe does not run the radar radius at all. FUN_194c_0832
+// (194c:0832; the per-pair loop at file 0x0d533-0x0d5f5 of CHQ_unpacked.EXE) computes
+// FUN_188b_0216's SQUARED distance and compares it with a bound it builds in one local:
+//
+//   0x0d586-0x0d59b  class = DS:0x194c[viewer kind]; bx = class*6; al = DS:0x195b[bx]
+//                    -> the row's COLUMN 5, the piece's own contact range (base 0x195b is
+//                       0x1956+5; the 36 bytes live at file 0x34206 = DS base 0x328b0 + 0x1956)
+//   0x0d59e-0x0d5ae  viewer kind == 7 (submarine) and the target's 0xc46 bit 0x40 clear
+//                    -> bound = 10
+//   0x0d5db-0x0d5f5  viewer 0xc46 bit 0x40 clear (viewer has no orders) and the target's set
+//                    -> bound = 10 when viewer kind >= 7, 0 when viewer kind < 7
+//   0x0d436-0x0d43c  viewer kind >= 7 keeps the table bound; kind < 7 -> bound = 2
+//
+// The table, read from the exe this turn (column 5 of each class row): class 0..5 =
+// [26, 10, 17, 26, 37, 20]. config.measured.combat.rangeMatrix carries the same 36 bytes; nothing
+// here re-types them.
+//
+// The port keeps two accepted doors in front of this distance and does not re-open them:
+//   - PB-283/PB-593: a boat that has neither moved nor been run into is not on the surface at all,
+//     so the exe's "still, no orders" case is the CONTACT case here, which the port already models
+//     as `fighting` (PB-593 row 2).
+//   - PB-295: an aircraft never reveals a submarine (manual p.18). The exe's bound for a kind-10/11
+//     viewer is 20; it is named here so the table read stays complete, but the door stays shut.
+function exeKindOf(unit) {
+  const block = combatRules();
+  const table = block && block.damageKind ? block.damageKind : {};
+  const id = Number(table[String(unit && unit.kind)]);
+  return Number.isInteger(id) ? id : null;
+}
+
+function rowOrdered(unit) {
+  return Array.isArray(unit && unit.path) && unit.path.length > 0;
+}
+
+// The bound is a SQUARED distance, like every other distance in the combat path.
+export function subSpotBound2(viewer, target, match) {
+  const block = combatRules();
+  const rows = block && Array.isArray(block.rangeMatrix) ? block.rangeMatrix : null;
+  const kind = isAircraft(viewer) ? 10 : exeKindOf(viewer);
+  const seaLike = kind !== null && kind >= 7;
+  const viewerStill = !movedThisRound(viewer, match) && !rowOrdered(viewer);
+  const targetOrdered = rowOrdered(target);
+  if (!seaLike) return viewerStill && targetOrdered ? 0 : 2;
+  // A submarine viewer against a target with no orders reads 10, not its class-2 17.
+  if (kind === 7 && !targetOrdered) return 10;
+  if (viewerStill && targetOrdered) return 10;
+  const cls = kind <= 9 ? kind - 5 : 5;
+  const row = rows && rows[cls];
+  const own = row && row.length > 5 ? Number(row[5]) : 0;
+  return Number.isFinite(own) ? own : 0;
+}
+
+function withinSubSpot(from, to, match) {
+  return squaredDistance(from, to) <= subSpotBound2(from, to, match);
 }
 
 // Deliberately not `path.length > 0` alone: a piece that spent its last step this round has
@@ -190,8 +246,11 @@ function seenReason(unit, ownPieces, match, side, now, hidden) {
     // moving submarine (pb295 arm (d3), the control that keeps this from passing by hiding every sub
     // from everyone). The radius is untouched: air.sightCells stays the one shipped sight radius and
     // its value is UNVERIFIED (pb295's radius note).
+    const sub = unit.kind === "submarine";
     const sighted = ownPieces.some((own) => {
-      if (!withinSight(own, unit)) return false;
+      // PB-595: a submarine target is measured by the exe's own spot bound; every other piece
+      // keeps the shipped sight radius (sightCells stays the general radius, per the ruling).
+      if (sub ? !withinSubSpot(own, unit, match) : !withinSight(own, unit)) return false;
       if (isAircraft(own)) {
         if (inactiveRounds(own, match.round) > 0) return false;
         if (unit.kind === "submarine") return false;
