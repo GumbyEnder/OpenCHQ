@@ -34,6 +34,10 @@ clicking faster than your opponent.
 - Lobby: era + side, Play a bot, invite an online player, accept/decline.
 - Match: click a piece, click a destination; Run/Hold the clock; Leave ends the match for good
   (disconnecting only pauses it).
+- War panel: Switch Sides swaps a solo player's side with the computer's; Solo to Two-Player hands
+  the computer's side to a named second account at the current round, with the board where it
+  stands and the clock held (manual p.38, ported as a same-room seat transfer: the original moved
+  a saved file between machines, this build has one server with both accounts on it).
 - The match collapses the page into one 34px strip: era · side · round · clock · pool, then the
   commands Buy, Economy, Air, Kit, Map, War, Log, each opening one dialogue over the map.
 - Buying: pick a unit in Buy, then click where it stands. Prices are the 1990 manual's (p.28, matching

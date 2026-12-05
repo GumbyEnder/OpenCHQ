@@ -1521,7 +1521,117 @@ export function createLobby() {
       to: nameOf(inviteRow.to),
       era: inviteRow.era,
       side: inviteRow.side,
+      // PB-584 (manual p.38 l.1465-1469): a solo war's offer to hand the computer's side to a
+      // second human. The round rides the frame so the invited page can name the war it is being
+      // asked to join; no piece, no purse and no order is in it.
+      ...(inviteRow.handover
+        ? { handover: { roomId: inviteRow.handover.roomId, round: inviteRow.handover.round } }
+        : {}),
     };
+  }
+
+  // PB-584 (manual p.38 l.1465-1469): "You can turn this solo game into a two-player game by
+  // pressing Solo to Two-Player." The original moved the war by transferring a saved file to the
+  // opponent. This port is one server with both accounts already on it, so the handover is a SEAT
+  // TRANSFER on the SAME room - a recorded PORT CHOICE, not original behaviour (PB-306 §2).
+  //
+  // The offer changes NOTHING: the room, the match, the seats and the clock are exactly as they
+  // were, and the bot keeps driving. Only the ACCEPT below can convert the room, and it converts
+  // the room, never the game: the match object (round, pieces, owners, purses, paths, fog source)
+  // is the one the solo war was playing.
+  function soloToTwoOp(username, toName) {
+    const room = roomFor(username);
+    if (!room || !room.match) return { error: "Start a match first." };
+    if (isLayoutRoom(room)) return { error: "This is a layout, not a war. Save the setup or leave it." };
+    const mine = seatUsername(room, username);
+    if (!mine) return { error: "You do not hold a seat in this match." };
+    if (room.match.over) return { error: "The war is over. There is no computer side left to hand over." };
+    if (room.mode !== "bot") {
+      return { error: "This war already has two players. Solo to Two-Player only works in a solo game." };
+    }
+    const far = mine === "blue" ? "red" : "blue";
+    const seat = room.seats[far];
+    if (!seat || seat.kind !== "bot") {
+      // PB-312's "no opponent" game has no computer side at all; there is nobody to replace.
+      return {
+        error: seat && seat.kind === "none"
+          ? "This game has no computer opponent, so there is no computer side to hand over."
+          : "The computer does not hold the other side in this game.",
+      };
+    }
+    const to = accountFor(toName);
+    if (!to) return { error: "That player is not online." };
+    if (to === username) return { error: "Invite someone else." };
+    // The same mixed test-account rule the lobby invite uses (PB-467): a leg may hand over to
+    // another leg, a real player never sees a throwaway account, and the sentence is the
+    // offline one so nothing about a leg's account is confirmed.
+    if (testOf.get(username) === true !== (testOf.get(to) === true)) return { error: "That player is not online." };
+    if (seatOf.has(to)) return { error: "That player is already in a match." };
+    const id = randomBytes(8).toString("hex");
+    const inviteRow = {
+      id,
+      from: username,
+      to,
+      era: room.era,
+      side: far,
+      handover: { roomId: room.id, round: Number(room.match.round) || 0 },
+    };
+    // One standing offer per war and per pair: a second press replaces the first row rather than
+    // filling the map with invites the same room would refuse.
+    for (const [oldId, old] of invites) {
+      if (old.handover && old.handover.roomId === room.id) invites.delete(oldId);
+      else if (!old.handover && old.from === username && old.to === to) invites.delete(oldId);
+    }
+    invites.set(id, inviteRow);
+    const target = sockets.get(to);
+    if (target) target.send({ op: "invite", invite: publicInvite(inviteRow) });
+    const peer = sockets.get(username);
+    if (peer) peer.send({ op: "invited", invite: publicInvite(inviteRow) });
+    return { ok: true };
+  }
+
+  // The accept branch of the handover. Called from answer() AFTER the sender's socket was found,
+  // so a player who closed the tab cannot be converted into a two-human room with nobody on the
+  // other side. Every refusal leaves the solo war byte-identical: nothing is written until the
+  // last check passes, and the write is one saveRoom of the same room id.
+  function acceptHandover(username, inviteRow) {
+    const handover = inviteRow.handover;
+    const room = rooms.get(String(handover.roomId));
+    if (!room || !room.match) return { error: "That war is gone." };
+    const far = inviteRow.side === "red" ? "red" : "blue";
+    const near = far === "blue" ? "red" : "blue";
+    if (room.mode !== "bot") return { error: "That war already has two players." };
+    if (!room.seats[far] || room.seats[far].kind !== "bot") return { error: "That side is no longer the computer's." };
+    if (seatUsername(room, inviteRow.from) !== near) return { error: "That war's other seat has changed." };
+    if (seatOf.has(username)) return { error: "One of you is already in a match." };
+    // The room converts: the far seat becomes this account's, and the bot's driver and level both
+    // go. Clearing the level matters beyond the tick's own seat-kind gate: the frame's bot readout
+    // and the stats writer key on it, and a human room must not carry either.
+    room.mode = "human";
+    room.seats[far] = { username, kind: "human" };
+    if (Object.prototype.hasOwnProperty.call(room.match, "opponentLevel")) delete room.match.opponentLevel;
+    stampSeats(room);
+    // The handover is a look-at-the-board moment: both seats see the same round and the clock is
+    // held, so the new player is never dropped into a running war mid-order.
+    room.clock = "held";
+    room.match.clock = "held";
+    room.holdRoom = false;
+    const holds = holdsOf(room);
+    holds.blue = false;
+    holds.red = false;
+    room.note = "Solo to Two-Player: " + nameOf(username) + " took the " + far + " side from the " +
+      "computer at round " + (Number(room.match.round) || 0) + ". Era " + room.era + ". The clock is held.";
+    // Both seats' shadows describe the seat table before the flip. A delta against them would
+    // carry the old side's picture (and the near seat's human/human chat presence), so drop both
+    // and let the next frame be a whole room for each.
+    forgetSeat(room, "blue");
+    forgetSeat(room, "red");
+    rooms.set(room.id, room);
+    saveRoom(room);
+    seatOf.set(username, room.id);
+    tellRoom(room);
+    sendPresence();
+    return { ok: true, id: room.id, side: far, round: Number(room.match.round) || 0 };
   }
 
   function answer(username, inviteId, accept) {
@@ -1534,6 +1644,7 @@ export function createLobby() {
       return { ok: true };
     }
     if (!sender) return { error: "That player left." };
+    if (inviteRow.handover) return acceptHandover(username, inviteRow);
     if (seatOf.has(username) || seatOf.has(inviteRow.from)) return { error: "One of you is already in a match." };
     const mine = inviteRow.side;
     const other = mine === "blue" ? "red" : "blue";
@@ -2682,6 +2793,8 @@ export function createLobby() {
     // PB-304: the 1986-only pregame sandbox (manual p.16 l.417, p.37).
     if (op === "layout") return startLayout(username, message.era, message.side);
     if (op === "invite") return invite(username, String(message.user ?? ""), message.era, message.side);
+    // PB-584 (manual p.38): a solo war offers the computer's side to a named second human.
+    if (op === "solo_to_two") return soloToTwoOp(username, String(message.user ?? ""));
     if (op === "answer") return answer(username, message.id, Boolean(message.accept));
     if (op === "order") return order(username, message);
     // PB-245 AC5: the peacetime transfer is its own op, never an order with a short path.
