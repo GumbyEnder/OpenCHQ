@@ -8,6 +8,10 @@
 // range", air recon exposes everything "except submarines") and p.29 (the satellite's radius exposes
 // "all enemy units ... except submarines").
 //
+// The exe does not read p.12's "radar range" as the radar radius: a boat that moved well inside
+// radar but outside a still cruiser's own bound (d2 10) stays hidden, which is p.20's fire range.
+// Arm (b) cites p.20 for that reason (PM 13496).
+//
 // Every arm names its letter in the fail line, so a mutant can say which rule it broke:
 //   (a) a still boat inside radar is absent, and a still surface hull at the SAME cell is present
 //   (b) the same boat, one ordered step: present
@@ -99,7 +103,7 @@ export async function run(ctx) {
     const match = build({ path: [{ x: subX + 1, y: subY }], movedRound: 0 });
     match.round = 0;
     if (!ids(forSeat(match, "blue")).includes("red:boat")) {
-      fail("pb593: (b) a red submarine that moved one cell inside blue's radar is still hidden (p.12: the sub is found if it moves within radar range of one of your units)");
+      fail("pb593: (b) a red submarine that moved one cell inside blue's radar is still hidden (p.20: the sub is revealed when it moves into the fire range of one of your units; a still cruiser's bound is d2 10)");
     }
   }
 
