@@ -1,0 +1,122 @@
+# Submarine visibility — the manual, the exe, and the port (PB-593)
+
+Source of the exe column: `decompiled.c`, the Ghidra export at
+`/mnt/nas/projects/Command HQ/modern/docs/ghidra/export/decompiled.c`, re-read for this card. Every
+line number below is a line in that file. Manual page numbers are the PRINTED page numbers in
+`Command HQ/Manual.pdf`; the text was read from a `pdftotext -layout` extract, and the p.12/13
+sentence was checked across the page break.
+
+## The rule sentence, in the manual's own words
+
+- **p.12**, the Sub Recon box: *"Submarines are always hidden from air and satellite scanning, and
+  stationary subs can't be spotted on radar. The only way to find an enemy sub is if it moves within
+  radar range of one of your units, enters one of your cities' dock areas, or if"*
+- **p.13**, the end of that same sentence, verbatim: *"one of your units runs into it."* The rest of
+  the paragraph is *"Transports are fragile when facing subs, so watch out for enemy sub activity in
+  the Atlantic!"*
+- **p.20**, Enemy Units: *"Submarines do not appear in the scan radius of enemy units. Subs are only
+  revealed when they attack, or move into the fire range of an enemy unit."*
+- **p.24**, Sea Combat differs from Land Combat: *"Submarines are hidden as long as they do not
+  move; if they move, they can be spotted by a stationary enemy, and attacked normally. Once
+  spotted, they can be seen at normal scan range. Otherwise, they attack and are attacked only when
+  within two spaces of the enemy."*
+- **p.24**, Air Recon: *"All active air units automatically carry out reconnaissance flights over
+  the surrounding area, exposing all enemy units (except submarines) to view."*
+- **p.29**, Satellite Recon: *"Within this radius, all enemy units are exposed except submarines."*
+
+## How the exe does it (one mechanism, not five)
+
+The exe keeps ONE piece of state: the low three bits of the unit flag byte `0xc46`. `0` is "not on
+anyone's screen"; `1` is "seen"; `6` is "seen, and it is a submarine". The map is drawn from that
+byte and nothing else:
+
+- `FUN_194c_061c @ 194c:061c` (decompiled.c 7297-7333) ticks every live piece's counter `+1 & 7`
+  each war-room pass (`:7315-7322`) and repaints the cell when "is it non-zero" flips (`:7326-7329`).
+  So a sighting decays back to hidden after at most seven passes — the exe's version of p.24's
+  "once spotted, they can be seen at normal scan range".
+- `FUN_188b_027a @ 188b:027a` (6523-6538) and `FUN_188b_02be @ 188b:02be` (6542-6555) are the draw
+  gate: state `0` sends the cell to `FUN_2c85_0798` → `FUN_2c85_0652` (23880-23892), which repaints
+  the ground UNDER the piece — the piece is not drawn. Any non-zero state sends it to
+  `FUN_2c85_0144` (23593-23620), which draws it. Two globals override the gate: `0xe948`, the
+  Show-Who toggle (`:10411-10441`), and `0xe296`, the reveal-all switch.
+- `FUN_194c_0832 @ 194c:0832` (7395-7549) is the writer. The war-room pass calls it once per piece
+  (`FUN_15f4_0002`, call at `:4542`); it walks all 100 slots, skips its own side (`:7487`), takes a
+  radius from the per-kind table at `DS:0x195b` (`:7494`, indexed through `DS:0x194c`; the table's
+  seven values are **UNVERIFIED** — they are data, not code), and writes `1` — or `6` when the target
+  is a submarine (`:7500-7502`) — when `FUN_188b_0216`'s squared distance (`:6494-6519`, X wrapped at
+  320) is `<=` that radius (`:7517-7520`).
+
+## AC2 — what the exe actually tests, with no choice made for it
+
+p.12 says "radar range"; p.20 says "fire range". The exe tests **one distance against a submarine
+target and it is not the viewer's radar table**:
+
+| viewer | submarine target | radius actually tested |
+| --- | --- | --- |
+| land or air (kind < 7) | not moving (`0xc46 & 7 == 0`), no orders | `2` (`:7503-7505` → `:7514`) |
+| land or air | not moving, orders queued, viewer standing still | `0` — **cannot be spotted at all** (`:7505-7506`) |
+| land or air | moving (`0xc46 & 7 != 0`) | `2` (`:7512-7515`) |
+| sea (kind >= 7) | not moving, orders queued, viewer standing still | `10` (`:7509`) |
+| sea | anything else | its own `DS:0x195b` radar value |
+| submarine | a target with no orders | `10` (`:7495-7497`) |
+
+`FUN_188b_0216` returns a SQUARED distance, so `2` is the boat's own cell and its eight neighbours —
+the same ring p.24 calls "within two spaces" for submarines' fighting. The exe therefore never runs
+the p.12 radar test against a submarine; the only distance it uses is the contact ring (with the two
+sea-viewer exceptions above). This is what the code tests, reported as such; which of the manual's
+two phrases governs the port is a ruling, not something this card picks.
+
+The attack clause has its own test, and it is a MESSAGE, not a reveal: `FUN_194c_000e @ 194c:000e`
+(7020-7293) at `:7116-7121` fires only when the shooter is a submarine, its `0xc46` state is still
+`0` and its settle counter `0xd16` is `0`; it then calls `FUN_194c_02e6 @ 194c:02e6` (7137-7171),
+which emits the spotted/engaged line (`:7166`) and stamps `0xd16 = 10` (`:7169`). The spot state is
+not written by the attack path — an attacked boat is on the screen because the sweep above already
+finds it inside the contact ring.
+
+## The rows
+
+| # | rule (manual) | exe | port | verdict |
+| --- | --- | --- | --- | --- |
+| 1 | p.12 stationary subs can't be spotted on radar | `FUN_194c_0832` 7495-7516 caps a submarine target at `d²<=2` for a land/air viewer; `FUN_194c_061c` 7315-7332 decays the spot byte; the gate is `FUN_188b_027a` 6523-6538 | `view.mjs:182` (`subHidden`) withholds a still boat from ordinary sight; `view.mjs:72` is the radius | **PASS** |
+| 2 | p.12-13 "or if one of your units runs into it" | contact writes `6` at 7500-7520; combat is the same pass | `move.mjs:1019` (`completeAsEngage`) and `combat.mjs:529` set `fighting`, which `view.mjs:182` reads | **PASS** |
+| 3 | p.12 "enters one of your cities' dock areas" | **UNVERIFIED** — no test pairing a submarine with a dock/site subtype was found in the export | was absent; added at `view.mjs:161-169`, consulted at `view.mjs:182-183` | **DEVIATION, fixed** |
+| 4 | p.20 "revealed when they attack" | `FUN_194c_000e` 7116-7121 + `FUN_194c_02e6` 7137-7171: a line and `0xd16=10`, no spot write | a boat that fires has `fighting` set (`combat.mjs:529`), so `view.mjs:182` shows it | **PASS** |
+| 5 | p.20 "move into the fire range of an enemy" vs p.12 "radar range" | ONE test: the contact ring `d²<=2` for a land/air viewer; radar only from a sea viewer and only after the boat moves (table above) | `view.mjs:182` shows a moved boat at `config.sightCells` = 8 for every viewer; `view.mjs:72` | **DEVIATION, reported not changed** (see below) |
+| 6 | p.24 "once spotted, they can be seen at normal scan range" | `0xc46 & 7` is a counter: set to 1/6, ticked `+1 & 7` per pass at 7315-7322, back to hidden after ~7 passes | no sighting memory for pieces at all: the view re-derives every payload, so a boat that moved is shown for that round only | **DEVIATION, reported not changed** (see below) |
+| 7 | p.24 air recon exposes all enemy units "except submarines" | same sweep: the submarine cap is applied to EVERY viewer, so an aircraft's large `DS:0x195b` radius is capped at 2 against a boat (7500-7520) | `view.mjs:195-198` skips a submarine for an aircraft; a cruiser still sees a moving boat (control arm (b)) | **PASS** |
+| 8 | p.29 satellite exposes everything "except submarines" | **UNVERIFIED** — satellites live in their own array (`match.satellites`); no piece-level reveal routine was found in the export | `satellite.mjs:477` refuses a submarine at the producer, and `view.mjs` never invents a stamp | **PASS** |
+
+## What changed, and what did not
+
+Changed (one product line, plus its tests):
+
+- The dock door (row 3). A dock is a water cell carrying its port's owner (`board.mjs:236-252`,
+  PB-355), so "one of your cities' dock areas" is a dock site owned by the reader standing under the
+  boat. It answers with ORDINARY SIGHT's weight: the concealed era's gate still stands in front of
+  it, and the intel bar and satellite reach a boat on their own terms.
+
+Not changed, on purpose — both need a ruling before a product byte moves:
+
+- **Row 5 (the radius).** The exe's ring is `d²<=2`; the port's is 8 cells for every viewer. Changing
+  it would flip PB-283 and PB-302, both accepted with `sightCells` as the measured-in-port number and
+  the radius explicitly marked UNVERIFIED there, and it is the exact "radar range vs fire range"
+  question AC2 told this card not to decide.
+- **Row 6 (the memory).** The exe keeps a decayed sighting per piece; the port keeps none. Adding it
+  is a fog-model change for every unit, not a submarine rule, and it would move pins that have
+  nothing to do with boats.
+
+## The pin
+
+`web/test/nodes/pb593_sub_visibility.mjs` — one arm per row above, each with the control that keeps
+it honest:
+
+| arm | asserts | control |
+| --- | --- | --- |
+| (a) | a still boat at the radar edge is absent from the payload, its route, and the JSON text | a still surface hull at the same cell is present |
+| (b) | the same boat with one ordered step is present | — |
+| (c) | a MOVING boat stays hidden from a ready aircraft, and a satellite pass stamps the hull but not the boat | the same moving hull is revealed by the same aircraft, and the hull IS stamped |
+| (d) | a boat standing on the reader's own dock is present | a neutral dock, the other side's own dock, a dock one cell away, and the concealed era all leave it hidden |
+| (e) | a boat with `fighting` set is present | — |
+
+`web/test/mutants/pb593_sub_visibility_mutants.py` — six mutants, one per arm except (c), which has
+one per producer (view and satellite). All six are RED-AS-REQUIRED; the clean tree is green.
