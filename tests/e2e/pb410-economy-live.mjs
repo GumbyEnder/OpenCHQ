@@ -35,6 +35,9 @@ import { echoStart, echoEnd, legMarker } from "./build-echo.mjs";
 // The product's own subtype-to-purse mapping. Importing it is deliberate: a leg that re-derived the
 // rule would grade its own copy of it, and a changed rule would keep both green.
 import { payingCount } from "../../web/server/sitetype.mjs";
+import { pinAtStartup } from "./pin.mjs";
+
+await pinAtStartup(import.meta.url);
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");

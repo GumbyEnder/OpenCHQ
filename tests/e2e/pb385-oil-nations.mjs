@@ -16,6 +16,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { legVerdict, reportLegVerdict } from "./legverdict.mjs";
+import { pinAtStartup } from "./pin.mjs";
+
+await pinAtStartup(import.meta.url);
 
 // PB-388: the leg's own check count, as a constant. This leg is 26 checks against a served board
 // (26/26 at 89afa82 and again at 64121f0); a run that grades fewer than 26 is a red, not a pass.
