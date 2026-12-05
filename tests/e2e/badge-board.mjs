@@ -8,6 +8,10 @@ import path from "node:path";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
 
+import { pinAtStartup } from "./pin.mjs";
+
+await pinAtStartup(import.meta.url);
+
 const arg = (name, fallback = "") => {
   const hit = process.argv.find((v) => v.startsWith("--" + name + "="));
   return hit ? hit.slice(name.length + 3) : fallback;
