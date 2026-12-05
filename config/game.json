@@ -392,6 +392,11 @@
   "combat": {
     "maxStrength": { "value": 100, "source": "UNMEASURED (scale only; the manual shows a bar, p.20)" },
     "shotEveryRounds": { "value": 2, "source": "DELIBERATE DEVIATION, pacing (D-017): the original fires every pass while in contact (docs/re/COMBAT.md s7), and a pass is speed-dependent; 2 is the manual's p.22 sentence kept as the browser pacing choice, awaiting Shane's ruling." },
+    "exchangeMoveLoss": {
+      "value": { "enabled": true, "halveForTank": true, "floorPoints": 25 },
+      "source": "DISASSEMBLY, PB-613: FUN_194c_000e bills the RAW 0x18f0 matrix byte (bVar3, not the covered/flanked local_8) to the attacker's 0x6fe when its kind < 5, halved for kind 2 and with no floor (decompiled.c 7096-7102), and passes the same raw byte (halved for a kind-2 target) to FUN_194c_03ba, which subtracts it from the TARGET's 0x6fe floored at -25 and only writes for kind < 5 (7197-7202). Cargo (5/6) and hulls (7/8/9) never pay. The points table is measured.pieceTable.kindAllowance (DS:0x19a6) and one cell costs allowance>>1 (4589), which is how the port's cell credit buys the bill.",
+      "evidenceRef": "docs/re/COMBAT.md s2.5; notes/pb613-combat-move-loss.md; manual p.22"
+    },
     "baseDamage": {
       "value": { "infantry": 17, "tank": 20, "cruiser": 25, "carrier": 25, "submarine": 34 },
       "source": "MEASURED FALLBACK ONLY (T-009, gate 3557 item 2): the runtime reads the 9x9 pairing matrix at measured.combat.damageMatrix.rows, indexed attackerKind*9 + targetKind, so tank->infantry is 26 from cell 2->1 and not this row's 20. These per-kind values remain only for a kind the matrix has no row for (nothing the eras field: infantry/tank/submarine/cruiser/carrier, of which only kinds 1/2/7/8/9 have rows). The old per-attacker collapse is gone; no pairing reads this object.",

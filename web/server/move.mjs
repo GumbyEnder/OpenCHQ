@@ -20,7 +20,7 @@ import { movementBlocked, oilCostPerCell, oilMeterFor, syncOilSeat } from "./res
 // (manual printed p.31). The state is peace.mjs, the territory question is territory.mjs.
 import { peaceActive } from "./peace.mjs";
 import { isFriendly } from "./territory.mjs";
-import { applyDamage, damageFor, engageRange2, ensureStrength, kindOf, pairDue, rangeOf, squaredDistance, stampPair } from "./combat.mjs";
+import { applyDamage, damageFor, engageRange2, ensureStrength, kindOf, pairDue, rangeOf, squaredDistance, stampPair, moveDebtCredits } from "./combat.mjs";
 // PB-230: a nuke's wasteland lives on the match, so the plan-time refusal has to ask the match as
 // well as the board grid. Import direction is one-way (nukestrike imports board/rules/blast only).
 import { wastelandAt } from "./nukestrike.mjs";
@@ -1304,7 +1304,19 @@ export function advance(match) {
     // The walking is a straight line, so there is no way round anything: the walker stops one
     // cell short of a held cell and the clash belongs to combat (or to the tank's overrun, p.9).
     const rate = cellsPerRound(piece);
-    let credit = (Number(piece.credit) || 0) + rate;
+    // PB-613: the previous round's exchanges bill movement. The debt is in the exe's points and
+    // converts at the one-cell price (allowance >> 1); it is one round's cost, never a permanent
+    // cut, because the original refills 0x6fe at the top of every pass.
+    //
+    // The bill may not cost the piece its FIRST cell. In the original a piece moves before it fires
+    // (FUN_15f4_0002: the walk at :4527, the exchange at :4545), so the cell it already took can
+    // never be billed back; the budget is a per-pass allowance, not a bank. Applying the raw bill
+    // to the port's whole round removed the tank overrun from a seeded bot run entirely (PB-380's
+    // arm went red: no "Overrun." in 70 rounds, seed 1-3), because every engaged tank stalled. The
+    // cap keeps a billed piece walking its first cell, which is the ordering the exe has. The
+    // TARGET can still lose a pass when it is billed before its slot; that half is not modelled.
+    const debt = Math.min(moveDebtCredits(piece, Number(match.round) || 0), Math.max(0, rate - 1));
+    let credit = (Number(piece.credit) || 0) + rate - debt;
     let spent = 0;
     let stopped = false;
     // Oil, resolved once for this piece's whole walk (T-033): a ship or a free-era side pays 0

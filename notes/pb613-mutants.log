@@ -1,0 +1,12 @@
+=== M0-clean-tree rc=0
+ONE_CTX_OK pb613_move_loss.mjs
+(node:1650175) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+=== M-1-no-tank-halving rc=1
+ONE_CTX_FAIL pb613_move_loss.mjs: pb613: a tank attacker pays bVar3 >> 1: 13: 26 !== 13
+
+
+=== M-2-hulls-pay rc=1
+ONE_CTX_FAIL pb613_move_loss.mjs: pb613: kind 5 is >= 5: cargo and hulls never pay: 26 !== 0

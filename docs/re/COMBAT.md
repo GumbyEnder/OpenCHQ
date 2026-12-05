@@ -162,17 +162,24 @@ Three things about the table's shape matter when wiring it:
 4. **Subs cannot engage land at all**: the range matrix column for land is 0 for kind 7, so a sub
    never acquires a land target — and the damage cell 7→land is 0, so a pairing that slips through
    deals nothing.
-5. **The move-point bill, NOT PORTED** (PB-608): every exchange also spends movement, and manual
-   p.22 names it — "When a unit attacks or is attacked, some of its movement ability is lost. Units
+5. **The move-point bill, PORTED (PB-613)**: every exchange also spends movement, and manual p.22
+   names it — "When a unit attacks or is attacked, some of its movement ability is lost. Units
    that are heavily engaged can become 'pinned'". The exe charges both sides of the shot at 7096-7102
    and 7197-7202: the ATTACKER's `0x6fe` loses the raw matrix byte (halved when the attacker is a
    tank), and the TARGET's `0x6fe` loses `FUN_194c_03ba`'s third argument — the same byte, halved
    when the target is a tank — floored at −25 (7198-7199) and written for land kinds only
-   (`kind < 5`, 7201).
-   These are the RAW cell, not the resolved damage: cover/flank/rear do not scale it. The port has
-   no move-point field (PB-357's note says the same), so only the pin half of that sentence is
-   modelled. Arithmetic read from the dump; the per-shot rate's effect on pacing is **UNVERIFIED**
-   and needs its own card (a resource model, not a damage figure).
+   (`kind < 5`, 7201). A killing hit pays the attacker but not the target (7180 returns early).
+   These are the RAW cell, not the resolved damage: cover/flank/rear do not scale it, and cargo
+   (5/6) and hulls (7/8/9) never pay either side.
+   The port pays it through the crawler's own budget: `measured.pieceTable.kindAllowance`
+   (DS:0x19a6) is the points table and one cell costs `allowance >> 1` (4589), so a bill becomes
+   `points / (allowance >> 1)` cells off the NEXT round's credit, capped at `rate - 1` so the cell
+   the piece already walked (it moves before it fires, :4527 then :4545) is never billed back; the
+   exe refills every pass, so a bill never compounds and expires after one round. The floor is
+   applied to the piece's one accumulated store (the port has no per-shot order under D-032).
+   Pinned by `web/test/nodes/pb613_move_loss.mjs`; arithmetic in `notes/pb613-combat-move-loss.md`.
+   The per-shot effect on PACING is still **UNVERIFIED** and needs a DOSBox leg (time a tank and an
+   infantry over 10 plains cells after a shot).
 
 ### 2.6 The kind nibble `0x906 & 0xf` — the full 0..15 map (PB-609)
 

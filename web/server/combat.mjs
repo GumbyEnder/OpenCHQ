@@ -24,7 +24,7 @@
 
 import { CELL_W, boardPayload } from "./board.mjs";
 import { footprintCellIndex, layerOf } from "./placement.mjs";
-import { combatRules, seaRangeFor, digInIds, terrainTables } from "./rules.mjs";
+import { combatRules, seaRangeFor, digInIds, terrainTables, kindAllowance } from "./rules.mjs";
 
 // "Is this piece on the air layer?" is asked in four places below (reach, two target scans, the
 // mass-selection pass) and every one of them used to inline `kind === "aircraft" || domain ===
@@ -137,6 +137,76 @@ export function transportDamageKindFor(piece, combat = null) {
   const named = map[String(piece && piece.kind)];
   if (named !== undefined && named !== null) return Number(named);
   return Number(block.transportDamageKind) || 0;
+}
+
+// PB-613: the exchange's move-point bill (manual p.22 "When a unit attacks or is attacked, some of
+// its movement ability is lost"; decompiled.c 7096-7102 and 7197-7202). `0x6fe` is the piece's pass
+// budget, refilled from DS:0x19a6; a landed shot takes the RAW matrix byte (bVar3, not the covered /
+// flanked local_8) off the attacker, halved when the attacker's kind is 2, and the same raw byte -
+// halved when the TARGET's kind is 2 - off the target through FUN_194c_03ba's third argument. Both
+// writes are gated on `kind & 0xf < 5`: land kinds only, so cargo (5/6, the transport) and the hulls
+// (7/8/9) never pay. The target's store is floored at -25; the attacker's is not.
+//
+// The port's movement credit is a cell count (move.mjs), and one exe cell costs `allowance >> 1`
+// points (decompiled.c 4589), so the bill converts through that one ratio. A bill larger than the
+// budget simply costs the next round's step: the exe refills at the top of every pass, so the debt
+// never compounds, and moveDebtCredits() expires a bill that was never spent.
+function billKindCode(piece, block) {
+  if (!piece) return 0;
+  if (piece.transport === true) return transportDamageKindFor(piece, block);
+  // A dug-in infantry is kind 3 in the exe: it pays the full byte into a budget of zero.
+  if (piece.entrenched === true && String(piece.kind) === "infantry") return 3;
+  return damageCodeOf(piece.kind, block);
+}
+
+export function moveLossPoints(kindCode, rawByte, combat = null) {
+  const block = combat || combatRules();
+  const rule = block.exchangeMoveLoss || {};
+  if (rule.enabled !== true) return 0;
+  const code = Number(kindCode);
+  if (!Number.isFinite(code) || code <= 0 || code >= 5) return 0;
+  const raw = Math.max(0, Math.trunc(Number(rawByte) || 0));
+  if (raw <= 0) return 0;
+  return code === 2 && rule.halveForTank !== false ? Math.trunc(raw / 2) : raw;
+}
+
+// Points -> the crawler's cells, at the exe's one-cell price (`0x19a6[kind] >> 1`). A kind with no
+// budget (0/3/4) cannot walk, so it has no cell price to pay against.
+export function moveLossCredits(kindCode, points) {
+  const cellCost = kindAllowance(kindCode) >> 1;
+  const bill = Number(points);
+  if (!(cellCost > 0) || !(bill > 0)) return 0;
+  return bill / cellCost;
+}
+
+// What the piece owes the next round, in cells. A bill is a one-pass fact: if the piece was not
+// walking while the bill was live, the exe's next refill erases it, so this returns 0 and drops it.
+export function moveDebtCredits(piece, round, combat = null) {
+  if (!piece) return 0;
+  const points = Number(piece.moveDebt) || 0;
+  const billed = Number(piece.moveDebtRound);
+  if (!(points > 0)) return 0;
+  const live = Number.isFinite(billed) && billed === Number(round) - 1;
+  if (!live) {
+    piece.moveDebt = 0;
+    delete piece.moveDebtRound;
+    return 0;
+  }
+  delete piece.moveDebtRound;
+  piece.moveDebt = 0;
+  return moveLossCredits(billKindCode(piece, combat || combatRules()), points);
+}
+
+function addMoveDebt(piece, points, round, combat) {
+  if (!piece || !(points > 0)) return;
+  // The exe's target store is floored at -25 (7199) and the attacker's own write has no floor
+  // (7096-7102). The port applies the floor to the piece's ONE accumulated store: the tick is
+  // phase-major, so there is no per-shot order to replay, and the floor is the only bound the
+  // original ever puts on a land piece's budget. A full budget plus 25 is the most a piece can owe.
+  const cap = kindAllowance(billKindCode(piece, combat)) + (combat.exchangeMoveLoss.floorPoints || 0);
+  const before = Number(piece.moveDebt) || 0;
+  piece.moveDebt = Math.min(before + points, cap);
+  piece.moveDebtRound = round;
 }
 
 // DS:0x194c maps a kind to a range class: kinds 0-4 -> 0, 5-6 -> 1, 7 -> 2, 8 -> 3, 9 -> 4,
@@ -619,6 +689,15 @@ export function resolve(match) {
       // Cargo is lost on the first hit, whatever the numbers are.
       const amount = target.transport === true ? Math.max(hit.amount, ensureStrength(target, max)) : hit.amount;
       const result = applyDamage(target, amount, max);
+      // PB-613: the move-point bill rides the landed shot. The ATTACKER always pays when its kind
+      // is under 5 (raw byte, half for a tank); the TARGET pays through FUN_194c_03ba, which
+      // returns before the move-point store when the hit kills it, and never writes for a kind >= 5.
+      const attackerBill = moveLossPoints(billKindCode(attacker, combat), hit.base, combat);
+      if (attackerBill > 0) addMoveDebt(attacker, attackerBill, round, combat);
+      if (!result.dead && target.transport !== true) {
+        const targetBill = moveLossPoints(billKindCode(target, combat), hit.base, combat);
+        if (targetBill > 0) addMoveDebt(target, targetBill, round, combat);
+      }
       // PB-202: the status line reads `shots` and nothing ever wrote it, so a resolved fight and a
       // dead one both said 0. Count the shot that landed, on the piece that fired it.
       attacker.shots = Number(attacker.shots || 0) + 1;
