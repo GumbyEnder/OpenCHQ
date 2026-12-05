@@ -76,6 +76,10 @@ export async function run() {
 
   // Out of sight at r6 and r7: no line, and the memory forgets the piece.
   c.red.x = (c.scout.x + c.radius * 4) % 320;
+  // PB-601: a sighting decays over 7 passes (the exe's 0xc46), so r6 is still on the map in a real
+  // match. This pin measures the ENTRY line a RETURN raises, so the tail is dropped here; the tail
+  // is pb601_sight_memory arm (b)'s subject.
+  delete c.match.spot;
   for (const round of [6, 7]) {
     const gone = spotted(logLines(c.match, "blue", [], round));
     must(gone.length === 0, "an enemy out of sight must raise nothing at r" + round + ": " + brief(gone));
@@ -147,6 +151,9 @@ export async function run() {
   d.red.y = d.scout.y;
   must(spotted(logLines(d.match, "blue", [], 60)).length === 1, "the first entry must read at r60");
   d.red.x = (d.scout.x + d.radius * 4) % 320;
+  // PB-601: the 7-pass tail is dropped so "leaving sight" is a real loss here; this arm measures the
+  // ENTRY line a return raises, not the tail (pb601_sight_memory arm (b)).
+  delete d.match.spot;
   must(spotted(logLines(d.match, "blue", [], 61)).length === 0, "leaving sight must be silent");
   d.red.x = (d.near + 2) % 320;
   d.red.y = d.scout.y;

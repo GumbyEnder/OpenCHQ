@@ -142,6 +142,10 @@ export async function run(ctx) {
   // ---- (b) PRODUCER: a surface (moved) boat, the cruiser out of the ring, only an aircraft in it.
   {
     away(scout);
+    // PB-601: arm (a) sighted this boat, which leaves a 2-pass tail in blue's counters. This arm
+    // asks the PRODUCER question (which own piece may reveal a boat), so the seat starts it with no
+    // tail; the tail is pb601_sight_memory arm (c)'s subject.
+    delete match.spot;
     const view = forSeat(match, "blue");
     // The control for the air arm: the same cell's neighbour is a HULL, and the live aircraft in
     // the ring does show it. So the boat's absence below is the submarine rule, not a dead ring.
@@ -161,6 +165,9 @@ export async function run(ctx) {
   {
     away(scout);
     away(air);
+    // PB-601: arm (b) sighted this boat on the surface, so blue's counter holds it for 2 passes.
+    // This arm asks the INTEL door alone, so the tail is dropped (the tail is pb601 arm (c)).
+    delete match.spot;
     boat.movedRound = -1;
     boat.fighting = null;
     const round = match.round;

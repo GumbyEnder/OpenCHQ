@@ -110,6 +110,9 @@ export async function run(ctx) {
   expect(spottedLines(stillLines).length === 0, "(b) a carrier that held still was re-announced: " +
     JSON.stringify(spottedLines(stillLines)));
   board.pieces.find((unit) => unit.id === "red:carrier:460a").x = at.x + sight + 6;
+  // PB-601: a sighted carrier now keeps a 7-pass tail, so "left the radius" is not "left the map".
+  // This arm measures the ENTRY line a RETURN raises; the tail is pb601_sight_memory arm (b)'s.
+  delete board.spot;
   const leaving = tickMatch(board);
   expect(spottedLines(logLines(board, "blue", leaving.events, board.round)).length === 0,
     "(b) a carrier that left sight still raised a spotted line");

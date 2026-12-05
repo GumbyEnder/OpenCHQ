@@ -144,6 +144,10 @@ export async function run(ctx) {
   //    still. The two absences are distinguishable from the moved case above by the step, not by a
   //    different view or a different radius.
   match.round += 1;
+  // PB-601: a boat sighted while it moved keeps the exe's 2-pass tail, so the FIRST later round is
+  // still on the map in a real match. This arm asks the stillness rule, so the tail is dropped
+  // here; the 2-pass tail itself is pb601_sight_memory arm (c).
+  delete match.spot;
   {
     const view = forSeat(match, "blue");
     must(!ids(view).includes("red:boat"), "a submarine that stopped after one step stayed visible in the next round");

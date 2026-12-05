@@ -166,6 +166,10 @@ export async function run() {
   const hidAt = (blueScout.x + radius * 5) % 320;
   redPiece.x = hidAt;
   pair.x = hidAt;
+  // PB-601: the seat now keeps the exe's 7-pass tail, so "out of range" is no longer "lost on the
+  // next frame". This arm measures the ENTRY line a RETURN raises, so the tail is dropped here -
+  // the tail itself is measured by pb601_sight_memory arm (b), not by this pin.
+  delete match.spot;
   const lost = logLines(match, "blue", [], 41).filter((line) => /in sight/.test(line.text));
   must(lost.length === 0, "an enemy out of sight must not be reported: " + JSON.stringify(lost.map((line) => line.text)));
   // Seen again on the cell it was lost on: reported again - "lost from sight" is a new sighting.

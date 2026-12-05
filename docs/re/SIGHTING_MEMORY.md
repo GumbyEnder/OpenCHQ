@@ -147,3 +147,35 @@ ready again" describes a map that does not empty the instant the plane lands.
 5. **Bot symmetry:** does the bot's floor read the same memory or not?
 
 No file outside `docs/` changed in this commit.
+
+## 7. As built (PB-601) — the five rulings, and where each landed
+
+The PM ruled every open question at room 13493 and cut PB-601 (medium). Implemented on the PB-600
+tip (`a5e9216`). Code: `web/server/view.mjs` (the writer inside the sight branch, the reader at the
+end of `seenReason`), `web/server/move.mjs` (`tickSpots`, called at the end of `advance`),
+`config/game.json` → `visibility.spotState = { surface: 1, submarine: 6, max: 7 }`. Nothing types a
+dwell: §4.2's arithmetic produces 7 and 2 from those two stamps and the `& 7` tick.
+
+1. **Dwell — the exe's numbers.** `1` for a surface target, `6` when the target is a submarine; the
+   ticker climbs both through `7` and wraps to `0`. A surface piece is drawn 7 passes from its last
+   sighting, a boat 2 (the `6` has one pass of headroom). No flat 7 anywhere.
+2. **Live cell, never a ghost.** The reader draws the piece at its current `x`/`y` with current
+   strength, `source: "sight"` — the exe paints the piece (`2c85_0144`), not a contact. No ghost
+   coordinate rides the wire, so no new source word was needed.
+3. **Per-seat storage.** `match.spot[side][pieceId]`, one map per seat, written only by that seat's
+   own payload. The exe's single byte assumed one viewer; a server has two.
+4. **Persistence — PORT DECISION.** Not added to `packMatch`, so the memory resets on save/reload
+   exactly like `match.seen` already did, and film frames never carry it (a film's round-0 paint is
+   the packed shape). The alternative changes `digestOf(canonicalJson(...))` for every new row to
+   store a tail of at most seven passes; the PM ruled the reset acceptable.
+5. **No bot symmetry.** `bot.mjs` still reads only `capitalVisible`. The bot's floor does not see a
+   seat's tail; that asymmetry is the ruling, not an oversight.
+
+**Intel precedence as ruled:** live sight > intel > *remembered* sighting. So the memory door is
+asked LAST, after `scanGate`/`revealedRound` — a piece this seat saw six passes ago that is now
+under a running scan reads `source: "intel"`, because the scan is the present fact. PB-158, PB-223,
+PB-394 and PB-295 are untouched: their arms only see live sight, and a remembered sighting can only
+keep what sight already showed.
+
+`0x1478` remains UNVERIFIED and no port code reads it. `0xc46`'s own save format is still UNVERIFIED;
+ruling 4 makes that moot for the port.

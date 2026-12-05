@@ -17,7 +17,7 @@
 // p.31) and a satellite pass still arrive while the capital is unknown (PB-223).
 
 import { CELL_W, SEATS } from "./board.mjs";
-import { combatRules, enemyRouteSteps, payEvery, peaceRules, roundSeconds as roundLength, sightCells } from "./rules.mjs";
+import { combatRules, enemyRouteSteps, payEvery, peaceRules, roundSeconds as roundLength, sightCells, spotState } from "./rules.mjs";
 import { metersFor, oilReadout } from "./resources.mjs";
 import { airBriefing, inactiveRounds, isAircraft } from "./air.mjs";
 import { unscreenedTransports } from "./escort.mjs";
@@ -163,6 +163,42 @@ function seenMemory(match) {
   return match.seen;
 }
 
+// PB-601 (PM 13493 rulings 1, 3 and 4): the port's only per-PIECE memory - the exe's spot byte
+// 0xc46 low three bits, which FUN_194c_061c climbs once per pass. Kept per SEAT:
+// `match.spot[seat][pieceId] = n`, n in 1..max. The exe's one byte assumes one human at one
+// keyboard; two seats on one server need two maps or one seat's sightings leak into the other's
+// payload. PORT DECISION (ruled, 13493 §4): it is NOT packed by packMatch, so it resets on every
+// save/reload, exactly like match.seen - the alternative re-signs every stored digest for a tail of
+// at most seven passes. Films never carry it either (a film's round-0 paint comes from packMatch).
+function spotMemory(match) {
+  if (!match.spot || typeof match.spot !== "object") match.spot = {};
+  return match.spot;
+}
+
+function spotOf(match, side) {
+  if (!isSeat(side)) return null;
+  const all = spotMemory(match);
+  if (!all[side] || typeof all[side] !== "object") all[side] = {};
+  return all[side];
+}
+
+// The writer: the exe's `local_14` - 1 for a surface target, 6 when the TARGET's kind is 7
+// (submarine) - into the low three bits (:7499-7501).
+function stampSpotted(match, side, unit) {
+  const map = spotOf(match, side);
+  if (!map || !unit || unit.id === undefined) return;
+  const state = spotState();
+  map[unit.id] = unit.kind === "submarine" ? state.submarine : state.surface;
+}
+
+// The reader: "is this seat's counter for the piece non-zero" - the same non-zero gate the exe's
+// painter uses (FUN_188b_027a :6523-6538 before FUN_2c85_0144).
+function rememberedSighting(match, side, unit) {
+  const map = spotOf(match, side);
+  if (!map || !unit || unit.id === undefined) return false;
+  return (Number(map[unit.id]) & spotState().max) !== 0;
+}
+
 // PB-481: exported for the bot's pass-entry guard. It is the same fact the page hides a capital on,
 // kept in one place so a bot's floor and the player's map cannot disagree about what was found.
 export function capitalVisible(match, viewer, enemy, ownPieces) {
@@ -227,7 +263,7 @@ function inOwnDock(match, side, unit) {
   return false;
 }
 
-function seenReason(unit, ownPieces, match, side, now, hidden) {
+function seenReason(unit, ownPieces, match, side, now, hidden, meta = null) {
   // PB-245, manual printed p.31: "during peacetime, the opposing player's troops are 'invisible'."
   // A scan (or a satellite) still crosses this - the two reveal paths below answer after this
   // block - so the scan plus its disclosure to the opponent is the whole of what peace allows
@@ -260,7 +296,15 @@ function seenReason(unit, ownPieces, match, side, now, hidden) {
       }
       return true;
     });
-    if (sighted) return "sight";
+    if (sighted) {
+      // PB-601 (PM 13493 ruling 1): the writer. The exe stamps the spot byte on the piece it just
+      // found in range (FUN_194c_0832 :7499-7501), 1 for a surface target and 6 when the target is a
+      // submarine, and re-stamps it every pass the observer keeps looking - so the counter only ever
+      // climbs once observation stops. Stamped per SEAT (see spotMemory below): the exe had one
+      // viewer at one keyboard, a server has two human seats.
+      stampSpotted(match, side, unit);
+      return "sight";
+    }
   }
   // PB-223 (1986 arm, measured live 2026-11-24): the pass's lifetime is the BAR's, not the round's.
   // The reveal used to be gated on `revealedRound >= match.round`, which is true only while the
@@ -279,6 +323,18 @@ function seenReason(unit, ownPieces, match, side, now, hidden) {
     // existed, and reads as intel rather than inventing a fourth word.
     return unit.revealedBy === "satellite" ? "satellite" : "intel";
   }
+  // PB-601 (PM 13493 rulings): memory is the LAST door, behind live sight and behind the paid
+  // reveals - "live sight beats Intel, Intel beats a remembered sighting" (13493). So a piece this
+  // seat saw six passes ago that is now under a running scan reads `intel`: the scan is the present
+  // fact and the memory is the stale one. What memory may NOT do is cross the two gates above -
+  // peace empties the map of troops (p.31) and the concealed era withholds the army until a capital
+  // is found (PB-481) - and it does not re-open PB-595's bound or PB-593's door, both of which
+  // decide only whether a CURRENT sighting exists. A remembered piece is otherwise a piece this
+  // seat has already seen, drawn where it is now (the exe draws the piece, not a ghost: 2c85_0144).
+  if (!peace && !hidden && rememberedSighting(match, side, unit)) {
+    if (meta) meta.memory = true;
+    return "sight";
+  }
   return null;
 }
 
@@ -286,7 +342,7 @@ function visibleEnemy(unit, ownPieces, match, side, now, hidden) {
   return seenReason(unit, ownPieces, match, side, now, hidden) !== null;
 }
 
-function viewPiece(unit, steps, round, side = null, source = null) {
+function viewPiece(unit, steps, round, side = null, source = null, memory = false) {
   const max = combatRules().maxStrength;
   const strength = ensureStrength(unit, max);
   const out = {
@@ -294,6 +350,11 @@ function viewPiece(unit, steps, round, side = null, source = null) {
     side: unit.side,
     domain: unit.domain,
     kind: unit.kind ?? null,
+    // PB-601: a remembered piece is drawn at its LIVE cell and current strength, exactly like a
+    // sighted one - that is what the exe's painter takes (2c85_0144 reads the piece's coordinates),
+    // and a last-known ghost would be a deviation that needs its own labelled source on the wire.
+    // `memory` is passed so that a later card can label it without re-deriving the door, and so the
+    // ghost mutant has one expression to break.
     x: unit.x,
     y: unit.y,
     path: steps,
@@ -512,10 +573,12 @@ export function forSeat(match, side, now = Date.now(), chat = null, showCommon =
   for (const unit of enemy) {
     // PB-404: one call gives both the yes/no and the reason, so the wire cannot say a piece is
     // visible for a reason the filter did not actually use.
-    const source = seenReason(unit, own, match, side, now, hidden);
+    // PB-601: `meta` carries back whether the answer came from memory rather than a live sighting.
+    const meta = { memory: false };
+    const source = seenReason(unit, own, match, side, now, hidden, meta);
     if (!source) continue;
     const steps = enemyRoutes(unit);
-    pieces.push(viewPiece(unit, steps, match.round, side, source));
+    pieces.push(viewPiece(unit, steps, match.round, side, source, meta.memory));
     if (steps.length) routes[unit.id] = cloneSteps(steps);
   }
 

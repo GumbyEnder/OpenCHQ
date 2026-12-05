@@ -9,7 +9,7 @@
 // Sea lanes are lanes.mjs. A land order never becomes a sea route.
 
 import { CELL_W, CELL_H, TERRAIN, boardPayload, resolveDataRoot } from "./board.mjs";
-import { landPace, isRefused, combatRules, cellsPerRound, pathCostFor, walkCostLimit, digInIds } from "./rules.mjs";
+import { landPace, isRefused, combatRules, cellsPerRound, pathCostFor, walkCostLimit, digInIds, spotState } from "./rules.mjs";
 import { seaRoute, waterStepRoute } from "./lanes.mjs";
 import { inactiveRounds, isAircraft, isAirStrip } from "./air.mjs";
 // NIT-2: the crossing predicate is the same layer test combat/economy use, so a piece shaped
@@ -1222,6 +1222,26 @@ function planDetour(piece, match, destX, destY) {
   return null;
 }
 
+// PB-601: the exe's ticker, verbatim arithmetic (FUN_194c_061c :7318-7322). Per seat, because
+// view.mjs keeps one counter map per seat; a missing map is a seat that has never seen an enemy and
+// costs one property read. Deleted at zero rather than stored as 0, so the map only holds live
+// tails and the reader's non-zero test stays a single mask.
+function tickSpots(match) {
+  const box = match && match.spot;
+  if (!box || typeof box !== "object") return;
+  const mask = spotState().max;
+  for (const side of ["blue", "red"]) {
+    const map = box[side];
+    if (!map || typeof map !== "object") continue;
+    for (const id of Object.keys(map)) {
+      let state = Number(map[id]) & mask;
+      if (state) state = (state + 1) & mask;
+      if (state) map[id] = state;
+      else delete map[id];
+    }
+  }
+}
+
 export function advance(match) {
   const events = [];
   if (!match || !Array.isArray(match.pieces) || match.over) return events;
@@ -1631,5 +1651,13 @@ export function advance(match) {
       }
     }
   }
+  // PB-601 (PM 13493 ruling 1; docs/re/SIGHTING_MEMORY.md §4.4): the exe's ticker, once per pass
+  // over every slot after the war-room walk. FUN_194c_061c :7318-7322 is three lines -
+  // `s = s & 7; if (s != 0) s = (s + 1) & 7;` - and then a repaint when "is it zero" flipped. The
+  // dwell is NOT typed anywhere: a surface piece stamped at 1 climbs 2..7 before wrapping to 0, so
+  // it is drawn 7 passes from its last sighting; a boat is stamped at 6 and has only 7 left, so it
+  // is drawn 2. Every pass this seat's payload re-stamps what it still sees (view.mjs stampSpotted),
+  // which is why the counter only ever climbs once the observer stops looking.
+  tickSpots(match);
   return events;
 }

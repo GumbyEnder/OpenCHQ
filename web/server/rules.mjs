@@ -445,6 +445,21 @@ export function sightCells() {
   return Number(rules().sightCells);
 }
 
+// PB-601 (PM 13493 ruling 1; docs/re/SIGHTING_MEMORY.md s1): the exe's spot byte 0xc46, low three
+// bits. Two numbers, not a dwell: the writer stamps `surface`/`submarine` on a piece it just saw
+// (FUN_194c_0832 :7499-7501) and the ticker climbs the same three bits once per pass
+// (FUN_194c_061c :7318-7322). 7 passes for a surface piece and 2 for a boat are the arithmetic's
+// consequence, so a config that carried a "dwell" would be the same rule typed twice.
+export function spotState() {
+  const box = (rules().visibility && rules().visibility.spotState) || {};
+  const num = (value, fallback) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
+  return {
+    surface: num(box.surface, 1),
+    submarine: num(box.submarine, 6),
+    max: num(box.max, 7),
+  };
+}
+
 export function enemyRouteSteps() {
   return Number(rules().enemyRouteSteps);
 }

@@ -388,6 +388,10 @@
     }
   },
   "sightCells": 8,
+  "visibility": {
+    "_comment": "PB-601 (PM 13493 ruling 1). The exe's sighting memory is one byte per piece - the low three bits of flag byte 0xc46 - written by FUN_194c_0832 (:7499-7501: 1 for a surface target, 6 when the target's kind is 7/submarine) and climbed once per war-room pass by FUN_194c_061c (:7318-7322: `s = s & 7; if (s) s = (s + 1) & 7;`). No dwell is tuned here: a surface piece is drawn 7 passes from its last sighting and a submarine 2, because 1 climbs through 7 before wrapping to 0 and 6 has only 7 left to go. docs/re/SIGHTING_MEMORY.md s1 carries the pass table.",
+    "spotState": { "surface": 1, "submarine": 6, "max": 7 }
+  },
   "enemyRouteSteps": 3,
   "combat": {
     "maxStrength": { "value": 100, "source": "UNMEASURED (scale only; the manual shows a bar, p.20)" },

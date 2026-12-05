@@ -22,9 +22,9 @@
 //   B. boundary: 8 cells Chebyshev -> present (source "sight"); 9 -> absent. X wraps, Y does not.
 //   C. close-in: the piece appears in the frame the seat's unit is already within 8, with no extra
 //      round of delay.
-//   D. drop-out: moving the scout back out leaves the enemy absent again on the very next frame -
-//      measured, because the card asks which behaviour the port has (it has no contact memory;
-//      docs/POLISH_LOOP.md:82 lists a fading marker as a FUTURE loop, not shipped).
+//   D. drop-out: moving the scout back out leaves the piece out of LIVE sight (the radius rule);
+//      since PB-601 a sighting also keeps a 7-pass tail, so "out of the frame" is measured with the
+//      tail dropped - the tail itself is pb601_sight_memory arm (b), not this pin.
 //   E. per-kind exception: a still submarine inside the radius is absent; the same boat with a path
 //      (moved this round) is present. That is the only per-kind sight rule the port carries.
 import { warMatch } from "../wartime.mjs";
@@ -89,6 +89,10 @@ export async function run(ctx) {
     fail("pb446 (b): the piece at the boundary arrived with source=" + seen.source + ", expected \"sight\"");
   }
   far.y = 20 + radius + 1;
+  // PB-601: B's first half just sighted this piece, so it now carries a 7-pass tail. Every arm below
+  // asks "is the piece in LIVE sight at this range" - the radius rule - so the tail is dropped
+  // before each absence or wrap claim. The tail itself is pb601_sight_memory arm (b)'s subject.
+  delete board.spot;
   if (idsIn(forSeat(board, "blue", 0)).includes(far.id)) {
     fail("pb446 (b): an enemy at " + (radius + 1) + " cells is present (the rule is <= radius)");
   }
@@ -96,6 +100,7 @@ export async function run(ctx) {
   far.x = CELL_W - 1;
   far.y = 20;
   scout.x = 2;
+  delete board.spot;
   const wrapView = forSeat(board, "blue", 0);
   if (!idsIn(wrapView).includes(far.id)) {
     fail("pb446 (b): an enemy 3 cells west across the X seam (x " + far.x + " vs " + scout.x + ") is absent; sight wraps");
@@ -103,6 +108,7 @@ export async function run(ctx) {
   // Y does not wrap: the same delta on Y stays out.
   far.x = 10;
   far.y = 20 - radius - 1;
+  delete board.spot;
   if (idsIn(forSeat(board, "blue", 0)).includes(far.id)) {
     fail("pb446 (b): an enemy " + (radius + 1) + " cells NORTH is present; Y must not wrap");
   }
@@ -112,6 +118,7 @@ export async function run(ctx) {
   scout.y = 20;
   far.x = 10;
   far.y = 20 + radius + 1;
+  delete board.spot;
   const before = forSeat(board, "blue", 0);
   scout.y = 20 + 1;                    // now radius cells apart (20+1 .. 20+radius+1)
   const after = forSeat(board, "blue", 0);
@@ -120,8 +127,9 @@ export async function run(ctx) {
     fail("pb446 (c): the enemy is still absent at exactly " + radius + " cells after the step");
   }
 
-  // ---- D: leave, and the piece drops out on the next frame ----------------------------------
+  // ---- D: leave, and the piece is out of live sight again (the tail is dropped first) ----------
   scout.y = 20;
+  delete board.spot;
   const left = forSeat(board, "blue", 0);
   if (idsIn(left).includes(far.id)) {
     fail("pb446 (d): the enemy is still in the frame after the scout left (" + (radius + 1) + " cells)");
