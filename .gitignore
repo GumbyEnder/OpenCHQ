@@ -65,3 +65,6 @@ tests/e2e/pb429-levels-live-*/
 
 # PB-458 Previous Message page-leg runs: an evidence JSON per run, same rule as the rest.
 tests/e2e/pb458-previous-message-*/
+
+# PB-600 offer-withdraw page-leg runs: a json + screenshots per run, same rule as the rest.
+tests/e2e/pb600-offer-withdraw-live-*/

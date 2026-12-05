@@ -5346,6 +5346,20 @@ function connect() {
       say(message.invite.handover
         ? "Offer sent to " + message.invite.to + ". The computer keeps playing until they accept."
         : "Invite sent to " + message.invite.to + ".");
+    } else if (message.op === "invite-withdrawn") {
+      // PB-600: the sender offered someone else, so this row is no longer theirs to honour. It is
+      // dropped by its own id - never by "the newest row" - so a withdrawal that arrives late
+      // cannot take a newer offer with it. No reload, no re-request: the frame is the change.
+      //
+      // The sentence is only said when a row was actually dropped. A withdrawal that crosses this
+      // page's own Accept (the row is already gone, the seat is already taken) must not tell a
+      // seated player their offer was withdrawn.
+      const before = pending.length;
+      pending = pending.filter((item) => item.id !== message.id);
+      if (pending.length !== before) {
+        renderInvites();
+        say(String(message.from || "That player") + " withdrew the offer.");
+      }
     } else if (message.op === "declined") {
       say(message.by + " declined.");
     } else if (message.op === "room") {
@@ -5989,6 +6003,12 @@ window.__chq = {
   // PB-584 (manual p.38): the same op the War panel's button sends, so a leg can drive the
   // handover by the server's own wire name instead of clicking through a name prompt.
   soloToTwo: (user) => send({ op: "solo_to_two", user: String(user ?? "") }),
+  // PB-600: the offers this page is holding - the same list renderInvites draws - and the same
+  // answer op the Accept/Decline buttons send. A leg needs both to grade a STALE Accept (the row is
+  // already gone, so there is nothing left to click) without opening a second tab, which the server
+  // would hand this tab's session to.
+  invites: () => pending.slice(),
+  answer: (id, accept) => send({ op: "answer", id: String(id ?? ""), accept: Boolean(accept) }),
   // PB-323: paint the strip's line for a room object the leg supplies, through the same producer the
   // frame uses (PB-323b: including the width rule and the fit ladder, so a leg grades what the page
   // would actually paint). A cease-fire needs a negotiated peace a gate run cannot reach; this is

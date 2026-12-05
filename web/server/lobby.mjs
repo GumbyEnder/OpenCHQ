@@ -1504,9 +1504,11 @@ export function createLobby() {
       era: eraOf(era),
       side: sideOf(side),
     };
-    for (const [oldId, old] of invites) {
-      if (old.from === from && old.to === to) invites.delete(oldId);
-    }
+    // PB-600: one standing offer per sender. A re-offer - to the same player or a different one -
+    // withdraws the earlier row on ITS recipient's page instead of leaving a row whose Accept can
+    // only answer "That invite is gone.". The row is gone from the store first, so the stale Accept
+    // is refused by answer() on the store, not by a client-side timer.
+    withdrawOffers(from, id);
     invites.set(id, inviteRow);
     sockets.get(to).send({ op: "invite", invite: publicInvite(inviteRow) });
     sockets.get(from).send({ op: "invited", invite: publicInvite(inviteRow) });
@@ -1528,6 +1530,19 @@ export function createLobby() {
         ? { handover: { roomId: inviteRow.handover.roomId, round: inviteRow.handover.round } }
         : {}),
     };
+  }
+
+  // PB-600: withdraw every standing offer this account sent, except `keepId`, and tell each
+  // recipient's page by id. The frame is deliberately thin - the id the page already holds and the
+  // display name it is already drawing - so a withdrawal cannot carry a handle, an era, or a side
+  // that the original invite frame did not.
+  function withdrawOffers(from, keepId) {
+    for (const [id, old] of invites) {
+      if (old.from !== from || id === keepId) continue;
+      invites.delete(id);
+      const peer = sockets.get(old.to);
+      if (peer) peer.send({ op: "invite-withdrawn", id, from: nameOf(from) });
+    }
   }
 
   // PB-584 (manual p.38 l.1465-1469): "You can turn this solo game into a two-player game by
@@ -1577,11 +1592,10 @@ export function createLobby() {
       handover: { roomId: room.id, round: Number(room.match.round) || 0 },
     };
     // One standing offer per war and per pair: a second press replaces the first row rather than
-    // filling the map with invites the same room would refuse.
-    for (const [oldId, old] of invites) {
-      if (old.handover && old.handover.roomId === room.id) invites.delete(oldId);
-      else if (!old.handover && old.from === username && old.to === to) invites.delete(oldId);
-    }
+    // filling the map with invites the same room would refuse. PB-600 makes that rule the sender's,
+    // not the pair's: a re-offer to a DIFFERENT player withdraws the earlier row live, so the first
+    // recipient is not left holding an offer nobody can honour.
+    withdrawOffers(username, id);
     invites.set(id, inviteRow);
     const target = sockets.get(to);
     if (target) target.send({ op: "invite", invite: publicInvite(inviteRow) });
