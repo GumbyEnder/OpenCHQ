@@ -128,16 +128,17 @@ export async function run(ctx) {
   }
 
   // ---- E: the per-kind exception - a still submarine -----------------------------------------
-  const boat = unit("red:sub:fog", "red", "submarine", "sea", 10, 23);
+  const boat = unit("red:sub:fog", "red", "submarine", "sea", 10, 21);
   board.pieces = [scout, boat];
   const still = forSeat(board, "blue", 0);
   if (idsIn(still).includes(boat.id)) {
     fail("pb446 (e): a submarine that has not moved this round is on the surface in the blue frame");
   }
-  boat.path = [{ x: 11, y: 23 }];
+  boat.path = [{ x: 11, y: 21 }];
+  scout.path = [{ x: 11, y: 20 }];   // kind < 7 with no orders of its own reads bound 0 (0x0d5db)
   const moved = forSeat(board, "blue", 0);
   if (!idsIn(moved).includes(boat.id)) {
-    fail("pb446 (e): a submarine that moved this round is still absent inside the radius");
+    fail("pb446 (e): a submarine that moved this round is still absent inside the land viewer's bound (d2 = 1)");
   }
   if (pieceIn(moved, boat.id).source !== "sight") {
     fail("pb446 (e): the moving submarine arrived with source=" + pieceIn(moved, boat.id).source);

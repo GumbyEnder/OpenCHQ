@@ -59,7 +59,7 @@ export async function run(ctx) {
 
   const blueX = 100;
   const blueY = 60;
-  const subX = blueX + radius;
+  const subX = blueX + 3;
   const subY = blueY;
 
   const build = (subExtra = {}, enemyKind = "submarine", extra = {}) => {

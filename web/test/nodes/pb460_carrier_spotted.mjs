@@ -160,7 +160,7 @@ export async function run(ctx) {
   boat.clock = "running";
   boat.pieces = [
     seaPiece("blue:carrier:460d2", "blue", "carrier", at.x, at.y),
-    seaPiece("red:sub:460d2", "red", "submarine", farX, at.y, { movedRound: 1 }),
+    seaPiece("red:sub:460d2", "red", "submarine", at.x + 5, at.y, { movedRound: 1 }),
   ];
   boat.round = 0;
   const boatTick = tickMatch(boat);

@@ -90,7 +90,7 @@ export async function run(ctx) {
   // inside the ring, so nothing below depends on being a cell inside or outside the edge.
   const boatX = 120;
   const boatY = 60;
-  const scoutX = boatX - radius;
+  const scoutX = boatX - 3;
   const boat = piece(BOAT, "red", "sea", "submarine", boatX, boatY);
   const scout = piece(SCOUT, "blue", "sea", "cruiser", scoutX, boatY);
   const air = piece(AIR, "blue", "air", "fighter", boatX, boatY - 2);

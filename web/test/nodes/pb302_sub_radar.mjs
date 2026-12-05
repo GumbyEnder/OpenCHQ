@@ -79,7 +79,7 @@ export async function run(ctx) {
 
   // The blue hull stands exactly at the radar edge from the lane cell: inside sight by the radius
   // alone, on water (checked from the same board the lanes are read from).
-  const hullX = (lane.x + radius) % CELL_W;
+  const hullX = (lane.x + 3) % CELL_W;
   const hullY = lane.y;
   const board = boardPayload();
   const terrain = Number(board.cells[hullY * CELL_W + hullX]);

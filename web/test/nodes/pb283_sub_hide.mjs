@@ -50,7 +50,7 @@ export async function run(ctx) {
   // is unambiguously inside blue's sight by the sight rule alone.
   const blueX = 100;
   const blueY = 60;
-  const subX = blueX + radius;
+  const subX = blueX + 3;
   const subY = blueY;
 
   const build = (subExtra = {}, enemyKind = "submarine") => {

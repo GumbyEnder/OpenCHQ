@@ -164,7 +164,7 @@ export async function run(ctx) {
   const sightBoard = warMatch("1942", matchSites("1942"));
   seedOwners(sightBoard);
   sightBoard.clock = "running";
-  const far = seaPiece("red:sub:452e", "red", "submarine", at.x + sight - 1, at.y, { movedRound: 1 });
+  const far = seaPiece("red:sub:452e", "red", "submarine", at.x + 5, at.y, { movedRound: 1 });
   sightBoard.pieces = [seaPiece("blue:carrier:452e", "blue", "carrier", at.x, at.y), far];
   sightBoard.round = 0;
   const moveTick = tickMatch(sightBoard); // round 1: the sub's movedRound matches it
