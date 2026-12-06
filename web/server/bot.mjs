@@ -404,13 +404,34 @@ export function selectCombatTargets(match, side) {
   return out;
 }
 
-function threatRadius(site) {
+// PB-645: 0xe47e is the ACTING SEAT's home city, not "the site whose kind is capital". The turn
+// hook holds the seat in 0xdb02 and the seat's own home site in 0xe47e (blue reads 0x146a, red
+// 0x146c), and FUN_107e_0fa4 prices the 25-cell radius for that ONE site per seat - decompiled.c
+// 1358-1359, "local_28 = 0x19 for the flagged site at 0xe47e". The port keyed the 25 on
+// kind==="capital", so every capital site got the home radius for both seats, which the original
+// never does. Every other capital is scored as a city of its class (the port's own-site 20);
+// local_28's value for a non-home capital is still UNVERIFIED (AI.md §2a), so this card keeps the
+// existing city radius rather than inventing Paris' 0xf/0x14.
+//
+// The seat is part of the question, not a parameter with a friendly default: a side-less call has
+// no home city and therefore cannot take the 25. A signature that answers 25 without a seat is the
+// mutant this card reds, not a compatible fallback.
+function homeSeat(match, side) {
+  const seat = match && side && match.capitals ? match.capitals[side] : null;
+  if (!seat) return null;
+  const x = Number(seat.x);
+  const y = Number(seat.y);
+  return Number.isInteger(x) && Number.isInteger(y) ? { x, y } : null;
+}
+
+function threatRadius(match, site, side) {
   // PB-546: a levelled site keeps its row and its asset-list kind, so the ruin test comes first.
   // The kind checks below are the pre-card read on purpose: switching them to the subtype would
   // reclassify every kind/type mismatch on the board, which this card did not measure.
   if (site.type === 0) return DEFEND_RADIUS_SITE;
-  if (site.kind === "capital") return DEFEND_RADIUS_CAPITAL;
-  if (site.kind === "city" || site.kind === "base") return DEFEND_RADIUS_OWN_CITY;
+  const home = homeSeat(match, side);
+  if (home && Number(site.x) === home.x && Number(site.y) === home.y) return DEFEND_RADIUS_CAPITAL;
+  if (site.kind === "capital" || site.kind === "city" || site.kind === "base") return DEFEND_RADIUS_OWN_CITY;
   return DEFEND_RADIUS_SITE;
 }
 
@@ -418,8 +439,8 @@ function threatRadius(site) {
 // site, relative to the site's owner. UNVERIFIED: the original also folds in each piece's distance
 // and its approach route (decompiled.c 1521-1560); this port keeps the sign and the radius, which
 // is what the two defence routines branch on.
-export function siteThreat(match, site) {
-  const limit = threatRadius(site) ** 2 + 1; // uVar5 = local_28*local_28 + 1, decompiled.c 1352
+export function siteThreat(match, site, side) {
+  const limit = threatRadius(match, site, side) ** 2 + 1; // uVar5 = local_28*local_28 + 1, decompiled.c 1352
   let score = 0;
   for (const piece of match.pieces || []) {
     if (!piece) continue;
@@ -474,7 +495,7 @@ export function threatenedSites(match, side) {
     // bot spends its one defend action a round on the 150 painted berths - measured on the 3v3
     // and 3v2 rungs, every match became a draw once docks had owners.
     if (String(site.kind) === "dock" || String(site.kind) === "docks") continue;
-    const threat = siteThreat(match, site);
+    const threat = siteThreat(match, site, side);
     if (threat < 0) out.push({ site, threat });
   }
   out.sort((a, b) => a.threat - b.threat);
@@ -553,7 +574,7 @@ export function defendSites(match, side, events, threatened = null, limit = 1) {
       // The original rescores the sites it touched after acting (decompiled.c 1235-1237) and only
       // acts on a site whose score is still negative (1190). Break as soon as the site is no longer
       // under threat, so one answered site cannot take a second action.
-      if (sent > 0 && siteThreat(match, site) >= 0) break;
+      if (sent > 0 && siteThreat(match, site, side) >= 0) break;
     }
     if (sent > 0) actions += 1;
     if (actions >= budget) break;

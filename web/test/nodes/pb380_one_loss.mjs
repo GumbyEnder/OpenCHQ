@@ -8,8 +8,8 @@
 //
 // Arms:
 //   n1-seeded-run   a deterministic bot run (1942): every loss line names a piece, and no piece
-//                   appears in two loss lines. The round-17 overrun kill is ONE line even though
-//                   the engine emits two events for it (destroyed + overrun).
+//                   appears in two loss lines. The run's overrun kill is ONE line even though the
+//                   engine emits two events for it (destroyed + overrun).
 //   n2-payday       the same destroyed event re-delivered one round later (a payday tick, payEvery
 //                   is 1) produces no second line.
 //   n3-resume       a room save/resume (rooms.packMatch/unpackMatch, JSON round-tripped) keeps the
@@ -100,14 +100,18 @@ export async function run() {
     must(!seen.has(key), "(n1-seeded-run) " + key + " was told more than once (r" + line.round + "): " + line.text);
     seen.add(key);
   }
-  // The overrun kill at round 17 is the engine's own two-event shape: destroyed (note "Overrun.")
-  // and overrun, for one piece. It must still read as ONE line to the seat that lost it.
-  const overrunRound = frames.find((frame) => frame.events.some((e) => e.type === "destroyed" && e.note === "Overrun."));
-  must(overrunRound, "(n1-seeded-run) the seeded run produced no overrun kill to grade");
-  const overrunLoss = lossLines.filter((line) => line.side === "red" && line.round === overrunRound.round);
+  // The run's overrun kill is the engine's own two-event shape: destroyed (note "Overrun.") and
+  // overrun, for one piece. It must still read as ONE line to the seat that lost it. The loser is
+  // read from the event (PB-645 moved the AI's defence, so the seeded run's victim is whichever
+  // seat the bots actually left on that cell; the arm grades the LINE, not which seat lost).
+  const overrun = frames
+    .map((frame) => ({ frame, event: frame.events.find((e) => e.type === "destroyed" && e.note === "Overrun.") }))
+    .find((row) => row.event);
+  must(overrun, "(n1-seeded-run) the seeded run produced no overrun kill to grade");
+  const overrunLoss = lossLines.filter((line) => line.side === overrun.event.side && line.round === overrun.frame.round);
   must(overrunLoss.length === 1,
-    "(n1-seeded-run) the overrun kill at r" + overrunRound.round + " read as " + overrunLoss.length +
-    " loss lines: " + JSON.stringify(overrunLoss.map((line) => line.text)));
+    "(n1-seeded-run) the overrun kill at r" + overrun.frame.round + " read as " + overrunLoss.length +
+    " loss lines for " + overrun.event.side + ": " + JSON.stringify(overrunLoss.map((line) => line.text)));
   must(paydays.length > 0, "(n1-seeded-run) the run carried no payday line, so n2 has no payday tick to stand on");
 
   // ---- n2: re-emit on the next round / payday tick ----------------------------------------
@@ -153,6 +157,6 @@ export async function run() {
     "(n5-fog) a kill out of sight was marked told, so a later sighting could never read");
 
   console.log("pb380_one_loss: " + lossLines.length + " loss lines over " + frames.length +
-    " seeded rounds, one per piece id; the overrun pair at r" + overrunRound.round +
+    " seeded rounds, one per piece id; the overrun pair at r" + overrun.frame.round +
     " reads once; a payday re-emit and a save/resume re-emit read nothing; two real deaths on one cell still read twice");
 }

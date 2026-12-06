@@ -167,8 +167,8 @@ export async function run(ctx) {
       sides: { blue: { cash: PB481_FUNDED, bought: 99 }, red: { cash: PB481_FUNDED, bought: 99 } },
       opponentLevel: 5,
     };
-    if (siteThreat(match, capital) >= 0) say("an enemy 24 cells out did not count against the capital", siteThreat(match, capital));
-    if (siteThreat(match, dock) !== 0) say("the same enemy was counted at a dock 80 cells away", siteThreat(match, dock));
+    if (siteThreat(match, capital, "blue") >= 0) say("an enemy 24 cells out did not count against the capital", siteThreat(match, capital, "blue"));
+    if (siteThreat(match, dock, "blue") !== 0) say("the same enemy was counted at a dock 80 cells away", siteThreat(match, dock, "blue"));
 
     // The massed attack: four tanks on the capital's ring, two idle defenders in reach.
     capital.kind = "capital";
