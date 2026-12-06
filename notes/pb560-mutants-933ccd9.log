@@ -1,0 +1,59 @@
+=== tests/e2e/pb560-pin-arms.test.mjs-clean rc=0
+PIN-CENSUS legs 153 / pinned 153 / blind 0 (baseline PM 13353 at 2fab3ad: 148 / 9 / 139 under the string predicate; 1 / 147 under this one)
+PASS PIN-CENSUS the corpus is the one the card measured, not a shrinkage
+PASS PIN-CENSUS blind 0: every 153 corpus legs pins, none blind
+PASS PIN-ORDER the pin precedes the first request in every leg
+PASS PIN-FIXTURE the scan sees a blind leg when one exists
+PASS PIN-RUNNER live-with-token.sh exports --expect as CHQ_EXPECT
+PASS PIN-RUNNER-RUN the runner hands --expect to the leg as CHQ_EXPECT (rc 0)
+PASS PIN-RUNNER-RUN the leg's own pin line names the served sha
+PASS PIN-NAMED a named leg refuses the wrong build with exit 2 before it measures
+PASS PIN-NAMED the pin line names the leg and carries both shas
+PASS PIN-NAMED the refused run printed no check line
+PASS PIN-ABSENT an unset pin is a named skip, never a silent pass
+PASS PIN-ABSENT the leg still measures after the skip
+
+PB560_PIN_ARMS OK 12/12
+
+
+=== M-1-compare-always-true rc=1
+PIN-CENSUS legs 153 / pinned 153 / blind 0 (baseline PM 13353 at 2fab3ad: 148 / 9 / 139 under the string predicate; 1 / 147 under this one)
+PASS PIN-CENSUS the corpus is the one the card measured, not a shrinkage
+PASS PIN-CENSUS blind 0: every 153 corpus legs pins, none blind
+PASS PIN-ORDER the pin precedes the first request in every leg
+PASS PIN-FIXTURE the scan sees a blind leg when one exists
+PASS PIN-RUNNER live-with-token.sh exports --expect as CHQ_EXPECT
+PASS PIN-RUNNER-RUN the runner hands --expect to the leg as CHQ_EXPECT (rc 0)
+PASS PIN-RUNNER-RUN the leg's own pin line names the served sha
+FAIL PIN-NAMED a named leg refuses the wrong build with exit 2 before it measures :: rc=1
+pin: pb157a-air-bomb.mjs 0123456789abcdef0123456789abcdef01234567 (CHQ_EXPECT fedcba9876543210fedcba9876543210fedcba98)
+PASS the given host serves the debug dump — http://127.0.0.1:33591
+FAIL the leg ran to the end — page.fill: Timeout 30000ms exceeded.
+Call log:
+  - waiting for locator('#register input[name=username]')
+
+
+pb157a summary: 1 passed, 1 failed, 0 unprobed, 2 checks
+evidence /home/gumbyender/agents/game/worktrees/pb560-pb590-ship/tests/e2e/pb157a-2026-12-06T02-18-00-526Z/pb157a-air-bomb.json
+FAIL PIN-NAMED the pin line names the leg and carries both shas :: pin: pb157a-air-bomb.mjs 0123456789abcdef0123456789abcdef01234567 (CHQ_EXPECT fedcba9876543210fedcba9876543210fedcba98)
+PASS the given host serves the debug dump — http://127.0.0.1:33591
+FAIL the leg ran to the end — page.fill: Timeout 30000ms exceeded.
+Call log:
+  - waiting for locator('#register input[name=username]')
+
+
+pb157a summary: 1 passed, 1 failed, 0 unprobed, 2 checks
+evidence /home/gumb
+FAIL PIN-NAMED the refused run printed no check line :: pin: pb157a-air-bomb.mjs 0123456789abcdef0123456789abcdef01234567 (CHQ_EXPECT fedcba9876543210fedcba9876543210fedcba98)
+PASS the given host serves the debug dump — http://127.0.0.1:33591
+FAIL the leg ran to the end — page.fill: Timeout 30000ms exceeded.
+Call log:
+  - waiting for locator('#register input[name=username]')
+
+
+pb157a summary: 1 passed, 1 failed, 0 unprobed, 2 checks
+evidence /home/gumb
+PASS PIN-ABSENT an unset pin is a named skip, never a silent pass
+PASS PIN-ABSENT the leg still measures after the skip
+
+PB560_PIN_ARMS FAIL 3 (PIN-NAMED a named leg refuses the wrong build with exit 2 before it measures, PIN-NAMED the pin line names the leg and carries both shas, PIN-NAMED the refused run printed no check line)

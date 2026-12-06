@@ -1,0 +1,62 @@
+pin: absent SKIP pb584-solo-to-two-live.mjs (no host named: this leg starts its own server)
+PASS a server answers — http://127.0.0.1:41067
+PASS the server names its literal — {"commit":"933ccd9d14daf39d44a7d4906ad42958b1906820","short":"933ccd9","source":"git","stamp":{"commit":"e2e5292333fe7c55d26d83d7fe8313e096b43ffe","short":"e2e5292","stamped":"2026-11-28T22:23:48.754Z"}}
+PASS 1:1280x800 1: A holds a 1942 solo war — room f7d27957e177951d round 0 bot {"level":3,"name":"COL. BUCK ZEAL"}
+PASS 1:1280x800 1: the solo war stands at a round past the setup, clock held — round 2
+PASS 1:1280x800 1: the War panel offers Solo to Two-Player in a solo war — button present
+PASS 1:1280x800 2: pressing it asks for a name and says the computer keeps playing — prompt=Who takes the computer's side? Type their display name. | flash=Offer sent to P584bb7pz111. The computer keeps playing until they accept.
+PASS 1:1280x800 2: the board did not move before the accept — room f7d27957e177951d round 2 mode bot
+PASS 1:1280x800 3: the invited lobby names the war and the round — P584ab7pz111 wants you to take the computer's side in the 1942 war, round 2.AcceptDecline
+PASS 1:1280x800 4: both seats hold the SAME room at the SAME round — A f7d27957e177951d@2 B f7d27957e177951d@2 (solo f7d27957e177951d@2)
+PASS 1:1280x800 4: the handover kept the round it was offered at — round 2 (offered 2)
+PASS 1:1280x800 4: the room is two humans and the bot readout is gone — {"a":["human","human",null],"b":["human","human",null]}
+PASS 1:1280x800 4: the clock is held through the handover and B holds the computer's side — clock held/held you blue/red
+PASS 1:1280x800 4: the toast names era, round and side and carries no piece id — Solo to Two-Player: P584bb7pz111 took the red side from the computer at round 2. Era 1942. The clock is held.
+PASS 1:1280x800 4: per-seat fog survives the handover — A pieces 43 B pieces 45
+PASS 1:1280x800 5: B's clock press runs the war for both seats — A 3@held B 3@held
+PASS 1:1280x800: no page error — 
+PASS 1:1024x768 1: A holds a 1942 solo war — room 4be0ec20d7f5fb6c round 0 bot {"level":3,"name":"COL. BUCK ZEAL"}
+PASS 1:1024x768 1: the solo war stands at a round past the setup, clock held — round 2
+PASS 1:1024x768 1: the War panel offers Solo to Two-Player in a solo war — button present
+PASS 1:1024x768 2: pressing it asks for a name and says the computer keeps playing — prompt=Who takes the computer's side? Type their display name. | flash=Offer sent to P584bb7qbvn1. The computer keeps playing until they accept.
+PASS 1:1024x768 2: the board did not move before the accept — room 4be0ec20d7f5fb6c round 2 mode bot
+PASS 1:1024x768 3: the invited lobby names the war and the round — P584ab7qbvn1 wants you to take the computer's side in the 1942 war, round 2.AcceptDecline
+PASS 1:1024x768 4: both seats hold the SAME room at the SAME round — A 4be0ec20d7f5fb6c@2 B 4be0ec20d7f5fb6c@2 (solo 4be0ec20d7f5fb6c@2)
+PASS 1:1024x768 4: the handover kept the round it was offered at — round 2 (offered 2)
+PASS 1:1024x768 4: the room is two humans and the bot readout is gone — {"a":["human","human",null],"b":["human","human",null]}
+PASS 1:1024x768 4: the clock is held through the handover and B holds the computer's side — clock held/held you blue/red
+PASS 1:1024x768 4: the toast names era, round and side and carries no piece id — Solo to Two-Player: P584bb7qbvn1 took the red side from the computer at round 2. Era 1942. The clock is held.
+PASS 1:1024x768 4: per-seat fog survives the handover — A pieces 43 B pieces 45
+PASS 1:1024x768 5: B's clock press runs the war for both seats — A 3@held B 3@held
+PASS 1:1024x768: no page error — 
+PASS 2:1280x800 1: A holds a 1942 solo war — room 014b3bb6f2e0601c round 0 bot {"level":3,"name":"COL. BUCK ZEAL"}
+PASS 2:1280x800 1: the solo war stands at a round past the setup, clock held — round 2
+PASS 2:1280x800 1: the War panel offers Solo to Two-Player in a solo war — button present
+PASS 2:1280x800 2: pressing it asks for a name and says the computer keeps playing — prompt=Who takes the computer's side? Type their display name. | flash=Offer sent to P584bb7qopx2. The computer keeps playing until they accept.
+PASS 2:1280x800 2: the board did not move before the accept — room 014b3bb6f2e0601c round 2 mode bot
+PASS 2:1280x800 3: the invited lobby names the war and the round — P584ab7qopx2 wants you to take the computer's side in the 1942 war, round 2.AcceptDecline
+PASS 2:1280x800 4: both seats hold the SAME room at the SAME round — A 014b3bb6f2e0601c@2 B 014b3bb6f2e0601c@2 (solo 014b3bb6f2e0601c@2)
+PASS 2:1280x800 4: the handover kept the round it was offered at — round 2 (offered 2)
+PASS 2:1280x800 4: the room is two humans and the bot readout is gone — {"a":["human","human",null],"b":["human","human",null]}
+PASS 2:1280x800 4: the clock is held through the handover and B holds the computer's side — clock held/held you blue/red
+PASS 2:1280x800 4: the toast names era, round and side and carries no piece id — Solo to Two-Player: P584bb7qopx2 took the red side from the computer at round 2. Era 1942. The clock is held.
+PASS 2:1280x800 4: per-seat fog survives the handover — A pieces 43 B pieces 45
+PASS 2:1280x800 5: B's clock press runs the war for both seats — A 3@held B 3@held
+PASS 2:1280x800: no page error — 
+PASS 2:1024x768 1: A holds a 1942 solo war — room fb2bff1e008f5e74 round 0 bot {"level":3,"name":"COL. BUCK ZEAL"}
+PASS 2:1024x768 1: the solo war stands at a round past the setup, clock held — round 2
+PASS 2:1024x768 1: the War panel offers Solo to Two-Player in a solo war — button present
+PASS 2:1024x768 2: pressing it asks for a name and says the computer keeps playing — prompt=Who takes the computer's side? Type their display name. | flash=Offer sent to P584bb7r1mk2. The computer keeps playing until they accept.
+PASS 2:1024x768 2: the board did not move before the accept — room fb2bff1e008f5e74 round 2 mode bot
+PASS 2:1024x768 3: the invited lobby names the war and the round — P584ab7r1mk2 wants you to take the computer's side in the 1942 war, round 2.AcceptDecline
+PASS 2:1024x768 4: both seats hold the SAME room at the SAME round — A fb2bff1e008f5e74@2 B fb2bff1e008f5e74@2 (solo fb2bff1e008f5e74@2)
+PASS 2:1024x768 4: the handover kept the round it was offered at — round 2 (offered 2)
+PASS 2:1024x768 4: the room is two humans and the bot readout is gone — {"a":["human","human",null],"b":["human","human",null]}
+PASS 2:1024x768 4: the clock is held through the handover and B holds the computer's side — clock held/held you blue/red
+PASS 2:1024x768 4: the toast names era, round and side and carries no piece id — Solo to Two-Player: P584bb7r1mk2 took the red side from the computer at round 2. Era 1942. The clock is held.
+PASS 2:1024x768 4: per-seat fog survives the handover — A pieces 43 B pieces 45
+PASS 2:1024x768 5: B's clock press runs the war for both seats — A 3@held B 3@held
+PASS 2:1024x768: no page error — 
+
+pb584 solo-to-two leg: PASS (58 passed, 0 failed) at http://127.0.0.1:41067 — /home/gumbyender/agents/game/worktrees/pb560-pb590-ship/tests/e2e/pb584-solo-to-two-live-2026-12-06T02-18-43-872Z
+RC584=0
