@@ -146,22 +146,23 @@ export async function run() {
   }
   if (ids.includes(62) || ids.includes(63)) fail("capitalSet picked up a demoted site: " + JSON.stringify(ids));
 
-  // 6. The alarm names a capital by membership, not by kind. 1918's blue seat is London (10), and
-  //    world.json calls it a city, so `kind === "capital"` never named it even before the demotion;
-  //    the pin is that a red piece two cells away produces a threat event carrying "London", not
-  //    the "your capital" fallback.
+  // 6. The alarm names a capital by membership, not by kind. PB-646: 1918's blue seat is Paris (17)
+  //    from the original's DS:0x1bbe table (it was London 10 under the port's old "lowest owned row"
+  //    rule), and world.json calls Paris a city, so `kind === "capital"` never named it even before
+  //    the demotion; the pin is that a red piece two cells away produces a threat event carrying
+  //    "Paris", and still not the "your capital" fallback.
   const alarm = openMatch("1918", matchSites("1918"));
-  const london = siteOf(alarm.sites, 10);
+  const paris = siteOf(alarm.sites, 17);
   alarm.clock = "running";
   alarm.pieces = [{
     id: "red:probe:1", side: "red", domain: "land", kind: "infantry",
-    x: Number(london.x) + 2, y: Number(london.y), strength: 100, path: [],
+    x: Number(paris.x) + 2, y: Number(paris.y), strength: 100, path: [],
   }];
   const tick = tickMatch(alarm);
   const threat = (tick.events || []).find((event) => event && event.type === "threat" && event.side === "blue");
-  if (!threat) fail("1918 placed no blue threat event for a red piece 2 cells from London");
-  if (threat.name !== "London") {
-    fail("the 1918 blue alarm named " + JSON.stringify(threat.name) + ", expected London (membership, not kind)");
+  if (!threat) fail("1918 placed no blue threat event for a red piece 2 cells from Paris");
+  if (threat.name !== "Paris") {
+    fail("the 1918 blue alarm named " + JSON.stringify(threat.name) + ", expected Paris (membership, not kind)");
   }
 
   // 7. PB-124 condition (PM 6795): a RESUMED 1918 room keeps 62/63 as city. The resume path rebuilds

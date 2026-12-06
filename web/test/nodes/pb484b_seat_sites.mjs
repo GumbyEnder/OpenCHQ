@@ -58,8 +58,18 @@ const SITES = [
   { id: 22, name: "Red Base", kind: "base", owner: "red", x: 300, y: 100 },
 ];
 
+// PB-646 (14084 a): openMatch joins the era's seat table (DS:0x1bbe) to the site list, so the OPEN
+// is handed 1986's ids 62/63 on their real cells. The five fixture rows are restaged immediately
+// below, so the per-seat sweep this pin grades is still exactly the five rows it always graded.
+const SEAT_ROWS = {
+  1986: [
+    { id: 62, name: "Washington", kind: "capital", owner: "blue", x: 79, y: 44 },
+    { id: 63, name: "Moscow", kind: "capital", owner: "red", x: 183, y: 25 },
+  ],
+};
+
 function board(era = "9999", round = 3) {
-  const match = openMatch(era, SITES, { seed: 7 });
+  const match = openMatch(era, [...SITES, ...(SEAT_ROWS[era] || [])], { seed: 7 });
   // PB-502: a concealed match opens on its GENERATED board now, so this view pin stages its own five
   // rows after the open. The arms grade the per-seat gate, not the generator (pb502_worldgen does).
   match.sites = SITES.map((site) => ({ ...site }));

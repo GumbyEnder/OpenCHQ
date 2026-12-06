@@ -39,6 +39,15 @@ for (let i = 0; i < 10; i += 1) {
   RED_CITIES.push({ id: 200 + i, name: `Red ${i}`, x: 178 + (i % 5) * 2, y: 27 + Math.floor(i / 5) * 2, kind: "city", country_id: 1 });
 }
 SITES.push(...BLUE_CITIES, ...RED_CITIES);
+// PB-646 (14084 a): openMatch's eraSeats joins the era's seat table (DS:0x1bbe) to the site list,
+// and 1918/1942/1986 need ids 17/11/62/63 in that list. They sit where the real boards carry them.
+// This fixture grades id literals, not seats; the rows are here so the join is not a partial board.
+SITES.push(
+  { id: 17, name: "Paris", x: 150, y: 34, kind: "city", country_id: 0 },
+  { id: 11, name: "Berlin", x: 161, y: 30, kind: "city", country_id: 1 },
+  { id: 62, name: "Washington", x: 79, y: 44, kind: "capital", country_id: 0 },
+  { id: 63, name: "Moscow", x: 183, y: 25, kind: "capital", country_id: 1 },
+);
 
 function boardFixture() {
   const width = 320;

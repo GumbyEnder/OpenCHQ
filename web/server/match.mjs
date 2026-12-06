@@ -128,39 +128,81 @@ export function openingPieces(era, seats = SEATS) {
   ];
 }
 
-// The era's two seats: one capital per side, and never a capital the other side owns.
+// PB-646: the original's 1918/1942/1986 seat table - one compiled-in 6-byte constant, not a rule
+// derived from the file's capital rows.
 //
-// The archive's fixed pair is Washington/Moscow. Moscow is a BLUE capital in 1942, so the red seat
-// standing on it handed red a blue capital on the first pass - a free capture in round 1 that the
-// original never gives (T-013 AC5 cause 2).
+// FUN_20b1_01b6's `era < 3` branch (decompiled.c 13164-13187, gate `cmp [0x19e],2` at 20b1:0c21)
+// reads one byte per side and era and writes ONLY the seat cells:
+//     site = byte[side*3 + era + DS:0x1bbe]
+//     site -> 0x146a (blue) / 0x146c (red), x from word[0xf5e+site*2], y from byte[0x1006+site]
+// It never calls FUN_23aa_0b46, so an era<3 opening carries none of 0b46's writes: no 10000 at
+// 0x1446, no owner/subtype byte, no 2000 at 0x148e. 2023 is the overlay that DOES call 0e1c/0b46
+// (decompiled.c 17339-17349); it must never index this table.
 //
-// The seat is only moved when it has to be. A seat that is still the side's own capital in this
-// era's file stays exactly where the archive puts it (1986 keeps Washington/Moscow, and 1942 blue
-// keeps Washington); a seat the file does not give that side is replaced by the side's lowest-id
-// capital in the file (1942 red becomes Berlin instead of blue Moscow). A year whose capitals are
-// rolled (2023, the concealed start) has no rows and keeps the archive pair untouched.
+// The six bytes, read from the pinned image CHQ_unpacked.EXE (file offset 0x3446e; DS base 0x328b0,
+// from "STARTING MONEY" at file 0x3578d = DS:0x2EDD):
+//     11 3e 3e 0b 0b 3f
+//     blue bytes 0-2  [17 Paris, 62 Washington, 62 Washington]
+//     red  bytes 3-5  [11 Berlin, 11 Berlin,      63 Moscow]
+// 1918's pair is also the one measured live (0x146a = 17, 0x146c = 11). A reader pointed at an
+// image whose sha256 differs must fail loudly rather than re-index these bytes - the node test and
+// /mnt/nas/host-ops/openchq/pb646-seats/read-seat-table.py both check the hash before the offset.
+export const SEAT_TABLE_IMAGE = Object.freeze({
+  name: "CHQ_unpacked.EXE",
+  sha256: "e8f1fac5a88ffc1a1875fc3b73f8446168f6fb33e9f692c0615520c4aef1e2da",
+  dsAddress: 0x1bbe,
+  fileOffset: 0x3446e,
+});
+export const SEAT_TABLE_BYTES = Object.freeze([0x11, 0x3e, 0x3e, 0x0b, 0x0b, 0x3f]);
+// Indexed by era NUMBER, never by the year string: 1918/1942/1986 are 0/1/2. Nothing outside the
+// three file eras has an entry, and seatSiteId refuses to answer for them.
+export const SEAT_ERA_NUMBER = Object.freeze({ "1918": 0, "1942": 1, "1986": 2 });
+const SEAT_SIDE_OFFSET = Object.freeze({ blue: 0, red: 3 });
+
+// The table's site id for one side of one era number. Throws on a side or era number the table does
+// not cover, so a 2023 or rolled year can never borrow a file-era seat by accident.
+export function seatSiteId(side, eraNumber) {
+  const offset = SEAT_SIDE_OFFSET[side];
+  if (offset === undefined) throw new Error("PB-646: the seat table has no offset for side " + JSON.stringify(side));
+  const number = Number(eraNumber);
+  if (!Number.isInteger(number) || number < 0 || number > 2) {
+    throw new Error("PB-646: the seat table covers era numbers 0-2 (1918/1942/1986), not " + JSON.stringify(eraNumber));
+  }
+  const siteId = SEAT_TABLE_BYTES[offset + number];
+  if (!Number.isInteger(siteId) || siteId <= 0) {
+    throw new Error("PB-646: seat table byte " + (offset + number) + " is not a site id");
+  }
+  return siteId;
+}
+
+// The table's six answers, derived from the bytes above rather than typed a second time.
+export const SEAT_TABLE_PAIRS = Object.freeze({
+  blue: Object.freeze([0, 1, 2].map((number) => seatSiteId("blue", number))),
+  red: Object.freeze([0, 1, 2].map((number) => seatSiteId("red", number))),
+});
+
+// The era's two seats: the original's table for 1918/1942/1986, and the archive pair for the years
+// whose capitals are rolled (2023, the concealed start), which have no rows and keep it untouched.
+//
+// The table ids are joined to the board's live sites: the seat is the site the table names, never
+// the side's first/last/highest owned capital row (1918 blue owns London 10 AND Paris 17, and the
+// original starts blue on Paris). A site list that is present but missing a table id is a broken
+// board and is refused, not silently re-pointed at another capital. A caller with no site list at
+// all (a pure fixture) still gets the archive pair; it has no cells to join the ids to.
 export function eraSeats(era, sites = []) {
   const out = { blue: { ...SEATS.blue }, red: { ...SEATS.red } };
   const year = eraOf(era);
-  const { rows } = capitalRows(year);
-  if (!rows.length) return out;
+  const eraNumber = SEAT_ERA_NUMBER[year];
+  if (eraNumber === undefined) return out;
   const byId = new Map((sites || []).map((site) => [String(site && site.id), site]));
+  if (!byId.size) return out;
   for (const side of ["blue", "red"]) {
-    const seat = out[side];
-    const owned = rows.filter((entry) => entry.owner === side && byId.has(String(entry.id)));
-    const onSeat = owned.find((entry) => {
-      const site = byId.get(String(entry.id));
-      return Number(site.x) === seat.x && Number(site.y) === seat.y;
-    });
-    if (onSeat) {
-      // Keep the archive's seat but name the file's own row, so a caller can find the site by id.
-      out[side] = { ...seat, siteId: onSeat.id };
-      continue;
+    const siteId = seatSiteId(side, eraNumber);
+    const site = byId.get(String(siteId));
+    if (!site) {
+      throw new Error("PB-646: era " + year + " " + side + " seat " + siteId + " is not in this board's site list");
     }
-    const row = owned[0];
-    const site = row ? byId.get(String(row.id)) : null;
-    if (!site) continue;
-    out[side] = { name: String(site.name), x: Number(site.x), y: Number(site.y), siteId: site.id };
+    out[side] = { name: String(site.name), x: Number(site.x), y: Number(site.y), siteId: Number(site.id) };
   }
   return out;
 }
