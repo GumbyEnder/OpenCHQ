@@ -145,7 +145,11 @@ function makeRoom(i) {
     seat.dry = false;
   }
   // Every piece starts pathless; the fixed march is assigned below, after the roster is filled.
-  for (const piece of match.pieces) piece.path = [];
+  // The bench measures a FIXED piece count per room, so the era's own opening army is cleared
+  // first. PB-633 made 1986 open on the original's 66 pieces; without this line every "1000 rooms
+  // x 8 pieces" probe silently measured 1000 x 66 and the headroom number moved for the wrong
+  // reason (the roster, not the tick).
+  match.pieces = [];
   for (let k = 0; match.pieces.length < PIECES; k++) addPiece(match, i, k);
   let marched = 0;
   for (const piece of match.pieces) {

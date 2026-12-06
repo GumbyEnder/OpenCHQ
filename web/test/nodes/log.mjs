@@ -12,6 +12,13 @@ function must(ok, why) {
   if (!ok) throw new Error(why);
 }
 
+// PB-633: 1986 opens on the original's 66-piece army, so every frame carries the "enemy in sight"
+// lines that the two-piece opening never produced. A leg that grades one line reads it out of the
+// frame by its own content instead of assuming the frame holds nothing else.
+function only(lines, re) {
+  return lines.filter((line) => re.test(String(line && line.text)));
+}
+
 export async function run() {
   const sites = boardPayload().sites || [];
   const match = warMatch("1986", sites);
@@ -20,52 +27,57 @@ export async function run() {
   // Give blue a scout so there is a lit part of the map, and put a red city far from it.
   const blue = match.pieces.find((piece) => piece.side === "blue" && piece.domain === "land");
   must(blue, "no blue land piece to scout with");
+  // PB-633: keep only the scout. The measured 1986 opening puts 65 more pieces on the board, and
+  // their contact lines would fill every frame this node reads for one line.
+  match.pieces = [blue];
   const citySite = sites.find((site) => site.kind === "city");
   must(citySite, "the board has no city");
 
   // ---- your own payday is yours to read, the enemy's is not -------------------------------
   const mine = logLines(match, "blue", [{ type: "income", side: "blue", amount: 4, cities: 6 }], 25);
-  must(mine.length === 1 && mine[0].round === 25, "an income event must produce one line at its round");
+  must(only(mine, /paid 0\.004b/).length === 1 && only(mine, /paid 0\.004b/)[0].round === 25,
+    "an income event must produce one line at its round");
   must(/paid 0\.004b/.test(mine[0].text), "the amount must be the one the economy paid, in billions: " + mine[0].text);
   // The pool's own display is billions (Manual p.27), so the log's money is billions too: 650
   // million millions read as 0.65b, not as a bare 650 (T-007 AC8).
   const payday = logLines(match, "blue", [{ type: "income", side: "blue", amount: 650, cities: 13 }], 26);
   must(/paid 0\.65b from 13 cities/.test(payday[0].text), "a payday must read in billions with its unit: " + payday[0].text);
-  must(/6 cities/.test(mine[0].text), "the city count must be the one the economy counted: " + mine[0].text);
+  must(/6 cities/.test(only(mine, /paid 0\.004b/)[0].text), "the city count must be the one the economy counted: " + only(mine, /paid 0\.004b/)[0].text);
 
   const theirs = logLines(match, "blue", [{ type: "income", side: "red", amount: 9, cities: 9 }], 25);
-  must(theirs.length === 0, "the enemy's payday must not reach this seat: " + JSON.stringify(theirs));
+  must(only(theirs, /paid /).length === 0, "the enemy's payday must not reach this seat: " + JSON.stringify(theirs));
 
   // ---- a capture at a lit cell is legible; one in the dark is not --------------------------
   const nearSite = { id: "near", name: "Nearville", kind: "city", x: blue.x, y: blue.y };
   match.sites.push(nearSite);
   const lit = logLines(match, "blue", [{ type: "capture", site: "near", name: "Nearville", side: "red", from: "blue" }], 30);
-  must(lit.length === 1, "a city lost inside sight must be reported");
-  must(/lost/.test(lit[0].text), "a lost city must say so: " + lit[0].text);
+  must(only(lit, /lost/).length === 1, "a city lost inside sight must be reported: " + JSON.stringify(lit.map((l) => l.text)));
+  must(/lost/.test(only(lit, /lost/)[0].text), "a lost city must say so: " + only(lit, /lost/)[0].text);
 
   const darkSite = { id: "dark", name: "Darkhollow", kind: "city", x: (blue.x + radius * 4) % 320, y: blue.y };
   match.sites.push(darkSite);
   const dark = logLines(match, "blue", [{ type: "capture", site: "dark", name: "Darkhollow", side: "red", from: null }], 31);
-  must(dark.length === 0, "a city changing hands out of sight must stay unknown: " + JSON.stringify(dark));
+  must(only(dark, /lost/).length === 0, "a city changing hands out of sight must stay unknown: " + JSON.stringify(dark));
 
   // ---- a killed enemy unit is reported only where it can be seen ---------------------------
   const seenKill = logLines(match, "blue", [{ type: "destroyed", side: "red", x: blue.x + 1, y: blue.y }], 32);
-  must(seenKill.length === 1, "an enemy loss inside sight must be reported");
+  must(only(seenKill, /enemy/).length === 1, "an enemy loss inside sight must be reported: " + JSON.stringify(seenKill.map((l) => l.text)));
   const unseenKill = logLines(match, "blue", [{ type: "destroyed", side: "red", x: (blue.x + radius * 5) % 320, y: blue.y }], 32);
   must(unseenKill.length === 0, "an enemy loss out of sight must stay unknown");
 
   // ---- your own loss is always yours, wherever it happened ---------------------------------
   const ownLoss = logLines(match, "blue", [{ type: "destroyed", side: "blue", x: 200, y: 120 }], 33);
-  must(ownLoss.length === 1 && /lost a unit/.test(ownLoss[0].text), "your own loss must always be reported");
+  must(only(ownLoss, /^lost /).length === 1, "your own loss must always be reported: " + JSON.stringify(ownLoss.map((l) => l.text)));
 
   // ---- a fight line names both sides; one pair is one line ---------------------------------
   // PB-202 AC3: a shot used to be dropped entirely, so a fight read as silence. The line names
   // both sides, and a round's exchange between the same pair is one line, not one per shot.
   const pairShot = (x, y) => ({ type: "shot", side: "red", pieceId: "red:1", target: "blue:1", attackerKind: "submarine", targetKind: "cruiser", amount: 25, strength: 75, round: 34, at: { x, y } });
   const shots = logLines(match, "blue", [pairShot(blue.x, blue.y), pairShot(blue.x, blue.y)], 34);
-  must(shots.length === 1, "two shots from one pair in one round must be one line: " + JSON.stringify(shots));
-  must(/submarine/.test(shots[0].text) && /cruiser/.test(shots[0].text),
-    "the fight line must name both sides: " + shots[0].text);
+  must(only(shots, /submarine/).length === 1, "two shots from one pair in one round must be one line: " + JSON.stringify(shots.map((l) => l.text)));
+  const shotLine = only(shots, /submarine/)[0];
+  must(/submarine/.test(shotLine.text) && /cruiser/.test(shotLine.text),
+    "the fight line must name both sides: " + shotLine.text);
   const unseenFight = logLines(match, "blue", [pairShot((blue.x + radius * 5) % 320, blue.y)], 35);
   must(unseenFight.length === 0, "a fight out of sight must stay unknown");
 
@@ -110,10 +122,12 @@ export async function run() {
   // The opening armies are on opposite sides of the map, so put a red piece next to blue's
   // scout before asking whether contact is reported.
   const blueScout = match.pieces.find((piece) => piece.side === "blue" && piece.domain === "land");
-  const redPiece = match.pieces.find((piece) => piece.side === "red" && piece.domain === "land");
-  must(blueScout && redPiece, "the opening armies must each have a land piece");
-  redPiece.x = blueScout.x + 1;
-  redPiece.y = blueScout.y;
+  must(blueScout, "the fixture must have a blue land piece to scout with");
+  // The enemy is planted for this arm: the roster is reduced to the scout above.
+  const redPiece = { id: "red:scout", side: "red", domain: "land", kind: "infantry",
+    x: (blueScout.x + 1) % 320, y: blueScout.y, path: [], pace: 1,
+    facing: null, fighting: null, strength: 100, maxStrength: 100 };
+  match.pieces.push(redPiece);
   const contact = logLines(match, "blue", [], 36).filter((line) => /in sight/.test(line.text));
   must(contact.length >= 1, "an enemy inside sight must be reported as contact");
   must(contact.every((line) => line.key), "a contact line must carry a key so the page says it once");

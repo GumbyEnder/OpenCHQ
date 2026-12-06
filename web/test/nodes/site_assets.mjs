@@ -9,6 +9,8 @@
 // sites. This node pins the reversed rule: a sketched well is draw-only and is NOT captured,
 // while a type-5 facility is taken by a ground unit standing on it.
 
+import { readFileSync } from "node:fs";
+
 import { matchSites } from "../../server/board.mjs";
 import { openMatch } from "../../server/match.mjs";
 import { buy, capture, occupy, upkeep } from "../../server/economy.mjs";
@@ -169,5 +171,10 @@ export async function run(ctx) {
   must(Array.isArray(emptySites) && emptySites.length === 0, "a missing extract invented sites: " + JSON.stringify(emptySites));
   const bare = openMatch("1986", emptySites);
   must(Array.isArray(bare.sites) && bare.sites.length === 0, "a room with no extract threw or invented sites");
-  must(bare.pieces.length === 4, "a room with no extract lost its opening pieces: " + bare.pieces.length);
+  // PB-633: the opening force comes from dispositions.json, not the extract, so a missing extract
+  // must still open on the era's measured 66-piece army (31 blue / 35 red).
+  const sheet = JSON.parse(readFileSync(new URL("../../data/dispositions.json", import.meta.url), "utf8"));
+  const wantPieces = sheet["1986"].blue.length + sheet["1986"].red.length;
+  must(bare.pieces.length === wantPieces,
+    "a room with no extract lost its opening pieces: " + bare.pieces.length + " of " + wantPieces);
 }

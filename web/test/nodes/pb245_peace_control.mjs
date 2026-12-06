@@ -193,8 +193,11 @@ export async function run(ctx) {
 
       const mineLines = logLines(match, "blue", at.events, 0).map((line) => line.text);
       const foeLines = logLines(match, "red", at.events, 0).map((line) => line.text);
-      eq(mineLines, ["you began hostilities; the war is on again"], "the acting seat's line");
-      eq(foeLines, ["Blue has broken the peace: the war is on again."], "the other seat's line");
+      // PB-633: 1986 opens on a 66-piece army, so the frame also carries "enemy in sight" lines
+      // from round 0. This leg grades the peace sentence, so it is read out of the frame by content.
+      const peaceLines = (lines) => lines.filter((text) => /hostilities|broken the peace/i.test(text));
+      eq(peaceLines(mineLines), ["you began hostilities; the war is on again"], "the acting seat's line");
+      eq(peaceLines(foeLines), ["Blue has broken the peace: the war is on again."], "the other seat's line");
       ok(!foeLines.some((text) => /^you began/.test(text)), "the other seat is told it broke the peace");
       ok(!mineLines.some((text) => /broken the peace/i.test(text)), "the acting seat reads the accusation against itself");
 
@@ -203,9 +206,11 @@ export async function run(ctx) {
       match2.peace.units = 0;
       const redAt = resumeWar(match2, "red", 0);
       ok(redAt && redAt.ok, "the red seat could not press Begin Hostilities");
-      eq(logLines(match2, "red", redAt.events, 0).map((line) => line.text),
+      eq(logLines(match2, "red", redAt.events, 0).map((line) => line.text)
+        .filter((text) => /hostilities|broken the peace/i.test(text)),
         ["you began hostilities; the war is on again"], "the red actor's line");
-      eq(logLines(match2, "blue", redAt.events, 0).map((line) => line.text),
+      eq(logLines(match2, "blue", redAt.events, 0).map((line) => line.text)
+        .filter((text) => /hostilities|broken the peace/i.test(text)),
         ["Red has broken the peace: the war is on again."], "the blue seat's line names Red");
     }
 

@@ -387,3 +387,44 @@ era-concealed-blue-b.sites.json
     era-concealed-blue-b-warroom.png
 
 114 files, one per line.
+
+## 9. The layout loader, and the two eras with no layout file (PB-633)
+
+Era 3 (2023) and era 4 (????) ship no `HQLAYOUT.<era><side>`. The question the card left open was
+what the original does when the file is missing: roll an army, copy another era's, or start with
+nothing. It starts with nothing, and the branch that proves it is in the setup pass itself.
+
+The loader is `FUN_20b1_16798 @ 20b1:16798`, called from new-game setup at `20b1:14e85` with the
+filename buffer the setup just built (`ds:0xc352`, `HQLAYOUT.` + era digit + side digit + `0`). Its
+first instruction group is the era gate:
+
+```
+20b1:1679e  cmp  WORD PTR ds:0x19e,0x3      ; the era index the site loader already read
+20b1:167a3  jb   20b1:167a8                 ; era 0/1/2 -> open HQLAYOUT and read the records
+20b1:167a5  jmp  20b1:16b03                 ; era 3/4   -> skip the file entirely
+...
+20b1:167a8  ; sprintf/open the layout, print CAN'T OPEN LAYOUT! on failure, read the records,
+20b1:167a8  ; place each one through 0xeb5:0xc (kind, x, y, side)
+...
+20b1:16b03  sub  ax,ax
+20b1:16b05  mov  sp,bp
+20b1:16b07  pop  bp
+20b1:16b08  retf                            ; return 0 = SUCCESS, no message, no pieces
+```
+
+Read the three consequences out of that ordering:
+
+- the file is never opened for era 3/4, so `Can't open layout!` is not printed there either - the
+  success return at `20b1:16b03` is the same epilogue the era<3 path reaches after a clean read;
+- nothing is rolled and nothing is copied: no other `HQLAYOUT` name is built anywhere in the
+  function, and the only placement call (`0xeb5:0xc`) is inside the record loop the gate jumps
+  over;
+- the unit array is whatever the setup left it as. `20b1:1435a` clears all 104 slots of
+  `DS:0x906` / `DS:0x89e` before the era is even chosen, so era 3/4 open with **no pieces**.
+
+That is the static answer for both eras. ???? already has the dynamic witness (PB-502: `0x906`
+holds no active unit at r0/r10/r20, both sides buy out of the 10000 the generator hands them).
+2023's static branch is the same one, but it has no round-0 unit capture of its own yet, so its
+opening stays **UNVERIFIED** on the live side and the port keeps the empty fallback it ships today.
+The port's arm is `web/test/nodes/pb633_openings.mjs` (the `EMPTY` list): 2023 and 9999 must open
+with zero pieces and must not carry a `dispositions.json` row.

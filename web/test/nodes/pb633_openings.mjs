@@ -13,7 +13,9 @@
 //   3. the garrison. Every capital the layout puts a piece on has THAT piece, of that side and kind,
 //      standing there after openMatch; a capital the layout leaves bare stays bare.
 //   4. empty eras. 2023 and 9999 carry no layout file and must open with nothing - a fallback army
-//      appearing there would be an invented force, not a measured one.
+//      appearing there would be an invented force, not a measured one. The original's own answer is
+//      cited at 20b1:1679e..20b1:16b03 (docs/re/ERA_SETUP.md §9): with no HQLAYOUT the loader returns
+//      success and places nothing, so this arm grades the branch, not a guess.
 //
 // The mutant that removes an era's rows (so the four-piece fallback answers instead) is
 // web/test/mutants/pb633_fallback_mutants.py; it requires this node to go red on that arm.

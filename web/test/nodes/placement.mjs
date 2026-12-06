@@ -40,6 +40,9 @@ function board() {
 function matchWith(sites) {
   const match = warMatch("1986", []);
   match.sites = sites.map((site) => ({ owner: null, ...site }));
+  // PB-633: 1986 opens on a 66-piece army; this fixture grades the site mask, so the roster is
+  // cleared or an opening piece would occupy a mask cell and shrink the count.
+  match.pieces = [];
   return match;
 }
 

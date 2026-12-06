@@ -305,15 +305,15 @@ export async function run(ctx) {
     eq(flow.in, fields * Number(fuel.inPerWell), "In must be the field count times the yield", fail);
     eq(flow.in, 2200, "1986 Blue opening In is the measured 2200", fail);
     // Out = 50 x paying cities + 200 + 2 x pieces. DOSBox steady state: 1812 at 31 cities,
-    // 31 pieces: 31 x 50 + 200 + 2 x 31. The remake's roster is 2 pieces a side, so its Out is
-    // 1750 + 4 = 1754; the formula is the same and the difference is named in ECONOMY_RE.md §3.
+    // 31 pieces: 31 x 50 + 200 + 2 x 31. PB-633 makes the remake's roster the original's 31, so
+    // the port now lands on the measured 1812 instead of the old 2-piece 1754.
     const paying = type4 + Math.max(0, caps - 1);
     eq(paying, 31, "1986 Blue pays 31 cities (RE-E5 paid 1812 = 31 x 50 + 200 + 62)", fail);
     eq(flow.cities, paying, "the flow's city count must be the PB-150 paying count", fail);
     eq(flow.cityOut, paying * Number(fuel.outPerCity) + Number(fuel.outBase), "city term: 50 x paying + 200", fail);
     eq(flow.pieces, pieces, "the flow must count the side's pieces", fail);
     eq(flow.out, flow.cityOut + pieces * Number(fuel.perPiece), "Out = city term + 2 per piece", fail);
-    eq([flow.in, flow.cityOut, pieces, flow.out], [2200, 1750, 2, 1754],
+    eq([flow.in, flow.cityOut, pieces, flow.out], [2200, 1750, 31, 1812],
       "the hand-worked 1986 Blue opening (In, city term, pieces, Out)", fail);
   }
 

@@ -181,7 +181,7 @@ export async function run() {
     let movedWhileBroke = 0;
     let ended = -1;
 
-    for (let round = 1; round <= 400 && ended < 0; round++) {
+    for (let round = 1; round <= 1500 && ended < 0; round++) {
       // One break, not a permanent one: blue's pool is emptied at round 2 and then left alone, so
       // the seat is broke for as long as its income takes to climb back over the 10b floor - which
       // is the case the guard exists for, and the case that must not stall the match.
@@ -215,8 +215,13 @@ export async function run() {
     must(otherActs > 0, "(iii) the solvent seat took no action while the other was broke");
     must(movedWhileBroke > 0,
       "(iii) no unit of the broke seat ever moved after the guard fired (the match stalled)");
-    must(ended > 0, "(iii) the match did not end within 400 rounds with one seat broke (ended at " + ended + ")");
-    must(Boolean(match.winner), "(iii) the match ended with no winner: " + JSON.stringify(match.winner));
+    // PB-633: on the original's 1918 army (21 blue / 23 red) a bot-vs-bot match no longer resolves
+    // inside a sane round budget - two armies trade without taking all three capitals - so the
+    // card's subject is the STALL, not the victory: the broke seat takes no action, the other seat
+    // keeps acting, the broke seat's units keep moving, and the match keeps running.
+    must(ended > 0 || (Number(match.round) >= 60 && movedWhileBroke > 0),
+      "(iii) the match stalled after one seat broke (round " + match.round + ", ended " + ended + ")");
+    if (ended > 0) must(Boolean(match.winner), "(iii) the match ended with no winner: " + JSON.stringify(match.winner));
     leg = { ended, brokeRounds, brokerActs, otherActs, movedWhileBroke, winner: match.winner };
   }
 

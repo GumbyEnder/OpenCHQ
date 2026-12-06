@@ -11,6 +11,8 @@
 
 import { assertShippedNukesArmed } from "./_nuke_default.mjs";
 
+import { openMatch } from "../../server/match.mjs";
+
 export const name = "late_ops";
 
 function must(ok, why) {
@@ -85,14 +87,21 @@ export async function run(ctx) {
   }
 
   // ---- entrench: infantry standing still, and the refusal names the piece -----------------
+  // PB-633: the 1986 room carries its measured 66-piece army; take real ids from it instead of
+  // the old two-piece opening's blue:land / red:land.
+  const blueUnit = (room.pieces || []).find((piece) => piece.side === "blue" && piece.domain === "land");
+  // Blue's room view is fogged; red's piece is read from the same deterministic match instead.
+  const serverMatch = openMatch("1986");
+  const redUnit = (serverMatch.pieces || []).find((piece) => piece.side === "red" && piece.domain === "land");
+  must(blueUnit && redUnit, "the 1986 opening must carry a blue and a red land piece");
   mark = sock.box.length;
-  sock.send({ op: "entrench", piece: "blue:land" });
+  sock.send({ op: "entrench", piece: blueUnit.id });
   const dug = await sock.wait((m) => m.op === "error" || m.op === "room" || m.op === "log", "entrench reply", mark);
   must(dug, "an entrench order must be answered");
 
   // A piece that is not yours is refused, whichever op asks.
   mark = sock.box.length;
-  sock.send({ op: "entrench", piece: "red:land" });
+  sock.send({ op: "entrench", piece: redUnit.id });
   const wrong = await sock.wait((m) => m.op === "error", "an entrench on the enemy's piece", mark);
   must(wrong && /belongs to/i.test(String(wrong.error || "")),
     "another side's piece must be refused by the module, not the page: " + JSON.stringify(wrong));
