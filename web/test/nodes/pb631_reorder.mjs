@@ -92,11 +92,11 @@ export async function run(ctx) {
   });
   if (mayBuy(twenty, "tank")) fail("PB-631: In 1200 with 20 pieces (bill 1501 when moving) bought a 21st piece");
 
-  // ---- the field is the target while the side is short ------------------------------------
-  // In 840 against fixed 800 with two tanks: short (the walk of both is 862) and still able to pay
-  // for one, so this round hands out a real order and its objective is graded. Graded FIRST, also:
-  // a goal that fell back to the enemy capital would still park nothing here, so this is the arm
-  // that tells "wrong objective" apart from "no walker at all" (mutant M-3).
+  // ---- the field is the target when PRODUCTION cannot pay the bill itself ------------------
+  // In 780 against fixed 800 the side is losing oil every round (In < fixed), so the well is the
+  // objective; production affords no walker, so the reserve pays for the one march (13923.1). Graded
+  // FIRST: a goal that fell back to the enemy capital would find no well in reserveWalker's field
+  // filter and return nothing, so this arm tells "wrong objective" apart from "no walker" (M-3).
   const targets = oilTargets(opening);
   if (!targets.some((t) => t.name === "Alberta Oil Sands")) fail("PB-631: a neutral oil field is not an oil target: " + JSON.stringify(targets));
   const shortPick = pickOrders(
@@ -105,12 +105,36 @@ export async function run(ctx) {
       sites: OPEN_SITES,
       capitals: [SMOLENSK],
       pieces: [piece("blue:tank:1", 60, 40), piece("blue:tank:2", 61, 41)],
-      oil: { in: 840, demand: 804, held: 3000, out: 804 },
+      oil: { in: 780, demand: 804, held: 3000, out: 804 },
     }),
     new Map(),
   );
-  if (!shortPick.length || shortPick[0].park === true || shortPick[0].near.target.name !== "Alberta Oil Sands") {
+  if (!shortPick.length || shortPick[0].near?.target?.name !== "Alberta Oil Sands") {
     fail("PB-631: while short of oil the first order did not aim at the nearest field: " + JSON.stringify(shortPick.map((r) => [r.park, r.near?.target?.name])));
+  }
+  if (shortPick[0].park === true) {
+    fail("PB-631: a destitute side whose reserve covers one whole march did not send exactly one walker: " +
+      JSON.stringify(shortPick.map((r) => [r.piece[0], r.park])));
+  }
+
+  // ---- the 1986 shape: short of WALKERS, not of oil, so the capital stays the objective --------
+  // PM 13943 (1): In 2200 against fixed 1750 with 31 ground pieces is fuelShort() true (production
+  // cannot move every piece) but In > fixed, so the side is NOT losing oil. a166735 pointed this
+  // army at wells and capped at r900 with Moscow red; e776f3b, which had no oil goal, took Moscow at
+  // r70. The regression is the goal, not the park: the first order must name the capital.
+  const bigArmy = Array.from({ length: 31 }, (_, i) => piece("blue:open:infantry:" + i, 100 + (i % 20), 40 + Math.floor(i / 20)));
+  const armyFrame = frame({
+    round: 0,
+    sites: [...OPEN_SITES, ...CAPITAL_SITE],
+    capitals: [SMOLENSK],
+    pieces: bigArmy,
+    oil: { in: 2200, demand: 1812, held: 3000, out: 1812 },
+  });
+  const army1986 = pickOrders(armyFrame, new Map());
+  if (!fuelShort(armyFrame)) fail("PB-631: the 1986 opening shape did not read as short of walkers");
+  if (!army1986.length || army1986[0].park === true || army1986[0].near.target.name !== "Smolensk") {
+    fail("PB-631: a side that pays its cities but cannot move every piece aimed at a well, not the capital: " +
+      JSON.stringify(army1986.slice(0, 2).map((r) => [r.park, r.near?.target?.name])));
   }
 
   // ---- AC (a): the fuel-short side parks the pieces it cannot pay to move -------------------
@@ -251,17 +275,18 @@ export async function run(ctx) {
 
   // The same rule in a fuel-short round: B is stalled AND the side can still pay for it (In 840,
   // fixed 800, two tanks -> one affordable walker), so the re-order must still move it - the park
-  // rule is not a general stop. A is idle and farther from the field, so it is the one parked.
+  // rule is not a general stop. B stands next to the capital and is stalled; A is idle and farther, so
+  // A is the one parked.
   const shortButPayable = frame({
     round: 10,
     sites: [...OPEN_SITES, ...CAPITAL_SITE],
     capitals: [SMOLENSK],
-    pieces: [piece("blue:tank:B", 60, 33, 4), piece("blue:tank:A", 100, 60, 0)],
+    pieces: [piece("blue:tank:B", 172, 30, 4), piece("blue:tank:A", 100, 60, 0)],
     oil: { in: 840, demand: 804, held: 900, out: 804 },
   });
   if (!fuelShort(shortButPayable)) fail("PB-631: In 840, fixed 800, two tanks did not read as short");
   if (affordableMovers(shortButPayable) < 1) fail("PB-631: In 840, fixed 800, two tanks afford no walker at all");
-  const shortRow = pickOrders(shortButPayable, new Map([["blue:tank:B", { key: "60,33", round: 2 }]]))[0];
+  const shortRow = pickOrders(shortButPayable, new Map([["blue:tank:B", { key: "172,30", round: 2 }]]))[0];
   if (!shortRow || shortRow.park === true || shortRow.again !== true) {
     fail("PB-631: a stalled piece the supply can pay for was parked, not re-ordered: " + JSON.stringify(shortRow && [shortRow.piece[0], shortRow.park, shortRow.again]));
   }

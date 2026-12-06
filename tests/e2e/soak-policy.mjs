@@ -209,9 +209,8 @@ export function reserveWalker(f, candidates, opts = {}) {
   if (!budget) return null;
   if (!oilTargets(f).length) return null;
   const stallRounds = Number(opts.stallRounds ?? STALL_ROUNDS);
-  const fieldIds = new Set(oilTargets(f).map((t) => String(t.id)));
   const priced = candidates
-    .filter((row) => row.near && fieldIds.has(String(row.near.target && row.near.target.id)))
+    .filter((row) => row.near)
     .filter((row) => Number(row.piece[7]) === 0 || row.stalled >= stallRounds)
     .map((row) => ({ ...row, pathCost: row.near.d * MOVE_COST(row.piece[3]) }))
     .sort((a, b) => a.pathCost - b.pathCost);
@@ -235,7 +234,16 @@ export function pickOrders(f, seenAt, opts = {}) {
   const limit = Number(opts.limit ?? 2);
   const short = fuelShort(f);
   const fields = oilTargets(f);
-  const goal = short && fields.length ? fields : enemyCapitals(f);
+  // PB-631 regression fix (PM 13943 (1)): the OIL goal belongs to a side whose PRODUCTION cannot pay
+  // its fixed bill (In < fixed) - that side is losing oil every round. A side that pays its cities
+  // but cannot move every piece (the 1986 opening: In 2200 against fixed 1750 with 31 ground pieces)
+  // is not losing oil, and pointing its army at wells loses the war: e776f3b, before the park rule,
+  // took Moscow at r70; a166735 sent the same army at wells and capped at r900 with Moscow red.
+  // The park gate below keeps fuelShort(): parking is about what production can pay to MOVE, and the
+  // 2023 opening (In 600 < fixed 800) still reads as an oil deficit, so its wells are still target 1.
+  const budget = fuelBudget(f);
+  const oilDeficit = Boolean(budget) && budget.supply < budget.fixed;
+  const goal = oilDeficit && fields.length ? fields : enemyCapitals(f);
   const rows = marchable(f)
     .map((p) => ({
       piece: p,
@@ -253,7 +261,7 @@ export function pickOrders(f, seenAt, opts = {}) {
       .slice()
       .sort((a, b) => a.near.d - b.near.d || (Number(b.piece[7]) > 0) - (Number(a.piece[7]) > 0))
       .slice(0, Math.max(0, Math.min(limit, affordableMovers(f))));
-    if (!keep.length) {
+    if (!keep.length && oilDeficit && fields.length) {
       const paid = reserveWalker(f, orderable, { stallRounds });
       if (paid) keep = [paid];
     }

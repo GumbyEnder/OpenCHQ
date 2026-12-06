@@ -42,7 +42,7 @@ MUTANTS = [
      "  if (true) return true;",
      "PB-631: a piece was bought that production cannot move"),
     ("M-3-capital-first", POLICY,
-     "  const goal = short && fields.length ? fields : enemyCapitals(f);",
+     "  const goal = oilDeficit && fields.length ? fields : enemyCapitals(f);",
      "  const goal = enemyCapitals(f);",
      "PB-631: while short of oil the first order did not aim at the nearest field"),
     ("M-4-no-park", POLICY,
@@ -50,9 +50,9 @@ MUTANTS = [
      "  if (false) {",
      "PB-631: a fuel-short side ordered a piece it cannot pay to move"),
     ("M-5-no-reserve-walker", POLICY,
-     "    if (!keep.length) {",
+     "    if (!keep.length && oilDeficit && fields.length) {",
      "    if (false) {",
-     "PB-631: a destitute side whose reserve covers one whole march did not send exactly one walker"),
+     "did not send exactly one walker"),
 ]
 
 
