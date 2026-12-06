@@ -5,8 +5,12 @@
 //
 // What it does, as a player would:
 //   1. signs in (or registers a throwaway), opens Play a bot / 1942 / blue;
-//   2. with the clock HELD, sends the opening infantry at the enemy column's line of march, and
-//      buys one tank beside each enemy-held capital (never ON a capital - see --gate=none below);
+//   2. with the clock HELD, sends the opening land piece nearest the intercept at the enemy
+//      column's line of march (by side + domain + a target the server accepts), and buys one tank
+//      beside each enemy-held capital (never ON a capital - see --gate=none below);
+//   2b. in an era that opens at PEACE (1986: 2:00, 2023: 5:00) the same cell is set as a STARTING
+//      DESTINATION by the manual's own gesture (select twice, then the destination - PB-245b), the
+//      counter is read, resume_war is sent when it reads zero, and only then does the stall clock run.
 //   3. presses Play and waits for first contact (a piece of ours carrying a `fighting` link);
 //   4. pauses, orders every land piece at the nearest red-held capital, plays again;
 //   5. screenshots the first "took <name>" line and the end screen, and stops at room().over.
@@ -49,6 +53,12 @@ const MAX_MS = Number(arg("budget", "900000")) || 900000;
 const CAP = Number(arg("cap", "0")) || 0;
 // A round at speed 6 is ~0.6 s; a minute without the round counter moving is not slow play.
 const STALL_MS = Number(arg("stall-ms", "45000")) || 45000;
+// PB-633 follow-up (PB-630's lesson carried to the LIVE leg): 1986 opens at 2:00.0 of mandatory
+// peace and 2023 at 5:00.0, and no round runs until the counter reads zero AND a seat sends
+// resume_war. A leg that watches only the round counter calls that window a stall - it redded
+// pb633-live-1986 for 45 s of a 118 s cold war. The arm below reads the counter the room publishes,
+// sends the resume the page offers, and only then lets the stall clock run.
+const PEACE_GRACE_MS = Number(arg("peace-grace-ms", "45000")) || 45000;
 const OUT = path.join(here, "t010-full-match-" + ERA + "-s" + WANT_SPEED + "-" + new Date().toISOString().replace(/[:.]/g, "-"));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -110,6 +120,41 @@ async function setSpeed(want) {
   }
   const read = await page.evaluate(() => (document.querySelector("#speedReadout") || {}).textContent || "");
   return { shown: read.trim(), speed: Number((await room()).speed) };
+}
+// PB-633 follow-up: at peace the manual's own gesture is a STARTING DESTINATION (PB-245b, printed
+// p.31: "To give a unit a destination, select it twice, then select its destination"). A walk order
+// is refused there by the page itself - askRoute returns early while atPeace() - so a leg that only
+// clicks once gets no path and reads as a failure of the product. The stored cell is the piece's
+// own `destination` on the seat view, which is what this asserts against.
+async function armDestination(pieceId, cell) {
+  const cur = await room();
+  const me = (cur.pieces || []).find((p) => p.id === pieceId);
+  if (!me) return { ok: false, why: "piece not in the view" };
+  await clickCell({ x: me.x, y: me.y });
+  await page.waitForFunction((id) => String(window.__chq.state().selected) === String(id), pieceId, { timeout: 6000 }).catch(() => {});
+  // The second select of the same piece is the manual's arming click.
+  await clickCell({ x: me.x, y: me.y });
+  const armed = await page.evaluate(() => window.__chq.state().armedDestination ?? null);
+  if (String(armed) !== String(pieceId)) {
+    return { ok: false, why: "the second select did not arm a destination", armed };
+  }
+  await clickCell(cell);
+  await page
+    .waitForFunction(
+      (id) => {
+        const r = window.__chq.room();
+        const p = (r.pieces || []).find((x) => x.id === id);
+        return Boolean(p && p.destination && Number.isFinite(Number(p.destination.x)));
+      },
+      pieceId,
+      { timeout: 6000, polling: 100 }
+    )
+    .catch(() => {});
+  const after = await room();
+  const piece = (after.pieces || []).find((p) => p.id === pieceId);
+  const dest = piece && piece.destination ? piece.destination : null;
+  const ok = Boolean(dest) && Number(dest.x) === Number(cell.x) && Number(dest.y) === Number(cell.y);
+  return { ok, dest, armed: true, why: ok ? "" : "the server did not store the destination" };
 }
 async function orderTo(pieceId, cell) {
   const cur = await room();
@@ -243,10 +288,70 @@ let capped = false;
 let stall = null;
 let watchRound = null;
 let watchAt = Date.now();
+// PB-633 follow-up: the cold-war window. The counter is the server's, the resume is the page's own
+// button op, and the two reds this arm carries are the two ways the window can go wrong: a counter
+// that never reaches zero, and a resume that never starts the war.
+let peaceSeenAt = null;
+let peaceSecondsAtOpen = null;
+let peaceResumeSentAt = null;
+let peaceClosedAt = null;
+let peaceRed = null;
+async function peaceStep(now, phase) {
+  const p = now && now.peace;
+  if (!p || p.active !== true) {
+    if (peaceSeenAt !== null && peaceClosedAt === null) {
+      peaceClosedAt = Date.now();
+      if (summary.peace) {
+        summary.peace.closedAfterMs = peaceClosedAt - peaceSeenAt;
+        summary.peace.stillActiveAtPhase = phase;
+      }
+      console.log("peace closed at r" + now.round + " after " + Math.round((peaceClosedAt - peaceSeenAt) / 1000) + " s");
+    }
+    return false;
+  }
+  const secs = Number(p.seconds);
+  if (peaceSeenAt === null) {
+    peaceSeenAt = Date.now();
+    peaceSecondsAtOpen = Number.isFinite(secs) ? secs : null;
+    summary.peace = {
+      phase,
+      coldWar: p.coldWar === true,
+      secondsAtOpen: peaceSecondsAtOpen,
+      unitsAtOpen: Number.isFinite(Number(p.units)) ? Number(p.units) : null,
+      labelAtOpen: p.label ?? null,
+      resumeSentAtRound: null,
+      resumeSentAt: null,
+    };
+    console.log("peace at r" + now.round + ": " + (p.label || secs) + " remaining" + (p.coldWar ? " (cold war)" : ""));
+  }
+  if (peaceSecondsAtOpen !== null && secs > 0 && Date.now() - peaceSeenAt > (peaceSecondsAtOpen + PEACE_GRACE_MS / 1000) * 1000) {
+    peaceRed = "the mandatory peace counter did not reach zero in " + Math.round((Date.now() - peaceSeenAt) / 1000) + " s (opened at " + peaceSecondsAtOpen.toFixed(1) + " s)";
+    mark(false, "the mandatory peace counter reached zero", peaceRed);
+    return true;
+  }
+  if (p.canResume === true && peaceResumeSentAt === null) {
+    await page.evaluate(() => window.__chq.send({ op: "resume_war" })).catch(() => {});
+    peaceResumeSentAt = Date.now();
+    summary.peace.resumeSentAtRound = now.round;
+    summary.peace.resumeSentAt = new Date().toISOString();
+    console.log("peace counter reads zero at r" + now.round + "; sent resume_war");
+  } else if (peaceResumeSentAt !== null && Date.now() - peaceResumeSentAt > PEACE_GRACE_MS) {
+    peaceRed = "resume_war did not begin the war within " + Math.round(PEACE_GRACE_MS / 1000) + " s of the counter reading zero";
+    mark(false, "resume_war begins the war", peaceRed);
+    return true;
+  }
+  return true;
+}
 function guard(now) {
   if (!now) return null;
   if (CAP && Number(now.round) >= CAP) return "cap";
   if (now.over) return null;
+  // A cold war is not a stall: no round runs until the counter reads zero and a seat resumes.
+  if (now.peace && now.peace.active === true) {
+    watchRound = Number(now.round);
+    watchAt = Date.now();
+    return null;
+  }
   const round = Number(now.round);
   if (round !== watchRound) {
     watchRound = round;
@@ -360,23 +465,45 @@ try {
   mark(Number(speedRead.speed) === WANT_SPEED, "speed set", speedRead);
 
   await clockIs("held");
-  const opening = (r.pieces || []).find((p) => p.side === you && p.domain === "land");
-  // The enemy column marches at our seat capital; send the opening infantry to the midpoint of the
-  // two seat capitals, which is on the line of march and is open ground, not a cell we already hold.
+  // The enemy column marches at our seat capital; the intercept is the midpoint of the two seat
+  // capitals, on the line of march and open ground. Which piece goes is the roster's answer, not
+  // "the first land piece": PB-638 AC (b) makes the choice side + domain + a target the server
+  // ACCEPTS for that piece, nearest first, so an era whose roster opens with a tank or a distant
+  // garrison still sends a unit that can actually be given that destination.
+  const coldWar = Boolean(r.peace && r.peace.active === true);
   const foeSeat = r.capitals[you === "blue" ? "red" : "blue"];
   const ownSeat = r.capitals[you];
   const wrapX = (x) => ((x % 320) + 320) % 320;
-  const intercept = foeSeat && ownSeat
+  const land = (r.pieces || []).filter((p) => p.side === you && p.domain === "land");
+  let intercept = foeSeat && ownSeat
     ? { x: wrapX(Math.round((ownSeat.x + foeSeat.x) / 2)), y: Math.round((ownSeat.y + foeSeat.y) / 2) }
-    : { x: wrapX(opening.x + 30), y: opening.y };
-  let ordered = opening ? await orderTo(opening.id, intercept) : { ok: false, why: "no opening land piece" };
-  if (!ordered.ok && opening) {
-    // fall back to a cell 6 east along the same line, still short of the enemy column
-    const near = { x: wrapX(ownSeat.x + 6), y: ownSeat.y };
-    ordered = await orderTo(opening.id, near);
-    intercept.x = near.x; intercept.y = near.y;
+    : land.length ? { x: wrapX(land[0].x + 30), y: land[0].y } : null;
+  let opening = null;
+  let ordered = { ok: false, why: "no land piece in the seat view" };
+  const tried = [];
+  const byReach = land.map((p) => ({ p, d: dist(p, intercept) })).sort((a, b) => a.d - b.d);
+  for (const cand of byReach.slice(0, 6)) {
+    opening = cand.p;
+    // A cold war changes the GESTURE, not the goal: at peace the same cell is a starting
+    // destination (PB-245b), stored now and marched when the war begins.
+    const sendOpening = (cell) => (coldWar ? armDestination(opening.id, cell) : orderTo(opening.id, cell));
+    ordered = await sendOpening(intercept);
+    tried.push({ piece: opening.id, d: cand.d, ok: ordered.ok, why: ordered.ok ? "" : ordered.why || "" });
+    if (ordered.ok) break;
+    if (ownSeat) {
+      // fall back to a cell 6 east of the seat, still short of the enemy column, for THIS piece
+      const near = { x: wrapX(ownSeat.x + 6), y: ownSeat.y };
+      ordered = await sendOpening(near);
+      tried[tried.length - 1].fallback = ordered.ok;
+      if (ordered.ok) { intercept = near; break; }
+    }
   }
-  mark(ordered.ok, "opening infantry ordered onto the enemy column's line of march", { piece: opening && opening.id, to: intercept, note: ordered.note || ordered.why });
+  if (!opening && land.length) opening = land[0];
+  mark(ordered.ok,
+    coldWar
+      ? "the opening piece was given a starting destination in the cold war"
+      : "opening infantry ordered onto the enemy column's line of march",
+    { piece: opening && opening.id, to: intercept, coldWar, tried, note: ordered.note || ordered.why, destination: ordered.dest || null });
 
   // One tank beside each enemy-held capital, bought now or as income allows later.
   const tanks = {};
@@ -400,6 +527,7 @@ try {
     const now = await room();
     if (!now) break;
     if (now.over) break;
+    if (await peaceStep(now, "contact")) { cadenceStep(now); await sleep(400); continue; }
     const g = guard(now);
     if (g === "cap") { capped = true; break; }
     if (g === "stall") { stall = await dumpStall(now, "contact"); break; }
@@ -473,6 +601,7 @@ try {
   while (!capped && !stall && Date.now() < deadline) {
     const now = await room();
     if (!now) break;
+    if (await peaceStep(now, "attack")) { cadenceStep(now); await sleep(400); continue; }
     const g = guard(now);
     if (g === "cap") { capped = true; break; }
     if (g === "stall") { stall = await dumpStall(now, "attack"); break; }
@@ -574,6 +703,14 @@ try {
   } else {
     mark(true, "rounds kept advancing (no stall)", { round: summary.endRound, capped, cap: CAP || null });
   }
+  if (peaceRed) {
+    mark(false, "the cold war was read, not called a stall", peaceRed);
+  } else {
+    mark(true, "the cold war was read, not called a stall",
+      summary.peace
+        ? { secondsAtOpen: summary.peace.secondsAtOpen, coldWar: summary.peace.coldWar, closedAfterMs: summary.peace.closedAfterMs ?? null }
+        : "no mandatory peace at this era's open");
+  }
   if (capped) {
     // A cap is a data point: the same cap on both legs is the comparison. "none by cap" is a
     // reading, not a failure, and the leg is only red if the clock froze (the stall row above).
@@ -599,8 +736,12 @@ try {
     }
     const listed = Boolean(result && Array.isArray(result.capitals) && result.capitals.length === capitals.length);
     mark(listed, "the result lists the era's whole capital set", result && result.capitals);
-    mark(/fell last|fell at round/.test(summary.endNote || ""),
-      "the server's end note carries the reason", summary.endNote);
+    // The reason sentence is the server's; which ELEMENT carries it is the page's business. On a
+    // capital win the board note can still hold the last control line while the War panel and the
+    // result line carry the sentence, so the witness is whichever of the two holds it.
+    const reasonNote = /fell last|fell at round/.test(summary.endNote || "") ? summary.endNote : (summary.endPanel || "");
+    mark(/fell last|fell at round/.test(reasonNote),
+      "the server's end note carries the reason", String(reasonNote).slice(0, 240));
   }
 } catch (err) {
   mark(false, "run threw", String(err && err.message ? err.message : err));
