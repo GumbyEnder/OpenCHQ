@@ -145,9 +145,11 @@ export async function run() {
       (match.capitalSet.list || []).map((row) => Number(row.siteId)).sort((a, b) => a - b), CAPITAL_IDS[era]);
   }
 
-  // A site list present but missing the table's id is a broken board, not a chance to pick London.
+  // A board with a site list that lacks the table's id is partial and is refused loudly - never a
+  // silent London (the lowest owned row) and never a re-index. 14084 ruled (a): fixtures pass the
+  // era's ids, so this fires only on a board genuinely missing its own seat.
   const thin = matchSites("1918").filter((site) => Number(site.id) !== 17);
-  refuses("a board without Paris silently re-pointed the 1918 blue seat", () => eraSeats("1918", thin));
+  refuses("a partial board without Paris silently re-pointed the 1918 blue seat", () => eraSeats("1918", thin));
 
   // ---- (moves) every surface the 1918 blue seat change reaches -------------------------------
   const sites1918 = matchSites("1918");
