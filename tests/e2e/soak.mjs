@@ -14,7 +14,8 @@
 // The policy is deliberately simple, and it is a POLICY, not a rule:
 //   * buys: while the seat can afford a unit the era sells, buy the dearest land kind it can pay
 //     for (tank before infantry) at the READY friendly cell nearest the nearest enemy capital, and
-//     buy an aircraft every fourth purchase when the era offers one and an air berth is ready.
+//     buy an aircraft whenever one is affordable and the seat has none ready (PB-639/PM 14166 §3:
+//     the fourth-purchase cadence waited on land buys that a short purse never made).
 //     PB-631: where the era charges oil, the buy is also gated on the fuel ledger - a piece is
 //     only bought if every piece can still move one cell a round after it, because 2023 bought 26
 //     tanks against 3 fields and went `dry` at r6 with 347,850 cash in hand;
@@ -66,7 +67,7 @@ import { openMatch } from "../../web/server/match.mjs";
 import { seedOwners } from "../../web/server/economy.mjs";
 // PB-631: the buy gate, the park rule and PB-632's exploration live in one pure module so a node
 // test (and its mutant) can feed them frames instead of playing a 600-round war.
-import { STALL_ROUNDS as POLICY_STALL, enemyCapitals, nearestOf, marchable, oilTargets, mayBuy, oilLine, pickOrders, affordableMovers, stallWatches, hopCells, stalledFor as policyStalledFor, waypoints, sightMap, markSighted, exploreTargets, seatFrameLeaksCapital, capitalDistanceSquared, CAPITAL_MIN_DIST2, CONCEALED_ERA, airRefused, buyGoal, fuelFirst, airOrders, airTransfers, airRadius } from "./soak-policy.mjs";
+import { STALL_ROUNDS as POLICY_STALL, enemyCapitals, nearestOf, marchable, oilTargets, mayBuy, oilLine, pickOrders, affordableMovers, stallWatches, hopCells, stalledFor as policyStalledFor, waypoints, sightMap, markSighted, exploreTargets, seatFrameLeaksCapital, capitalDistanceSquared, CAPITAL_MIN_DIST2, CONCEALED_ERA, airBuyWanted, buyGoal, fuelFirst, airOrders, airTransfers, airRadius } from "./soak-policy.mjs";
 
 await pinAtStartup(import.meta.url);
 
@@ -511,8 +512,9 @@ async function act(f) {
     let kind = null;
     // frodo 13978 §8.5: the aircraft branch DROPS mayBuy (it asks whether EVERY piece can still
     // move one cell, and on 1986 that is false), and refuses on the bill plus the plane's own
-    // standing cost instead. Land buys keep mayBuy untouched below.
-    if (airRow && !airRefused(cur) && Number.isFinite(airRow[1]) && cur.cashIsNumber && cur.cash >= airRow[1] && buyIndex % 4 === 3) kind = "aircraft";
+    // standing cost instead. Land buys keep mayBuy untouched below. PB-639 (PM 14166 §3): the plane
+    // is bought whenever one is affordable and the seat has none ready - not on the fourth slot.
+    if (airRow && airBuyWanted(cur, buyIndex)) kind = "aircraft";
     if (!kind) {
       const affordable = land.filter((row) => cur.cashIsNumber && cur.cash >= row[1]).sort((a, b) => b[1] - a[1]);
       kind = affordable.length ? String(affordable[0][0]) : null;

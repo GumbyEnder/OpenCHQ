@@ -193,6 +193,26 @@ export function airRefused(f) {
   return Boolean(budget) && budget.supply <= budget.fixed + PER_AIR;
 }
 
+// PB-639 (PM 14166 §3): the aircraft the seat already has READY. One source of truth for readiness:
+// the same airPlanes() the strike arm flies, so a plane still on a mission does not count.
+export function airReady(f) {
+  return airPlanes(f).length;
+}
+
+// The air buy, and it is the FOURTH-SLOT rule no longer: buy a plane whenever one is affordable and
+// the seat has none ready. The old gate (purchase index % 4 === 3) waited for three land buys first,
+// so a seat whose land buys were refused never bought the plane at all, and the plane it did own sat
+// unflown. `priorBuys` is that purchase index, still passed by the driver; the rule no longer reads
+// it, and mutant M-3 (web/test/mutants/pb639_air_mutants.py) puts the cadence back on it.
+export function airBuyWanted(f, priorBuys = 0) {
+  if (airRefused(f)) return false;
+  const row = (Array.isArray(f.shop) ? f.shop : []).find((r) => String(r[0]) === "aircraft" && !r[3]);
+  if (!row || !Number.isFinite(Number(row[1]))) return false;
+  if (f.cashIsNumber !== true) return false;
+  if (!(Number(f.cash) >= Number(row[1]))) return false;
+  return airReady(f) === 0;
+}
+
 // The round's goal, one exported key with TWO callers (PM 13975 §3, frodo 13978 §8.4): pickOrders'
 // march and the harness driver's BUY anchor. A side that cannot pay its bill heads for the nearest
 // unheld well; every other side heads for the enemy capital. The driver used to key its BUY anchor on

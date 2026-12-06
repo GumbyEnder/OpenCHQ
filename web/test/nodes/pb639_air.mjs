@@ -10,7 +10,7 @@
 // The policy lives in tests/e2e/soak-policy.mjs; this node feeds it frames. The mutant battery
 // (web/test/mutants/pb639_air_mutants.py) turns the missions arm off and expects the first line.
 
-import { airOrders, airTransfers, airRadius, airMaxReach, paces, strikeTargets } from "../../../tests/e2e/soak-policy.mjs";
+import { airOrders, airTransfers, airBuyWanted, airRadius, airMaxReach, paces, strikeTargets } from "../../../tests/e2e/soak-policy.mjs";
 
 export const name = "pb639 air arm: strike inside the server's circle, rebase when it is empty";
 
@@ -19,8 +19,8 @@ const piece = (id, side, domain, kind, x, y, pathLen = 0) => [id, side, domain, 
 // [id, kind, type, owner, name, x, y]  (type 1 blue capital, 2 red capital, 5 oil field)
 const site = (id, kind, type, owner, name, x, y) => [id, kind, type, owner, name, x, y];
 
-function frame({ round = 10, era = "2023", you = "blue", pieces = [], sites = [], capitals = [], air = [], peace = null } = {}) {
-  return { round, era, you, pieces, sites, capitals, air, peace };
+function frame({ round = 10, era = "2023", you = "blue", pieces = [], sites = [], capitals = [], air = [], peace = null, shop = [], cash = 0, cashIsNumber = true, oil = null } = {}) {
+  return { round, era, you, pieces, sites, capitals, air, peace, shop, cash, cashIsNumber, oil };
 }
 
 // A ready plane based at 100,60. The briefing row is the seat's own shape (airBriefing): the policy
@@ -100,6 +100,30 @@ export async function run(ctx) {
     { x: 100, y: 60 }, 15,
   );
   if (!tie.length || tie[0].rank !== 0) fail("PB-639: a capital and a defender at the same distance did not rank the capital first");
+
+  // ---- (d) the buy: an affordable plane and none ready -> the plane is bought FIRST -----------
+  // PM 14166 §3. The retired cadence bought a plane only at purchase index 3, i.e. after three land
+  // buys - so a seat that could not afford the land buys never bought the arm at all, and the 1942
+  // deal (London -> Paris, 4.5 cells, inside the 10-cell circle) never fired a strike.
+  const SHOP = [["aircraft", 9000, "air", false], ["tank", 8000, "land", false], ["infantry", 3000, "land", false]];
+  const withCash = (cash, air) => frame({ era: "1942", air, shop: SHOP, cash, cashIsNumber: true });
+  if (!airBuyWanted(withCash(20000, []), 0)) {
+    fail("PB-639: an affordable aircraft with no plane ready was not wanted at the first purchase (the buy is still gated on the fourth slot)");
+  }
+  if (airBuyWanted(withCash(20000, [plane()]), 0)) {
+    fail("PB-639: the policy wanted a second aircraft while one was already ready");
+  }
+  if (airBuyWanted(withCash(1000, []), 0)) {
+    fail("PB-639: an aircraft the seat cannot pay for was wanted");
+  }
+  // A plane still flying its mission is not ready: `ready` is the server's own answer, not a count.
+  if (!airBuyWanted(withCash(20000, [plane(100, 60, { ready: false, roundsLeft: 6 })]), 0)) {
+    fail("PB-639: a plane still flying its mission counted as ready and withheld the buy");
+  }
+  // The bill gate still refuses the plane (PM 13975 §4): supply <= fixed + PER_AIR.
+  const poor = frame({ era: "1986", air: [], shop: SHOP, cash: 20000, cashIsNumber: true,
+    oil: { in: 600, held: 3000, demand: 800, uses: true } });
+  if (airBuyWanted(poor, 0)) fail("PB-639: the plane was wanted on a bill that cannot carry it");
 
   // ---- nothing in the circle: rebase to the friendly strip that closes on the goal -----------
   const goal = [{ id: "17", name: "Kharkov", x: 180, y: 28, owner: "red" }];

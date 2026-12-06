@@ -11,6 +11,11 @@ here, one at a time, and the owning line in that node has to red:
   M-2-circle-off     the restricted circle stops being enforced, so a target outside it is ordered
                      and the server answers with a range refusal
                      -> "PB-639: a target outside the restricted circle was still ordered"
+  M-3-fourth-slot-only  the air buy goes back to "every fourth purchase" (index % 4 === 3), so an
+                     affordable plane with none ready is not bought at the first purchase and the
+                     1942 strike from London never gets its aircraft (PM 14166 §3)
+                     -> "PB-639: an affordable aircraft with no plane ready was not wanted at the
+                         first purchase"
 
 Usage:  python3 web/test/mutants/pb639_air_mutants.py [--worktree <path>] [--log <path>]
 """
@@ -35,6 +40,12 @@ MUTANTS = [
      "    if (d > limit) continue;\n    out.push({ id: s[0], name: s[4], kind, x: cell.x, y: cell.y, d, rank: rank[kind] });",
      "    out.push({ id: s[0], name: s[4], kind, x: cell.x, y: cell.y, d, rank: rank[kind] });",
      "PB-639: a target outside the restricted circle was still ordered"),
+    # PM 14166 §3: the buy goes back to the fourth purchase slot, so an affordable plane with none
+    # ready is not wanted at the first purchase and the 1942 strike never gets its aircraft.
+    ("M-3-fourth-slot-only", POLICY,
+     "  return airReady(f) === 0;",
+     "  return priorBuys % 4 === 3;",
+     "PB-639: an affordable aircraft with no plane ready was not wanted at the first purchase"),
 ]
 
 
