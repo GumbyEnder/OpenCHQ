@@ -31,6 +31,12 @@
 //     ground war plus the purse, not combined-arms play. A ground piece ordered across water is
 //     cargo on the lanes, which is the land order's own sea leg, not a navy.
 //
+// PB-632 (PM 13986 §3): `dry` is a TERMINAL outcome. The moment the seat's oil reserve hits the dry
+// threshold the leg ends with endReason "dry" and is closed by a resignation like a cap; a dry side's
+// pieces are exempt from the stall clock (a dry meter blocks movement, so a stopped scout is a bill,
+// not a stuck path), and the run is SOAK_OK when nothing else reds. A dry leg is evidence about the
+// deal's fuel, not a harness failure.
+//
 // HOW AN ACTION REACHES THE SERVER. A buy is the player's own path - the Buy panel's row arms the
 // placement mask, and a canvas click at a legal cell sends the purchase. Orders go through
 // window.__chq.send, the page's own send(), because a 600-round soak cannot afford a hover and a
@@ -516,10 +522,12 @@ async function act(f) {
       log("park r" + now.round + ": " + parkedNow.size + " piece(s) the supply cannot move (In " + line0.in + ", fixed " + line0.fixed + ", " + affordableMovers(now) + " affordable)");
     }
     // PB-632: is the meter dry? A dry meter is what BLOCKS movement (resources.movementBlocked), so
-    // a scout that stops is not a stuck path - it is a bill. Recorded once, with the round.
+    // a scout that stops is not a stuck path - it is a bill. Recorded once, with the round and the
+    // side it belongs to (the stall clock exempts only that side). PM 13986 §3: `dry` is a TERMINAL
+    // outcome - the leg ends with endReason "dry" below - and it is not a fail.
     if (!run.dry && now.oil && Number(now.oil.held) <= 40) {
-      run.dry = { round: Number(now.round), held: Number(now.oil.held), in: Number(now.oil.in), demand: Number(now.oil.demand), wells: Number(now.oil.wells) };
-      log("DRY at r" + now.round + ": reserve " + now.oil.held + " against In " + now.oil.in + " / Out " + now.oil.demand + " (wells " + now.oil.wells + ") - movement is blocked");
+      run.dry = { round: Number(now.round), held: Number(now.oil.held), in: Number(now.oil.in), demand: Number(now.oil.demand), wells: Number(now.oil.wells), side: now.you || f.you };
+      log("DRY at r" + now.round + ": reserve " + now.oil.held + " against In " + now.oil.in + " / Out " + now.oil.demand + " (wells " + now.oil.wells + ") - movement is blocked; the leg ends here as dry");
     }
     // One supply line per run state change (or every 100 rounds), so the report can show the bill.
     const line = oilLine(now);
@@ -871,7 +879,9 @@ try {
       // scout), so a stopped sweep is a measured limit, not a harness bug: recorded, not redded.
       // The stall clock watches only the pieces that are NOT parked (standing still as told).
       const exploring = !enemyCapitals(f).length && !(fuelFirst(f)?.fires && oilTargets(f).length);
-      const poolNow = stallWatches(f, seenAt, { stallRounds: STALL_ROUNDS, seen, waypoints: grid, land: landMask });
+      // PB-632 dry terminal: the pieces of a dry side are exempt (a dry meter blocks movement), and
+      // the watch pool is what the guard below is allowed to count at all.
+      const poolNow = stallWatches(f, seenAt, { stallRounds: STALL_ROUNDS, seen, waypoints: grid, land: landMask, dry: run.dry });
       const stalledNow = poolNow.filter((p) => policyStalledFor(p, f.round, seenAt) >= STALL_ROUNDS);
       if (poolNow.length && stalledNow.length === poolNow.length && !stallReported) {
         stallReported = true;
@@ -896,6 +906,11 @@ try {
       if (spent.buys) roundsWithBuy += 1;
       if (spent.orders) roundsWithOrder += 1;
       if (violations.length) { stop = "invariant"; break; }
+      // PB-632 dry terminal (PM 13986 §3): the side hit an empty meter. An invariant still wins
+      // above, but with the ledger at zero the pieces cannot walk at all, so there is no war left to
+      // measure: the leg ends "dry" - not a stall (they are not stuck) and not a fail - and it is
+      // closed by the resign below, exactly like a cap.
+      if (run.dry) { stop = "dry"; break; }
       const after = await frame();
       if (after && after.round - f.round > 15) log("policy lags the clock: round " + f.round + " -> " + after.round + " in one turn");
     } else if (f.peace && f.peace.active) {
@@ -959,7 +974,7 @@ try {
     recordEnd(finalFrame);
     log("war over at round " + finalFrame.round + ": winner " + finalFrame.winner + " (" + ((finalFrame.result && finalFrame.result.reason) || "no reason") + ")");
   } else {
-    run.endReason = stop === "invariant" ? "invariant" : stop === "stall" ? "stall" : stop === "deadline" ? "deadline" : "cap";
+    run.endReason = stop === "invariant" ? "invariant" : stop === "stall" ? "stall" : stop === "deadline" ? "deadline" : stop === "dry" ? "dry" : "cap";
     log("stopping at round " + run.rounds.end + " (" + run.endReason + "); resigning");
     await page.evaluate(() => window.__chq.send({ op: "resign" })).catch(() => {});
     await page.waitForFunction(() => window.__chq.room() && window.__chq.room().over, null, { timeout: 15000, polling: 100 }).catch(() => {});
@@ -1160,7 +1175,7 @@ try {
     await browser.close().catch(() => {});
     process.exit(3);
   }
-  const ended = run.endReason === "capital-win" || run.endReason === "capital-loss" || (run.endReason === "cap" && run.resigned);
+  const ended = run.endReason === "capital-win" || run.endReason === "capital-loss" || (run.endReason === "cap" && run.resigned) || (run.endReason === "dry" && run.resigned);
   const ok = Boolean(ended) && run.invariants.ok && run.pageErrors.length === 0 && run.server5xx.length === 0 && run.rounds.played > 0 && !run.error;
   console.log(ok ? "SOAK_OK" : "SOAK_FAILED");
   await browser.close().catch(() => {});

@@ -477,9 +477,16 @@ export function pickOrders(f, seenAt, opts = {}) {
 // The pieces the round's stall clock is allowed to watch: every marchable piece EXCEPT the parked
 // ones. A parked piece has no order to walk and no labour to lose, so counting it would red every
 // fuel-short war for standing still exactly as told (PM 13908 §1, AC a).
+//
+// PB-632 dry terminal (PM 13986 §3): a side whose meter is DRY cannot walk at all -
+// resources.movementBlocked is the engine's own answer, not a stuck path - so its pieces are exempt
+// from the stall clock the same way a parked piece is, and a stopped scout under a dry meter is a
+// bill, not a stall. `opts.dry` is the run's dry record ({ round, held, side, ... }); only the side it
+// names is exempt, so a dry RED seat never excuses Blue standing still.
 export function stallWatches(f, seenAt, opts = {}) {
+  const drySide = opts.dry ? String(opts.dry.side || f.you) : null;
   const parked = new Set(pickOrders(f, seenAt, opts).filter((row) => row.park).map((row) => row.piece[0]));
-  return marchable(f).filter((p) => !parked.has(p[0]));
+  return marchable(f).filter((p) => !parked.has(p[0]) && !(drySide && p[1] === drySide));
 }
 
 // ---- PB-632: the guards the concealed start needs --------------------------
