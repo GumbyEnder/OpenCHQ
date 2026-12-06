@@ -61,7 +61,7 @@ import { seedOwners } from "../../web/server/economy.mjs";
 import { capitalRows } from "../../web/server/capitals.mjs";
 // PB-631: the buy gate and the park rule live in one pure module so a node test (and its mutant)
 // can feed them frames instead of playing a 600-round war.
-import { STALL_ROUNDS as POLICY_STALL, enemyCapitals, nearestOf, marchable, oilTargets, fuelShort, mayBuy, oilLine, pickOrders, affordableMovers, stallWatches, hopCells, stalledFor as policyStalledFor } from "./soak-policy.mjs";
+import { STALL_ROUNDS as POLICY_STALL, enemyCapitals, nearestOf, marchable, airRefused, buyGoal, mayBuy, oilLine, pickOrders, affordableMovers, stallWatches, hopCells, stalledFor as policyStalledFor } from "./soak-policy.mjs";
 
 await pinAtStartup(import.meta.url);
 
@@ -423,16 +423,19 @@ async function act(f) {
   const anchor = mine.length
     ? { x: Math.round(mine.reduce((sum, p) => sum + p[4], 0) / mine.length), y: Math.round(mine.reduce((sum, p) => sum + p[5], 0) / mine.length) }
     : { x: 0, y: 0 };
-  // PB-631: while production cannot cover the standing bill, a well is worth more than a capital.
-  const short = fuelShort(f);
-  const fields = oilTargets(f);
-  const goal = short && fields.length ? fields : targets;
+  // PB-631 bill gate (PM 13970 §2, 13975 §3): the goal is keyed on the BILL for the march AND for
+  // the buy anchor. A side whose production cannot pay its bill (supply <= fixed) heads for the
+  // nearest well; every other side heads for the enemy capital. The driver used to key this on
+  // the fuel-short march test here while pickOrders used the bill, so 1986 bought toward a well and
+  // marched on Moscow at once.
+  const { goal } = buyGoal(f);
   const buyTarget = nearestOf(anchor, goal).target;
 
   let buys = 0;
   let orders = 0;
   // --- purchases: keep buying while the pool covers the dearest land kind on the shelf AND the
-  // fuel ledger can still move the army. `short` also refuses aircraft (20 standing + 20 a mission).
+  // fuel ledger can still move the army. A plane is refused when its own standing cost would leave
+  // the bill unpaid (supply <= fixed + PER_AIR, PM 13975 §4).
   for (let attempt = 0; attempt < 3; attempt++) {
     const cur = await frame();
     if (!cur || cur.over) break;
@@ -440,13 +443,17 @@ async function act(f) {
     const airRow = cur.shop.find((row) => String(row[0]) === "aircraft" && !row[3]);
     const buyIndex = run.buys.length;
     let kind = null;
-    if (airRow && !short && Number.isFinite(airRow[1]) && cur.cashIsNumber && cur.cash >= airRow[1] && buyIndex % 4 === 3 && mayBuy(cur, "aircraft")) kind = "aircraft";
+    // frodo 13978 §8.5: the aircraft branch must DROP mayBuy, not just re-key the !short term.
+    // mayBuy asks whether EVERY piece can still move one cell (fuelShort's question) and on the 1986
+    // shape it answers false (1750 + 32 x (2+20) = 2454 > 2200), so keeping it here would refuse the
+    // plane the bill test allows. Land buys keep mayBuy untouched below.
+    if (airRow && !airRefused(cur) && Number.isFinite(airRow[1]) && cur.cashIsNumber && cur.cash >= airRow[1] && buyIndex % 4 === 3) kind = "aircraft";
     if (!kind) {
       const affordable = land.filter((row) => cur.cashIsNumber && cur.cash >= row[1]).sort((a, b) => b[1] - a[1]);
       kind = affordable.length ? String(affordable[0][0]) : null;
     }
     if (!kind) break;
-    if (!mayBuy(cur, kind)) {
+    if (kind !== "aircraft" && !mayBuy(cur, kind)) {
       log("buy " + kind + " held: supply " + JSON.stringify(oilLine(cur)) + " cannot move one more piece");
       break;
     }

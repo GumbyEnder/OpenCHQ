@@ -23,13 +23,18 @@
 
 import {
   affordableMovers,
+  airRefused,
+  billShort,
+  buyGoal,
   cheb,
+  enemyCapitals,
   fuelBudget,
   fuelShort,
   hopCells,
   mayBuy,
   moverCost,
   MOVE_COST,
+  nearestOf,
   oilTargets,
   pickOrders,
   stallWatches,
@@ -135,10 +140,11 @@ export async function run(ctx) {
   }
 
   // ---- the 1986 shape: short of WALKERS, not of oil, so the capital stays the objective --------
-  // PM 13943 (1): In 2200 against fixed 1750 with 31 ground pieces is fuelShort() true (production
-  // cannot move every piece) but In > fixed, so the side is NOT losing oil. a166735 pointed this
-  // army at wells and capped at r900 with Moscow red; e776f3b, which had no oil goal, took Moscow at
-  // r70. The regression is the goal, not the park: the first order must name the capital.
+  // PM 13943 (1), 13963, 13970 §1. In 2200 against fixed 1750 with 31 ground pieces is fuelShort()
+  // true (production cannot move every piece) but In > fixed, so the side is NOT losing oil. The
+  // parent marcher (e776f3b) took Moscow at r70/r90 on both seeds with all 31 pieces moving; PB-631
+  // parked 12 of them for r0-r103 and stalled. So: no park here, and the goal - march AND buy
+  // anchor - is the capital. M-7 restores the fuelShort() park gate and reds this arm.
   const bigArmy = Array.from({ length: 31 }, (_, i) => piece("blue:open:infantry:" + i, 100 + (i % 20), 40 + Math.floor(i / 20)));
   const armyFrame = frame({
     round: 0,
@@ -149,9 +155,44 @@ export async function run(ctx) {
   });
   const army1986 = pickOrders(armyFrame, new Map());
   if (!fuelShort(armyFrame)) fail("PB-631: the 1986 opening shape did not read as short of walkers");
-  if (!army1986.length || army1986[0].park === true || army1986[0].near.target.name !== "Smolensk") {
+  if (billShort(armyFrame)) fail("PB-631: In 2200 against fixed 1750 read as a bill deficit");
+  if (army1986.some((row) => row.park === true)) {
+    fail("PB-631: the 1986 opening parked pieces while its bill was paid (fuelShort must not gate a park): " +
+      JSON.stringify(army1986.filter((r) => r.park).map((r) => r.piece[0])));
+  }
+  // frodo 13978 §8.4: grade the DISCRIMINATING PAIR at the fixture's own anchor (108,40), not just
+  // "the goal is a capital". There the capital is d 72 and Alberta Oil Sands is d 50, so a
+  // fuelShort-keyed goal (M-8) picks the nearer WELL; the arm has to show the well was the nearer
+  // alternative and the bill key still chose the capital. Without the pair a wrong-goal regression
+  // passes green. Graded before pickOrders' own target so M-8 reds THIS arm, not the sibling one.
+  const armyGoal = buyGoal(armyFrame);
+  const armyAnchor = { x: 108, y: 40 };
+  const capNear = nearestOf(armyAnchor, enemyCapitals(armyFrame));
+  const wellNear = nearestOf(armyAnchor, oilTargets(armyFrame));
+  if (!capNear || capNear.target.name !== "Smolensk" || capNear.d !== 72) {
+    fail("PB-631: the 1986 anchor's capital is not Smolensk at d 72: " + JSON.stringify(capNear));
+  }
+  if (!wellNear || wellNear.target.name !== "Alberta Oil Sands" || wellNear.d !== 50) {
+    fail("PB-631: the 1986 anchor's nearer alternative is not Alberta Oil Sands at d 50: " + JSON.stringify(wellNear));
+  }
+  if (wellNear.d >= capNear.d) {
+    fail("PB-631: the buy-goal arm does not discriminate: the field (d " + wellNear.d + ") is not nearer than the capital (d " + capNear.d + ")");
+  }
+  // One assertion carries the pair: the bill key must take the capital (d 72) even though the field
+  // (d 50) is nearer. M-8 reds exactly here.
+  if (armyGoal.why !== "capital" || armyGoal.goal[0]?.name !== "Smolensk" || armyGoal.goal.some((g) => g.name === "Alberta Oil Sands")) {
+    fail("PB-631: the bill-keyed buy anchor took the nearer well (d 50), not the capital (d 72): " +
+      JSON.stringify([armyGoal.why, armyGoal.goal.map((g) => g.name)]));
+  }
+  if (!army1986.length || army1986[0].near.target.name !== "Smolensk") {
     fail("PB-631: a side that pays its cities but cannot move every piece aimed at a well, not the capital: " +
       JSON.stringify(army1986.slice(0, 2).map((r) => [r.park, r.near?.target?.name])));
+  }
+  if (airRefused(armyFrame)) fail("PB-631: 1986 (In 2200, fixed 1750) refused an air buy it can pay for");
+  if (!airRefused(opening)) fail("PB-631: 2023 (In 600, fixed 800) allowed an air buy that leaves the bill unpaid");
+  const openingGoal = buyGoal(opening);
+  if (openingGoal.why !== "oil" || openingGoal.goal[0].name !== "Alberta Oil Sands") {
+    fail("PB-631: the 2023 buy anchor was not the nearest well: " + JSON.stringify([openingGoal.why, openingGoal.goal.map((g) => g.name)]));
   }
 
   // ---- AC (a): the fuel-short side parks the pieces it cannot pay to move -------------------
@@ -236,9 +277,10 @@ export async function run(ctx) {
   }
   if (freePick.length !== 2) fail("PB-631: a free era handed out " + freePick.length + " orders, expected the two-order limit");
 
-  // ---- AC (a), the half that is not zero: pay for what the supply carries, park the rest ----
-  // In 900 against fixed 800 leaves 100: three tanks at 29/cell, and with the policy's two-order
-  // limit that is two kept and two parked. The invariant the park buys: fixed + kept x price <= In.
+  // ---- a paid bill marches, even when production cannot move every piece ---------------------
+  // PM 13970 §1: parking is the BILL's job. In 900 against fixed 800 the side pays its bill, so it
+  // is not losing oil and every piece may walk - the two-order limit is the only restraint. This is
+  // the 1986 shape in miniature: production cannot move all four, and the policy still marches.
   const thin = frame({
     round: 4,
     sites: [...OPEN_SITES, ...CAPITAL_SITE],
@@ -246,17 +288,19 @@ export async function run(ctx) {
     pieces: [piece("blue:tank:A", 66, 40), piece("blue:tank:B", 67, 41), piece("blue:tank:C", 68, 42), piece("blue:tank:D", 69, 43)],
     oil: { in: 900, demand: 808, held: 2000, out: 808 },
   });
+  if (billShort(thin)) fail("PB-631: In 900 against fixed 800 read as a bill deficit");
+  const thinPick = pickOrders(thin, new Map());
+  const thinParked = thinPick.filter((row) => row.park === true);
+  if (thinPick.length !== 2 || thinParked.length) {
+    fail("PB-631: a side that pays its bill got " + thinPick.length + " order(s) and " + thinParked.length +
+      " park(s), expected the two-order limit and no park");
+  }
+  // Production could move three of the four; the two-order limit is what keeps the round to two.
   const carry = affordableMovers(thin);
   if (carry !== 3) fail("PB-631: In 900, fixed 800 claimed " + carry + " affordable walkers, expected 3");
-  const thinPick = pickOrders(thin, new Map());
-  const kept = thinPick.filter((row) => row.park === false);
-  const rested = thinPick.filter((row) => row.park === true);
-  if (kept.length !== 2 || rested.length !== 2) {
-    fail("PB-631: a thin round kept " + kept.length + " and parked " + rested.length + ", expected 2/2");
-  }
   const thinBudget = fuelBudget(thin);
-  if (thinBudget.fixed + kept.length * moverCost(thin) > thinBudget.supply) {
-    fail("PB-631: the kept walkers do not fit production: fixed " + thinBudget.fixed + " + " + kept.length +
+  if (thinBudget.fixed + thinPick.length * moverCost(thin) > thinBudget.supply) {
+    fail("PB-631: the kept walkers do not fit production: fixed " + thinBudget.fixed + " + " + thinPick.length +
       " x " + moverCost(thin) + " > In " + thinBudget.supply);
   }
 
@@ -290,10 +334,10 @@ export async function run(ctx) {
       JSON.stringify(hops[0]) + ", the piece stands there");
   }
 
-  // The same rule in a fuel-short round: B is stalled AND the side can still pay for it (In 840,
-  // fixed 800, two tanks -> one affordable walker), so the re-order must still move it - the park
-  // rule is not a general stop. B stands next to the capital and is stalled; A is idle and farther, so
-  // A is the one parked.
+  // The same rule in a round where production pays the bill but not every march: In 840 against
+  // fixed 800, two tanks, B is stalled and within reach of the capital. Nothing parks (the bill is
+  // paid) and B must still be re-ordered first - the bill gate is not a general stop, and the march
+  // is the parent's behaviour on 1986.
   const shortButPayable = frame({
     round: 10,
     sites: [...OPEN_SITES, ...CAPITAL_SITE],
@@ -302,7 +346,11 @@ export async function run(ctx) {
     oil: { in: 840, demand: 804, held: 900, out: 804 },
   });
   if (!fuelShort(shortButPayable)) fail("PB-631: In 840, fixed 800, two tanks did not read as short");
+  if (billShort(shortButPayable)) fail("PB-631: In 840 against fixed 800 read as a bill deficit");
   if (affordableMovers(shortButPayable) < 1) fail("PB-631: In 840, fixed 800, two tanks afford no walker at all");
+  if (pickOrders(shortButPayable, new Map([["blue:tank:B", { key: "172,30", round: 2 }]])).some((row) => row.park === true)) {
+    fail("PB-631: a round that pays its bill parked a piece");
+  }
   const shortRow = pickOrders(shortButPayable, new Map([["blue:tank:B", { key: "172,30", round: 2 }]]))[0];
   if (!shortRow || shortRow.park === true || shortRow.again !== true) {
     fail("PB-631: a stalled piece the supply can pay for was parked, not re-ordered: " + JSON.stringify(shortRow && [shortRow.piece[0], shortRow.park, shortRow.again]));

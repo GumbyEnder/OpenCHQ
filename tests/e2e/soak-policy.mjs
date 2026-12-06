@@ -139,6 +139,37 @@ export function fuelShort(f) {
   return moving > budget.supply;
 }
 
+// The BILL, and only the bill, names a side that is losing oil (PM 13970 §1/§2). supply <= fixed
+// means production cannot pay the cities, base and air it stands on; `<=` is the 9a5e4f1 equality
+// edge, where production pays the bill and leaves NOTHING to walk. fuelShort() is a MARCH test (can
+// every piece move one cell) and is report-only from here: on 1986 it is true while the bill is
+// paid, and gating a park on it withheld 12 of 31 pieces from a war the parent wins.
+export function billShort(f) {
+  const budget = fuelBudget(f);
+  return Boolean(budget) && budget.supply <= budget.fixed;
+}
+
+// A plane's own standing cost is the test (PM 13975 §4): refuse the air buy when supply <= fixed +
+// PER_AIR, i.e. when the plane would leave the bill unpaid. 1986 (2200 vs 1750+20) may buy air;
+// 2023 (600 vs 800) may not.
+export function airRefused(f) {
+  const budget = fuelBudget(f);
+  return Boolean(budget) && budget.supply <= budget.fixed + PER_AIR;
+}
+
+// The round's goal, one exported key with TWO callers (PM 13975 §3, frodo 13978 §8.4): pickOrders'
+// march and the harness driver's BUY anchor. A side that cannot pay its bill heads for the nearest
+// unheld well; every other side heads for the enemy capital. The driver used to key its BUY anchor on
+// fuelShort() while pickOrders keyed the march on the bill, so 1986 bought toward a well and marched
+// on Moscow at the same time. It is extracted rather than inlined because an arm cannot grade a const
+// inside act(): the extraction is what makes item 3 gradeable.
+export function buyGoal(f) {
+  const fields = oilTargets(f);
+  const cap = enemyCapitals(f);
+  const oil = billShort(f) && fields.length > 0;
+  return { goal: oil ? fields : cap, why: oil ? "oil" : "capital" };
+}
+
 // One more piece is affordable only if every piece can still move one cell a round after it.
 export function mayBuy(f, kind) {
   const budget = fuelBudget(f);
@@ -223,30 +254,20 @@ export function reserveWalker(f, candidates, opts = {}) {
 // has not moved) before an idle one, nearest target first within each. `again` marks the re-order,
 // which is what AC (b) counts.
 //
-// PB-631 re-cut (PM 13908 §1): while the side is fuel-short, pickOrders hands out no walk order it
-// cannot pay for. Only `affordableMovers` pieces keep walking (nearest the field first, because a
-// field is what ends the shortage), and every other piece comes back `park: true`: it is standing
-// still ON PURPOSE, so the stall clock must not read it as a stall (AC a). The invariant the park
-// buys is arithmetic, not narrative: fixed + k x moverCost + air stays inside production, so the
-// walkers no longer deepen the drain.
+// PB-631 bill-park (PM 13970 §1): a side parks only when its PRODUCTION cannot pay the BILL
+// (supply <= fixed) and the board gives it both a well and a capital to choose between. That side is
+// losing oil every round, so it spends its one reserve march on the field that ends the shortage and
+// parks the rest. A side that pays its bill but cannot move every piece (the 1986 opening: In 2200
+// against fixed 1750 with 31 ground pieces) is NOT parked - the parent marched all 31 while short
+// and won at r74/r90, and withholding 12 of them was the regression. fuelShort() no longer gates
+// anything; it stays in the report.
 export function pickOrders(f, seenAt, opts = {}) {
   const stallRounds = Number(opts.stallRounds ?? STALL_ROUNDS);
   const limit = Number(opts.limit ?? 2);
-  const short = fuelShort(f);
   const fields = oilTargets(f);
-  // PB-631 regression fix (PM 13943 (1)): the OIL goal belongs to a side whose PRODUCTION cannot pay
-  // its fixed bill (In < fixed) - that side is losing oil every round. A side that pays its cities
-  // but cannot move every piece (the 1986 opening: In 2200 against fixed 1750 with 31 ground pieces)
-  // is not losing oil, and pointing its army at wells loses the war: e776f3b, before the park rule,
-  // took Moscow at r70; a166735 sent the same army at wells and capped at r900 with Moscow red.
-  // The park gate below keeps fuelShort(): parking is about what production can pay to MOVE.
-  // `<=`, not `<`: at In == fixed production pays the bill and leaves ZERO to walk, so the army
-  // cannot move one cell and the side can never grow out of it - the 2023 regfix run sat at
-  // In 800 / fixed 800 from r9 to r536 with its one piece parked and no order ever issued. A well is
-  // the only thing that breaks that equality. 1986 (In 2200 > fixed 1750) is untouched by this.
-  const budget = fuelBudget(f);
-  const oilDeficit = Boolean(budget) && budget.supply <= budget.fixed;
-  const goal = oilDeficit && fields.length ? fields : enemyCapitals(f);
+  const capitals = enemyCapitals(f);
+  const bill = billShort(f);
+  const { goal } = buyGoal(f);
   const rows = marchable(f)
     .map((p) => ({
       piece: p,
@@ -255,16 +276,15 @@ export function pickOrders(f, seenAt, opts = {}) {
     }))
     .filter((row) => row.near);
   const orderable = rows.filter((row) => (Number(row.piece[7]) === 0 || row.stalled >= stallRounds));
-  if (short) {
-    // Orderable pieces first (idle, or stalled past the clock), nearest the field first so the
-    // walking the side can still afford buys land that pays it back. When production can pay for
-    // none, the reserve may pay for exactly one whole march (PM 13923.1) - never a second, and
-    // never one the reserve cannot carry to the well plus a round of the fixed bill.
+  if (bill && fields.length && capitals.length) {
+    // Bill-short leaves zero affordable walkers by definition (supply - fixed <= 0), so `keep` is
+    // empty unless the reserve pays for exactly one whole march toward the nearest well (PM 13923.1),
+    // and never a second.
     let keep = orderable
       .slice()
       .sort((a, b) => a.near.d - b.near.d || (Number(b.piece[7]) > 0) - (Number(a.piece[7]) > 0))
       .slice(0, Math.max(0, Math.min(limit, affordableMovers(f))));
-    if (!keep.length && oilDeficit && fields.length) {
+    if (!keep.length && fields.length) {
       const paid = reserveWalker(f, orderable, { stallRounds });
       if (paid) keep = [paid];
     }

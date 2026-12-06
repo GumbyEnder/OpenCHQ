@@ -11,13 +11,22 @@ away here, one at a time, and the owning line in that node has to red:
                           -> "PB-631: a piece was bought that production cannot move"
   M-3-capital-first       the fuel-short goal falls back to the enemy capital instead of a field
                           -> "PB-631: while short of oil the first order did not aim at the nearest field"
-  M-4-no-park             the park step is removed: a short side orders as if it were not short
-                          (pickOrders' `if (short)` branch never runs)
+  M-4-no-park             the park step is removed: a bill-short side orders as if it were solvent
+                          (pickOrders' bill-gate branch never runs)
                           -> "PB-631: a fuel-short side ordered a piece it cannot pay to move"
   M-5-no-reserve-walker   the reserve-paid walker is removed (the `if (!keep.length)` arm never runs),
                           so a destitute side whose reserve covers one whole march parks everything
                           -> "PB-631: a destitute side whose reserve covers one whole march did not
                              send exactly one walker"
+  M-7-park-on-march       the park gate goes back to fuelShort(), the 1986 regression: a side that
+                          pays its bill but cannot move every piece parks 12 of 31 again
+                          -> "PB-631: the 1986 opening parked pieces while its bill was paid"
+  M-8-driver-goal         buyGoal() goes back to fuelShort(), so the 1986 buy anchor takes the nearer
+                          well (d 50) instead of the capital (d 72) - the §8.4 discriminating pair
+                          -> "PB-631: the bill-keyed buy anchor took the nearer well"
+  M-9-air-bill            airRefused() goes back to fuelShort(), the retired !short aircraft gate:
+                          a plane is refused exactly while the army is short of walkers
+                          -> "PB-631: 1986 (In 2200, fixed 1750) refused an air buy it can pay for"
 
 Usage:  python3 web/test/mutants/pb631_reorder_mutants.py [--worktree <path>] [--log <path>]
 """
@@ -42,17 +51,29 @@ MUTANTS = [
      "  if (true) return true;",
      "PB-631: a piece was bought that production cannot move"),
     ("M-3-capital-first", POLICY,
-     "  const goal = oilDeficit && fields.length ? fields : enemyCapitals(f);",
-     "  const goal = enemyCapitals(f);",
+     "  const { goal } = buyGoal(f);",
+     "  const { goal } = { goal: enemyCapitals(f) };",
      "PB-631: while short of oil the first order did not aim at the nearest field"),
     ("M-4-no-park", POLICY,
-     "  if (short) {",
+     "  if (bill && fields.length && capitals.length) {",
      "  if (false) {",
      "PB-631: a fuel-short side ordered a piece it cannot pay to move"),
     ("M-5-no-reserve-walker", POLICY,
-     "    if (!keep.length && oilDeficit && fields.length) {",
+     "    if (!keep.length && fields.length) {",
      "    if (false) {",
      "did not send exactly one walker"),
+    ("M-7-park-on-march", POLICY,
+     "  if (bill && fields.length && capitals.length) {",
+     "  if (fuelShort(f) && fields.length && capitals.length) {",
+     "PB-631: the 1986 opening parked pieces while its bill was paid"),
+    ("M-8-driver-goal", POLICY,
+     "  const oil = billShort(f) && fields.length > 0;",
+     "  const oil = fuelShort(f) && fields.length > 0;",
+     "PB-631: the bill-keyed buy anchor took the nearer well"),
+    ("M-9-air-bill", POLICY,
+     "  return Boolean(budget) && budget.supply <= budget.fixed + PER_AIR;",
+     "  return Boolean(budget) && fuelShort(f);",
+     "PB-631: 1986 (In 2200, fixed 1750) refused an air buy it can pay for"),
 ]
 
 
