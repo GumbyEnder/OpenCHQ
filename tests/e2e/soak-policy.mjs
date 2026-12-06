@@ -296,6 +296,41 @@ export function reserveWalker(f, candidates, opts = {}) {
   return budget.held >= pick.pathCost + budget.fixed ? pick : null;
 }
 
+// PB-649 (PM 14078 §6): the same reserve bargain as reserveWalker, for the WAR arm's own goal. On
+// the 2023 52663281 deal (Seattle/Khabarovsk) the side sees the enemy capital and is bill-short:
+// In 800 == fixed 800, so affordableMovers is 0 every war round, the oil arm does not fire (demand
+// 802 against supply 800 is a 2-a-round deficit, so the 3,000 reserve is 1,500 rounds of runway and
+// 649's `fuelFirst` never keys the wells), `why` is "capital" and reserveWalker is oil-only by
+// construction. The round therefore came back all-park for 900 rounds with 3,000 -> 1,371 in hand:
+// the reserve was never consulted for a capital rung.
+//
+// The price is ONE RUNG, not the whole march. An order's first target is a hop off the ladder
+// (hopCells, k 24/16/10/6/3), and the side re-prices the next rung when the piece is idle again;
+// pricing 107 cells of capital march (107 x 29 = 3,103) against a 3,000 reserve would refuse every
+// order on exactly the deal the card names, while the engine charges the cells the order actually
+// asks for. The reserve still has to cover that rung plus one round of the fixed bill, which is the
+// PB-631 one-walker promise. `goal` is the round's already-chosen target list, so the walker inherits
+// targeting, stall semantics and the re-order clock instead of a second rule.
+export function reserveMover(f, candidates, opts = {}) {
+  const budget = fuelBudget(f);
+  if (!budget) return null;
+  const goal = opts.goal || [];
+  if (!goal.length) return null;
+  const stallRounds = Number(opts.stallRounds ?? STALL_ROUNDS);
+  const priced = candidates
+    .filter((row) => row.near)
+    .map((row) => {
+      const from = { x: Number(row.piece[4]), y: Number(row.piece[5]) };
+      const rung = hopCells(from, row.near.target)[0] || row.near.target;
+      return { ...row, pathCost: cheb(from, rung) * MOVE_COST(row.piece[3]) };
+    })
+    .filter((row) => Number(row.piece[7]) === 0 || row.stalled >= stallRounds)
+    .sort((a, b) => a.pathCost - b.pathCost);
+  const pick = priced[0];
+  if (!pick) return null;
+  return budget.held >= pick.pathCost + budget.fixed ? pick : null;
+}
+
 // ---- PB-632: exploration under concealment ---------------------------------
 
 // The waypoint lattice. A piece cannot aim at "the unknown"; it can aim at a cell it has not looked
@@ -451,8 +486,15 @@ export function pickOrders(f, seenAt, opts = {}) {
       .slice()
       .sort((a, b) => a.near.d - b.near.d || (Number(b.piece[7]) > 0) - (Number(a.piece[7]) > 0))
       .slice(0, Math.max(0, Math.min(limit, affordableMovers(f))));
-    if (!keep.length && why === "oil") {
-      const paid = reserveWalker(f, orderable, { stallRounds });
+    if (!keep.length) {
+      // PB-649: the reserve's one walker is not an oil-only rule any more. A bill-short side that
+      // sees the enemy capital had no way to spend its reserve on a rung (affordableMovers 0, why
+      // "capital", reserveWalker oil-gated), so the 52663281 deal parked 900/900 rounds holding
+      // 3,000. The oil arm keeps reserveWalker; the capital arm gets the same one-piece bargain
+      // priced at the order's own rung.
+      const paid = why === "oil"
+        ? reserveWalker(f, orderable, { stallRounds })
+        : reserveMover(f, orderable, { stallRounds, goal });
       if (paid) keep = [paid];
     }
     const keepIds = new Set(keep.map((row) => row.piece[0]));
