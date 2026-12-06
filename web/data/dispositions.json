@@ -12,13 +12,39 @@
      "blue": 29,
      "red": 31
     }
+   },
+   "1918": {
+    "capture": "HQLAYOUT.000 / 010 (COMMAND/, the original's own layout files)",
+    "captureScript": "tools/pb633_layout.py (static decode; format proved against the 1942 capture, 60/60 records)",
+    "date": "2026-12-06",
+    "count": {
+     "blue": 21,
+     "red": 23
+    },
+    "money": {
+     "blue": 400,
+     "red": 400
+    },
+    "note": "Decoded from the layout bytes, not captured live: header 0x1c money, 0x1e live count, then 7-byte records [kind][x hi][x lo][y][cell again]. The same reader reproduces orig-1942-round0.txt exactly, so it is trusted here. Entrench is NOT carried - the layout record has no bit for it (1942's dug-in flags came from the live 0x906 read). frodo's DOSBox record count is the independent check."
+   },
+   "1986": {
+    "capture": "HQLAYOUT.200 / 210 (COMMAND/, the original's own layout files)",
+    "captureScript": "tools/pb633_layout.py (static decode; format proved against the 1942 capture, 60/60 records)",
+    "date": "2026-12-06",
+    "count": {
+     "blue": 31,
+     "red": 35
+    },
+    "money": {
+     "blue": 2000,
+     "red": 2000
+    },
+    "note": "Decoded from the layout bytes, not captured live: header 0x1c money, 0x1e live count, then 7-byte records [kind][x hi][x lo][y][cell again]. The same reader reproduces orig-1942-round0.txt exactly, so it is trusted here. Entrench is NOT carried - the layout record has no bit for it (1942's dug-in flags came from the live 0x906 read). frodo's DOSBox record count is the independent check."
    }
   },
   "unmeasured": {
-   "1918": "not captured",
-   "1986": "not captured",
-   "2023": "starts empty by design",
-   "9999": "concealed start"
+   "2023": "no HQLAYOUT.3x0 file exists; opens empty by design (match.mjs openingPieces)",
+   "9999": "no HQLAYOUT.4x0 file exists; the concealed start opens with nothing (PB-502 measured 0 units in the original)"
   },
   "kindMap": {
    "2": "tank",
@@ -29,6 +55,276 @@
   },
   "kindMapNote": "kind names are UNVERIFIED in docs/re/STRUCTS.md; mapping is by allowance value and (3) the entrench flip. 3 = infantry, dug in.",
   "strengthNote": "DERIVED: the original carries no per-piece hit points at round 0; strength is the remake's combat.maxStrength opening value."
+ },
+ "1918": {
+  "blue": [
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 153,
+    "y": 39
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 160,
+    "y": 41
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 176,
+    "y": 53
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 214,
+    "y": 62
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 282,
+    "y": 110
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 150,
+    "y": 34
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 148,
+    "y": 30
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 146,
+    "y": 29
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 85,
+    "y": 41
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 83,
+    "y": 42
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 79,
+    "y": 44
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 79,
+    "y": 43
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 91,
+    "y": 41
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 147,
+    "y": 21
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 88,
+    "y": 46
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 147,
+    "y": 32
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 150,
+    "y": 30
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 174,
+    "y": 51
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 150,
+    "y": 26
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 145,
+    "y": 47
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 149,
+    "y": 17
+   }
+  ],
+  "red": [
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 155,
+    "y": 32
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 158,
+    "y": 27
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 161,
+    "y": 30
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 167,
+    "y": 35
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 173,
+    "y": 42
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 174,
+    "y": 31
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 168,
+    "y": 30
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 183,
+    "y": 25
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 175,
+    "y": 20
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 158,
+    "y": 28
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 156,
+    "y": 33
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 160,
+    "y": 34
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 167,
+    "y": 30
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 160,
+    "y": 30
+   },
+   {
+    "kind": "submarine",
+    "domain": "sea",
+    "x": 155,
+    "y": 25
+   },
+   {
+    "kind": "submarine",
+    "domain": "sea",
+    "x": 160,
+    "y": 25
+   },
+   {
+    "kind": "submarine",
+    "domain": "sea",
+    "x": 168,
+    "y": 46
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 170,
+    "y": 45
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 165,
+    "y": 23
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 157,
+    "y": 22
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 173,
+    "y": 46
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 167,
+    "y": 36
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 174,
+    "y": 42
+   }
+  ]
  },
  "1942": {
   "blue": [
@@ -478,6 +774,408 @@
     "y": 38,
     "strength": 100,
     "entrenched": true
+   }
+  ]
+ },
+ "1986": {
+  "blue": [
+   {
+    "kind": "tank",
+    "domain": "land",
+    "x": 157,
+    "y": 28
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 155,
+    "y": 32
+   },
+   {
+    "kind": "tank",
+    "domain": "land",
+    "x": 158,
+    "y": 36
+   },
+   {
+    "kind": "tank",
+    "domain": "land",
+    "x": 148,
+    "y": 30
+   },
+   {
+    "kind": "tank",
+    "domain": "land",
+    "x": 154,
+    "y": 33
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 160,
+    "y": 41
+   },
+   {
+    "kind": "tank",
+    "domain": "land",
+    "x": 180,
+    "y": 52
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 261,
+    "y": 46
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 181,
+    "y": 52
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 158,
+    "y": 27
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 62,
+    "y": 55
+   },
+   {
+    "kind": "tank",
+    "domain": "land",
+    "x": 77,
+    "y": 49
+   },
+   {
+    "kind": "submarine",
+    "domain": "sea",
+    "x": 82,
+    "y": 50
+   },
+   {
+    "kind": "carrier",
+    "domain": "sea",
+    "x": 91,
+    "y": 46
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 70,
+    "y": 58
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 77,
+    "y": 73
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 270,
+    "y": 42
+   },
+   {
+    "kind": "carrier",
+    "domain": "sea",
+    "x": 272,
+    "y": 51
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 269,
+    "y": 44
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 151,
+    "y": 26
+   },
+   {
+    "kind": "submarine",
+    "domain": "sea",
+    "x": 139,
+    "y": 18
+   },
+   {
+    "kind": "carrier",
+    "domain": "sea",
+    "x": 143,
+    "y": 33
+   },
+   {
+    "kind": "carrier",
+    "domain": "sea",
+    "x": 158,
+    "y": 44
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 166,
+    "y": 46
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 198,
+    "y": 69
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 254,
+    "y": 71
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 192,
+    "y": 55
+   },
+   {
+    "kind": "submarine",
+    "domain": "sea",
+    "x": 266,
+    "y": 44
+   },
+   {
+    "kind": "submarine",
+    "domain": "sea",
+    "x": 140,
+    "y": 19
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 189,
+    "y": 56
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 272,
+    "y": 45
+   }
+  ],
+  "red": [
+   {
+    "kind": "tank",
+    "domain": "land",
+    "x": 188,
+    "y": 49
+   },
+   {
+    "kind": "tank",
+    "domain": "land",
+    "x": 161,
+    "y": 28
+   },
+   {
+    "kind": "tank",
+    "domain": "land",
+    "x": 160,
+    "y": 31
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 261,
+    "y": 39
+   },
+   {
+    "kind": "tank",
+    "domain": "land",
+    "x": 160,
+    "y": 33
+   },
+   {
+    "kind": "tank",
+    "domain": "land",
+    "x": 161,
+    "y": 35
+   },
+   {
+    "kind": "tank",
+    "domain": "land",
+    "x": 162,
+    "y": 36
+   },
+   {
+    "kind": "tank",
+    "domain": "land",
+    "x": 167,
+    "y": 39
+   },
+   {
+    "kind": "tank",
+    "domain": "land",
+    "x": 169,
+    "y": 39
+   },
+   {
+    "kind": "tank",
+    "domain": "land",
+    "x": 172,
+    "y": 38
+   },
+   {
+    "kind": "tank",
+    "domain": "land",
+    "x": 163,
+    "y": 26
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 189,
+    "y": 48
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 186,
+    "y": 43
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 199,
+    "y": 56
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 76,
+    "y": 60
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 267,
+    "y": 39
+   },
+   {
+    "kind": "tank",
+    "domain": "land",
+    "x": 265,
+    "y": 39
+   },
+   {
+    "kind": "tank",
+    "domain": "land",
+    "x": 189,
+    "y": 49
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 160,
+    "y": 29
+   },
+   {
+    "kind": "tank",
+    "domain": "land",
+    "x": 160,
+    "y": 30
+   },
+   {
+    "kind": "infantry",
+    "domain": "land",
+    "x": 245,
+    "y": 69
+   },
+   {
+    "kind": "tank",
+    "domain": "land",
+    "x": 162,
+    "y": 27
+   },
+   {
+    "kind": "submarine",
+    "domain": "sea",
+    "x": 130,
+    "y": 34
+   },
+   {
+    "kind": "submarine",
+    "domain": "sea",
+    "x": 268,
+    "y": 42
+   },
+   {
+    "kind": "submarine",
+    "domain": "sea",
+    "x": 168,
+    "y": 20
+   },
+   {
+    "kind": "submarine",
+    "domain": "sea",
+    "x": 165,
+    "y": 23
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 175,
+    "y": 39
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 177,
+    "y": 40
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 165,
+    "y": 50
+   },
+   {
+    "kind": "submarine",
+    "domain": "sea",
+    "x": 130,
+    "y": 36
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 266,
+    "y": 41
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 247,
+    "y": 73
+   },
+   {
+    "kind": "cruiser",
+    "domain": "sea",
+    "x": 80,
+    "y": 60
+   },
+   {
+    "kind": "submarine",
+    "domain": "sea",
+    "x": 81,
+    "y": 66
+   },
+   {
+    "kind": "submarine",
+    "domain": "sea",
+    "x": 164,
+    "y": 49
    }
   ]
  }
