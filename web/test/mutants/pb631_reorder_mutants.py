@@ -22,11 +22,13 @@ away here, one at a time, and the owning line in that node has to red:
                           pays its bill but cannot move every piece parks 12 of 31 again
                           -> "PB-631: the 1986 opening parked pieces while its bill was paid"
   M-8-driver-goal         buyGoal() goes back to fuelShort(), so the 1986 buy anchor takes the nearer
-                          well (d 50) instead of the capital (d 72) - the §8.4 discriminating pair
+                          well (d 50) instead of the capital (d 72) - the §8.4 pair
                           -> "PB-631: the bill-keyed buy anchor took the nearer well"
-  M-9-air-bill            airRefused() goes back to fuelShort(), the retired !short aircraft gate:
-                          a plane is refused exactly while the army is short of walkers
+  M-9-air-bill            airRefused() goes back to fuelShort(), the retired !short aircraft gate
                           -> "PB-631: 1986 (In 2200, fixed 1750) refused an air buy it can pay for"
+  M-10-stock-runway       the runway goes back to the retired stock test (held / demand), so the 1986
+                          shape reads 1.7 rounds and fires the oil arm
+                          -> "PB-632: the 1986 shape"
 
 Usage:  python3 web/test/mutants/pb631_reorder_mutants.py [--worktree <path>] [--log <path>]
 """
@@ -51,15 +53,15 @@ MUTANTS = [
      "  if (true) return true;",
      "PB-631: a piece was bought that production cannot move"),
     ("M-3-capital-first", POLICY,
-     "  const { goal } = buyGoal(f);",
-     "  const { goal } = { goal: enemyCapitals(f) };",
+     "  const goal = oilFirst ? fields : capitals.length ? capitals : exploreTargets(f, seen, points, { land: opts.land || null });",
+     "  const goal = capitals.length ? capitals : exploreTargets(f, seen, points, { land: opts.land || null });",
      "PB-631: while short of oil the first order did not aim at the nearest field"),
     ("M-4-no-park", POLICY,
      "  if (bill && fields.length && capitals.length) {",
      "  if (false) {",
      "PB-631: a fuel-short side ordered a piece it cannot pay to move"),
     ("M-5-no-reserve-walker", POLICY,
-     "    if (!keep.length && fields.length) {",
+     "    if (!keep.length && why === \"oil\") {",
      "    if (false) {",
      "did not send exactly one walker"),
     ("M-7-park-on-march", POLICY,
@@ -74,6 +76,10 @@ MUTANTS = [
      "  return Boolean(budget) && budget.supply <= budget.fixed + PER_AIR;",
      "  return Boolean(budget) && fuelShort(f);",
      "PB-631: 1986 (In 2200, fixed 1750) refused an air buy it can pay for"),
+    ("M-10-stock-runway", POLICY,
+     "  const runway = demand > supply ? budget.held / (demand - supply) : Infinity;",
+     "  const runway = budget.held / demand;",
+     "PB-632: the 1986 shape"),
 ]
 
 
