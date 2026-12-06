@@ -196,6 +196,30 @@ export function affordableMovers(f) {
   return Math.max(0, Math.floor(left / price));
 }
 
+// PB-631 one-walker (PM 13923.1): production pays for no walker, but the RESERVE may still pay for
+// ONE piece's whole march toward the nearest unheld well. It is allowed only when the reserve covers
+// that piece's entire path cost (cells x the kind's move charge) plus one round of the fixed bill
+// (cities + base + air) - so the walk cannot leave the side owing the bill it was already short of.
+// Standing still for 600 rounds while holding a 3,000 reserve passes the letter of AC (c) and not
+// its point: a player spends the reserve on the one piece that can take the field that ends the
+// shortage. `candidates` are the round's orderable rows, already aimed at the goal, so the walker
+// inherits the field target and the re-order/stall semantics instead of a second targeting rule.
+export function reserveWalker(f, candidates, opts = {}) {
+  const budget = fuelBudget(f);
+  if (!budget) return null;
+  if (!oilTargets(f).length) return null;
+  const stallRounds = Number(opts.stallRounds ?? STALL_ROUNDS);
+  const fieldIds = new Set(oilTargets(f).map((t) => String(t.id)));
+  const priced = candidates
+    .filter((row) => row.near && fieldIds.has(String(row.near.target && row.near.target.id)))
+    .filter((row) => Number(row.piece[7]) === 0 || row.stalled >= stallRounds)
+    .map((row) => ({ ...row, pathCost: row.near.d * MOVE_COST(row.piece[3]) }))
+    .sort((a, b) => a.pathCost - b.pathCost);
+  const pick = priced[0];
+  if (!pick) return null;
+  return budget.held >= pick.pathCost + budget.fixed ? pick : null;
+}
+
 // The pieces to order this round, most urgent first: a stalled piece (it still carries a path and
 // has not moved) before an idle one, nearest target first within each. `again` marks the re-order,
 // which is what AC (b) counts.
@@ -222,11 +246,17 @@ export function pickOrders(f, seenAt, opts = {}) {
   const orderable = rows.filter((row) => (Number(row.piece[7]) === 0 || row.stalled >= stallRounds));
   if (short) {
     // Orderable pieces first (idle, or stalled past the clock), nearest the field first so the
-    // walking the side can still afford buys land that pays it back.
-    const keep = orderable
+    // walking the side can still afford buys land that pays it back. When production can pay for
+    // none, the reserve may pay for exactly one whole march (PM 13923.1) - never a second, and
+    // never one the reserve cannot carry to the well plus a round of the fixed bill.
+    let keep = orderable
       .slice()
       .sort((a, b) => a.near.d - b.near.d || (Number(b.piece[7]) > 0) - (Number(a.piece[7]) > 0))
       .slice(0, Math.max(0, Math.min(limit, affordableMovers(f))));
+    if (!keep.length) {
+      const paid = reserveWalker(f, orderable, { stallRounds });
+      if (paid) keep = [paid];
+    }
     const keepIds = new Set(keep.map((row) => row.piece[0]));
     return [
       ...keep.map((row) => ({ ...row, again: Number(row.piece[7]) > 0, park: false })),

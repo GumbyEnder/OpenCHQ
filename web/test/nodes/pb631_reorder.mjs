@@ -7,6 +7,10 @@
 //   - the park rule (PB-631 re-cut, PM 13908 §1): a fuel-short side kept ordering walkers it could
 //     not pay for, so every round deepened the deficit instead of stopping it. A piece the supply
 //     cannot move now comes back `park: true`, and the stall clock does not watch it.
+//   - the one-walker arm (PM 13923.1): parking everything while holding a reserve passes the letter
+//     of AC (c), not its point. While short, production may pay for no walker but the RESERVE may pay
+//     for exactly ONE piece's whole march toward the nearest unheld well, and only when it covers that
+//     path plus one round of the fixed bill; every other marchable piece still parks.
 //   - the re-order (PM 13908 §2): a re-order used to be graded by WHICH piece was picked. The
 //     OUTCOME is the grade now: the first cell the order asks for has to differ from the piece's
 //     own cell (so its cell changes next round), or the piece is parked.
@@ -25,6 +29,7 @@ import {
   hopCells,
   mayBuy,
   moverCost,
+  MOVE_COST,
   oilTargets,
   pickOrders,
   stallWatches,
@@ -87,9 +92,55 @@ export async function run(ctx) {
   });
   if (mayBuy(twenty, "tank")) fail("PB-631: In 1200 with 20 pieces (bill 1501 when moving) bought a 21st piece");
 
+  // ---- the field is the target while the side is short ------------------------------------
+  // In 840 against fixed 800 with two tanks: short (the walk of both is 862) and still able to pay
+  // for one, so this round hands out a real order and its objective is graded. Graded FIRST, also:
+  // a goal that fell back to the enemy capital would still park nothing here, so this is the arm
+  // that tells "wrong objective" apart from "no walker at all" (mutant M-3).
+  const targets = oilTargets(opening);
+  if (!targets.some((t) => t.name === "Alberta Oil Sands")) fail("PB-631: a neutral oil field is not an oil target: " + JSON.stringify(targets));
+  const shortPick = pickOrders(
+    frame({
+      round: 0,
+      sites: OPEN_SITES,
+      capitals: [SMOLENSK],
+      pieces: [piece("blue:tank:1", 60, 40), piece("blue:tank:2", 61, 41)],
+      oil: { in: 840, demand: 804, held: 3000, out: 804 },
+    }),
+    new Map(),
+  );
+  if (!shortPick.length || shortPick[0].park === true || shortPick[0].near.target.name !== "Alberta Oil Sands") {
+    fail("PB-631: while short of oil the first order did not aim at the nearest field: " + JSON.stringify(shortPick.map((r) => [r.park, r.near?.target?.name])));
+  }
+
   // ---- AC (a): the fuel-short side parks the pieces it cannot pay to move -------------------
-  // In 600 against fixed 800: nothing at all is affordable, so nothing may be ordered and every
-  // piece is parked. This is the 2023 opening's own arithmetic, not a synthetic shortage.
+  // The reserve too thin for a whole march first: 40 in hand cannot cover 348 of path (12 cells x 29)
+  // plus a round of the 800 bill, so no reserve walker exists and every piece parks. This arm keeps
+  // the one-walker rule from becoming "walk whenever short" (mutant M-4).
+  const reserveDry = frame({
+    round: 3,
+    sites: [...OPEN_SITES, ...CAPITAL_SITE],
+    capitals: [SMOLENSK],
+    pieces: [piece("blue:tank:A", 68, 44), piece("blue:tank:B", 69, 45, 3), piece("blue:tank:C", 70, 46)],
+    oil: { in: 600, demand: 806, held: 40, out: 806 },
+  });
+  const dryPick = pickOrders(reserveDry, new Map());
+  const dryOrdered = dryPick.filter((row) => row.park !== true);
+  if (dryOrdered.length) {
+    fail("PB-631: a fuel-short side ordered a piece it cannot pay to move: " + JSON.stringify(dryOrdered.map((r) => r.piece[0])));
+  }
+  if (dryPick.length !== 3 || dryPick.some((row) => row.again === true)) {
+    fail("PB-631: the dry-reserve round did not park all three pieces: " + JSON.stringify(dryPick.map((r) => [r.piece[0], r.park])));
+  }
+  if (stallWatches(reserveDry, new Map()).length !== 0) {
+    fail("PB-631: a parked piece was counted by the stall clock");
+  }
+
+  // In 600 against fixed 800: production pays for no walker at all. PB-631's one-walker rule (PM
+  // 13923.1) lets the RESERVE pay for exactly one whole march toward the nearest unheld well when it
+  // covers that path plus a round of the fixed bill - holding 3,000 against a 12-cell march (348) and
+  // fixed 800, it does. So this round is one walker and two parked, not three parked: standing still
+  // for 600 rounds while holding the reserve passes the letter of AC (c) and not its point (M-5).
   const destitute = frame({
     round: 3,
     sites: [...OPEN_SITES, ...CAPITAL_SITE],
@@ -100,15 +151,49 @@ export async function run(ctx) {
   if (affordableMovers(destitute) !== 0) fail("PB-631: In 600, fixed 800, 3 tanks claimed " + affordableMovers(destitute) + " affordable walker(s)");
   const parkedPick = pickOrders(destitute, new Map());
   const orderedAnyway = parkedPick.filter((row) => row.park !== true);
-  if (orderedAnyway.length) {
-    fail("PB-631: a fuel-short side ordered a piece it cannot pay to move: " + JSON.stringify(orderedAnyway.map((r) => r.piece[0])));
-  }
   if (parkedPick.length !== 3) fail("PB-631: the parked round returned " + parkedPick.length + " rows for 3 pieces");
-  if (parkedPick.some((row) => row.again === true)) fail("PB-631: a parked piece was reported as re-ordered");
-  const watched = stallWatches(destitute, new Map());
-  if (watched.length !== 0) {
-    fail("PB-631: a parked piece was counted by the stall clock: " + JSON.stringify(watched.map((p) => p[0])));
+  if (orderedAnyway.length !== 1) {
+    fail("PB-631: a destitute side whose reserve covers one whole march did not send exactly one walker: " +
+      JSON.stringify(parkedPick.map((r) => [r.piece[0], r.park])));
   }
+  const walker = orderedAnyway[0];
+  if (!walker || walker.again === true) fail("PB-631: a parked piece was reported as re-ordered");
+  if (!walker || !walker.near || !oilTargets(destitute).some((t) => String(t.id) === String(walker.near.target.id))) {
+    fail("PB-631: while short of oil the first order did not aim at the nearest field: " +
+      JSON.stringify(walker && walker.near && walker.near.target));
+  }
+  if (!walker || walker.near.target.name !== "Alberta Oil Sands") {
+    fail("PB-631: the one reserve walker did not head for the nearest unheld well: " +
+      JSON.stringify(walker && walker.near && walker.near.target.name));
+  }
+  const destituteBudget = fuelBudget(destitute);
+  const walkerPath = walker.near.d * MOVE_COST("tank");
+  if (destituteBudget.held < walkerPath + destituteBudget.fixed) {
+    fail("PB-631: the reserve walker was sent on a march the reserve cannot finish plus a round of the bill: held " +
+      destituteBudget.held + " < path " + walkerPath + " + fixed " + destituteBudget.fixed);
+  }
+  const watched = stallWatches(destitute, new Map());
+  if (watched.length !== 1 || watched[0][0] !== walker.piece[0]) {
+    fail("PB-631: the stall clock did not watch exactly the one walking piece: " + JSON.stringify(watched.map((p) => p[0])));
+  }
+
+  // ---- a free era (1942 uses:false): the fuel ledger does not exist, so nothing parks ---------
+  // 1918 and 1942 list an In/Out budget but never pay it (the seat says uses:false, demand:null).
+  // A park rule that read the listed bill would stop a war the original lets run, so the policy must
+  // hand out its usual two orders and zero parks there.
+  const freeEra = frame({
+    round: 5,
+    sites: [...OPEN_SITES, ...CAPITAL_SITE],
+    capitals: [SMOLENSK],
+    pieces: [piece("blue:tank:A", 66, 40), piece("blue:tank:B", 67, 41, 3), piece("blue:tank:C", 68, 42)],
+    oil: { in: 0, demand: null, held: 0, out: 0, uses: false },
+  });
+  if (fuelShort(freeEra)) fail("PB-631: a 1942 frame with uses:false read as fuel-short");
+  const freePick = pickOrders(freeEra, new Map());
+  if (freePick.some((row) => row.park === true)) {
+    fail("PB-631: a free era parked a piece: " + JSON.stringify(freePick.map((r) => [r.piece[0], r.park])));
+  }
+  if (freePick.length !== 2) fail("PB-631: a free era handed out " + freePick.length + " orders, expected the two-order limit");
 
   // ---- AC (a), the half that is not zero: pay for what the supply carries, park the rest ----
   // In 900 against fixed 800 leaves 100: three tanks at 29/cell, and with the policy's two-order
@@ -132,26 +217,6 @@ export async function run(ctx) {
   if (thinBudget.fixed + kept.length * moverCost(thin) > thinBudget.supply) {
     fail("PB-631: the kept walkers do not fit production: fixed " + thinBudget.fixed + " + " + kept.length +
       " x " + moverCost(thin) + " > In " + thinBudget.supply);
-  }
-
-  // ---- the field is the target while the side is short ------------------------------------
-  // In 840 against fixed 800 with two tanks: short (the walk of both is 862) and still able to pay
-  // for one, so this round hands out a real order and its objective is graded. In 600 leaves
-  // nothing orderable at all, which would grade a park instead of a target.
-  const targets = oilTargets(opening);
-  if (!targets.some((t) => t.name === "Alberta Oil Sands")) fail("PB-631: a neutral oil field is not an oil target: " + JSON.stringify(targets));
-  const shortPick = pickOrders(
-    frame({
-      round: 0,
-      sites: OPEN_SITES,
-      capitals: [SMOLENSK],
-      pieces: [piece("blue:tank:1", 60, 40), piece("blue:tank:2", 61, 41)],
-      oil: { in: 840, demand: 804, held: 3000, out: 804 },
-    }),
-    new Map(),
-  );
-  if (!shortPick.length || shortPick[0].park === true || shortPick[0].near.target.name !== "Alberta Oil Sands") {
-    fail("PB-631: while short of oil the first order did not aim at the nearest field: " + JSON.stringify(shortPick.map((r) => [r.park, r.near?.target?.name])));
   }
 
   // ---- AC (b): a re-order has to change the piece's cell within N rounds, or park it ---------

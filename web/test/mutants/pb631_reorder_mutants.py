@@ -14,6 +14,10 @@ away here, one at a time, and the owning line in that node has to red:
   M-4-no-park             the park step is removed: a short side orders as if it were not short
                           (pickOrders' `if (short)` branch never runs)
                           -> "PB-631: a fuel-short side ordered a piece it cannot pay to move"
+  M-5-no-reserve-walker   the reserve-paid walker is removed (the `if (!keep.length)` arm never runs),
+                          so a destitute side whose reserve covers one whole march parks everything
+                          -> "PB-631: a destitute side whose reserve covers one whole march did not
+                             send exactly one walker"
 
 Usage:  python3 web/test/mutants/pb631_reorder_mutants.py [--worktree <path>] [--log <path>]
 """
@@ -45,6 +49,10 @@ MUTANTS = [
      "  if (short) {",
      "  if (false) {",
      "PB-631: a fuel-short side ordered a piece it cannot pay to move"),
+    ("M-5-no-reserve-walker", POLICY,
+     "    if (!keep.length) {",
+     "    if (false) {",
+     "PB-631: a destitute side whose reserve covers one whole march did not send exactly one walker"),
 ]
 
 
