@@ -11,6 +11,10 @@
 //
 // Producer: web/server/air.mjs transferPlane, reached through sendMission(..., "transfer", target).
 //
+// The citable note for this branch - PB-620's report-only record - is
+// docs/re/AIR_TRANSFER_UNREADY.md (FUN_1ac5_09c4, decompiled.c :8567, file 0xED39 mov ax,0x8).
+// That card added no arm: this file and its mutant battery already pin the value.
+//
 // Arms match the PM 12583 s3 AC letters:
 //   (a) an unready plane (5 rounds left) transfers, is NOT refused, and ends at 13; the briefing
 //       still offers the transfer to an unready plane.
