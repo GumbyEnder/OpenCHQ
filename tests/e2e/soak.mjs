@@ -603,10 +603,23 @@ function dealtThroughCapitalOpen(era, seed) {
   };
 }
 
+// Two deals are the same board when they name the same sites in the same order with the same
+// owner. Coordinates are compared only when BOTH rows carry them: the open-time /api/debug/room
+// dump names a capital by siteId/name/owner and no x,y (the seat's own frame is fogged by PB-490,
+// so the dump is identity, not geometry), while capital_open's replay returns cells. Requiring
+// x/y on both sides red a concealed run whose deal was in fact identical (9999, e4ee89e, r220).
 const sameDeal = (a, b) =>
   Array.isArray(a) && Array.isArray(b) && a.length === b.length &&
-  a.every((row, i) => String(row.siteId) === String(b[i].siteId) &&
-    Number(row.x) === Number(b[i].x) && Number(row.y) === Number(b[i].y));
+  a.every((row, i) => {
+    if (String(row.siteId) !== String(b[i].siteId)) return false;
+    if (row.owner != null && b[i].owner != null && String(row.owner) !== String(b[i].owner)) return false;
+    const ax = Number(row.x);
+    const bx = Number(b[i].x);
+    if (Number.isFinite(ax) && Number.isFinite(bx)) {
+      if (ax !== bx || Number(row.y) !== Number(b[i].y)) return false;
+    }
+    return true;
+  });
 
 const pinOf = (capitals) => capitals.map((c) => ({ siteId: c.siteId, name: c.name, x: c.x, y: c.y, owner: c.owner }));
 
