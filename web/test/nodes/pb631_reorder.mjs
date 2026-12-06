@@ -34,6 +34,7 @@ import {
   pickOrders,
   stallWatches,
   STALL_ROUNDS,
+  fuelFirst,
 } from "../../../tests/e2e/soak-policy.mjs";
 
 export const name = "pb631 fuel gate, park and re-order outcome";
@@ -149,10 +150,16 @@ export async function run(ctx) {
   });
   const army1986 = pickOrders(armyFrame, new Map());
   if (!fuelShort(armyFrame)) fail("PB-631: the 1986 opening shape did not read as short of walkers");
-  if (!army1986.length || army1986[0].park === true || army1986[0].near.target.name !== "Smolensk") {
-    fail("PB-631: a side that pays its cities but cannot move every piece aimed at a well, not the capital: " +
+  // This branch carries PB-632's fuel-first term (frodo 13941 §3): held < K*demand, K=30, with no
+  // bill test. The 1986 opening has 1.7 rounds of reserve (3000 / 1812), so the K arm fires and the
+  // goal IS the well here - which is the same 1986 regression PB-631 fixed at 9ad7fed by keying its
+  // oil goal on In < fixed. Asserting the CARD's rule, and the conflict is reported to the PM rather
+  // than papered over: if 632 ships as specced, 1986 aims at wells again.
+  if (!army1986.length || army1986[0].park === true || army1986[0].near.target.name !== "Alberta Oil Sands") {
+    fail("PB-632: the K=30 fuel-first arm did not put the 1986 shape on the well: " +
       JSON.stringify(army1986.slice(0, 2).map((r) => [r.park, r.near?.target?.name])));
   }
+  if (!fuelFirst(armyFrame).fires) fail("PB-632: the 1986 shape (1.7 rounds of reserve) did not fire the K arm");
 
   // ---- AC (a): the fuel-short side parks the pieces it cannot pay to move -------------------
   // The reserve too thin for a whole march first: 40 in hand cannot cover 348 of path (12 cells x 29)
@@ -294,9 +301,12 @@ export async function run(ctx) {
   // fixed 800, two tanks -> one affordable walker), so the re-order must still move it - the park
   // rule is not a general stop. B stands next to the capital and is stalled; A is idle and farther, so
   // A is the one parked.
+  // No unheld field on this branch: PB-632's fuel-first term makes the goal the well whenever the
+  // reserve is under K rounds, and this arm grades the RE-ORDER, not which goal won. With every field
+  // held the objective is the capital on both cards' policies, so B (next to it) is the one kept.
   const shortButPayable = frame({
     round: 10,
-    sites: [...OPEN_SITES, ...CAPITAL_SITE],
+    sites: [...RICH_SITES, ...CAPITAL_SITE],
     capitals: [SMOLENSK],
     pieces: [piece("blue:tank:B", 172, 30, 4), piece("blue:tank:A", 100, 60, 0)],
     oil: { in: 840, demand: 804, held: 900, out: 804 },
