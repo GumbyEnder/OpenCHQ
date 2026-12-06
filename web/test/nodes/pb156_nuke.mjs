@@ -218,8 +218,10 @@ export async function run(ctx) {
     // SIDES order. Pin it explicitly here - a refactor that pays before it launches, or pays red
     // before blue, would still look "seeded" while replaying a different round.
     {
-      eq("the winter chance at 20 is the clamped 100 (an EXTRAPOLATION, not a decode)", winterChancePercent(20), 100);
-      eq("the clamp holds above 20", winterChancePercent(25), 100);
+      // PB-594: the exe's `sub 0x14,%cx; div %cx` wraps. At 20 the divisor is 0 (a DOS divide
+      // error, not reproduced here); above 20 the quotient is 0, so no roll can ever winter.
+      eq("the winter chance at 20 is 0 (the exe divides by zero; the port does not crash)", winterChancePercent(20), 0);
+      eq("and stays 0 above 20 (the exe's 16-bit quotient truncates)", winterChancePercent(25), 0);
 
       let discriminating = 0;
       for (let seed = 0; seed < 60; seed += 1) {

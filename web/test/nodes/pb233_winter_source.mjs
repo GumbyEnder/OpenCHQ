@@ -125,9 +125,9 @@ export async function run(ctx) {
   must(/0x148c/.test(block), "nukes.source must name the global counter it reads");
   must(/4772/.test(block), "nukes.source must cite the corrected income-gate line, 4772");
   must(/NOT 4763/.test(block), "nukes.source must say that 4763 is the wrong line, not carry it silently");
-  must(/EXTRAPOLATION/.test(block), "the n >= 20 clamp must stay labelled an EXTRAPOLATION");
+  must(/EXTRAPOLATION/.test(block), "the n == 20 divide-error branch must stay labelled an EXTRAPOLATION");
   eq("the winter chance at 10 is the archive's 100/(20-n)", winterChancePercent(10), 100 / 10);
-  eq("the clamp at 20 is still the labelled extrapolation", winterChancePercent(20), 100);
+  eq("PB-594: at 20 the exe divides by zero; the port returns 0 instead of crashing", winterChancePercent(20), 0);
 
   const restore = withNukes(true);
   try {

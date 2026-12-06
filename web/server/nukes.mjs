@@ -84,10 +84,16 @@ export function incomeSkipPercent(n) {
   return pct > 100 ? 100 : pct;
 }
 
-// 100 / (winterDivisor - n), as the original divides it. At and above the divisor the original's
-// expression is undefined, so the 100% clamp here is an EXTRAPOLATION, not a decode: it stops the
-// rule at a certain winter instead of inventing the original's undefined branch.
+// 100 / (winterDivisor - n), as the original divides it: `mov $0x64,%ax; cwtd; mov $0x14,%cx;
+// sub 0x148c,%cx; div %cx` at file 0x13604-0x13611 (1eb5:0eae, decompiled.c 12193). Two edge
+// branches, both decoded rather than guessed:
+//   - n > divisor: `sub` wraps in 16-bit, so the divisor is 65416.. and the quotient truncates to 0.
+//     The winter roll can never fire again; the old 100 here INVERTED that (PB-594).
+//   - n == divisor: the divisor is exactly 0 and `div` raises DOS's divide error (INT 0). The
+//     original faults at the twentieth detonation; this port does not reproduce a crash, and 0 is
+//     the quotient the same instruction gives one detonation later. Marked EXTRAPOLATION for that
+//     single count, not for the whole range.
 export function winterChancePercent(n) {
   const left = tunable("winterDivisor", FALLBACK.divisor) - Math.max(0, Number(n) || 0);
-  return left <= 0 ? 100 : 100 / left;
+  return left <= 0 ? 0 : 100 / left;
 }
