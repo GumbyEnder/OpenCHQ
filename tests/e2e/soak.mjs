@@ -523,7 +523,15 @@ try {
   if (!f) throw new Error("the room opened with no frame");
   run.seat = f.you;
   run.rounds.start = f.round;
-  run.capitalsAtOpen = f.capitals.map((c) => ({ name: c[1], owner: c[2] }));
+  // Room 13825 seed ruling: --seed is the POLICY seed only, and the server mints its own capital
+  // seed in openMatch (PB-486), so for an era whose capitals are ROLLED (9999/????) the dealt set is
+  // the only thing that makes the run replayable. Record it as the seat frame gives it - the
+  // capital row's name and holder, joined on the siteId the frame's site row carries for the CELL -
+  // so the report is a replay recipe without needing a seed the browser cannot set.
+  run.capitalsAtOpen = f.capitals.map((c) => {
+    const site = f.sites.find((s) => s[0] === c[0]) || null;
+    return { siteId: c[0], name: c[1], owner: c[2], x: site ? site[5] : null, y: site ? site[6] : null };
+  });
   log("room open: era " + ERA + ", seat " + f.you + ", round " + f.round + ", clock " + f.clock + ", cash " + f.cash);
 
   if (!enemyCapitals(f).length) throw new Error("the room names no enemy-held capital");
