@@ -58,7 +58,6 @@ import { pinAtStartup } from "./pin.mjs";
 import { matchSites } from "../../web/server/board.mjs";
 import { openMatch } from "../../web/server/match.mjs";
 import { seedOwners } from "../../web/server/economy.mjs";
-import { capitalRows } from "../../web/server/capitals.mjs";
 // PB-631: the buy gate, the park rule and PB-632's exploration live in one pure module so a node
 // test (and its mutant) can feed them frames instead of playing a 600-round war.
 import { STALL_ROUNDS as POLICY_STALL, enemyCapitals, nearestOf, marchable, oilTargets, fuelShort, mayBuy, oilLine, pickOrders, affordableMovers, stallWatches, hopCells, stalledFor as policyStalledFor, waypoints, sightMap, markSighted, exploreTargets, seatFrameLeaksCapital, capitalDistanceSquared, CAPITAL_MIN_DIST2, CONCEALED_ERA } from "./soak-policy.mjs";
@@ -172,7 +171,10 @@ const run = {
   // `reproduced` are filled after the war from the finished film, through capital_open's own path.
   deal: {
     era: ERA,
-    source: capitalRows(ERA).source,
+    // Filled from capital_open's own answer at open (file / rolled / generated) - capitalRows(9999)
+    // says "none" because the concealed year has no era table, and a `none` there silently skipped
+    // the post-run seed read that makes a pin replayable.
+    source: null,
     capitalSeed: CAPITAL_SEED,
     capitals: [],
     pin: DEAL_PIN_IN ? { file: DEAL_PIN_IN, matched: null } : null,
@@ -672,6 +674,7 @@ try {
   });
   // The pin the report carries: the capitals the frame showed, in the frame's own cells.
   run.deal.capitals = pinOf(run.capitalsAtOpen);
+  run.deal.source = dealtThroughCapitalOpen(ERA, CAPITAL_SEED).source;
   log("room open: era " + ERA + ", seat " + f.you + ", round " + f.round + ", clock " + f.clock + ", cash " + f.cash);
 
   // AC (c), first half: the board has to be the pinned one. A pin is either the capitals a previous
@@ -941,7 +944,7 @@ try {
   // state, so the finished film is where a browser run can learn the number the server minted - no
   // served change needed. Re-opened through capital_open's own path: a seed that does not deal the
   // capitals the war was played on is a deal-pin failure, not a policy result.
-  if (run.deal.source === "rolled") {
+  if (run.deal.source === "rolled" || run.deal.source === "generated") {
     try {
       const list = await page.evaluate(() => fetch("/api/matches").then((r) => r.json()).catch(() => null));
       const newest = list && Array.isArray(list.matches) && list.matches.length ? list.matches[0] : null;
