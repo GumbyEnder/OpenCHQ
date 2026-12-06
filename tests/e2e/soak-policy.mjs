@@ -526,3 +526,132 @@ export function capitalDistanceSquared(a, b) {
   const dx = ax - bx;
   const dy = Number(a.y) - Number(b.y);
   return dx * dx + dy * dy;}
+
+// ---- PB-639: the air arm ----------------------------------------------------
+//
+// Until this card the policy marched and bought and never flew: a 2023 war is a land war and the
+// plane it buys at the fourth purchase sits at its base for 900 rounds. The card asks the policy to
+// use it - strike the enemy site or defender inside the air circle the SERVER enforces.
+//
+// THE CIRCLE IS THE SERVER'S, NOT A SECOND COPY. Manual p.25 names two circles; PB-540 measured the
+// pair and web/server/air.mjs refuses a strike/bomb whose target lies outside `restrictedReach` in
+// SQUARED WRAP-AWARE EUCLIDEAN cells (`paces` there, FUN_188b_0216). 2023/1986 are 15, 1918/1942/
+// 9999 are 10; the maximum radius (100/70) is for an unloaded transfer only. The policy reads the
+// same table out of config and measures with the same metric, so it never orders a strike the
+// server will refuse for range - a refusal is a wasted round and, worse, a wrong claim in a report.
+export const AIR_STRIKE_ROUNDS = Number(CONFIG.air?.strikeRounds ?? 8) || 8;
+export const AIR_TRANSFER_ROUNDS = Number(CONFIG.air?.transferRounds ?? 8) || 8;
+
+// The exe's own distance: |dx| wrapped on the board width, then dx*dx + dy*dy, compared to a SQUARE.
+// Not chebyshev (the diagonal-rounds-a-corner bug PB-540 fixed) and not the visitor's intuition.
+export function paces(a, b) {
+  const dx = Math.abs(wrapDelta(a.x, b.x));
+  const dy = Math.abs(Number(b.y) - Number(a.y));
+  return dx * dx + dy * dy;
+}
+
+function airCircle(key, f) {
+  const table = CONFIG.air ? CONFIG.air[key] : null;
+  const raw = table && typeof table === "object" ? table[String(f.era)] : table;
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+}
+
+// The smaller circle a mission's target must lie inside (manual p.25), and the larger one an
+// unloaded transfer may use. Both per era, both the server's numbers.
+export function airRadius(f) {
+  return airCircle("restrictedReach", f);
+}
+export function airMaxReach(f) {
+  return airCircle("reach", f);
+}
+
+// The aircraft the seat may fly this round. `ready` is the server's own answer (seat.air rows carry
+// roundsLeft/ready/canFly from airBriefing), so an inactive plane is never ordered a strike.
+export function airPlanes(f) {
+  const rows = Array.isArray(f.air) ? f.air : [];
+  return rows.filter((row) => row && row.ready === true && row.canFly !== false);
+}
+
+// What a strike may be aimed at: an enemy-held city, capital or base, and the enemy pieces the seat
+// can see (the defenders). A neutral site is not a target - the battle is for the enemy's ground.
+// Ranked by the exe's squared distance, then capitals/cities before bare defenders, then id.
+export function strikeTargets(f, plane, radius = airRadius(f)) {
+  if (!plane || !(radius > 0)) return [];
+  const limit = radius * radius;
+  const out = [];
+  const rank = { capital: 0, city: 1, base: 2 };
+  for (const s of f.sites || []) {
+    const kind = String(s[1]);
+    if (!(kind in rank)) continue;
+    if (s[3] !== "blue" && s[3] !== "red") continue;
+    if (s[3] === f.you) continue;
+    const cell = { x: Number(s[5]), y: Number(s[6]) };
+    const d = paces({ x: plane.x, y: plane.y }, cell);
+    if (d > limit) continue;
+    out.push({ id: s[0], name: s[4], kind, x: cell.x, y: cell.y, d, rank: rank[kind] });
+  }
+  for (const p of f.pieces || []) {
+    if (!p || p[1] === f.you) continue;
+    if (String(p[3]) === "aircraft") continue; // an enemy plane is the interceptor's business, not a ground target
+    const cell = { x: Number(p[4]), y: Number(p[5]) };
+    const d = paces({ x: plane.x, y: plane.y }, cell);
+    if (d > limit) continue;
+    out.push({ id: p[0], name: p[0], kind: String(p[3]), x: cell.x, y: cell.y, d, rank: 3 });
+  }
+  return out.sort((a, b) => a.d - b.d || a.rank - b.rank || String(a.id).localeCompare(String(b.id)));
+}
+
+// The round's strike orders: one per ready aircraft that has a legal target in its circle. A plane
+// with no target is NOT ordered at one - the server would refuse it for range and the report would
+// read a refusal as a rule result.
+export function airOrders(f, opts = {}) {
+  if (f.peace && f.peace.active === true) return []; // "Only during war" (PB-491)
+  const radius = Number.isFinite(Number(opts.radius)) ? Number(opts.radius) : airRadius(f);
+  if (!(radius > 0)) return [];
+  const planes = airPlanes(f);
+  const out = [];
+  for (const plane of planes) {
+    const targets = strikeTargets(f, plane, radius);
+    if (!targets.length) continue;
+    out.push({ plane, target: targets[0], why: "strike", radius });
+    if (out.length >= Number(opts.limit ?? 2)) break;
+  }
+  return out;
+}
+
+// A ready plane with nothing in its circle rebases toward the war's goal: the friendly city, base or
+// capital that is BOTH inside the transfer radius (the maximum circle) and measurably closer to the
+// goal than the plane's own strip. A transfer is not a mission (manual p.22) and the server charges
+// it rounds instead of refusing it, so this is how the air arm follows a front the ground took.
+export function airTransfers(f, opts = {}) {
+  if (f.peace && f.peace.active === true) return [];
+  const max = airMaxReach(f);
+  if (!(max > 0)) return [];
+  const goal = Array.isArray(opts.goal) && opts.goal.length ? opts.goal : buyGoal(f).goal;
+  if (!goal.length) return [];
+  const strips = (f.sites || []).filter((s) => s && s[3] === f.you &&
+    ["city", "capital", "base", "facility"].includes(String(s[1])));
+  if (!strips.length) return [];
+  const max2 = max * max;
+  const out = [];
+  for (const plane of airPlanes(f)) {
+    if (strikeTargets(f, plane).length) continue; // it has work here
+    const here = nearestOf({ x: plane.x, y: plane.y }, goal);
+    if (!here) continue;
+    let best = null;
+    for (const s of strips) {
+      const cell = { x: Number(s[5]), y: Number(s[6]) };
+      if (cell.x === Number(plane.x) && cell.y === Number(plane.y)) continue;
+      if (paces({ x: plane.x, y: plane.y }, cell) > max2) continue;
+      const after = cheb(cell, here.target);
+      if (after >= here.d) continue; // no closer than where it stands: the rebase would buy nothing
+      if (!best || after < best.after || (after === best.after && String(s[0]) < String(best.site[0]))) {
+        best = { site: s, to: cell, after };
+      }
+    }
+    if (best) out.push({ plane, to: best.to, site: { id: best.site[0], name: best.site[4] }, why: "rebase" });
+    if (out.length >= Number(opts.limit ?? 1)) break;
+  }
+  return out;
+}

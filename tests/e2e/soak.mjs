@@ -66,7 +66,7 @@ import { openMatch } from "../../web/server/match.mjs";
 import { seedOwners } from "../../web/server/economy.mjs";
 // PB-631: the buy gate, the park rule and PB-632's exploration live in one pure module so a node
 // test (and its mutant) can feed them frames instead of playing a 600-round war.
-import { STALL_ROUNDS as POLICY_STALL, enemyCapitals, nearestOf, marchable, oilTargets, mayBuy, oilLine, pickOrders, affordableMovers, stallWatches, hopCells, stalledFor as policyStalledFor, waypoints, sightMap, markSighted, exploreTargets, seatFrameLeaksCapital, capitalDistanceSquared, CAPITAL_MIN_DIST2, CONCEALED_ERA, airRefused, buyGoal, fuelFirst } from "./soak-policy.mjs";
+import { STALL_ROUNDS as POLICY_STALL, enemyCapitals, nearestOf, marchable, oilTargets, mayBuy, oilLine, pickOrders, affordableMovers, stallWatches, hopCells, stalledFor as policyStalledFor, waypoints, sightMap, markSighted, exploreTargets, seatFrameLeaksCapital, capitalDistanceSquared, CAPITAL_MIN_DIST2, CONCEALED_ERA, airRefused, buyGoal, fuelFirst, airOrders, airTransfers, airRadius } from "./soak-policy.mjs";
 
 await pinAtStartup(import.meta.url);
 
@@ -164,6 +164,9 @@ const run = {
   // PB-631 AC (b): one row per piece, so "ordered once and never again" is measured, not assumed.
   ordersByPiece: {},
   reorders: 0,
+  // PB-639: every mission the policy ordered, the server's answer, and the strike/battle lines the
+  // wire carried back. `refused` is a policy bug (range checked before the order) made visible.
+  missions: { ordered: 0, accepted: 0, refused: 0, strikes: 0, transfers: 0, lines: [], rows: [] },
   supply: [],
   actions: { roundsWithBuy: 0, roundsWithOrder: 0 },
   // PB-630: the cold-war arm this run saw, if any (null for wartime eras like 1942).
@@ -247,6 +250,20 @@ const FRAME = () => {
           wells: Number(seat.oil.wells),
         }
       : null,
+    // PB-639: the air arm the seat may fly this round, straight off the seat payload (airBriefing):
+    // id, cell, ready, roundsLeft, the two circles, and whether it has a strip to fly from. The
+    // policy orders only what `ready` allows, so an inactive plane is never the subject of a refusal.
+    air: (seat && Array.isArray(seat.air) ? seat.air : []).map((p) => ({
+      id: p.id,
+      x: Number(p.x),
+      y: Number(p.y),
+      ready: p.ready === true,
+      roundsLeft: Number(p.roundsLeft),
+      canFly: p.canFly !== false,
+      restrictedReach: p.restrictedReach === null || p.restrictedReach === undefined ? null : Number(p.restrictedReach),
+      reach: p.reach === null || p.reach === undefined ? null : Number(p.reach),
+      base: p.base || null,
+    })),
     pieces: (room.pieces || []).map((p) => [
       p.id, p.side, p.domain, p.kind, Number(p.x), Number(p.y), p.transport === true,
       Array.isArray(p.path) ? p.path.length : 0, Boolean(p.fighting), Number(p.strength),
@@ -409,6 +426,34 @@ async function sendOrder(pieceId, cell, id) {
 }
 
 let orderSeq = 0;
+// PB-639: one mission through the page's own send() - the wire op the Air panel's buttons use
+// ({op:"mission", piece, mode, to}). A strike is accepted when the plane's own briefing stops saying
+// ready (the server charges its rounds, or shot it down); a rebase when the plane's cell moves. A
+// refusal leaves the row ready and puts the server's sentence in the frame's note, so the two
+// answers cannot be confused with each other.
+async function flyMission(plane, mode, cell) {
+  run.missions.ordered += 1;
+  await page.evaluate((message) => window.__chq.send(message), {
+    op: "mission",
+    piece: plane.id,
+    mode,
+    to: { x: Number(cell.x), y: Number(cell.y) },
+  }).catch(() => {});
+  await sleep(260);
+  const after = await frame();
+  const events = await page.evaluate(() => (window.__chq.events ? window.__chq.events() : [])).catch(() => []);
+  const mine = (Array.isArray(events) ? events : []).filter((e) => e && String(e.pieceId) === String(plane.id));
+  const row = after && Array.isArray(after.air) ? after.air.find((p) => String(p.id) === String(plane.id)) : null;
+  const moved = Boolean(row) && (Number(row.x) !== Number(plane.x) || Number(row.y) !== Number(plane.y));
+  const accepted = Boolean(after) && (mode === "transfer" ? moved : !row || row.ready !== true);
+  const lines = mine
+    .filter((e) => ["strike", "bomb", "strike_hit", "bomb_hit", "air_mission_failed", "destroyed", "transfer", "cap_while_inactive"].includes(String(e.type)))
+    .slice(-4)
+    .map((e) => String(e.type) + (e.note ? ": " + String(e.note) : "") + (e.branch ? " (" + e.branch + ")" : ""));
+  return { accepted, lines, note: after ? String(after.note || "") : "no frame after the order" };
+}
+
+
 async function marchPiece(piece, target) {
   const from = { x: piece[4], y: piece[5] };
   // The ladder lives in the policy module so the node test can grade the FIRST cell a re-order
@@ -486,6 +531,57 @@ async function act(f) {
     buys += 1;
     run.buys.push({ round: cur.round, kind, price, id: bought.piece[0], at: bought.at });
     log("buy r" + cur.round + " " + kind + " " + JSON.stringify(bought.at) + " for " + price + " -> " + bought.piece[0]);
+  }
+
+  // --- PB-639: the air arm. A ready aircraft strikes the first enemy site or defender inside the
+  // restricted circle the SERVER enforces (PB-540's numbers, its own squared metric), and with
+  // nothing in the circle it rebases to the friendly strip that gets it closer to the war's goal.
+  // Order matters: a strike first (the war is the point), a rebase only when nothing is in range.
+  const airNow = await frame();
+  if (airNow && !airNow.over) {
+    const strikes = airOrders(airNow, { limit: 2 });
+    for (const row of strikes) {
+      const res = await flyMission(row.plane, "strike", row.target);
+      const line = {
+        round: Number(airNow.round), mode: "strike", piece: row.plane.id,
+        target: { id: row.target.id, name: row.target.name, kind: row.target.kind, x: row.target.x, y: row.target.y, cells: Math.sqrt(row.target.d) },
+        radius: row.radius, accepted: res.accepted, lines: res.lines, note: res.note,
+      };
+      run.missions.rows.push(line);
+      if (res.accepted) {
+        run.missions.accepted += 1;
+        run.missions.strikes += 1;
+        const text = "mission r" + airNow.round + " " + row.plane.id + " strike -> " + row.target.x + "," + row.target.y +
+          " (" + row.target.kind + " " + row.target.name + ", " + Math.sqrt(row.target.d).toFixed(1) +
+          " cells, radius " + row.radius + ")" + (res.lines.length ? " :: " + res.lines.join(" | ") : "");
+        run.missions.lines.push(text);
+        log(text);
+      } else {
+        run.missions.refused += 1;
+        const text = "mission refused r" + airNow.round + " " + row.plane.id + " strike -> " + row.target.x + "," + row.target.y +
+          " (" + (res.note || "the plane stayed ready") + ")";
+        run.missions.lines.push(text);
+        log(text);
+      }
+    }
+    if (!strikes.length) {
+      for (const row of airTransfers(airNow, { goal: warTargets, limit: 1 })) {
+        const res = await flyMission(row.plane, "transfer", row.to);
+        run.missions.rows.push({
+          round: Number(airNow.round), mode: "transfer", piece: row.plane.id,
+          to: { x: row.to.x, y: row.to.y, site: row.site.name }, accepted: res.accepted, note: res.note,
+        });
+        if (res.accepted) {
+          run.missions.transfers += 1;
+          const text = "rebase r" + airNow.round + " " + row.plane.id + " -> " + row.to.x + "," + row.to.y + " (" + row.site.name + ")";
+          run.missions.lines.push(text);
+          log(text);
+        } else {
+          run.missions.refused += 1;
+          log("rebase refused r" + airNow.round + " " + row.plane.id + " -> " + row.to.x + "," + row.to.y + " (" + (res.note || "the plane stayed put") + ")");
+        }
+      }
+    }
   }
 
   // --- the march: idle and stalled land pieces head for the nearest target, one hop at a time.
@@ -1159,6 +1255,8 @@ try {
     "  supply: " + JSON.stringify(run.supply),
     "  orders: " + JSON.stringify(run.orders) + " reorders " + run.reorders + (run.stall ? " STALL r" + run.stall.round : ""),
     "  parks: " + JSON.stringify({ rounds: run.parks.rounds, pieces: run.parks.pieces }),
+    "  missions: " + JSON.stringify({ ordered: run.missions.ordered, accepted: run.missions.accepted, refused: run.missions.refused, strikes: run.missions.strikes, transfers: run.missions.transfers, radius: airRadius({ era: ERA }) }),
+    "  strike lines: " + JSON.stringify(run.missions.lines.slice(0, 24)),
     "  deal: " + JSON.stringify({ source: run.deal.source, capitalSeed: run.deal.capitalSeed, capitals: run.deal.capitals, reproduced: run.deal.reproduced, pin: run.deal.pin, note: run.deal.note }),
     "  page errors: " + run.pageErrors.length + ", 5xx: " + run.server5xx.length,
     "  actions: " + JSON.stringify(run.actions),
