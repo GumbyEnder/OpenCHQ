@@ -28,6 +28,111 @@ function publishSuiteDataDir() {
 }
 let child = null;
 
+// PB-635: a suite server that dies AFTER it started used to leave no cause on the record. Its
+// stderr was kept in a local `log` string that was only ever printed when the server failed to
+// START, so one interruption after test N became dozens of anonymous "fetch failed" lines - a
+// transient instrument fault that reads as a gate red. Keep the tails, record the exit once, and
+// collapse every dependent failure into the one line that names it.
+let serverExit = null; // { code, signal, pid } for an exit nobody asked for
+let serverStdoutTail = "";
+let serverStderrTail = "";
+let serverStoppedOnPurpose = false;
+let serverFailureRecorded = false;
+let currentTestNo = 0;
+let currentTestLabel = "";
+const STDERR_TAIL_BYTES = 8192;
+
+function tailOf(text, chunk) {
+  return (text + chunk.toString()).slice(-STDERR_TAIL_BYTES);
+}
+
+function childIsGone() {
+  if (!child) return false;
+  if (child.exitCode !== null || child.signalCode !== null) return true;
+  // A SIGKILLed child stays a zombie until Node reaps it, and that reap can lag minutes behind a
+  // CPU-starved event loop. Read the kernel's state so a fetch failure on a dead child is not
+  // mistaken for a test fault just because the exit event has not been delivered yet.
+  if (process.platform === "linux" && child.pid) {
+    try {
+      const stat = readFileSync("/proc/" + child.pid + "/stat", "utf8");
+      const close = stat.lastIndexOf(")");
+      if (close > 0 && stat.slice(close + 2, close + 3) === "Z") return true;
+    } catch (err) {
+      if (err.code === "ENOENT") return true;
+    }
+  }
+  return false;
+}
+
+function looksLikeDeadServer(err) {
+  return /fetch failed|ECONNREFUSED|ECONNRESET|socket hang up|other side closed|terminated/i.test(
+    errorText(err)
+  );
+}
+
+function writeServerExitRecord() {
+  const file =
+    process.env.OPENCHQ_SUITE_EXIT_LOG ||
+    path.join(tmpdir(), "openchq-suite-server-exit-" + process.pid + ".log");
+  const code = serverExit && serverExit.code !== null && serverExit.code !== undefined ? serverExit.code : "null";
+  const signal = (serverExit && serverExit.signal) || "none";
+  writeFileSync(
+    file,
+    [
+      "# PB-635: the suite server exited after it had started.",
+      "recorded: " + new Date().toISOString(),
+      "exit_code: " + code,
+      "signal: " + signal,
+      "pid: " + (serverExit && serverExit.pid ? serverExit.pid : "unknown"),
+      "detected_at_test: " + currentTestNo + (currentTestLabel ? " (" + currentTestLabel + ")" : ""),
+      "stdout_tail_bytes: " + Buffer.byteLength(serverStdoutTail),
+      "stderr_tail_bytes: " + Buffer.byteLength(serverStderrTail),
+      "--- stdout tail (last " + STDERR_TAIL_BYTES + " bytes) ---",
+      serverStdoutTail,
+      "--- stderr tail (last " + STDERR_TAIL_BYTES + " bytes) ---",
+      serverStderrTail,
+      "",
+    ].join("\n")
+  );
+  return file;
+}
+
+// One named failure for a dead server, once. Every later dependent failure is this line's
+// consequence, not a second finding.
+async function noteServerExitIfAny(firstError) {
+  if (serverFailureRecorded) return true;
+  if (!serverExit) {
+    const suspicious = firstError ? looksLikeDeadServer(firstError) : false;
+    if (!childIsGone() && !suspicious) return false;
+    // child.exitCode flips on the exit event; give the listener a beat so the signal and the
+    // tail are complete. A fetch failure against a dead child waits here; an ordinary test error
+    // that merely mentions a fetch does not, unless the child is actually gone.
+    const deadline = Date.now() + 5000;
+    while (!serverExit && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    if (!serverExit && !childIsGone()) return false;
+  }
+  if (!serverExit) serverExit = { code: child.exitCode, signal: child.signalCode, pid: child.pid };
+  let file = "";
+  try {
+    file = writeServerExitRecord();
+  } catch (err) {
+    file = "";
+  }
+  serverFailureRecorded = true;
+  const where = currentTestNo > 0
+    ? " at test " + currentTestNo + (currentTestLabel ? " (" + currentTestLabel + ")" : "")
+    : "";
+  const code = serverExit.code === null || serverExit.code === undefined ? "null" : serverExit.code;
+  const cause =
+    "exit code " + code + ", signal " + (serverExit.signal || "none") +
+    (file ? ", stderr tail in " + file : ", and the exit record could not be written") +
+    (firstError ? "; first error: " + errorText(firstError) : "");
+  recordFail("suite server exited mid-run" + where, new Error(cause));
+  return true;
+}
+
 function fail(message) {
   throw new Error(message);
 }
@@ -121,20 +226,39 @@ function startServer(port) {
       stdio: ["ignore", "pipe", "pipe"],
     });
     let log = "";
+    let started = false;
+    const pid = child.pid;
+    serverExit = null;
+    serverStdoutTail = "";
+    serverStderrTail = "";
     const timer = setTimeout(() => reject(new Error("server did not start: " + log)), 5000);
     child.stdout.on("data", (chunk) => {
       log += chunk.toString();
-      if (log.includes("OpenCHQ web shell")) {
+      serverStdoutTail = tailOf(serverStdoutTail, chunk);
+      if (!started && log.includes("OpenCHQ web shell")) {
+        started = true;
         clearTimeout(timer);
         resolve();
       }
     });
     child.stderr.on("data", (chunk) => {
       log += chunk.toString();
+      serverStderrTail = tailOf(serverStderrTail, chunk);
     });
-    child.once("exit", (code) => {
+    child.once("exit", (code, signal) => {
       clearTimeout(timer);
-      reject(new Error("server exited " + code + ": " + log));
+      if (!started) {
+        reject(new Error("server exited " + code + ": " + log));
+        return;
+      }
+      // A stop the suite asked for is not an exit to explain. Anything else is one failure with
+      // a name: record the status now, write the file and record the failure where it is seen.
+      if (serverStoppedOnPurpose) return;
+      serverExit = { code, signal, pid };
+      console.error(
+        "suite server exited mid-run (pid " + pid + ", exit code " + code + ", signal " +
+        (signal || "none") + "); the summary will name it"
+      );
     });
   });
 }
@@ -142,6 +266,7 @@ function startServer(port) {
 function stopServer() {
   if (!child || child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
   const pid = child.pid;
+  serverStoppedOnPurpose = true;
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       if (child.exitCode === null && child.signalCode === null) {
@@ -154,14 +279,17 @@ function stopServer() {
     }, 1000);
     child.once("exit", () => {
       clearTimeout(timer);
+      serverStoppedOnPurpose = false;
       resolve();
     });
     try {
       process.kill(pid, "SIGTERM");
     } catch (err) {
       clearTimeout(timer);
-      if (err.code === "ESRCH") resolve();
-      else throw err;
+      if (err.code === "ESRCH") {
+        serverStoppedOnPurpose = false;
+        resolve();
+      } else throw err;
     }
   });
 }
@@ -266,16 +394,27 @@ async function runNodeTests(ctx) {
     recordFail("node modules", err);
     return;
   }
+  // PB-635: OPENCHQ_SUITE_KILL_SERVER_AT=<n> is the probe's fixture - it kills the suite server
+  // between node tests n and n+1, exactly like a lost child, so the diagnostic can be graded.
+  const killAfter = Number(process.env.OPENCHQ_SUITE_KILL_SERVER_AT || 0);
+  let attempted = 0;
   for (const file of files) {
     const fallback = file.replace(/\.mjs$/, "");
+    // A test is numbered as its record lands, so "at test N" reads the same as the summary count.
+    currentTestNo = results.passed + results.failed + results.skipped + 1;
+    currentTestLabel = fallback;
     let mod;
     try {
       mod = await import(pathToFileURL(path.join(nodesDir, file)).href);
     } catch (err) {
+      if (await noteServerExitIfAny(err)) return;
       recordFail(fallback, err);
       continue;
     }
     const label = String(mod.name || fallback);
+    currentTestLabel = label;
+    // A dead server makes every remaining fetch fail; one named line replaces the pile.
+    if (await noteServerExitIfAny()) return;
     if (typeof mod.run !== "function") {
       recordFail(label, new Error(file + " has no run(ctx)"));
       continue;
@@ -284,8 +423,17 @@ async function runNodeTests(ctx) {
       await mod.run(ctx);
       recordPass(label);
     } catch (err) {
+      if (await noteServerExitIfAny(err)) return;
       if (err && err.skip) recordSkip(label, err.message);
       else recordFail(label, err);
+    }
+    attempted += 1;
+    if (killAfter > 0 && attempted === killAfter && child && !childIsGone()) {
+      try {
+        child.kill("SIGKILL");
+      } catch (err) {
+        if (err.code !== "ESRCH") throw err;
+      }
     }
   }
 }
@@ -349,7 +497,14 @@ async function main() {
   await startServer(port);
   const base = "http://127.0.0.1:" + port;
 
-  const boardRes = await fetch(base + "/api/board");
+  let boardRes;
+  try {
+    boardRes = await fetch(base + "/api/board");
+  } catch (err) {
+    // If the child died between "OpenCHQ web shell" and here, the summary still names it.
+    if (await noteServerExitIfAny(err)) return;
+    throw err;
+  }
   if (boardRes.status !== 200) fail("board status " + boardRes.status);
   const boardText = await boardRes.text();
   const board = JSON.parse(boardText);
@@ -820,7 +975,7 @@ async function main() {
   }
   recordPass("server suite");
   } catch (err) {
-    recordFail("server suite", err);
+    if (!(await noteServerExitIfAny(err))) recordFail("server suite", err);
   }
 
   // ---- the node tests, one file per graph node ------------------------------------------
