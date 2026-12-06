@@ -132,6 +132,19 @@ export function cellsPerRound(piece) {
   return Number.isFinite(raw) && raw > 0 ? Math.max(1, Math.floor(raw)) : 1;
 }
 
+// PB-613: the per-kind pass budget, DS:0x19a6, already dumped as a config table (PB-610/PB-609).
+// The exchange's move-point bill is denominated in these points, and one cell costs half of the
+// budget (`points -= byte[0x19a6+kind] >> 1`, decompiled.c 4589), so this is the ONE place the
+// arithmetic turns points into the crawler's cells. Kinds 0/3/4 carry a zero byte and cannot move.
+export function kindAllowance(kindCode) {
+  const pieceTable = (rules().measured || {}).pieceTable || {};
+  const table = Array.isArray(pieceTable.kindAllowance) ? pieceTable.kindAllowance : [];
+  const code = Number(kindCode);
+  if (!Number.isInteger(code) || code < 0 || code >= table.length) return 0;
+  const value = Number(table[code]);
+  return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+}
+
 // --- terrain effects (T-016) ---------------------------------------------------------------
 //
 // Every terrain table the server applies lives in config.terrain, tagged measured / disassembly /
@@ -563,8 +576,22 @@ export function combatRules() {
   const attritionTableBytes = Array.isArray((measured.attritionTable || {}).bytes)
     ? measured.attritionTable.bytes.map((value) => Math.max(0, Math.floor(finiteNumber(value, 0))))
     : [];
+  // PB-613: the exchange's move-point bill. `0x6fe` holds the pass budget the crawler refills from
+  // DS:0x19a6; a landed shot takes the RAW matrix byte off the attacker (halved when it is a tank)
+  // and the same byte off the target, floored at -25. The runtime keeps the budget table at
+  // measured.pieceTable.kindAllowance - one copy, read by kindAllowance() below - and this block
+  // carries only the switches and the floor.
+  const exchangeMoveLoss = (() => {
+    const spec = combatValue("exchangeMoveLoss") || {};
+    return {
+      enabled: spec.enabled !== false,
+      halveForTank: spec.halveForTank !== false,
+      floorPoints: Math.max(0, Math.floor(finiteNumber(spec.floorPoints, 25))),
+    };
+  })();
   const built = {
     maxStrength,
+    exchangeMoveLoss,
     shotEveryRounds: Math.max(1, Math.floor(finiteNumber(combatValue("shotEveryRounds"), 2))),
     baseDamage: Object.fromEntries(Object.entries(damage).map(([kind, value]) => [kind, Math.max(0, finiteNumber(value, 0))])),
     damageMatrix,
