@@ -9,7 +9,7 @@
 
 import { randomBytes } from "node:crypto";
 
-import { SEATS } from "./board.mjs";
+import { SEATS, bundledBoard } from "./board.mjs";
 import { capitalRows, capitalSet, capitalsFromFile } from "./capitals.mjs";
 import { generateWorld, isConcealedEra } from "./worldgen.mjs";
 import { openingForce } from "./dispositions.mjs";
@@ -25,6 +25,11 @@ import { openingPeace } from "./peace.mjs";
 // The opening satellite pair is seeded from the same module that owns every other satellite write
 // (PB-224, PM 8913 §2: 1986/2023 open with one per side, every other era with none).
 import { startSatellites } from "./satellite.mjs";
+// PB-625: the opening army is a PLACEMENT too. A measured disposition can put a land piece on
+// water (1942 blue's infantry at 276,93 and red's tank at 168,52 both sit on ocean cells), and the
+// original stamps the cargo bit for them at layout load; without this they open as shore infantry
+// sitting in the sea. The predicate is placement.mjs's, so buy and setup share one rule.
+import { transportAtPlacement } from "./placement.mjs";
 
 export const ERAS = ["1918", "1942", "1986", "2023", "9999"];
 
@@ -313,13 +318,26 @@ export function openMatch(era, sites = [], options = {}) {
   // T-032 Part B: the opponent level the lobby seated. Stored on the match so the bot's two
   // levers survive a reload; a match opened without one reads the lobby default in bot.mjs.
   const level = Number(options && options.opponentLevel);
+  // PB-625: stamp the cargo bit on every opening piece the layout puts on water, once, at the
+  // placement - the original's 0x906 |= 4 branch runs in its unit-reset/placement routine. The
+  // terrain is the match's own board: a generated era carries it in options.board, and every
+  // shipped era is the bundled grid the server already paints from.
+  const openingPiecesOnBoard = openingPieces(year, seats);
+  const placementBoard = options && options.board && Array.isArray(options.board.cells)
+    ? options.board
+    : bundledBoard();
+  for (const unit of openingPiecesOnBoard) {
+    if (transportAtPlacement(unit.domain, unit.kind, unit.x, unit.y, placementBoard)) {
+      unit.transport = true;
+    }
+  }
   return {
     era: year,
     round: 0,
     roundSeconds: roundSeconds(),
     clock: "held",
     ...(Number.isInteger(level) ? { opponentLevel: level } : {}),
-    pieces: openingPieces(year, seats),
+    pieces: openingPiecesOnBoard,
     // The satellites that are already in orbit at round 0 (PM 8913 §2). Outside `pieces` on
     // purpose: they block no cell, take no fire and capture nothing (manual p.29 L924, L930).
     satellites: startSatellites(year),

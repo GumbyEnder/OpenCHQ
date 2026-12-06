@@ -15,7 +15,7 @@ import { peaceActive } from "./peace.mjs";
 import { peaceRules } from "./rules.mjs";
 import { isOilField, payingBucket, payingFromCounts, siteTypeOf } from "./sitetype.mjs";
 // Where a purchase may stand. One rule, one module: the page paints the mask this module returns.
-import { canPlace, siteLabel, layerOf } from "./placement.mjs";
+import { canPlace, siteLabel, layerOf, transportAtPlacement } from "./placement.mjs";
 import { poolReadiness, captureUnreadyRounds } from "./readiness.mjs";
 import { CELL_W } from "./board.mjs";
 import { siteAtCell, siteCells, cellKeyOf } from "./siteindex.mjs";
@@ -358,6 +358,11 @@ export function buy(match, side, kind, x, y, board = null, level = null, options
     maxStrength: max,
     pinned: false,
   };
+  // PB-625: a land piece placed on water is cargo from the moment it is placed. The original's
+  // placement routine sets bit 0x04 there (FUN_1ac5_12da :8955-8959); the port used to wait for
+  // the first step (move.mjs syncTransport), so a harbour garrison fought and defended as shore
+  // infantry until it moved. Docks are water and a coastal city's footprint offers them.
+  if (transportAtPlacement(domain, unitKind, px, py, board)) piece.transport = true;
   match.pieces.push(piece);
   return {
     ok: true,

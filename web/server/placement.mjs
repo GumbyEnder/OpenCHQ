@@ -315,6 +315,28 @@ function isWaterCell(board, x, y) {
   return id !== null && id <= WATER_MAX_ID;
 }
 
+// PB-625: the original stamps the cargo flag AT PLACEMENT, not on the first step.
+//
+// FUN_1ac5_12da @ 1ac5:12da writes the cell the unit now stands on into 0x836
+// (`get_terrain_type`, :8942-8943) and then rewrites its kind byte: when the kind nibble is a
+// LAND kind (`< 5`) and that terrain is water (`< 3`) it sets bit 0x04 (:8953-8959) - the
+// transport/cargo bit. The port derived `transport` only on the first STEP (move.mjs
+// syncTransport), so a land piece placed in a harbour sat un-flagged until it moved: it could
+// fire, defend and be struck as shore infantry while it was cargo.
+//
+// Ocean, docks and shallows are water here (board ids 0, 1, 2) and
+// they ARE legal placement cells: a coastal city's measured footprint carries the cells the
+// painter turned into docks, and the player clicks one. Aircraft are tagged domain "land" by the
+// shop but are their own array in the exe (they never reach :8953), so the kind is excluded.
+//
+// `board` is required: with no terrain grid this answers false, exactly like isWaterCell, so a
+// synthetic match without a board is never stamped by a guess.
+export function transportAtPlacement(domain, kind, x, y, board) {
+  if (String(domain) !== "land") return false;
+  if (String(kind) === "aircraft") return false;
+  return isWaterCell(board, Number(x), Number(y));
+}
+
 // A site touches water when any of its eight neighbours is ocean, docks or shallows. The site's
 // own cell is the settlement's terrain (city/base/capital), never water.
 function touchesWater(board, site) {
