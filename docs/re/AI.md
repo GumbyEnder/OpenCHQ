@@ -122,6 +122,74 @@ measure the port's own loop rather than the binary's allowance. `FUN_2dfc_1874` 
 only at `e94c == 0` with `0x1478 == 0`, i.e. after the budget is spent, and stays **STAND-IN** in
 the port.
 
+## 1b. The two uncovered actions: `1ace` is a hold, `1bec` is the engagement
+
+`FUN_107e_0bd6`'s site loop is not only the buy and the site-defence dispatch. Lines 1194-1201 call
+two routines AI.md had not covered; both spend the *same* `local_c` as everything else:
+
+```
+1194:  if ((local_c < 3) && (iVar4 = FUN_107e_1ace(), iVar4 != 0))  local_c = local_c + 1;
+1197:  if (((local_c < 3) && (!bVar2)) && (iVar4 = FUN_107e_1bec(), iVar4 != 0)) {
+1198:    *(int *)0x3e87 = ...;  local_c = local_c + 1;  bVar2 = true;
+1253:  while (((local_c < 3 && (*(int *)0x1478 == 0)) && (iVar4 = FUN_107e_1ace(), iVar4 != 0)))
+1254:    local_c = local_c + 1;
+```
+
+**`FUN_107e_1ace @ 107e:1ace` (1785-1819).** Walks the 100 unit records (1794-1815) and takes the
+first unit of the acting side (`0x906 & 0xc0 == 0xe942`) that (a) carries the `0xc46 & 0x40` flag,
+(b) is **standing on its own destination** (`0x96e`/`0xa3e` equal `0x55e`/`0x62e`, 1802-1803),
+(c) is not loaded (`order word 0x3650 & 0x400 == 0`), (d) occupies a cell whose terrain object
+belongs to the same side and is either strong (`0x89e > 0x4f`) or `0xc46 & 0x80`, and (e) is neither
+a kind-2 slot nor a kind 3-6 unit (1808-1813). It then issues sprite-command **2** at the unit's own
+cell (1812-1813) — the same "move" primitive §4 cites at 1770 — and sets `0xcae |= 4` (1816). That
+is a **hold order on an arrived unit, charged as one action**. It is called twice (1194, and the
+`while` at 1253), so it can drain the pass one unit at a time. The *game-side name*
+(garrison/stop) is **UNVERIFIED**; the order and the charge are read.
+
+**`FUN_107e_1bec @ 107e:1bec` (1824-1950).** Region-level, not site-level:
+
+* collects the 30 region records at `0x1364` that are active, of the acting side and ready
+  (`(byte & 0xC8) == (0xe942 | 8)`, 1844-1849);
+* for each of our sites with a negative score, adds `+5` per region of ours and `-5` per region of
+  the other side inside the site's radius (1851-1878; distance by `FUN_188b_0216`, the x-wrapping
+  one);
+* picks the site with the highest adjusted value among our negatively-scored sites, refusing when
+  the region table is full (1881-1905, refusal at 1892);
+* then for every collected region either calls `FUN_107e_22ee(region, 2)` (1912) or issues
+  sprite-command **6** at the region's coords (1940).
+
+`FUN_107e_22ee @ 107e:22ee` (2116-2229) is the **engagement**: it takes a region, scans the unit
+records for an enemy of `0xc350` (the side not acting) inside the region radius `0xc704`
+(2148-2160), scores it (strength, movement cost, a table at `0x1996`, 2162-2203) and on a positive
+score issues sprite-command **7** on that unit's cell (2205). Success returns `0xff`, which is what
+`1bec` and `FUN_107e_1ede` (1954-1970, itself charged a pass action at 1244) test.
+
+**So the original has no separate offensive budget.** The attack comes out of the same three twice
+over: `1bec`'s engagement (action 7) inside the site loop, and the march/attack dispatch at
+1216-1218 — `ai_turn_process(3 - local_c)` — entered only while `local_c < 3`, with its dispatches
+added straight back into `local_c` (`local_c = local_c + iVar4`, 1218; `ai_turn_process` returns on
+`param_1 <= local_4` at 3418-3420, mission picked by `FUN_1ac5_0008` at 3385, dispatched by
+`FUN_107e_40a8` at 3406).
+
+`ai_command_process @ 107e:4616` (3683-4180) is **not** a second dispatch pass. `FUN_1000_01da`
+calls it once per unit record, all 100, before `0bd6` (111-115, `local_4 < 100`), and it only reads
+and rewrites the per-piece order word (`0x400`/`0x200`/`0x100` branches, 3800-3890): destinations
+preserved, cleared or re-pointed. The function contains no `FUN_1ac5_0008`, no `FUN_107e_22ee`, no
+read of `0xe94c`, and no write to the pass counter — grep over 3683-4180. It cannot open a mission.
+
+### 1c. What that means for PB-636
+
+The remake's `armyBudget = budget - spent` (`web/server/bot.mjs` 906) is **faithful**: the buy
+(1612/1188), the site-defence dispatch (1750/1192), a hold (1ace/1194, 1253) and an engagement
+(1bec/1197) all spend `local_c`, and the army pass is only ever handed `3 - local_c`. In the
+original an opening whose three actions are already a buy and two site dispatches leaves the march a
+budget of zero, exactly as the 1918 fixture measured. The original is, if anything, tighter: `1ace`
+can burn what is left on hold orders before the army pass is reached.
+
+PB-636 is therefore a **scenario note**, not a bot bug: on the real 1918 armies a bot-vs-bot match
+does not resolve in 1500 rounds because both seats' passes are spent on home defence. Giving the
+army its own budget would be a deviation from the original, not a fix.
+
 ## 2. What counts as a threat
 
 `FUN_107e_0fa4 @ 107e:0fa4` (lines 1304-1602) is the score. Called with `param_2 = 0` it is
@@ -130,9 +198,19 @@ the port.
 * **Radius.** `local_28` is the site's attention radius in cells:
   * `0x14` = 20 when the site is ours and its kind nibble is `< 3` (1352-1353);
   * `0xf` = 15 for every other site (1355-1356);
-  * `0x19` = 25 for the single flagged site `0xe47e` (1358-1359). **UNVERIFIED** what that site is
-    (the player's seat or the view's centre — the table at `0x146a` is written from a game-mode
-    flag at 1147).
+  * `0x19` = 25 for the single site recorded at `0xe47e` (1358-1359). `0xe47e` is not the view
+    centre: 1147 writes it from the two-entry table at `0x146a`/`0x146c`
+    (`(0xdb02 == 0)*2 + 0x146a`), and those entries are **site indices**, not piece indices. They are
+    written per seat by `FUN_23aa_0b46` (17083-17100: `*(int *)(i*2 + 0x146a) = param_2`, the same
+    call painting that site's owner byte `0x1102` at 17089-17092), filled at new game from the
+    625-cell (25²) search around each side's start (17339-17347) and by the era setup at
+    13169-13173, and used afterwards as a site row, not a unit (`0x146a` owner flip at 17363,
+    coords read at 17541). So the 25-cell ring belongs to **one site per seat — that seat's home
+    city/capital** — not to every capital. The port gives 25 to every `kind === "capital"` site
+    (`bot.mjs` `threatRadius`), which is broader than the bytes; that stays as a labelled deviation,
+    not a fidelity claim. **UNVERIFIED**: which side `0xdb02` names during an AI pass. The inference
+    is the acting seat (ai_turn_process reads that side's treasury through it at 3264, 3324, 3441);
+    probe 1 below settles it.
   The test is `distance² < local_28² + 1` (`uVar5 = local_28*local_28 + 1`, 1364 and 1501), and
   `calculate_distance @ 188b:0216` returns `dx² + dy²` with X wrapping at `0xa0` (COMBAT.md §1).
 * **Which units.** `(0x906 & 0xf) < 7` — every combat kind; transports and empty slots never count
@@ -146,6 +224,22 @@ the port.
 
 So: **a site of ours scores negative when hostile strength (strength/25, within 15-25 cells) near it
 outweighs friendly strength.** That sign is the only threat test either defence routine uses.
+
+### 2a. DOSBox probes still owed (and the one they settle)
+
+Three reads, one 1918 two-seat game, no gameplay change needed — breakpoint, read, continue:
+
+1. **Which seat `0xdb02` names, and whether `0xe47e` is that seat's capital.** Break at `107e:0bd6`
+   entry, once per AI pass, one pass per seat. Read `DS:0xdb02`, `DS:0xe47e`, and the two words at
+   `DS:0x146a` / `DS:0x146c`. Expect `0xe47e` to equal one of the two recorded site indices and to
+   change with the side taking the turn; `0xdb02` to follow the same side.
+2. **That the 25-ring is one site.** With probe 1's `0xe47e` in hand, break in `FUN_107e_0fa4`
+   while it scores that site (1358) and read `local_28` — expect `0x19` there and `0x14` / `0xf` for
+   another capital (e.g. Paris) on the same pass.
+3. **That the three actions are one counter, army last.** Break at `107e:1216` (the
+   `ai_turn_process` call) on a 1918 opening turn that took a buy and two site dispatches; read
+   `local_c` and the call's argument. Expect `local_c = 3` with the call not taken, i.e. the army
+   pass is never entered — the port's `armyBudget = 0`.
 
 ## 3. `FUN_107e_1612` — buy a defender at the site (lines 1607-1657)
 
@@ -215,7 +309,9 @@ damage side of a fight is `docs/re/COMBAT.md`; the terrain term this task added 
 Deliberately not ported, so nobody has to reverse-engineer the diff later:
 
 * the ±127 clamp (meaningless at remake strengths, where strength is already 0..100);
-* the `0xe47e` 25-cell case as a separate flag (a capital simply gets 25);
+* the `0xe47e` 25-cell case as a single-site flag: the bytes give `0x19` to the one site per seat
+  recorded at `0x146a`/`0x146c` (§2), while the port gives it to every `kind === "capital"` site.
+  The broadening is a deviation, marked here, not a read;
 * the 10/20 money thresholds, because the remake's bot buys through the same shop and the same price
   table as the player rather than a second 40-divisor scale;
 * the second scoring mode `FUN_107e_0fa4(site, 1, 0)` that `FUN_107e_1750` opens with (1692-1694);
