@@ -1337,6 +1337,9 @@ function drawMatch() {
     crisis: result.crisis || 0,
     // PB-537 R2: the cells the blast flash painted this frame (0 when no strike is showing).
     blastFlash: result.blastFlash || 0,
+    // PB-641: the capital names the frame drew (the canvas cannot be read back, so the page reports
+    // the set it painted).
+    capitalNames: Array.isArray(result.capitalNames) ? result.capitalNames.slice() : [],
   };
   // While a unit is armed, the cells the server will accept are painted underneath everything else.
   if (placement) paintPlacement(ctx, placement, view);

@@ -1697,7 +1697,11 @@ export function capitalLabels(markers, view, opts = {}) {
   // A badge standing on the capital covers its ring and several cells around it, so the name is
   // tried close to the ring first and then further out, past the badge (PB-069). Without this the
   // only free spot on an opening capital - the one with a garrison on it - is nowhere near the city.
-  const badge = Number(opts.badgePx) || BADGE_MIN_PX;
+  // PB-641: the badge floor is a SCREEN size (`BADGE_MIN_PX * dpr`) and the page passes it as
+  // `badgeMinPx`; this pass read a `badgePx` key nothing set, so on a 2x canvas the rungs stayed
+  // 14 px apart while the badges the caller reserved were 28 px wide - the search stepped over the
+  // gaps it needed. Read either key, and fall back to the constant.
+  const badge = Number(opts.badgeMinPx) || Number(opts.badgePx) || BADGE_MIN_PX;
   const perChar = Math.max(6, Math.round(fontPx * 0.62));
   // Every capital's ring centre, so a candidate can be scored against the whole set (PB-144).
   const rings = list.map((marker) => cellToPixel(marker.x, marker.y, view));
@@ -1722,7 +1726,37 @@ export function capitalLabels(markers, view, opts = {}) {
   }
   pending.sort((a, b) => a.free - b.free);
   for (const entry of pending) {
-    const box = placeTextLabel(entry.name, perChar, fontPx, { x: entry.at.x, y: entry.at.y, r, spread }, view, occupied, rings);
+    let box = placeTextLabel(entry.name, perChar, fontPx, { x: entry.at.x, y: entry.at.y, r, spread, badge }, view, occupied, rings);
+    // PB-641: a plate further from its ring than five ring radii is not an adjacent label any
+    // more; the dense fan is asked for a nearer free plate and wins only if it finds one. This is
+    // what keeps a 2x canvas (28 px badges, so the three fixed rungs step over the gaps between
+    // them) from parking a capital's name sixteen cells away with nothing tying it to the ring.
+    // The bar is five ring radii (36 px at the fit, where r is 7.2) because the shipped placements
+    // sit 19.5-29.5 px from their rings; a tighter bar would re-place labels that were never the
+    // complaint, a looser one leaves the 49.5 px plate this rule exists to catch.
+    if (box && box.ownGap > r * 5) {
+      const near = rescueTextLabel(entry.name, perChar, fontPx, { x: entry.at.x, y: entry.at.y, r },
+        view, occupied, rings, badge);
+      if (near && near.ownGap < box.ownGap) box = near;
+    }
+    if (!box) continue;
+    occupied.push(box);
+    entry.placed = true;
+    out.push({ ...box, name: entry.name, x: box.x, y: box.y, fontPx, at: entry.at, ring: r, marker: entry.marker });
+  }
+  // PB-641: a capital whose every anchor is spoken for is DROPPED by the loop above - measured live
+  // at 5969c48, Fit 1280x800, 1918 r0 blue: London and Paris were labelled and Berlin was not,
+  // because seven red badges and Warsaw's city square ring its ring and the eight anchors the placer
+  // tries all land on one of them. The nearest free plate is 11 px above Berlin's ring, but it sits
+  // 16 px right of the "above" anchor, so the fixed eight never looked there. A starved capital is
+  // now rescued by a denser fan - every 15 degrees round the ring, at growing radii - and the free
+  // plate nearest its own ring wins, with the PB-144 leader line when that plate is still nearer a
+  // neighbour's ring. A name on the map is the ticket's promise: a capital is found by its ring, the
+  // name says which capital it is.
+  for (const entry of pending) {
+    if (entry.placed) continue;
+    const box = rescueTextLabel(entry.name, perChar, fontPx, { x: entry.at.x, y: entry.at.y, r },
+      view, occupied, rings, badge);
     if (!box) continue;
     occupied.push(box);
     out.push({ ...box, name: entry.name, x: box.x, y: box.y, fontPx, at: entry.at, ring: r, marker: entry.marker });
@@ -1780,7 +1814,7 @@ function rectPointGap(box, px, py) {
 // SCORED: one whose gap to its own ring is no larger than its gap to any other capital's ring wins
 // the nearest of those; when no free spot can meet that (a dense neighbour set), the free spot
 // nearest its own ring is used and carries a leader line back to it.
-function placeTextLabel(text, perChar, height, { x, y, r, spread = [] }, view, occupied, rings = []) {
+function placeTextLabel(text, perChar, height, { x, y, r, spread = [], badge = BADGE_MIN_PX }, view, occupied, rings = []) {
   const width = String(text).length * perChar;
   if (width + 4 > view.viewW) return null;
   const candidates = labelCandidates(text, perChar, height, x, y, r, spread);
@@ -1808,9 +1842,64 @@ function placeTextLabel(text, perChar, height, { x, y, r, spread = [] }, view, o
   const pick = (qualifying.length ? qualifying : scored).slice().sort(nearestOwnFirst)[0];
   return {
     ...pick.box,
-    leader: qualifying.length === 0,
+    // PB-641: a plate that is not adjacent to its own ring gets the line too, even when it is still
+    // the nearest ring to the word: a plate across open sea from "Berlin" reads as
+    // a label for the sea. `r * 5` (36 px at the fit) is the same "adjacent" bar the caller uses
+    // to ask the fan for a nearer plate.
+    leader: qualifying.length === 0 || pick.own > r * 5,
     ownGap: Math.round(pick.own * 100) / 100,
     otherGap: Number.isFinite(pick.other) ? Math.round(pick.other * 100) / 100 : null,
+  };
+}
+
+// PB-641: the rescue fan for a capital the eight fixed anchors could not place. Every 15 degrees
+// round the ring at a growing radius, the box centred on that radius; the first radius with any
+// free box supplies the candidates, and the one nearest its own ring wins (PB-144's scoring). The
+// leader line is drawn when the plate is still nearer a neighbour's ring than its own, so a rescued
+// name can never read as another capital's.
+function rescueTextLabel(text, perChar, height, { x, y, r }, view, occupied, rings = [], badge = BADGE_MIN_PX) {
+  const width = String(text).length * perChar;
+  if (width + 4 > view.viewW) return null;
+  const boxH = Math.round(height * 1.15);
+  const step = Math.max(4, Math.round(r * 0.5));
+  const maxRadius = r + Math.max(badge * 8, 40);
+  const free = [];
+  let order = 0;
+  for (let radius = r + 3; radius <= maxRadius; radius += step) {
+    for (let deg = 0; deg < 360; deg += 15) {
+      const a = (deg * Math.PI) / 180;
+      const box = {
+        x: Math.round(x + Math.cos(a) * radius - width / 2),
+        y: Math.round(y + Math.sin(a) * radius - boxH / 2),
+        width, height: boxH,
+      };
+      order += 1;
+      if (outside(box, view)) continue;
+      if (occupied.some((other) => collides(box, other))) continue;
+      free.push({ box, order });
+    }
+    if (free.length) break;
+  }
+  if (!free.length) return null;
+  const scored = free.map((entry) => {
+    const own = rectPointGap(entry.box, x, y);
+    let other = Infinity;
+    for (const ring of rings) {
+      if (ring.x === x && ring.y === y) continue;
+      const d = rectPointGap(entry.box, ring.x, ring.y);
+      if (d < other) other = d;
+    }
+    return { ...entry, own, other };
+  });
+  const nearestOwnFirst = (a, b) => a.own - b.own || a.order - b.order;
+  const qualifying = scored.filter((entry) => entry.own <= entry.other);
+  const pick = (qualifying.length ? qualifying : scored).slice().sort(nearestOwnFirst)[0];
+  return {
+    ...pick.box,
+    leader: qualifying.length === 0 || pick.own > r * 5,
+    ownGap: Math.round(pick.own * 100) / 100,
+    otherGap: Number.isFinite(pick.other) ? Math.round(pick.other * 100) / 100 : null,
+    rescued: true,
   };
 }
 
@@ -2465,7 +2554,8 @@ export function paintMatch(ctx, board, room, opts = {}) {
   const capitalMarks = capitalMarkers(board, room);
   // PB-144: the capital name pass reserves ordinary city squares as well as the rings, so a plate
   // cannot read as a renamed city. `board.sites` is the payload's own site list (kind: "city").
-  const capLabels = capitalLabels(capitalMarks, view, { occupied, sites: board && board.sites });
+  const capLabels = capitalLabels(capitalMarks, view,
+    { occupied, sites: board && board.sites, badgeMinPx: opts.badgeMinPx });
   const capitals = paintCapitals(ctx, capitalMarks, view,
     { labels: capLabels, plate: theme.labelPlate, ink: theme.labelInk });
   layers.push("capitals");
@@ -2504,6 +2594,9 @@ export function paintMatch(ctx, board, room, opts = {}) {
   }
   return { mode, painted, fogged, pieces, groups: groups.length, scanBar,
     siteTicks, siteInk, siteCells, capitals, labels: labelled,
+    // PB-641: the capital names this frame put on the map, so a leg or a test can read the drawn
+    // set instead of a pixel (the canvas cannot be read back).
+    capitalNames: capLabels.map((label) => label.name),
     political, tally, preview, pending, hoverPath, hoverCaption, selection, crisis, layers, theme: theme.id, message: "", view,
     satelliteRings, satellites, blastFlash };
 }
@@ -2638,7 +2731,9 @@ export function paintSatelliteInset(ctx, sats, view, opts = {}) {
 }
 
 // The badge boxes as screen rects: what a name must not be drawn over.
-function badgeBoxes(groups, view, opts = {}) {
+// Exported for PB-641's node test: it must reserve exactly what the frame reserves, or it grades a
+// different board than the one the player sees.
+export function badgeBoxes(groups, view, opts = {}) {
   const out = [];
   for (const group of Array.isArray(groups) ? groups : []) {
     const box = badgeFootprint(group, view, opts);
