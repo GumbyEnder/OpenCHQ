@@ -81,7 +81,10 @@ const DEAL = (over = {}) => frame({
 });
 
 export async function run(ctx) {
-  // ---- arm i: the shape that parked 900/900 ------------------------------------------------
+  // ---- arm i: a bill-short side with a well and a capital in reach takes the WELL -----------
+  // PB-649 re-cut (PM 14177 §2): while In <= fixed the reserve's rungs go to the nearest unheld
+  // well first. The well is what lifts In above the fixed bill; a capital rung paid out of a
+  // reserve that is losing oil every round is the pinned leg's r49 floor red.
   const deal = DEAL();
   eq("the deal is bill-short (In 800 == fixed 800)", billShort(deal), true);
   eq("production affords no walker", affordableMovers(deal), 0);
@@ -89,13 +92,13 @@ export async function run(ctx) {
   must(reserve && reserve.runway === 1500 && !reserve.fires,
     "held 3000 against a 2-a-round deficit is not 1,500 rounds of runway: " + JSON.stringify(reserve));
 
-  // The price is the order's RUNG (24 cells x 29), not the 107-cell march (3,103): the whole-march
-  // price would refuse every order on this deal and is what M-2 puts back. Graded before the picks so
-  // the failure names the price, not its consequence.
+  // The price is the order's RUNG (24 cells x 29), not the 103/107-cell march (2,987 / 3,103): the
+  // whole-march price would refuse every order on this deal and is what M-2 puts back. Graded
+  // before the picks so the failure names the price, not its consequence.
   const mover = reserveMover(
     deal,
-    [{ piece: deal.pieces[0], near: { target: { id: "13", name: "Khabarovsk", x: 268, y: 30 }, d: 107 }, stalled: 0 }],
-    { goal: [{ id: "13", name: "Khabarovsk", x: 268, y: 30 }] },
+    [{ piece: deal.pieces[0], near: { target: { id: "f1", name: "Alberta Oil Sands", x: 58, y: 32 }, d: 103 }, stalled: 0 }],
+    { goal: [{ id: "f1", name: "Alberta Oil Sands", x: 58, y: 32 }] },
   );
   must(mover, "the reserve covered no rung at all on the 52663281 deal (held 3000, fixed 800)");
   eq("the rung is the first hop off the ladder", mover.pathCost, 24 * MOVE_COST("tank"));
@@ -104,9 +107,29 @@ export async function run(ctx) {
   const rows = pickOrders(deal, new Map());
   const walking = rows.filter((row) => row.park !== true);
   eq("the round names exactly one walker", walking.length, 1);
-  eq("the walker is the war arm's, not the oil arm's", walking[0].why, "capital");
-  eq("the walker aims at red's capital", walking[0].near.target.name, "Khabarovsk");
+  eq("the walker is the reserve's well rung, not the capital's", walking[0].why, "well");
+  eq("the walker aims at the nearest unheld well", walking[0].near.target.name, "Alberta Oil Sands");
+  eq("the well is nearer than the capital", walking[0].near.d < 107, true);
   eq("the walker changes cell toward it", cheb({ x: 161, y: 30 }, hopCells({ x: 161, y: 30 }, walking[0].near.target)[0]) > 0, true);
+
+  // ---- arm i-b: once the well is held and In is above the bill, the plan re-aims at the capital
+  // The same board with Alberta now blue (so no unheld well is left) and In 1400 > fixed 800: the
+  // bill is paid, the park branch does not run, and the war arm marches on the capital again.
+  const lifted = DEAL({  // fixed stays 800: demand 802 less the one piece's 2
+    sites: [
+      capitalSite("13", "Khabarovsk", 268, 30),
+      ["32", "capital", 1, "blue", "Seattle", 120, 40],
+      field("f1", "Alberta Oil Sands", 58, 32, "blue"),
+      field("f2", "site_71", 62, 47, "blue"),
+    ],
+    oil: { in: 1400, demand: 802, held: 3000, out: 802, uses: true },
+  });
+  eq("a paid bill is not the park branch", billShort(lifted), false);
+  const liftedRows = pickOrders(lifted, new Map());
+  const liftedWalk = liftedRows.filter((row) => row.park !== true);
+  must(liftedWalk.length > 0, "the lifted side handed out no order");
+  eq("the plan re-aims at the capital once the well is held", liftedWalk[0].why, "capital");
+  eq("and at red's capital", liftedWalk[0].near.target.name, "Khabarovsk");
 
   // ---- arm i, the boundary: the reserve must still cover the rung plus a round of the bill ----
   const thin = DEAL({ oil: { in: 800, demand: 802, held: 40, out: 802, uses: true } });

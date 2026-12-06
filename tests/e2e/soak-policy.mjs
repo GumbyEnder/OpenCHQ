@@ -486,20 +486,41 @@ export function pickOrders(f, seenAt, opts = {}) {
       .slice()
       .sort((a, b) => a.near.d - b.near.d || (Number(b.piece[7]) > 0) - (Number(a.piece[7]) > 0))
       .slice(0, Math.max(0, Math.min(limit, affordableMovers(f))));
+    let keepWhy = why;
     if (!keep.length) {
-      // PB-649: the reserve's one walker is not an oil-only rule any more. A bill-short side that
-      // sees the enemy capital had no way to spend its reserve on a rung (affordableMovers 0, why
-      // "capital", reserveWalker oil-gated), so the 52663281 deal parked 900/900 rounds holding
-      // 3,000. The oil arm keeps reserveWalker; the capital arm gets the same one-piece bargain
-      // priced at the order's own rung.
-      const paid = why === "oil"
-        ? reserveWalker(f, orderable, { stallRounds })
-        : reserveMover(f, orderable, { stallRounds, goal });
-      if (paid) keep = [paid];
+      // PB-649 re-cut (PM 14177 §2): while In <= fixed the reserve's rungs go to the nearest UNHELD
+      // WELL first. A capital rung on a bill-short side is a march paid out of a reserve that is
+      // already losing oil every round: measured on the pinned 52663281 leg, three rungs (~1,496
+      // each against 3,000) and then the tank parked with In 800 / fixed 800 and the floor red at
+      // r49. A well is the field that LIFTS In above the fixed bill, so it is taken first and the
+      // capital march is what the raised bill pays for. The plan is re-made every round (pickOrders
+      // is the round's call): once a well is held and In > fixed, `bill` is false and this branch
+      // does not run at all - the war arm marches on the capital with its own production.
+      const wellRows = marchable(f)
+        .map((p) => ({
+          piece: p,
+          near: nearestOf({ x: p[4], y: p[5] }, fields),
+          stalled: Number(p[7]) > 0 ? stalledFor(p, f.round, seenAt) : 0,
+        }))
+        .filter((row) => row.near)
+        .filter((row) => Number(row.piece[7]) === 0 || row.stalled >= stallRounds);
+      const wellPaid = reserveMover(f, wellRows, { stallRounds, goal: fields });
+      if (wellPaid) {
+        keep = [wellPaid];
+        keepWhy = "well";
+      } else {
+        // No well the reserve can afford a rung to (none in reach, or the rung plus the bill is
+        // dearer than the reserve): fall back to the war arm's own rung, so a side with a capital
+        // in view and no well still marches. PB-649's original arm, kept for that case.
+        const paid = why === "oil"
+          ? reserveWalker(f, orderable, { stallRounds })
+          : reserveMover(f, orderable, { stallRounds, goal });
+        if (paid) keep = [paid];
+      }
     }
     const keepIds = new Set(keep.map((row) => row.piece[0]));
     return [
-      ...keep.map((row) => ({ ...row, again: Number(row.piece[7]) > 0, park: false, why })),
+      ...keep.map((row) => ({ ...row, again: Number(row.piece[7]) > 0, park: false, why: keepWhy })),
       ...rows.filter((row) => !keepIds.has(row.piece[0])).map((row) => ({ ...row, again: false, park: true, why })),
     ].sort((a, b) => Number(a.park) - Number(b.park) || a.near.d - b.near.d);
   }

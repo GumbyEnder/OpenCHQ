@@ -7,14 +7,17 @@ the order's rung, the reserve still covering rung + a round of the fixed bill, t
 clearing PB-648's floor, and the 9999 explore arm still marching. This battery takes the arm away in
 the three shapes the card has to refuse:
 
-  M-1-capital-arm-off     the bill branch goes back to the oil-only one-walker rule, so a bill-short
-                          side that sees a capital parks everything again
-                          -> "the round names exactly one walker"
+  M-1 (capital-arm-off) is RETIRED by the re-cut: the bill-short round now spends its rung on the
+  well arm first, so the capital fallback is unreachable on every fixture here and a mutant of it
+  would be green. M-4 is its successor - it removes the well arm and puts the capital first again.
   M-2-whole-march-price   the reserve must cover the whole capital march instead of the rung, which
                           refuses every order on the 107-cell 52663281 deal (3,103 + 800 > 3,000)
                           -> "the reserve covered no rung at all"
   M-3-reserve-ignored     the reserve is not checked at all, so one barrel under the rung still walks
                           -> "one barrel under the rung plus the bill parks"
+  M-4-capital-first       the re-cut is removed: a bill-short side with a well and a capital in reach
+                          spends its rung on the CAPITAL again (the pinned leg's r49 floor red)
+                          -> "the walker is the reserve's well rung, not the capital's"
 
 Usage:  python3 web/test/mutants/pb649_reserve_march_mutants.py [--worktree <path>] [--log <path>]
 """
@@ -29,12 +32,12 @@ WT, LOG = battery("pb649_reserve_march_mutants", env_prefix="PB649")
 
 POLICY = WT / "tests/e2e/soak-policy.mjs"
 
-CAPITAL_ARM = """      const paid = why === "oil"
-        ? reserveWalker(f, orderable, { stallRounds })
-        : reserveMover(f, orderable, { stallRounds, goal });"""
-CAPITAL_OFF = """      const paid = why === "oil"
-        ? reserveWalker(f, orderable, { stallRounds })
-        : null; // MUTANT M-1: the reserve is oil-only again"""
+CAPITAL_ARM = """        const paid = why === "oil"
+          ? reserveWalker(f, orderable, { stallRounds })
+          : reserveMover(f, orderable, { stallRounds, goal });"""
+CAPITAL_OFF = """        const paid = why === "oil"
+          ? reserveWalker(f, orderable, { stallRounds })
+          : null; // MUTANT M-1: the reserve is oil-only again"""
 
 RUNG_PRICE = """      const rung = hopCells(from, row.near.target)[0] || row.near.target;
       return { ...row, pathCost: cheb(from, rung) * MOVE_COST(row.piece[3]) };"""
@@ -54,10 +57,13 @@ MOVER_FREE = """    .filter((row) => Number(row.piece[7]) === 0 || row.stalled >
   return pick; // MUTANT M-3: the reserve is never checked
 }"""
 
+WELL_ARM = """      const wellPaid = reserveMover(f, wellRows, { stallRounds, goal: fields });"""
+WELL_OFF = """      const wellPaid = null; // MUTANT M-4: the rung goes to the capital first"""
+
 MUTANTS = [
-    ("M-1-capital-arm-off", CAPITAL_ARM, CAPITAL_OFF, "the round names exactly one walker"),
     ("M-2-whole-march-price", RUNG_PRICE, WHOLE_MARCH, "the reserve covered no rung at all"),
-    ("M-3-reserve-ignored", MOVER_TAIL, MOVER_FREE, "one barrel under the rung plus the bill parks"),
+    ("M-3-reserve-ignored", MOVER_TAIL, MOVER_FREE, "a 40-reserve side walks nothing"),
+    ("M-4-capital-first", WELL_ARM, WELL_OFF, "the walker is the reserve's well rung"),
 ]
 
 NODE = "pb649_reserve_march.mjs"
