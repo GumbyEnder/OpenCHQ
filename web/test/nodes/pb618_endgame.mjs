@@ -231,7 +231,7 @@ function winterMatch() {
   match.sides = { blue: { cash: 500000 }, red: { cash: 500000 } };
   match.pieces = [];
   match.satellites = [];
-  match.nukes = { detonated: 19 };
+  match.nukes = { detonated: 18 };  // 18 + this launch = the 19th detonation (chance 100/(20-19))
   seedOwners(match);
   return { match, payload };
 }
