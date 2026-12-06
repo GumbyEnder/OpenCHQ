@@ -103,6 +103,51 @@ first cut of this script reported 0 rounds/min for that reason, not a server fau
 Output: `t004-speed-handcheck-<iso>/` with `summary.json` plus one screenshot per measurement. That
 directory is gitignored; the JSON is what a report quotes.
 
+## soak.mjs / soak-connection.mjs — a whole war, and a socket watched over time
+
+    node tests/e2e/soak.mjs --url=http://127.0.0.1:8094 --era 1942 --seed 1
+    node tests/e2e/soak.mjs --url=http://127.0.0.1:8094 --era 1942 --seed 1 --cap 40 --speed 6
+    tests/e2e/live-with-token.sh --url=https://<host> -- node tests/e2e/soak.mjs --era 1942
+
+PB-628. `soak.mjs` plays ONE solo war against the computer from round 0 to a game end with no human:
+a capital win, a capital loss, or `--cap` rounds (default 600) and then a resignation. The policy
+buys what the era sells while the purse covers it (dearest land kind first, an aircraft every fourth
+purchase when one is offered and a berth is ready), at the READY friendly cell nearest the nearest
+enemy capital, and sends every idle land piece at that capital in hops - the original refuses a
+route whose ground costs more than a march (Manual p.21, path cost 100), so a Washington-to-Berlin
+order is refused while a 24-cell hop is not. Buys go through the Buy panel and a canvas click;
+orders go through the page's own `window.__chq.send`, the same op a click sends, because a 600-round
+soak cannot afford a hover per order.
+
+Every round it checks, on the seat's own frame (AC b):
+
+| invariant | rule |
+| --- | --- |
+| cash | a finite number, never negative (the wire turns NaN into null, so null is the violation) |
+| cell | every visible piece inside 0..319 x 0..135, on a real terrain id, never on wasteland |
+| transport | a land piece's cargo flag equals `terrain <= 2`; a sea piece is never cargo |
+| site owner | every city and capital names blue, red, or nobody |
+| round | never goes backwards; a running clock that sits for `--stall-ms` is a red |
+
+Any violation ends the run red and names its round. Page errors and every 5xx answer are collected
+and must be 0 (AC c). The report is `report.json` in the run's `--out` directory: rounds, end
+reason, winner, final owners/cash, one row per round, every violation with its round, page errors,
+5xx, buys, orders, screenshots and the log path (AC a).
+
+`--seed` seeds the POLICY (hop order, cell tie-breaks). The server mints its own per-match capital
+seed (`openMatch`, PB-486) and the bot op carries no seed field, so a browser launch cannot pin it;
+the report records which seed is which. For 1942 the capitals come from the era table, not the roll.
+
+`tests/e2e/soak-mutants.py` is AC (d): it copies the tree, injects one NaN write into
+`economy.credit` (the single place every income and reward passes through) for Blue from a chosen
+round on, and requires the soak to exit 1 with a `cash` violation naming that round - plus a control
+run on the same tree that must stay green.
+
+    OPENCHQ_DATA=/path/to/extract python3 tests/e2e/soak-mutants.py --round 5 --cap 30
+
+`soak-connection.mjs` is the older T-007 AC6 measurement (it used to be `soak.mjs`): one bot war of
+wall clock, no orders, every "Connection lost" toast counted. It measures the socket, not the war.
+
 ## pb205-two-human.mjs — the two-human save/resume handshake on a page
 
     node tests/e2e/pb205-two-human.mjs                    # starts its own server on a free port

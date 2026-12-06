@@ -1,24 +1,55 @@
-// OpenCHQ soak: T-007 AC6. One live bot match, thirty minutes of wall clock, a screenshot of the
-// round counter at the start and at the end, and every "Connection lost" toast counted on the way.
+// PB-628: the full-game soak. One solo war against the computer, played from the first round to
+// a game end (a capital win, a capital loss, or the round cap and a resignation) with no human.
 //
-//   node tests/e2e/soak.mjs --url=https://openchq-web-production.up.railway.app
-//   node tests/e2e/soak.mjs --url=http://127.0.0.1:8094 --minutes=2      # a short rehearsal
+//   node tests/e2e/soak.mjs --era 1942 --seed 1                     # local, cap 600, speed 6
+//   node tests/e2e/soak.mjs --url=http://127.0.0.1:8094 --cap 40    # a short rehearsal
+//   tests/e2e/live-with-token.sh --url=https://<host> -- node tests/e2e/soak.mjs --era 1942
 //
-// Options: --minutes=N (default 30), --era=1942, --headed, --out=DIR.
-// Credentials never live in this file: E2E_USER / E2E_PASS when both are set, otherwise a
-// throwaway account from E2E_PREFIX (default "soak") plus a timestamp.
+// What it is for: the per-card legs prove one rule each on a fixture. This one plays a whole war
+// and keeps asking the questions a player's war cannot answer after the fact - is the purse still a
+// number, is any piece standing somewhere impossible, does cargo agree with the ground it is on,
+// does the round counter only go up. A war that reaches its end with every answer clean is the
+// baseline the other eras are compared against (PB-629..632).
+//
+// The policy is deliberately simple, and it is a POLICY, not a rule:
+//   * buys: while the seat can afford a unit the era sells, buy the dearest land kind it can pay
+//     for (tank before infantry) at the READY friendly cell nearest the nearest enemy capital, and
+//     buy an aircraft every fourth purchase when the era offers one and an air berth is ready;
+//   * marches: every idle land piece is sent toward its nearest enemy-held capital in hops, because
+//     the original refuses a route whose ground costs more than a march (Manual p.21, path cost
+//     100): a single order from Washington to Berlin is refused, a 24-cell hop is not. Each hop is
+//     attempted at 24/16/10/6/3 cells and then at the capital itself, and the first the server
+//     accepts is the order;
+//   * sea pieces are left in port: the policy does not run a navy, and this harness grades the
+//     ground war plus the purse, not combined-arms play.
+//
+// HOW AN ACTION REACHES THE SERVER. A buy is the player's own path - the Buy panel's row arms the
+// placement mask, and a canvas click at a legal cell sends the purchase. Orders go through
+// window.__chq.send, the page's own send(), because a 600-round soak cannot afford a hover and a
+// click per order and keep pace with a 0.6 s clock. Both are the same wire ops the page sends.
+//
+// --seed seeds the POLICY (which hop distance is tried first, tie-breaks between equal cells).
+// The server's own per-match seed is minted inside openMatch (PB-486) and the bot op carries no
+// seed field, so a browser launch cannot pin it; when the room frame or /api/debug/room exposes it
+// the report records it, and the report says which seed is which. For 1942 the capitals come from
+// the era table, not the roll, so the war the policy plays is the same either way.
+//
+// Exits 0 when the war reached an end AND the invariants held AND the page raised no error AND no
+// request answered 5xx. The JSON report is the record: rounds, end reason, final owners and cash,
+// one row per round, every violation with its round, page errors, 5xx, and the log path.
 
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, appendFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
+import { registerLegAccount } from "./testaccount.mjs";
 import { pinAtStartup } from "./pin.mjs";
 
 await pinAtStartup(import.meta.url);
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-function argOf(name, fallback = "") {
+function arg(name, fallback = "") {
   const hit = process.argv.find((value) => value.startsWith("--" + name + "="));
   if (hit) return hit.slice(name.length + 3);
   const index = process.argv.indexOf("--" + name);
@@ -26,133 +57,642 @@ function argOf(name, fallback = "") {
   return fallback;
 }
 
-const BASE = (argOf("url", process.env.E2E_URL || "") || "").replace(/\/+$/, "");
-if (!BASE) {
-  console.error("usage: node tests/e2e/soak.mjs --url=<local or live base url> [--minutes=30]");
-  process.exit(2);
-}
-const MINUTES = Number(argOf("minutes", "30")) || 30;
-const ERA = String(argOf("era", "1942"));
+const BASE = String(arg("url", process.env.E2E_URL || process.env.CHQ_BASE || "http://127.0.0.1:8094")).replace(/\/+$/, "");
+const ERA = String(arg("era", "1942"));
+const SEED = Number(arg("seed", "1")) || 1;
+const CAP = Math.max(1, Number(arg("cap", "600")) || 600);
+const WANT_SPEED = Math.min(6, Math.max(0, Number(arg("speed", "6"))));
+const STALL_MS = Math.max(5000, Number(arg("stall-ms", "45000")) || 45000);
+// The wall-clock deadline is a fuse, not a schedule: the cap is what ends a war this policy cannot
+// finish. A run that trips the fuse is RED (end reason "deadline") - it never reads as a cap.
+const MAX_MS = Number(arg("max-ms", "0")) || Math.max(600000, Math.ceil((CAP / 0.6) * 1000) + 240000);
 const HEADED = process.argv.includes("--headed");
+const QUIET = process.argv.includes("--quiet");
+
 const STAMP = new Date().toISOString().replace(/[:.]/g, "-");
-const OUT = path.resolve(argOf("out", path.join(here, "soak-" + STAMP)));
+const OUT = path.resolve(arg("out", path.join(here, "soak-" + ERA + "-" + STAMP)));
 mkdirSync(OUT, { recursive: true });
+const LOG = path.join(OUT, "soak.log");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const LOST = /connection lost|lost the connection|reconnecting/i;
 
-const roomOf = (page) => page.evaluate(() => window.__chq.room());
-const shot = async (page, name) => {
-  const file = path.join(OUT, name);
-  await page.screenshot({ path: file, fullPage: false });
-  return file;
+const lines = [];
+function log(message) {
+  const line = new Date().toISOString() + " " + message;
+  lines.push(line);
+  appendFileSync(LOG, line + "\n");
+  if (!QUIET) console.log(message);
+}
+
+// ---- policy RNG (--seed) ---------------------------------------------------
+// A tiny LCG: the hop order and the cell tie-break must be reproducible from the seed alone, and
+// nothing else in the run depends on chance.
+let rngState = (SEED >>> 0) || 1;
+function rand() {
+  rngState = (Math.imul(rngState, 1664525) + 1013904223) >>> 0;
+  return rngState / 4294967296;
+}
+function shuffle(list) {
+  const out = list.slice();
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+// ---- board geometry (the server's own grid) --------------------------------
+const WIDTH = 320;
+const HEIGHT = 136;
+const WASTELAND = 14;
+const water = (id) => Number.isInteger(id) && id >= 0 && id <= 2;
+const wrapX = (x) => ((Number(x) % WIDTH) + WIDTH) % WIDTH;
+const wrapDelta = (to, from) => {
+  const raw = Number(to) - Number(from);
+  return ((raw % WIDTH) + WIDTH) % WIDTH > WIDTH / 2 ? ((raw % WIDTH) + WIDTH) % WIDTH - WIDTH : ((raw % WIDTH) + WIDTH) % WIDTH;
 };
+const cheb = (a, b) => Math.max(Math.abs(wrapDelta(b.x, a.x)), Math.abs(Number(b.y) - Number(a.y)));
 
-const main = async () => {
-  const { chromium } = await loadPlaywright();
-  const browser = await chromium.launch({ headless: !HEADED });
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  const page = await context.newPage();
-  const pageErrors = [];
-  page.on("pageerror", (err) => pageErrors.push(String(err && err.message)));
+// ---- state ------------------------------------------------------------------
+const run = {
+  harness: "soak.mjs",
+  card: "PB-628",
+  base: BASE,
+  era: ERA,
+  seed: SEED,
+  cap: CAP,
+  speed: WANT_SPEED,
+  startedAt: new Date().toISOString(),
+  endReason: null,
+  winner: null,
+  result: null,
+  rounds: { start: 0, end: 0, played: 0 },
+  perRound: [],
+  violations: [],
+  pageErrors: [],
+  server5xx: [],
+  buys: [],
+  orders: { accepted: 0, refused: 0 },
+  actions: { roundsWithBuy: 0, roundsWithOrder: 0 },
+  final: null,
+  screenshots: [],
+  logPath: LOG,
+};
+const seen5xx = new Set();
+const violations = run.violations;
 
-  const run = {
-    base: BASE, era: ERA, minutes: MINUTES, startedAt: new Date().toISOString(),
-    lostSeen: [], samples: [], pageErrors, outcome: "incomplete",
+function violation(round, rule, detail) {
+  const entry = { round: Number(round), rule, detail };
+  violations.push(entry);
+  log("VIOLATION r" + entry.round + " " + rule + " — " + (typeof detail === "string" ? detail : JSON.stringify(detail)));
+}
+
+// One projection of the room, taken inside the page so the poll does not ship a whole frame.
+const FRAME = () => {
+  const room = window.__chq.room();
+  if (!room) return null;
+  const seat = room.seat || null;
+  const cash = seat ? seat.cash : null;
+  return {
+    round: Number(room.round),
+    clock: room.clock,
+    speed: Number(room.speed),
+    over: Boolean(room.over),
+    winner: room.winner ?? null,
+    you: room.you,
+    cash,
+    cashIsNumber: typeof cash === "number" && Number.isFinite(cash),
+    pieces: (room.pieces || []).map((p) => [
+      p.id, p.side, p.domain, p.kind, Number(p.x), Number(p.y), p.transport === true,
+      Array.isArray(p.path) ? p.path.length : 0, Boolean(p.fighting), Number(p.strength),
+    ]),
+    sites: (room.sites || []).map((s) => [s.id, s.kind, s.type ?? null, s.owner ?? null, s.name, Number(s.x), Number(s.y)]),
+    capitals: (room.capitalList || []).map((c) => [c.siteId, c.name, c.owner ?? null]),
+    shop: (room.shop || []).map((s) => [s.kind, s.price, s.domain, s.refused || null]),
+    result: room.result
+      ? { reason: room.result.reason ?? null, winner: room.result.winner ?? null, lastCapital: (room.result.lastCapital && room.result.lastCapital.name) || null }
+      : null,
+    note: room.note || "",
   };
+};
+const frame = () => page.evaluate(FRAME);
 
-  try {
-    await page.goto(BASE, { waitUntil: "domcontentloaded" });
-    await page.waitForFunction(() => !document.body.classList.contains("booting"), null, { timeout: 25000 });
-
-    const user = process.env.E2E_USER || "";
-    const pass = process.env.E2E_PASS || "";
-    if (!(await page.evaluate(() => Boolean(window.__chq && window.__chq.me())))) {
-      if (user && pass) {
-        await page.fill("#login input[name=username]", user);
-        await page.fill("#login input[name=password]", pass);
-        await page.click("#login button[type=submit]");
-        run.account = user;
-      } else {
-        const name = (process.env.E2E_PREFIX || "soak") + Date.now().toString(36).slice(-8);
-        const password = process.env.E2E_PASSWORD || "pw-" + Math.random().toString(36).slice(2, 12);
-        await page.fill("#register input[name=username]", name);
-        await page.fill("#register input[name=password]", password);
-        await page.click("#register button[type=submit]");
-        run.account = name;
-      }
-      await page.waitForSelector("#play:not(.hidden)", { timeout: 25000 });
-    } else {
-      run.account = "session";
+// ---- invariants (AC b) ------------------------------------------------------
+// Everything here reads the seat's own frame: the pieces the seat can see, the sites every seat can
+// see, the purse, the round. It never asks the server to explain itself, so a violation is always
+// something a player could have seen.
+function checkFrame(f, board, previousRound) {
+  const round = f.round;
+  // 1. the purse is a number and never negative.
+  if (!f.cashIsNumber) violation(round, "cash", "the seat's cash is not a finite number (wire value " + JSON.stringify(f.cash) + ")");
+  else if (f.cash < 0) violation(round, "cash", "the seat's cash went negative: " + f.cash);
+  // 2. every visible piece stands on a real cell, on ground a piece may hold, and cargo agrees.
+  for (const [id, side, domain, kind, x, y, transport] of f.pieces) {
+    if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x >= WIDTH || y < 0 || y >= HEIGHT) {
+      violation(round, "cell", id + " stands outside the board at " + x + "," + y);
+      continue;
     }
-
-    await page.selectOption('#launch select[name="era"]', ERA);
-    await page.click('#launch button[type=submit]');
-    await page.waitForFunction((era) => window.__chq.room() && String(window.__chq.room().era) === era, ERA,
-      { timeout: 25000 });
-    const opened = await roomOf(page);
-    run.roundAtStart = Number(opened.round) || 0;
-    run.poolAtStart = opened.cash === undefined ? null : opened.cash;
-    run.screenshotStart = await shot(page, "soak-start-round-" + run.roundAtStart + ".png");
-    console.log("start: era " + ERA + " at round " + run.roundAtStart + " -> " + run.screenshotStart);
-
-    await page.click("#clockBtn");
-    const deadline = Date.now() + MINUTES * 60 * 1000;
-    let tick = 0;
-    while (Date.now() < deadline) {
-      await sleep(5000);
-      tick += 1;
-      const sample = await page.evaluate(() => {
-        const room = window.__chq.room();
-        return {
-          round: room ? Number(room.round) : null,
-          toast: window.__chq.toast(),
-          socket: window.__chq.socketState(),
-          outbox: window.__chq.outbox(),
-        };
-      });
-      if (LOST.test(String(sample.toast))) {
-        run.lostSeen.push({ at: new Date().toISOString(), round: sample.round, toast: sample.toast });
-        console.log("CONNECTION LOST toast at round " + sample.round + ": " + sample.toast);
-      }
-      if (sample.socket !== "open") {
-        run.samples.push({ at: new Date().toISOString(), ...sample });
-      }
-      if (tick % 60 === 0) {
-        const left = Math.max(0, Math.round((deadline - Date.now()) / 60000));
-        console.log("  round " + sample.round + ", socket " + sample.socket + ", " + left + " min left");
-      }
+    const terrain = board.cells[y * WIDTH + x];
+    if (!Number.isInteger(terrain) || terrain < 0 || terrain > 15) {
+      violation(round, "cell", id + " stands on a cell with no terrain (id " + JSON.stringify(terrain) + ") at " + x + "," + y);
+      continue;
     }
+    if (terrain === WASTELAND) violation(round, "cell", id + " stands on wasteland at " + x + "," + y);
+    const aircraft = String(kind) === "aircraft";
+    if (aircraft) continue; // a plane's cell is its base, and its layer is air
+    if (String(domain) === "sea") {
+      if (transport) violation(round, "transport", id + " is a sea piece stamped as cargo at " + x + "," + y);
+      continue;
+    }
+    const shouldBeCargo = water(terrain);
+    if (Boolean(transport) !== shouldBeCargo) {
+      violation(round, "transport", id + " (" + kind + ") at " + x + "," + y + " on terrain " + terrain +
+        " is transport=" + Boolean(transport) + " where the ground says " + shouldBeCargo);
+    }
+  }
+  // 3. every city and capital names a holder the game can act on: one of the two sides, or nobody.
+  for (const [id, kind, , owner, name] of f.sites) {
+    if (kind !== "city" && kind !== "capital") continue;
+    if (owner === null || owner === undefined) continue; // neutral is a legal holder
+    if (owner !== "blue" && owner !== "red") {
+      violation(round, "site-owner", "site " + id + " (" + name + ", " + kind + ") has owner " + JSON.stringify(owner));
+    }
+  }
+  // 4. the round counter only goes up.
+  if (Number.isFinite(previousRound) && round < previousRound) {
+    violation(round, "round", "the round counter went backwards: " + previousRound + " -> " + round);
+  }
+}
 
-    const ended = await roomOf(page);
-    run.roundAtEnd = Number(ended.round) || 0;
-    run.screenshotEnd = await shot(page, "soak-end-round-" + run.roundAtEnd + ".png");
-    console.log("end: round " + run.roundAtEnd + " -> " + run.screenshotEnd);
+// ---- the policy -------------------------------------------------------------
+const sideOf = (f) => f.you;
+const other = (f) => (f.you === "blue" ? "red" : "blue");
 
-    await page.click("#quitBtn").catch(() => {});
-    run.outcome = "finished";
-  } catch (err) {
-    run.outcome = "error";
-    run.error = String((err && err.stack) || err).split("\n")[0];
-  } finally {
-    run.finishedAt = new Date().toISOString();
-    run.roundsPlayed = (run.roundAtEnd || 0) - (run.roundAtStart || 0);
-    run.lostCount = run.lostSeen.length;
-    writeFileSync(path.join(OUT, "soak.json"), JSON.stringify(run, null, 2));
-    await browser.close();
+function siteById(f) {
+  const out = new Map();
+  for (const s of f.sites) out.set(String(s[0]), { id: s[0], kind: s[1], type: s[2], owner: s[3], name: s[4], x: s[5], y: s[6] });
+  return out;
+}
+function enemyCapitals(f) {
+  const byId = siteById(f);
+  const list = [];
+  for (const [siteId, name, owner] of f.capitals) {
+    if (owner === f.you) continue;
+    const site = byId.get(String(siteId));
+    if (!site) continue;
+    list.push({ id: siteId, name: site.name || name, x: site.x, y: site.y, owner });
+  }
+  return list;
+}
+function nearestOf(cell, list) {
+  let best = null;
+  for (const target of list) {
+    const d = cheb(cell, target);
+    if (!best || d < best.d) best = { target, d };
+  }
+  return best;
+}
+
+// A buy: the Buy panel's row arms the placement mask, the nearest READY cell to the target capital
+// is clicked. Ready is mask byte 1 - a city or base this side may build at now; the unready bytes
+// (2 and 3) are sites still counting down and the server refuses a purchase there (economy.buy's
+// canPlace, no allowUnreadySite), so the policy never offers them.
+async function tryBuy(kind, target, aircraft = false) {
+  await page.keyboard.press("Escape").catch(() => {});
+  const opened = await page.evaluate(() => {
+    const button = document.querySelector('#nav button[data-dialog="buy"]');
+    if (!button || button.disabled) return false;
+    button.click();
+    return true;
+  }).catch(() => false);
+  if (!opened) return { why: "buy panel unavailable" };
+  await sleep(90);
+  const row = await page.evaluate((wanted) => {
+    const node = document.querySelector('button.buyrow[data-kind="' + wanted + '"]');
+    if (!node) return { present: false };
+    return { present: true, disabled: Boolean(node.disabled), title: node.title || "" };
+  }, kind);
+  if (!row.present) { await page.keyboard.press("Escape").catch(() => {}); return { why: "row missing" }; }
+  if (row.disabled) { await page.keyboard.press("Escape").catch(() => {}); return { why: "row disabled: " + row.title }; }
+  await page.click('button.buyrow[data-kind="' + kind + '"]');
+  const armed = await page
+    .waitForFunction(() => window.__chq.state().placement === true, null, { timeout: 3000, polling: 60 })
+    .then(() => true)
+    .catch(() => false);
+  if (!armed) { await page.keyboard.press("Escape").catch(() => {}); return { why: "placement never armed" }; }
+
+  const cur = await frame();
+  const cells = await page.evaluate(() => window.__chq.legalCells(8000));
+  const ready = cells.filter((c) => c.ready === true);
+  const pool = ready.length ? ready : [];
+  const ground = new Set();
+  const air = new Set();
+  for (const p of cur.pieces) {
+    if (String(p[3]) === "aircraft") air.add(p[4] + "," + p[5]);
+    else ground.add(p[4] + "," + p[5]);
+  }
+  const free = pool.filter((c) => (aircraft ? !air.has(c.x + "," + c.y) : !ground.has(c.x + "," + c.y)));
+  if (!free.length) { await page.keyboard.press("Escape").catch(() => {}); return { why: "no ready legal cell" }; }
+  const pick = free.sort((a, b) => cheb(a, target) - cheb(b, target) || rand() - 0.5)[0];
+
+  const ids = cur.pieces.map((p) => p[0]);
+  const point = await page.evaluate(({ x, y }) => window.__chq.cellToScreen(x, y), pick);
+  const viewport = page.viewportSize();
+  if (!point || point.x < 2 || point.y < 2 || point.x > viewport.width - 2 || point.y > viewport.height - 2) {
+    await page.click("#camFit").catch(() => {});
+    await sleep(160);
+  }
+  const at = await page.evaluate(({ x, y }) => window.__chq.cellToScreen(x, y), pick);
+  if (!at || at.x < 2 || at.y < 2 || at.x > viewport.width - 2 || at.y > viewport.height - 2) {
+    await page.keyboard.press("Escape").catch(() => {});
+    return { why: "the cell is off screen" };
+  }
+  await page.mouse.click(at.x, at.y);
+  const landed = await page
+    .waitForFunction((known) => {
+      const room = window.__chq.room();
+      return room && room.pieces.some((p) => !known.includes(p.id));
+    }, ids, { timeout: 2500, polling: 60 })
+    .then(() => true)
+    .catch(() => false);
+  const after = await frame();
+  const piece = after && after.pieces.find((p) => !ids.includes(p[0]));
+  await page.keyboard.press("Escape").catch(() => {});
+  if (!landed) {
+    const note = after ? String(after.note || "") : "";
+    return { why: "no piece landed" + (note ? " (" + note.slice(0, 90) + ")" : "") };
+  }
+  return { piece, at: piece ? { x: piece[4], y: piece[5] } : pick };
+}
+
+// One order through the page's own send(). The server's ack carries `ordered` or an error; either
+// way the room frame is what the next poll reads, so the caller verifies the path there.
+async function sendOrder(pieceId, cell, id) {
+  await page.evaluate((message) => window.__chq.send(message), { op: "order", id, piece: pieceId, x: cell.x, y: cell.y }).catch(() => {});
+  await sleep(140);
+  const f = await frame();
+  const piece = f && f.pieces.find((p) => p[0] === pieceId);
+  return { accepted: Boolean(piece && piece[7] > 0), path: piece ? piece[7] : 0 };
+}
+
+let orderSeq = 0;
+async function marchPiece(piece, target) {
+  const from = { x: piece[4], y: piece[5] };
+  const dist = cheb(from, target);
+  const hops = [];
+  if (dist <= 8) hops.push({ x: target.x, y: target.y });
+  for (const k of shuffle([24, 16, 10, 6, 3])) if (dist > k) hops.push(hopCell(from, target, dist, k));
+  if (dist > 8) hops.push({ x: target.x, y: target.y });
+  const tried = new Set();
+  for (const hop of hops) {
+    const key = wrapX(hop.x) + "," + hop.y;
+    if (tried.has(key)) continue;
+    tried.add(key);
+    if (!Number.isInteger(hop.y) || hop.y < 0 || hop.y >= HEIGHT) continue;
+    const cell = { x: wrapX(hop.x), y: hop.y };
+    orderSeq += 1;
+    const res = await sendOrder(piece[0], cell, "soak-" + orderSeq);
+    if (res.accepted) {
+      run.orders.accepted += 1;
+      return { ok: true, cell, path: res.path };
+    }
+    run.orders.refused += 1;
+  }
+  return { ok: false };
+}
+function hopCell(from, target, dist, k) {
+  const dx = wrapDelta(target.x, from.x);
+  const dy = Number(target.y) - Number(from.y);
+  const t = Math.min(1, k / Math.max(1, dist));
+  return { x: from.x + Math.round(dx * t), y: Number(from.y) + Math.round(dy * t) };
+}
+
+// A round's work: what the seat can afford, and who has nothing to do.
+async function act(f) {
+  const targets = enemyCapitals(f);
+  if (!targets.length) return { buys: 0, orders: 0 };
+  const you = f.you;
+  const mine = f.pieces.filter((p) => p[1] === you);
+  // Placement target: the enemy capital nearest the bulk of our own pieces, so a purchase lands
+  // where the march already is instead of at the far end of the map.
+  const anchor = mine.length
+    ? { x: Math.round(mine.reduce((sum, p) => sum + p[4], 0) / mine.length), y: Math.round(mine.reduce((sum, p) => sum + p[5], 0) / mine.length) }
+    : { x: 0, y: 0 };
+  const buyTarget = nearestOf(anchor, targets).target;
+
+  let buys = 0;
+  let orders = 0;
+  // --- purchases: keep buying while the pool covers the dearest land kind on the shelf.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const cur = await frame();
+    if (!cur || cur.over) break;
+    const land = cur.shop.filter((row) => row[2] === "land" && !row[3] && Number.isFinite(row[1]));
+    const airRow = cur.shop.find((row) => String(row[0]) === "aircraft" && !row[3]);
+    const buyIndex = run.buys.length;
+    let kind = null;
+    if (airRow && Number.isFinite(airRow[1]) && cur.cashIsNumber && cur.cash >= airRow[1] && buyIndex % 4 === 3) kind = "aircraft";
+    if (!kind) {
+      const affordable = land.filter((row) => cur.cashIsNumber && cur.cash >= row[1]).sort((a, b) => b[1] - a[1]);
+      if (affordable.length) kind = String(affordable[0][0]);
+    }
+    if (!kind) break;
+    const price = (cur.shop.find((row) => String(row[0]) === kind) || [null, null])[1];
+    const bought = await tryBuy(kind, buyTarget, kind === "aircraft");
+    if (!bought.piece) {
+      log("buy " + kind + " refused: " + (bought.why || "unknown"));
+      break;
+    }
+    buys += 1;
+    run.buys.push({ round: cur.round, kind, price, id: bought.piece[0], at: bought.at });
+    log("buy r" + cur.round + " " + kind + " " + JSON.stringify(bought.at) + " for " + price + " -> " + bought.piece[0]);
   }
 
-  const ok = run.outcome === "finished" && run.lostCount === 0 && run.roundsPlayed > 0 && run.pageErrors.length === 0;
-  console.log("");
-  console.log("SOAK summary (" + BASE + ")");
-  console.log("  minutes: " + MINUTES + ", era " + ERA + ", rounds " + run.roundAtStart + " -> " + run.roundAtEnd + " (" + run.roundsPlayed + ")");
-  console.log("  \"Connection lost\" toasts: " + run.lostCount);
-  console.log("  socket samples not open: " + run.samples.length);
-  console.log("  page errors: " + run.pageErrors.length);
-  console.log("  screenshots: " + run.screenshotStart + " , " + run.screenshotEnd);
-  console.log("  json: " + path.join(OUT, "soak.json"));
-  console.log(ok ? "  SOAK_OK" : "  SOAK_FAILED " + (run.error || ""));
-  process.exitCode = ok ? 0 : 1;
-};
+  // --- the march: idle land pieces head for the nearest enemy capital, one hop at a time.
+  const now = await frame();
+  if (now && !now.over) {
+    const targets2 = enemyCapitals(now);
+    const idle = now.pieces
+      .filter((p) => p[1] === now.you && p[2] === "land" && String(p[3]) !== "aircraft" && p[7] === 0 && !p[8])
+      .map((p) => ({ piece: p, near: nearestOf({ x: p[4], y: p[5] }, targets2) }))
+      .filter((row) => row.near)
+      .sort((a, b) => a.near.d - b.near.d);
+    for (const row of idle.slice(0, 2)) {
+      const res = await marchPiece(row.piece, row.near.target);
+      if (res.ok) {
+        orders += 1;
+        log("order r" + now.round + " " + row.piece[0] + " -> " + res.cell.x + "," + res.cell.y + " (path " + res.path + ") toward " + row.near.target.name);
+      }
+    }
+  }
+  return { buys, orders };
+}
 
-await main();
+// ---- main -------------------------------------------------------------------
+const { chromium } = await loadPlaywright();
+const browser = await chromium.launch({ headless: !HEADED });
+const context = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+const page = await context.newPage();
+page.on("pageerror", (err) => {
+  const text = String((err && err.message) || err);
+  run.pageErrors.push(text);
+  log("PAGEERROR " + text);
+});
+page.on("response", (response) => {
+  const status = response.status();
+  if (status < 500) return;
+  const url = response.url();
+  const key = status + " " + url;
+  if (seen5xx.has(key)) return;
+  seen5xx.add(key);
+  run.server5xx.push({ status, url, at: new Date().toISOString() });
+  log("HTTP " + status + " " + url);
+});
+page.on("dialog", (dialog) => dialog.accept().catch(() => {}));
+
+let board = null;
+let finalFrame = null;
+let lastRound = -1;
+let lastRoundAt = Date.now();
+let roundsWithBuy = 0;
+let roundsWithOrder = 0;
+
+try {
+  await page.goto(BASE, { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => !document.body.classList.contains("booting"), null, { timeout: 30000 });
+  run.version = await page.evaluate(() => fetch("/api/version").then((r) => r.json()).catch(() => null));
+  log("build " + JSON.stringify(run.version && (run.version.short || run.version.commit)) + " at " + BASE);
+
+  if (!(await page.evaluate(() => Boolean(window.__chq && window.__chq.me())))) {
+    const username = "soak" + Date.now().toString(36).slice(-8);
+    const password = "pw-" + Math.random().toString(36).slice(2, 12);
+    const reg = await registerLegAccount(page, { username, password, base: BASE });
+    await page.waitForSelector("#play:not(.hidden)", { timeout: 30000 });
+    run.account = username;
+    run.testAccount = Boolean(reg.test);
+    log("registered " + (reg.test ? "a marked TEST account " : "a loopback throwaway ") + username);
+  } else {
+    run.account = "session";
+    log("signed in with the browser's session");
+  }
+
+  if (await frame()) {
+    await page.click("#quitBtn").catch(() => {});
+    await page.waitForFunction(() => !window.__chq.room(), null, { timeout: 15000 }).catch(() => {});
+  }
+
+  // The board is the server's grid: /api/board through the page, so terrain ids are the ones the
+  // rules read, not a second copy.
+  board = await page.evaluate(() => fetch("/api/board").then((r) => r.json()).catch(() => null));
+  if (!board || !Array.isArray(board.cells) || board.cells.length !== WIDTH * HEIGHT) {
+    throw new Error("no usable board from /api/board (cells " + (board && board.cells && board.cells.length) + ")");
+  }
+  run.boardDigest = await page.evaluate(() => fetch("/api/board").then((r) => r.json()).then((b) => (b && b.counts) || null).catch(() => null));
+  log("board: cells " + board.cells.length + " (" + board.width + "x" + board.height + "), terrain@267,39=" + board.cells[39 * WIDTH + 267] + ", terrain@0,0=" + board.cells[0]);
+
+  await page.selectOption('#launch select[name="era"]', ERA);
+  await page.selectOption('#launch select[name="side"]', "blue");
+  await page.click('#launch button[type=submit]');
+  await page.waitForFunction((era) => window.__chq.room() && String(window.__chq.room().era) === era, ERA, { timeout: 30000, polling: 100 });
+  await page.click("#camFit").catch(() => {});
+  await sleep(200);
+
+  let f = await frame();
+  if (!f) throw new Error("the room opened with no frame");
+  run.seat = f.you;
+  run.rounds.start = f.round;
+  run.capitalsAtOpen = f.capitals.map((c) => ({ name: c[1], owner: c[2] }));
+  log("room open: era " + ERA + ", seat " + f.you + ", round " + f.round + ", clock " + f.clock + ", cash " + f.cash);
+
+  if (!enemyCapitals(f).length) throw new Error("the room names no enemy-held capital");
+  checkFrame(f, board, -1);
+  run.perRound.push(snapshot(f));
+
+  // Speed: the server owns it; the readout is what the room reports back.
+  for (let i = 0; i < 10 && Number((await frame()).speed) !== WANT_SPEED; i++) {
+    await page.click(WANT_SPEED > Number((await frame()).speed) ? "#speedUp" : "#speedDown").catch(() => {});
+    await sleep(120);
+  }
+  run.speedApplied = Number((await frame()).speed);
+
+  // The opening turn, while the clock is still held.
+  const opening = await act(f);
+  if (opening.buys) roundsWithBuy += 1;
+  if (opening.orders) roundsWithOrder += 1;
+  await page.click("#clockBtn").catch(() => {});
+  await page.waitForFunction(() => window.__chq.room() && window.__chq.room().clock === "running", null, { timeout: 10000, polling: 100 }).catch(() => {});
+  log("clock " + (await frame()).clock);
+
+  await page.screenshot({ path: path.join(OUT, "00-open.png") }).catch(() => {});
+  run.screenshots.push(path.join(OUT, "00-open.png"));
+
+  const deadline = Date.now() + MAX_MS;
+  let stop = null;
+  while (Date.now() < deadline) {
+    f = await frame();
+    if (!f) { violation(lastRound, "room", "the room frame disappeared mid-war"); stop = "invariant"; break; }
+    const now = Date.now();
+    if (f.round !== lastRound) {
+      const previousRound = lastRound;
+      lastRound = f.round;
+      lastRoundAt = now;
+      checkFrame(f, board, previousRound);
+      run.perRound.push(snapshot(f));
+      if (violations.length) { stop = "invariant"; break; }
+      if (Number(f.round) >= CAP) { stop = "cap"; break; }
+      const spent = await act(f);
+      if (spent.buys) roundsWithBuy += 1;
+      if (spent.orders) roundsWithOrder += 1;
+      if (violations.length) { stop = "invariant"; break; }
+      const after = await frame();
+      if (after && after.round - f.round > 15) log("policy lags the clock: round " + f.round + " -> " + after.round + " in one turn");
+    } else if (f.clock === "running" && !f.over && now - lastRoundAt > STALL_MS) {
+      violation(f.round, "stall", "the round counter sat at " + f.round + " for " + Math.round((now - lastRoundAt) / 1000) + " s with the clock running");
+      stop = "stall";
+      break;
+    }
+    if (f.over) break;
+    await sleep(110);
+  }
+
+  finalFrame = await frame();
+  // A loop that left on the wall-clock fuse did not reach the war's end OR the cap: that is the
+  // harness running out of time, and it is named as such rather than printed as "cap".
+  if (!stop && !(finalFrame && finalFrame.over)) stop = "deadline";
+  run.rounds.end = finalFrame ? finalFrame.round : lastRound;
+  run.rounds.played = run.rounds.end - run.rounds.start;
+  await page.screenshot({ path: path.join(OUT, "90-end-of-play.png") }).catch(() => {});
+  run.screenshots.push(path.join(OUT, "90-end-of-play.png"));
+
+  // The end: a natural game end is what the war says; a cap or a violation is closed by resigning,
+  // which is also the only ending a policy can give a war the computer will not finish.
+  if (finalFrame && finalFrame.over) {
+    recordEnd(finalFrame);
+    log("war over at round " + finalFrame.round + ": winner " + finalFrame.winner + " (" + ((finalFrame.result && finalFrame.result.reason) || "no reason") + ")");
+  } else {
+    run.endReason = stop === "invariant" ? "invariant" : stop === "stall" ? "stall" : stop === "deadline" ? "deadline" : "cap";
+    log("stopping at round " + run.rounds.end + " (" + run.endReason + "); resigning");
+    await page.evaluate(() => window.__chq.send({ op: "resign" })).catch(() => {});
+    await page.waitForFunction(() => window.__chq.room() && window.__chq.room().over, null, { timeout: 15000, polling: 100 }).catch(() => {});
+    const afterResign = await frame();
+    run.resigned = Boolean(afterResign && afterResign.over);
+    if (afterResign && afterResign.over) recordEnd(afterResign, run.endReason);
+    else {
+      run.winner = null;
+      log("the resignation did not close the war");
+    }
+  }
+
+  if (finalFrame) {
+    const owners = { blue: 0, red: 0, neutral: 0 };
+    const cities = { blue: 0, red: 0, neutral: 0 };
+    for (const [, kind, , owner] of finalFrame.sites) {
+      const bucket = owner === "blue" || owner === "red" ? owner : "neutral";
+      owners[bucket] += 1;
+      if (kind === "city" || kind === "capital") cities[bucket] += 1;
+    }
+    run.final = {
+      round: finalFrame.round,
+      cash: finalFrame.cash,
+      owners,
+      cities,
+      pieces: countPieces(finalFrame.pieces),
+      capitals: finalFrame.capitals.map((c) => ({ name: c[1], owner: c[2] })),
+    };
+  }
+} catch (err) {
+  run.error = String((err && err.stack) || err);
+  run.endReason = run.endReason || "error";
+  log("ERROR " + String((err && err.message) || err));
+} finally {
+  run.finishedAt = new Date().toISOString();
+  run.wallMs = Date.now() - new Date(run.startedAt).getTime();
+  // One row per round: the open frame and the first loop pass can both see round 0.
+  const byRound = new Map();
+  for (const row of run.perRound) byRound.set(row.round, row);
+  run.perRound = [...byRound.values()].sort((a, b) => a.round - b.round);
+  run.actions = { roundsWithBuy, roundsWithOrder, buys: run.buys.length, ordersAccepted: run.orders.accepted, ordersRefused: run.orders.refused };
+  run.invariants = {
+    roundsChecked: run.perRound.length,
+    checks: ["cash-is-a-number-and-not-negative", "piece-cell-valid-and-not-wasteland", "transport-matches-terrain", "city-owner-valid", "round-monotonic"],
+    violations: violations.length,
+    ok: violations.length === 0,
+  };
+  try {
+    const shot = path.join(OUT, "99-final.png");
+    await page.screenshot({ path: shot }).catch(() => {});
+    run.screenshots.push(shot);
+  } catch { /* the report matters more than the last picture */ }
+  writeFileSync(path.join(OUT, "report.json"), JSON.stringify(run, null, 2));
+  const keys = [
+    "SOAK " + (run.base === BASE ? BASE : "") + " era=" + ERA + " seed=" + SEED + " cap=" + CAP,
+    "  rounds: " + run.rounds.start + " -> " + run.rounds.end + " (" + run.rounds.played + " played), wall " + Math.round(run.wallMs / 1000) + " s",
+    "  end: " + (run.endReason || "none") + (run.winner ? " winner=" + run.winner : "") + (run.resigned ? " (resigned)" : ""),
+    "  final: cash " + (run.final ? run.final.cash : "?") + ", cities " + JSON.stringify(run.final ? run.final.cities : null) + ", capitals " + JSON.stringify(run.final ? run.final.capitals : null),
+    "  invariants: " + (run.invariants.ok ? "clean over " + run.invariants.roundsChecked + " rounds" : violations.length + " violation(s): " + JSON.stringify(violations.slice(0, 3))),
+    "  page errors: " + run.pageErrors.length + ", 5xx: " + run.server5xx.length,
+    "  actions: " + JSON.stringify(run.actions),
+    "  report: " + path.join(OUT, "report.json"),
+    "  log: " + LOG,
+  ];
+  for (const line of keys) console.log(line);
+  const ended = run.endReason === "capital-win" || run.endReason === "capital-loss" || (run.endReason === "cap" && run.resigned);
+  const ok = Boolean(ended) && run.invariants.ok && run.pageErrors.length === 0 && run.server5xx.length === 0 && run.rounds.played > 0 && !run.error;
+  console.log(ok ? "SOAK_OK" : "SOAK_FAILED");
+  await browser.close().catch(() => {});
+  process.exit(ok ? 0 : 1);
+}
+
+function recordEnd(f, keepReason = null) {
+  run.winner = f.winner ?? null;
+  run.result = f.result || null;
+  if (keepReason) {
+    run.endReason = keepReason;
+    run.endNote = f.note || "";
+    return;
+  }
+  const won = f.winner && f.winner === f.you;
+  run.endReason = won ? "capital-win" : f.winner ? "capital-loss" : "end-unknown";
+  run.endNote = f.note || "";
+}
+
+function countPieces(pieces) {
+  const tally = { blue: 0, red: 0, blueAir: 0, redAir: 0 };
+  for (const p of pieces) {
+    if (p[1] === "blue") tally.blue += 1;
+    if (p[1] === "red") tally.red += 1;
+    if (String(p[3]) === "aircraft") {
+      if (p[1] === "blue") tally.blueAir += 1;
+      if (p[1] === "red") tally.redAir += 1;
+    }
+  }
+  return tally;
+}
+
+function snapshot(f) {
+  const cities = { blue: 0, red: 0, neutral: 0 };
+  const owners = { blue: 0, red: 0, neutral: 0 };
+  for (const [, kind, , owner] of f.sites) {
+    const bucket = owner === "blue" || owner === "red" ? owner : "neutral";
+    owners[bucket] += 1;
+    if (kind === "city" || kind === "capital") cities[bucket] += 1;
+  }
+  const capitals = { blue: 0, red: 0 };
+  for (const [, , owner] of f.capitals) {
+    if (owner === "blue") capitals.blue += 1;
+    if (owner === "red") capitals.red += 1;
+  }
+  return {
+    round: f.round,
+    cash: f.cash,
+    pieces: countPieces(f.pieces),
+    cities,
+    owners,
+    capitals,
+    shops: f.shop.length,
+  };
+}
+
+// ---- the transit guard ------------------------------------------------------
+// "Round monotonic" is not "round changed": a cap this policy reaches is the war still running, and
+// a held clock is the player's own pause. Only a running clock that never advances a round for
+// STALL_MS is a defect, and that is raised where the loop watches it.

@@ -327,10 +327,10 @@ in 250 ms — no backoff for a server the page knows is coming back — and the 
 server is restarting" instead of "Connection lost". A real cut still backs off and still says
 "Connection lost. Reconnecting...", which is what that sentence is for.
 
-**Note for the deploy lane.** Any deploy ends every live match, planned or not. The soak in
-`tests/e2e/soak.mjs` is the instrument that proves no toast appears on an *undeployed* build;
-deploying during a match and then counting the toast as a defect would measure the deploy, not the
-game.
+**Note for the deploy lane.** Any deploy ends every live match, planned or not. The connection soak
+in `tests/e2e/soak-connection.mjs` is the instrument that proves no toast appears on an *undeployed*
+build; deploying during a match and then counting the toast as a defect would measure the deploy, not
+the game. (`soak.mjs` is the full-game soak, PB-628; it plays a war rather than watching a socket.)
 
 ### (b) the first "Play a bot" said "The lobby is not connected"
 

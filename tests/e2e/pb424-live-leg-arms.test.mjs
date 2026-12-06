@@ -175,7 +175,15 @@ const NEVER_ENDS = {
   "pb416-ceasefire-live.mjs": "measured: 0 match_results rows added (rc=0)",
   "placement-handcheck.mjs": "no match-ending action in source; never run against a live board",
   "ship-live.mjs": "no match-ending action in source; never run against a live board",
-  "soak.mjs": "no match-ending action in source; never run against a live board",
+  // PB-628: the connection soak (T-007 AC6) that used to carry the soak.mjs name. It opens one bot
+  // war, runs its clock for N minutes without an order, counts lost-connection toasts, then Quits -
+  // a bot-room quit discards and writes no row, and no order ends the war.
+  "soak-connection.mjs": "read: one bot war of wall clock with no orders (:99-:125), then Quit (:132); a bot quit writes no row, and no order ends the war",
+  // PB-628: the full-game soak. It plays a solo war to its end and, when the round cap is reached,
+  // resigns it - so it DOES end a war, and it registers through the helper like every live leg.
+  // Measured on the leg's own loopback store: one run, match_results +1 (the human seat's row; a bot
+  // war writes one row per account, not the two rows a human-vs-human war writes).
+  "soak.mjs": { rows: 1, how: "measured: one local 1942 soak, cap-resign at round 600 -> 1 match_results row (blue resign)", log: "notes/pb628-1942/report.json" },
   "speed-handcheck.mjs": "no match-ending action in source; never run against a live board",
   "t014-ac7-placement.mjs": "no match-ending action in source; never run against a live board",
   "t014-ac7-wash-live.mjs": "measured: 0 match_results rows added (rc=0)",
