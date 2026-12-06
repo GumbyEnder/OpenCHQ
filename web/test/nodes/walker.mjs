@@ -133,7 +133,7 @@ export async function run(ctx) {
   }
   if (!spot) fail("no open 6x4 patch on the board: the straight-order check cannot run");
   const match = openMatch("1986");
-  const walker = match.pieces.find((piece) => piece.id === "blue:land");
+  const walker = match.pieces.find((piece) => piece.side === "blue" && piece.domain === "land");
   walker.x = spot.x;
   walker.y = spot.y;
   walker.path = [];

@@ -57,8 +57,8 @@ export async function run() {
   must(cell(77, 41) !== 0 && cell(79, 41) !== 0, "the cells either side of (78,41) must be dry ground");
 
   const match = openMatch("1986", [], { seed: 615615 });
-  const unit = match.pieces.find((entry) => entry.id === "blue:land");
-  must(unit, "1986 has no blue:land");
+  const unit = match.pieces.find((entry) => entry.side === "blue" && entry.domain === "land");
+  must(unit, "1986 has no blue land piece");
   unit.kind = "infantry";
   unit.x = 77;
   unit.y = 41;
@@ -84,7 +84,7 @@ export async function run() {
 
   // The same order for a TANK: two cells a round, so it crosses in one round - the play-test's
   // shape - and still never carries the cargo flag.
-  const tank = openMatch("1986", [], { seed: 615615 }).pieces.find((entry) => entry.id === "blue:land");
+  const tank = openMatch("1986", [], { seed: 615615 }).pieces.find((entry) => entry.side === "blue" && entry.domain === "land");
   tank.kind = "tank";
   tank.x = 77;
   tank.y = 41;

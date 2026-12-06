@@ -118,7 +118,7 @@ export async function run(ctx) {
   // ground unit standing on it.
   const redWell = match.sites.find((site) => WELL(site) && site.owner === "red");
   must(redWell, "no Red sketched well on the merged list");
-  const walker = match.pieces.find((piece) => piece.id === "blue:land");
+  const walker = match.pieces.find((piece) => piece.side === "blue" && piece.domain === "land");
   must(walker, "the opening blue land piece is missing");
   const wellOwnerBefore = redWell.owner;
   walker.x = redWell.x;

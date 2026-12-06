@@ -45,8 +45,16 @@ export async function run(ctx) {
   must(run, "no open land run on the board: the test cannot run");
 
   const match = openMatch("1986");
-  const walker = match.pieces.find((piece) => piece.id === "blue:land");
-  must(walker, "1986 has no blue:land");
+  // PB-633: 1986 opens on its measured 31-piece army, so the fixture takes a blue land piece
+  // rather than the fallback id, then puts it where the arm needs it.
+  const walker = match.pieces.find((piece) => piece.side === "blue" && piece.domain === "land");
+  must(walker, "1986 has no blue land piece");
+  // The measured 1986 opening puts 66 pieces on the board, and any of them near this corridor
+  // would be a friend (or a foe) none of these arms meant to test. Keep the walker and one red
+  // land piece - the arms add their own blocker, runner and foe - and leave the corridor alone.
+  const foeKeep = match.pieces.find((piece) => piece.side === "red" && piece.domain === "land") || null;
+  match.pieces = match.pieces.filter((piece) => piece === walker || piece === foeKeep);
+  must(foeKeep, "1986 has no red land piece");
 
   // ---- the order is the straight line, not a search --------------------------------------
   walker.x = run.x;

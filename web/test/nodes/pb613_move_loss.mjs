@@ -168,8 +168,11 @@ export async function run() {
 
   const walk = () => {
     const match = openMatch("1986", [], { seed: 613613 });
-    const unit = match.pieces.find((entry) => entry.id === "blue:land");
-    must(unit, "1986 has no blue:land");
+    const unit = match.pieces.find((entry) => entry.side === "blue" && entry.domain === "land");
+    must(unit, "1986 has no blue land piece");
+    // PB-633: the opening's first land piece can be a tank; this arm grades the INFANTRY round
+    // (one open cell, the first cell never billed), so it sets the kind the way the tank arms do.
+    unit.kind = "infantry";
     unit.x = run.x;
     unit.y = run.y;
     unit.path = [{ x: run.x + 1, y: run.y, pace: 1 }, { x: run.x + 2, y: run.y, pace: 1 }];

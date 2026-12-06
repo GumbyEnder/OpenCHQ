@@ -196,7 +196,7 @@ export async function run(ctx) {
   const runRoom = (speed, windowMs) => {
     const match = openMatch("1986", []);
     match.clock = "running";
-    const piece = match.pieces.find((unit) => unit.id === "blue:land");
+    const piece = match.pieces.find((unit) => unit.side === "blue" && unit.domain === "land");
     piece.path = [];
     const room = { speed, clock: "running", tickedAt: 0, match };
     for (let now = 0; now <= windowMs; now += 50) {
@@ -213,7 +213,7 @@ export async function run(ctx) {
   // An order given at speed 0 is stored on the piece and is still there when the clock resumes.
   const atZero = openMatch("1986", []);
   atZero.clock = "running";
-  const walker = atZero.pieces.find((unit) => unit.id === "blue:land");
+  const walker = atZero.pieces.find((unit) => unit.side === "blue" && unit.domain === "land");
   walker.path = [];
   const order = issueOrder(atZero, "blue", walker.id, walker.x + 2, walker.y);
   if (order.error) fail("an order was refused at speed 0: " + order.error);
