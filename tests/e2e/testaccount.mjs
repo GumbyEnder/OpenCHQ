@@ -35,8 +35,12 @@ export function isLoopback(base) {
   return /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(\/|$)/i.test(String(base || ""));
 }
 
-export async function registerLegAccount(page, { username, password, base }) {
-  if (isLoopback(base)) {
+export async function registerLegAccount(page, { username, password, base, test = false }) {
+  // PB-650: a leg that needs the TEST DOOR on its own loopback server (the pinned-deal soak) asks
+  // for it here and gets the token path even on 127.0.0.1. The runner already exports the host's own
+  // token (OPENCHQ_TEST_TOKEN) when it spawns the server with it, so the two sides hold one value;
+  // without it the leg fails loudly rather than running a seed it cannot honour.
+  if (isLoopback(base) && !test) {
     await page.fill("#register input[name=username]", username);
     await page.fill("#register input[name=password]", password);
     await page.click("#register button[type=submit]");
@@ -47,11 +51,14 @@ export async function registerLegAccount(page, { username, password, base }) {
     // AC (c): FAIL the leg loudly. Registering through the form here would mint an ordinary,
     // ranked account on a live host - the exact debt PB-422's cleanup had to remove by hand.
     throw new Error(
-      "registerLegAccount: live leg " + base + " has no OPENCHQ_TEST_TOKEN, so it refuses to register an unmarked account (run it through live-with-token.sh)"
+      "registerLegAccount: " + (isLoopback(base) ? "this leg asked for the test door on its own server"
+        : "live leg " + base) + " and has no OPENCHQ_TEST_TOKEN, so it refuses to register an unmarked account"
+        + (isLoopback(base) ? " (start the server with OPENCHQ_TEST_TOKEN, as run-soak.sh does)"
+          : " (run it through live-with-token.sh)")
     );
   }
   const body = await registerTestAccount(page, { username, password, token });
-  return { test: true, local: false, body };
+  return { test: true, local: isLoopback(base), body };
 }
 
 export async function registerTestAccount(page, { username, password, token }) {

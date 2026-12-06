@@ -1122,7 +1122,27 @@ export function createLobby() {
     return issued;
   }
 
-  function startBot(username, era, side, handicap, level, layoutId) {
+  // PB-650: a match seed may be pinned ONLY through the e2e/test door, and that door is the armed
+  // debug gate - the SAME two facts PB-440 put in front of /api/debug/room: the host was started
+  // with OPENCHQ_DEBUG=1, and the caller is a marked test account (PB-437's users.is_test, which is
+  // only written by the register route's token path). Neither fact is player furniture, so a public
+  // lobby room can never pin a deal: the host flag is off there, and an ordinary account is not
+  // marked. A seed that fails either fact is IGNORED, not refused - the room opens on a fresh draw
+  // exactly as it did before this card, which is what the public path's own test pins.
+  //
+  // A malformed request (not a 32-bit unsigned integer) is ignored the same way: openMatch mints the
+  // fresh seed when `seed` is undefined, and a refused 12-digit number would be a different sentence
+  // for the same non-pin.
+  function pinnedSeed(username, requested) {
+    if (requested === undefined || requested === null || String(requested) === "") return undefined;
+    if (String(process.env.OPENCHQ_DEBUG || "") !== "1") return undefined;
+    if (testOf.get(username) !== true) return undefined;
+    const value = Number(requested);
+    if (!Number.isInteger(value) || value < 0 || value > 0xffffffff) return undefined;
+    return value >>> 0;
+  }
+
+  function startBot(username, era, side, handicap, level, layoutId, seed) {
     if (seatOf.has(username)) return { error: "Leave the current match first." };
     const mine = sideOf(side);
     const other = mine === "blue" ? "red" : "blue";
@@ -1203,6 +1223,9 @@ export function createLobby() {
         // No opponent: the match carries no opponent level at all, so nothing downstream can
         // re-open this room as a bot game on the strength of a number that was never chosen.
         ...(noOpponent ? {} : { opponentLevel }),
+        // PB-650: the pinned deal, already gated by pinnedSeed(). Absent for every public room, so
+        // the default path (openMatch mints a fresh 32-bit seed) is untouched.
+        ...(seed === undefined ? {} : { seed }),
       }),
     };
     room.seats[mine] = { username, kind: "human" };
@@ -2855,7 +2878,7 @@ export function createLobby() {
     // lose a purchase when the roster split hulls into cruiser and carrier. The alias lives in
     // migrate.mjs, next to the save migration that does the same rename.
     if (message) message.kind = compatUnitKind(message.kind);
-    if (op === "bot") return startBot(username, message.era, message.side, message.handicap, message.level, message.layout);
+    if (op === "bot") return startBot(username, message.era, message.side, message.handicap, message.level, message.layout, pinnedSeed(username, message.seed));
     // PB-304: the 1986-only pregame sandbox (manual p.16 l.417, p.37).
     if (op === "layout") return startLayout(username, message.era, message.side);
     if (op === "invite") return invite(username, String(message.user ?? ""), message.era, message.side);
@@ -2976,6 +2999,10 @@ export function createLobby() {
       pieces,
       pieceCount: (match.pieces || []).length,
       capitals: capitalListOf(match),
+      // PB-650: the match's own seed, so a leg can read back what the room actually dealt with. The
+      // film's start row already carries it on /api/matches; this is the debug door's own copy, and
+      // no seat view projects it.
+      capitalSeed: match.capitalSeed ?? null,
       capitalSet: match.capitalSet ? { size: (match.capitalSet.list || []).length, missing: match.capitalSet.missing || [] } : null,
     };
   }

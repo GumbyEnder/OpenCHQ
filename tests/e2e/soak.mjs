@@ -43,10 +43,12 @@
 // click per order and keep pace with a 0.6 s clock. Both are the same wire ops the page sends.
 //
 // --seed seeds the POLICY (which hop distance is tried first, tie-breaks between equal cells).
-// The server's own per-match seed is minted inside openMatch (PB-486) and the bot op carries no
-// seed field, so a browser launch cannot pin it; when the room frame or /api/debug/room exposes it
-// the report records it, and the report says which seed is which. For 1942 the capitals come from
-// the era table, not the roll, so the war the policy plays is the same either way.
+// --capital-seed (PB-650) pins the MATCH seed: it rides the same `{op:"bot"}` the launch form sends,
+// as an extra `seed` field the server honours only on the e2e/test door (OPENCHQ_DEBUG=1 host plus a
+// marked test account), reads the room's own seed back from /api/debug/room at open, and refuses the
+// leg if the door ignored it. Before PB-650 the bot op carried no seed at all, so a pin only
+// re-opened the deal in-process against a frame drawn from a fresh random seed. For the file eras
+// the capitals come from the era table either way; for 2023 (and 9999) the seed is the deal.
 //
 // Exits 0 when the war reached an end AND the invariants held AND the page raised no error AND no
 // request answered 5xx. The JSON report is the record: rounds, end reason, final owners and cash,
@@ -652,7 +654,7 @@ try {
   if (!(await page.evaluate(() => Boolean(window.__chq && window.__chq.me())))) {
     const username = "soak" + Date.now().toString(36).slice(-8);
     const password = "pw-" + Math.random().toString(36).slice(2, 12);
-    const reg = await registerLegAccount(page, { username, password, base: BASE });
+    const reg = await registerLegAccount(page, { username, password, base: BASE, test: CAPITAL_SEED !== null });
     await page.waitForSelector("#play:not(.hidden)", { timeout: 30000 });
     run.account = username;
     run.testAccount = Boolean(reg.test);
@@ -687,8 +689,32 @@ try {
 
   await page.selectOption('#launch select[name="era"]', ERA);
   await page.selectOption('#launch select[name="side"]', "blue");
-  await page.click('#launch button[type=submit]');
+  if (CAPITAL_SEED !== null) {
+    // PB-650: the pin rides the SAME wire op the launch form sends; the form itself carries no seed
+    // field because a seed is not player furniture, and the server honours the field only behind the
+    // test door (OPENCHQ_DEBUG=1 host plus a marked account). A leg that could not become a marked
+    // account has already thrown in registerLegAccount.
+    await page.evaluate(({ era, seed }) => window.__chq.send({ op: "bot", era, side: "blue", seed }), { era: ERA, seed: CAPITAL_SEED });
+  } else {
+    await page.click('#launch button[type=submit]');
+  }
   await page.waitForFunction((era) => window.__chq.room() && String(window.__chq.room().era) === era, ERA, { timeout: 30000, polling: 100 });
+  if (CAPITAL_SEED !== null) {
+    // The seed read back from the room the server actually opened, through the debug door the test
+    // account's session already passes. A seed the door ignored is a leg that grades nothing.
+    const roomSeed = await page.evaluate(async () => {
+      const id = String((window.__chq.room() || {}).id || "");
+      const res = await fetch("/api/debug/room?id=" + encodeURIComponent(id));
+      const body = await res.json().catch(() => null);
+      return body && body.capitalSeed !== undefined ? Number(body.capitalSeed) : null;
+    });
+    if (roomSeed !== CAPITAL_SEED) {
+      throw new Error("the room opened with capitalSeed " + roomSeed + ", not the pinned " + CAPITAL_SEED +
+        " - the test door did not honour the seed (OPENCHQ_DEBUG / marked account)");
+    }
+    run.deal.roomSeed = roomSeed;
+    log("room capitalSeed read back: " + roomSeed + " (pinned)");
+  }
   await page.click("#camFit").catch(() => {});
   await sleep(200);
 
