@@ -779,6 +779,13 @@ try {
     throw blocked;
   }
   log("deal: server-side capital set " + JSON.stringify(serverCapitals) + " (2 capitals, one per side)");
+  // The PIN is the deal, and on a concealed board the seat frame is fogged: it named only Blue's own
+  // capital (Istanbul) while the server dealt two. Comparing a fogged list to capital_open's answer
+  // reds every concealed run for being concealed, so the pin takes the SERVER's unfiltered set when
+  // the deal check could read it, and falls back to the seat frame only where there is no fog.
+  if (Array.isArray(serverCapitals) && serverCapitals.length) {
+    run.deal.capitals = serverCapitals.map((c) => ({ siteId: c.siteId, name: c.name, x: c.x, y: c.y, owner: c.owner }));
+  }
 
   // (b) No enemy capital in the seat frame is the CONCEALMENT WORKING, not a missing deal. The
   // policy explores instead of throwing, and the report records the round red's capital first
