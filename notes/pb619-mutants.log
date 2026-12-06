@@ -1,0 +1,8 @@
+=== clean rc=0
+ONE_CTX_OK pb619_capital_predicate.mjs
+(node:2059578) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+=== M-1-cities-are-capitals rc=1
+ONE_CTX_FAIL pb619_capital_predicate.mjs: a: 1918: capitalRows is not the exe predicate: expected [10,11,17], got [3,7,9,10,11,12,14,15,17,19,23,25,26,27,28,30,32,35,47,48,50,53,61,62,63]
