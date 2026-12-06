@@ -705,6 +705,11 @@ try {
   }
   if (peaceRed) {
     mark(false, "the cold war was read, not called a stall", peaceRed);
+  } else if (coldWar && !summary.peace) {
+    // The room said it opened at peace and this leg never read the counter: the arm is missing, not
+    // the peace. This is the row a mutant that removes the peace step has to red.
+    mark(false, "the cold war was read, not called a stall",
+      "the room opened at " + ((r.peace && r.peace.label) || "mandatory peace") + " and the leg never read the counter");
   } else {
     mark(true, "the cold war was read, not called a stall",
       summary.peace
