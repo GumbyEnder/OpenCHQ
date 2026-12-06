@@ -105,6 +105,20 @@ Not changed, on purpose — both need a ruling before a product byte moves:
   is a fog-model change for every unit, not a submarine rule, and it would move pins that have
   nothing to do with boats.
 
+## PB-593b: the own-harbor half, ruled HIDDEN (PM 13798)
+
+The PM's live hand-check at 205b2f8 read the door from the wrong end: it bought a blue submarine at
+blue's own Dock 146,30, switched to red and expected to see it. Manual p.12 l.329 - "The only way to
+find an enemy sub is if it moves within radar range of one of your units, **enters one of your cities'
+dock areas**, or if one of your units runs into it" - makes "your" the READER, so an enemy boat in MY
+harbor shows and a boat tied up in its OWN harbor does not. The 205b2f8 rule (`inOwnDock` asking the
+dock's owner to equal the reader) is therefore right, and the ship needs no product byte: the PM
+withdrew PB-593b and accepted PB-593 on the live 71. What survives from the card is a pin: arm (d)'s
+last block builds the PM's exact repro from the real 1942 rows (dock:146,30 / blue / port 9) and
+asserts the boat stays hidden from red, with a cruiser at the same cell and witness as the control so
+the arm cannot pass by hiding everything. The real site rows carry kind "dock" and the side as the
+owner, so nothing about the served shape was ever involved.
+
 ## The pin
 
 `web/test/nodes/pb593_sub_visibility.mjs` — one arm per row above, each with the control that keeps

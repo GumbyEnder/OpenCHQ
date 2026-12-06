@@ -1,0 +1,22 @@
+===== clean (rc=0)
+ONE_CTX_OK pb593_sub_visibility.mjs
+(node:2563050) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+===== M-1-sub-always-visible (rc=1)
+ONE_CTX_FAIL pb593_sub_visibility.mjs: pb593: (a) a stationary submarine inside blue's radar leaked into blue's view (p.12: stationary subs can't be spotted on radar)
+
+===== M-2-sub-never-visible (rc=1)
+ONE_CTX_FAIL pb593_sub_visibility.mjs: pb593: (b) a red submarine that moved one cell inside blue's radar is still hidden (p.12: the sub is found if it moves within radar range of one of your units)
+
+===== M-3-air-sees-subs (rc=1)
+ONE_CTX_FAIL pb593_sub_visibility.mjs: pb593: (c) a ready aircraft revealed a submarine (p.12/p.24: always hidden from air scanning)
+
+===== M-4-satellite-stamps (rc=1)
+ONE_CTX_FAIL pb593_sub_visibility.mjs: pb593: (c) a satellite pass stamped a submarine (p.29: all enemy units are exposed except submarines)
+
+===== M-5-dock-door-closed (rc=1)
+ONE_CTX_FAIL pb593_sub_visibility.mjs: pb593: (d) a still submarine standing in one of blue's own dock areas is hidden (p.12: 'enters one of your cities' dock areas')
+
+===== M-6-attack-not-a-door (rc=1)
+ONE_CTX_FAIL pb593_sub_visibility.mjs: pb593: (e) a stationary submarine that is fighting is hidden from the enemy (p.20: subs are revealed when they attack)

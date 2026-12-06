@@ -13,6 +13,11 @@
 //   (b) the same boat, one ordered step: present
 //   (c) a ready aircraft and a satellite pass: the hull comes through, the boat does not
 //   (d) a boat standing in the READER's dock area is present; neutral and enemy docks are not doors
+//       (manual p.12 l.329: "one of YOUR cities' dock areas" - the reader's harbor, not the boat's).
+//       The last block is the PM's live repro built from the real 1942 rows: a bought blue submarine
+//       at blue's own Dock 146,30, read from red with red infantry one cell away, stays HIDDEN, with
+//       a cruiser at the same cell and witness as the control. PM 13798: PB-593b withdrawn, the
+//       own-dock half of the 13783 condition had the side backwards.
 //   (e) a boat that fired (fighting) is present
 //
 // Radii come from ctx.config, never from a literal; no arm asserts a radius the manual does not
@@ -20,6 +25,7 @@
 // peace/conceal absence would read as hiding and is not what these arms measure.
 
 import { openMatch } from "../../server/match.mjs";
+import { matchSites } from "../../server/board.mjs";
 import { forSeat } from "../../server/view.mjs";
 import { tickSatellites, satelliteRules } from "../../server/satellite.mjs";
 
@@ -174,6 +180,38 @@ export async function run(ctx) {
     concealed.era = "9999";
     if (ids(forSeat(concealed, "blue")).includes("red:boat")) {
       fail("pb593: (d) a dock-area sighting crossed the concealed era's gate; the dock is ordinary sight, not a paid reveal");
+    }
+
+    // ---- the live shape: the PM's own repro, which is a HIDDEN case (PB-593b, PM 13798) --------
+    // Manual p.12 l.329: "The only way to find an enemy sub is if it moves within radar range of one
+    // of your units, enters one of YOUR cities' dock areas, or if one of your units runs into it."
+    // "Your" is the reader, so a still boat in its OWN harbor is not on the enemy's screen. The
+    // 13792 hand-check read this backwards; the ship of 205b2f8 is right and this arm keeps the live
+    // case from being "fixed" into a deviation later.
+    const blueDock = (match) => (match.sites || []).find((s) => s.id === "dock:146:30");
+    const build1942 = (kind) => {
+      const match = openMatch("1942", matchSites("1942"));
+      match.round = 0; // the hand-check ran at round 0 with the clock held
+      match.clock = "held";
+      match.pieces = [
+        piece("blue:live:1", "blue", kind, 146, 30),
+        piece("red:infantry:19", "red", "infantry", 147, 30),
+      ];
+      return match;
+    };
+    const live = build1942("submarine");
+    const pmDock = blueDock(live);
+    if (!pmDock) fail("pb593: (d) the 1942 board no longer carries Dock 146,30, the cell the PM's hand-check used");
+    if (pmDock.kind !== "dock" || pmDock.owner !== "blue") {
+      fail("pb593: (d) Dock 146,30 is not a blue dock any more: " + JSON.stringify(pmDock));
+    }
+    if (ids(forSeat(live, "red")).includes("blue:live:1")) {
+      fail("pb593: (d) a still blue submarine tied up in its OWN Dock 146,30 is in red's view; p.12 l.329 makes the reader's harbor the door, not the boat's (the live result at 205b2f8 is correct)");
+    }
+    // Control: the SAME cell, the SAME witness, a surface hull instead of a boat. Without this the
+    // arm above would also pass if the cell were simply out of red's sight.
+    if (!ids(forSeat(build1942("cruiser"), "red")).includes("blue:live:1")) {
+      fail("pb593: (d) control failed - a still blue CRUISER at Dock 146,30 with red infantry one cell away is not in red's view, so 'the submarine is absent' proves nothing");
     }
   }
 
