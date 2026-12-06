@@ -1,0 +1,8 @@
+worktree=/home/gumbyender/agents/game/worktrees/pb637-frame HEAD=fb03945120b3ec372d7a5c926bf7cac6f049281a
+M0-clean-tree                PASS(clean tree: (a)+(b)+(c) all green (5 verdict lines))
+M-1-delta-known-only         PASS(red on (b): :: the round-1 delta carried no red piece the round-0 view did not have (delta pieces ["blue:open:infantry:0",)
+M-2-fog-leak                 PASS(red on (c): :: a red piece outside the view reached the wire: ["1918 first frame r0 red red:open:infantry:2 at 161,30 sour)
+M-3-frames-not-deltas        PASS(red on (b): :: round 1 produced no delta (saw ["room:0","room:0","room:0","room:1","room:2","room:3","room:4","room:5","ro)
+M-4-read-before-touch        PASS(red on (a): :: 1918: fuel first=null again=3000; the first frame the seat is handed is not its settled view (round 0, firs)
+
+4 mutants, 4 red as required, 0 wrong

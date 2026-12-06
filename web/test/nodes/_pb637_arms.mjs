@@ -133,7 +133,15 @@ export async function runArms(ctx, report = {}) {
         const have = ids(first); const should = ids(settled.room);
         const missing = [...should].filter((id) => !have.has(id));
         const extra = [...have].filter((id) => !should.has(id));
-        await fail("(a)", era + ": the first frame the seat is handed is not its settled view"
+        // The field this card was filed on, named first so the red says what it is rather than
+        // leaving it at the end of a line: the frame built before the meters existed answered
+        // `fuel: null` while the settled view answered 3000. JSON.stringify keeps null distinct
+        // from 0, and the pair is only prepended when the two views actually disagree.
+        const firstFuel = first.seat ? first.seat.fuel : undefined;
+        const againFuel = settled.room.seat ? settled.room.seat.fuel : undefined;
+        const fuelPair = firstFuel === againFuel ? ""
+          : " fuel first=" + JSON.stringify(firstFuel) + " again=" + JSON.stringify(againFuel) + ";";
+        await fail("(a)", era + ":" + fuelPair + " the first frame the seat is handed is not its settled view"
           + " (round " + first.round + ", first " + have.size + " pieces, settled " + should.size + " pieces"
           + ", missing " + JSON.stringify(missing.slice(0, 20)) + (missing.length > 20 ? "+" + (missing.length - 20) : "")
           + ", extra " + JSON.stringify(extra.slice(0, 20)) + "); field: " + firstDifference(first, settled.room));

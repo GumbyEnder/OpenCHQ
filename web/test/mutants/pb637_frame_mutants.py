@@ -11,6 +11,9 @@ a product change and the verdict is the wire.
   M-2-fog-leak              forSeat ships an unseen enemy piece with source "sight" instead of
                             leaving it off the wire -> arm (c)
   M-3-frames-not-deltas     frameFor always answers a whole frame -> arm (b)
+  M-4-read-before-touch     the old order: drop the touch loop, so reading the seat is what creates
+                            the meter and the first frame answers fuel null beside oil.held 3000
+                            -> arm (a), naming the pair on 1918/1942/1986
 
 Usage:  python3 web/test/mutants/pb637_frame_mutants.py [--worktree <path>] [--log <path>]
 """
@@ -44,10 +47,25 @@ SEEN = "    const source = seenReason(unit, own, match, side, now, hidden);\n   
 SEEN_LEAK = ('    const source = seenReason(unit, own, match, side, now, hidden)'
              ' || "sight"; // MUTANT M-2: every unseen red rides the wire')
 
+# M-4 removes the touch loop in seatStatus (view.mjs) - the product hunk's +3 lines. The guard and
+# the loop are one block, so the mutant restores the exact old order: entry is read, `reserves` and
+# `oilReadout` build the meters during the payload, and the frame therefore answers the value that
+# existed BEFORE the meters did.
+TOUCH = ('  if (match && entry && typeof entry === "object") {\n'
+         '    for (const kind of resourceKinds(match.era)) meterOf(match, side, kind);\n'
+         '  }\n')
+TOUCH_OLD = '  // MUTANT M-4: old order - reading the seat is what creates the meter\n'
+
 MUTANTS = [
     ("M-1-delta-known-only", LOBBY, DIFF_PIECE, DIFF_KNOWN_ONLY, "(b)"),
     ("M-2-fog-leak", VIEW, SEEN, SEEN_LEAK, "(c)"),
     ("M-3-frames-not-deltas", LOBBY, FULL, FULL_ALWAYS, "(b)"),
+    # M-4 is the product hunk taken back out: the old order, where building the payload was the
+    # thing that created the fuel meter. The frame a seat is handed answers `fuel: null` while the
+    # SAME payload's oil.held says 3000, and the sync a line later says 3000 - so (a) reds with the
+    # pair named. (b)/(c) do not depend on when the meter is born and stay green, which is what
+    # proves the +11/-1 is load-bearing rather than masking a field.
+    ("M-4-read-before-touch", VIEW, TOUCH, TOUCH_OLD, "(a)"),
 ]
 
 PROBE = "web/test/probes/pb637_first_frame_probe.mjs"

@@ -32,3 +32,12 @@ PASS (a) :: 1986 first frame == settled view (31 pieces, round 0)
 FAIL (b) :: round 1 produced no delta (saw ["room:0","room:0","room:0","room:1","room:2","room:3","room:4","room:5","room:6","room:7","room:8","room:9","room:10","room:11","room:12","room:13","room:14","room:15","room:16","room:17","room:18","room:19","room:20","room:21","room:22","room:23","room:24","room:25","room:26","room:27","room:28","room:29","room:30","room:31","room:32","room:33","room:34","room:35","room:36","room:37","room:38","room:39","room:40","room:41"])
 PASS (c) :: no red piece outside the sight ring or a paid door rode any frame or delta
 PB637_PROBE_FAIL 1 arm(s) red
+
+
+=== M-4-read-before-touch rc=1
+FAIL (a) :: 1918: fuel first=null again=3000; the first frame the seat is handed is not its settled view (round 0, first 31 pieces, settled 31 pieces, missing [], extra []); field: seat: first [10000,null,1] settled [10000,3000,1]
+FAIL (a) :: 1942: fuel first=null again=3000; the first frame the seat is handed is not its settled view (round 0, first 43 pieces, settled 43 pieces, missing [], extra []); field: seat: first [50000,null,1] settled [50000,3000,1]
+FAIL (a) :: 1986: fuel first=null again=3000; the first frame the seat is handed is not its settled view (round 0, first 31 pieces, settled 31 pieces, missing [], extra []); field: seat: first [50000,null,1] settled [50000,3000,1]
+PASS (b) :: round 1 delta alone carried ["red:open:infantry:2","red:open:infantry:13"] into view after the round-0 frame (blue:open:infantry:0 walked 153,39 -> 154,38)
+PASS (c) :: no red piece outside the sight ring or a paid door rode any frame or delta
+PB637_PROBE_FAIL 3 arm(s) red
