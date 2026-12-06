@@ -399,11 +399,21 @@ export async function run(ctx) {
     const roundMark = a.box.length;
     a.send({ op: "run" });
     await waitRound(a, 1, "the two-human round ran", roundMark);
-    await sendWait(a, { op: "hold" }, (m) => m.op === "room" && m.room && m.room.clock !== "running",
+    // PB-634: this war's saved round is the one the HOLD frame carries. At speed 6 the clock can
+    // deliver one more round before the hold lands, so a round read from the frame before it is a
+    // round the war did not stop on. And this is a DIFFERENT war from the bot room above, so it gets
+    // its own variable: comparing the two-human resume against `savedRound` only passed while both
+    // wars happened to hold on the same round, and went red on a loaded box where the bot war caught
+    // one more (measured: game's 398/1/0 at 48caf31, "the resumed round 1 is not the saved 2").
+    const twoHeld = await sendWait(a, { op: "hold" }, (m) => m.op === "room" && m.room && m.room.clock !== "running",
       "the two-human clock held");
+    const twoSavedRound = Number(twoHeld.room.round);
     const twoSaved = await api(ctx.base, alice.token, "/api/slots", { name: "Two Fronts" });
     if (twoSaved.status !== 200) fail("pb205 AC3: the two-human save was refused: " + JSON.stringify(twoSaved.data));
     const twoId = twoSaved.data.slot.id;
+    if (Number(twoSaved.data.slot.round) !== twoSavedRound) {
+      fail("pb205 AC3: the two-human slot round " + twoSaved.data.slot.round + " is not the held round " + twoSavedRound);
+    }
     // (c) One seat's copy is not the war: the summary says so and names the seat not yet saved.
     if (!twoSaved.data.slot.war || twoSaved.data.slot.war.complete !== false) {
       fail("pb205 (c): one seat's save was reported as a complete two-player war: " + JSON.stringify(twoSaved.data.slot.war));
@@ -426,6 +436,9 @@ export async function run(ctx) {
     }
     const bobId = bobSaved.data.slot.id;
     if (bobId === twoId) fail("pb205 AC3: the second seat's save replaced the first seat's row");
+    if (Number(bobSaved.data.slot.round) !== twoSavedRound) {
+      fail("pb205 AC3: the second seat's copy is at round " + bobSaved.data.slot.round + ", not the held " + twoSavedRound);
+    }
     if (!bobSaved.data.slot.war || bobSaved.data.slot.war.complete !== true) {
       fail("pb205 (c): the war is still incomplete after both seats saved: " + JSON.stringify(bobSaved.data.slot.war));
     }
@@ -477,8 +490,11 @@ export async function run(ctx) {
     if (!(bRoom.blue && bRoom.blue.kind === "human" && bRoom.red && bRoom.red.kind === "human")) {
       fail("pb205 AC3: the two-human slot did not come back two-human: " + JSON.stringify([bRoom.blue, bRoom.red]));
     }
-    if (Number(aRoom.round) !== savedRound) {
-      fail("pb205 (d): the resumed round " + aRoom.round + " is not the saved " + savedRound);
+    if (Number(bRoom.round) !== twoSavedRound) {
+      fail("pb205 (d): bob's resumed round " + bRoom.round + " is not the saved " + twoSavedRound);
+    }
+    if (Number(aRoom.round) !== twoSavedRound) {
+      fail("pb205 (d): the resumed round " + aRoom.round + " is not the saved " + twoSavedRound);
     }
     if (aRoom.clock === "running") fail("pb205 AC2: the resumed room came back running");
     const bobAfter = await api(ctx.base, bob.token, "/api/slots/pending");
