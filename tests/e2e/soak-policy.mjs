@@ -45,6 +45,28 @@ const wrapDelta = (from, to) => {
 };
 export const cheb = (a, b) => Math.max(Math.abs(wrapDelta(a.x, b.x)), Math.abs(Number(b.y) - Number(a.y)));
 
+// The hop ladder an order is attempted at (Manual p.21, path cost 100): a single order from
+// Washington to Berlin is refused, a 24-cell hop is not. `ks` is the order the caller tries them in;
+// the soak shuffles that list with its policy seed, the node test uses the plain ladder. The FIRST
+// cell here is the outcome a re-order owes: it has to differ from the piece's own cell, or the
+// "re-order" changed nothing (PM 13908 §2).
+export function hopCell(from, target, dist, k) {
+  const dx = wrapDelta(target.x, from.x);
+  const dy = Number(target.y) - Number(from.y);
+  const t = Math.min(1, k / Math.max(1, dist));
+  return { x: from.x + Math.round(dx * t), y: Number(from.y) + Math.round(dy * t) };
+}
+
+export function hopCells(from, target, ks = [24, 16, 10, 6, 3]) {
+  const cell = { x: Number(from.x ?? from[4]), y: Number(from.y ?? from[5]) };
+  const dist = cheb(cell, target);
+  const out = [];
+  if (dist <= 8) out.push({ x: target.x, y: target.y });
+  for (const k of ks) if (dist > k) out.push(hopCell(cell, target, dist, k));
+  if (dist > 8) out.push({ x: target.x, y: target.y });
+  return out.filter((hop) => cheb(cell, hop) > 0);
+}
+
 export function siteById(f) {
   const out = new Map();
   for (const s of f.sites) out.set(String(s[0]), { id: s[0], kind: s[1], type: s[2], owner: s[3], name: s[4], x: s[5], y: s[6] });
@@ -94,6 +116,12 @@ export function oilTargets(f) {
 // subtracting the piece terms.
 export function fuelBudget(f) {
   if (!FUEL || !f.oil) return null;
+  // A free era (1918/1942) lists an In/Out budget but never pays it: the seat's own readout says
+  // `uses: false` and `demand: null`. There is no ledger to plan around, and parking there would
+  // stop a war the original lets run - so the policy reads it as "no budget", exactly like an era
+  // with no fuel spec at all.
+  if (f.oil.uses === false) return null;
+  if (f.oil.demand === null || f.oil.demand === undefined) return null;
   const mine = f.pieces.filter((p) => p[1] === f.you);
   const air = mine.filter((p) => String(p[3]) === "aircraft").length;
   const pieces = mine.length - air;
@@ -148,22 +176,73 @@ export function stalledFor(piece, round, seenAt) {
   return Number(round) - Number(last.round);
 }
 
+// The dearest single move this side could pay for: a land piece's standing term plus one cell of the
+// costliest board kind. Parking is argued against THIS price, not against the cheapest piece, so
+// "the side can pay to walk k pieces" is a floor that holds whatever mix it actually owns.
+export function moverCost(f) {
+  const kinds = marchable(f).map((p) => String(p[3]));
+  const worst = kinds.length ? Math.max(...kinds.map((kind) => MOVE_COST(kind))) : MOVE_COST("tank");
+  return PER_PIECE + worst;
+}
+
+// How many pieces production can still pay to WALK this round, after the fixed bill (cities + base)
+// and the air term. Zero is a real answer: the side is short and every walker deepens the deficit.
+export function affordableMovers(f) {
+  const budget = fuelBudget(f);
+  if (!budget) return Infinity; // no fuel readout in this era: there is nothing to budget
+  const left = budget.supply - budget.fixed - budget.air * PER_AIR;
+  const price = moverCost(f);
+  if (!(price > 0)) return Infinity;
+  return Math.max(0, Math.floor(left / price));
+}
+
 // The pieces to order this round, most urgent first: a stalled piece (it still carries a path and
 // has not moved) before an idle one, nearest target first within each. `again` marks the re-order,
 // which is what AC (b) counts.
+//
+// PB-631 re-cut (PM 13908 §1): while the side is fuel-short, pickOrders hands out no walk order it
+// cannot pay for. Only `affordableMovers` pieces keep walking (nearest the field first, because a
+// field is what ends the shortage), and every other piece comes back `park: true`: it is standing
+// still ON PURPOSE, so the stall clock must not read it as a stall (AC a). The invariant the park
+// buys is arithmetic, not narrative: fixed + k x moverCost + air stays inside production, so the
+// walkers no longer deepen the drain.
 export function pickOrders(f, seenAt, opts = {}) {
   const stallRounds = Number(opts.stallRounds ?? STALL_ROUNDS);
   const limit = Number(opts.limit ?? 2);
   const short = fuelShort(f);
   const fields = oilTargets(f);
   const goal = short && fields.length ? fields : enemyCapitals(f);
-  const pool = marchable(f)
+  const rows = marchable(f)
     .map((p) => ({
       piece: p,
       near: nearestOf({ x: p[4], y: p[5] }, goal),
       stalled: Number(p[7]) > 0 ? stalledFor(p, f.round, seenAt) : 0,
     }))
-    .filter((row) => row.near && (Number(row.piece[7]) === 0 || row.stalled >= stallRounds))
-    .sort((a, b) => (Number(b.piece[7]) > 0) - (Number(a.piece[7]) > 0) || a.near.d - b.near.d);
-  return pool.slice(0, limit).map((row) => ({ ...row, again: Number(row.piece[7]) > 0 }));
+    .filter((row) => row.near);
+  const orderable = rows.filter((row) => (Number(row.piece[7]) === 0 || row.stalled >= stallRounds));
+  if (short) {
+    // Orderable pieces first (idle, or stalled past the clock), nearest the field first so the
+    // walking the side can still afford buys land that pays it back.
+    const keep = orderable
+      .slice()
+      .sort((a, b) => a.near.d - b.near.d || (Number(b.piece[7]) > 0) - (Number(a.piece[7]) > 0))
+      .slice(0, Math.max(0, Math.min(limit, affordableMovers(f))));
+    const keepIds = new Set(keep.map((row) => row.piece[0]));
+    return [
+      ...keep.map((row) => ({ ...row, again: Number(row.piece[7]) > 0, park: false })),
+      ...rows.filter((row) => !keepIds.has(row.piece[0])).map((row) => ({ ...row, again: false, park: true })),
+    ].sort((a, b) => Number(a.park) - Number(b.park) || a.near.d - b.near.d);
+  }
+  return orderable
+    .sort((a, b) => (Number(b.piece[7]) > 0) - (Number(a.piece[7]) > 0) || a.near.d - b.near.d)
+    .slice(0, limit)
+    .map((row) => ({ ...row, again: Number(row.piece[7]) > 0, park: false }));
+}
+
+// The pieces the round's stall clock is allowed to watch: every marchable piece EXCEPT the parked
+// ones. A parked piece has no order to walk and no labour to lose, so counting it would red every
+// fuel-short war for standing still exactly as told (PM 13908 §1, AC a).
+export function stallWatches(f, seenAt, opts = {}) {
+  const parked = new Set(pickOrders(f, seenAt, opts).filter((row) => row.park).map((row) => row.piece[0]));
+  return marchable(f).filter((p) => !parked.has(p[0]));
 }

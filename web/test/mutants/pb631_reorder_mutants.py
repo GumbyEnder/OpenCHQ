@@ -11,6 +11,9 @@ away here, one at a time, and the owning line in that node has to red:
                           -> "PB-631: a piece was bought that production cannot move"
   M-3-capital-first       the fuel-short goal falls back to the enemy capital instead of a field
                           -> "PB-631: while short of oil the first order did not aim at the nearest field"
+  M-4-no-park             the park step is removed: a short side orders as if it were not short
+                          (pickOrders' `if (short)` branch never runs)
+                          -> "PB-631: a fuel-short side ordered a piece it cannot pay to move"
 
 Usage:  python3 web/test/mutants/pb631_reorder_mutants.py [--worktree <path>] [--log <path>]
 """
@@ -38,6 +41,10 @@ MUTANTS = [
      "  const goal = short && fields.length ? fields : enemyCapitals(f);",
      "  const goal = enemyCapitals(f);",
      "PB-631: while short of oil the first order did not aim at the nearest field"),
+    ("M-4-no-park", POLICY,
+     "  if (short) {",
+     "  if (false) {",
+     "PB-631: a fuel-short side ordered a piece it cannot pay to move"),
 ]
 
 
