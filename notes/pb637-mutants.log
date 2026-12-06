@@ -1,0 +1,34 @@
+=== M0-clean-tree rc=0
+PASS (a) :: 1918 first frame == settled view (31 pieces, round 0)
+PASS (a) :: 1942 first frame == settled view (43 pieces, round 0)
+PASS (a) :: 1986 first frame == settled view (31 pieces, round 0)
+PASS (b) :: round 1 delta alone carried ["red:open:infantry:2","red:open:infantry:13"] into view after the round-0 frame (blue:open:infantry:0 walked 153,39 -> 154,38)
+PASS (c) :: no red piece outside the sight ring or a paid door rode any frame or delta
+PB637_PROBE_OK
+
+
+=== M-1-delta-known-only rc=1
+PASS (a) :: 1918 first frame == settled view (31 pieces, round 0)
+PASS (a) :: 1942 first frame == settled view (43 pieces, round 0)
+PASS (a) :: 1986 first frame == settled view (31 pieces, round 0)
+FAIL (b) :: the round-1 delta carried no red piece the round-0 view did not have (delta pieces ["blue:open:infantry:0","blue:open:infantry:1","blue:open:infantry:2","blue:open:infantry:3","blue:open:infantry:4","blue:open:infantry:5","blue:open:infantry:6","blue:open:infantry:7","blue:open:infantry:8","blue:open:infantry:9","blue:open:infantry:10","blue:open:infantry:11"])
+PASS (c) :: no red piece outside the sight ring or a paid door rode any frame or delta
+PB637_PROBE_FAIL 1 arm(s) red
+
+
+=== M-2-fog-leak rc=1
+PASS (a) :: 1918 first frame == settled view (44 pieces, round 0)
+PASS (a) :: 1942 first frame == settled view (60 pieces, round 0)
+PASS (a) :: 1986 first frame == settled view (66 pieces, round 0)
+PASS (b) :: round 1 delta alone carried ["red:infantry:1"] into view after the round-0 frame (blue:open:infantry:0 walked 153,39 -> 154,38)
+FAIL (c) :: a red piece outside the view reached the wire: ["1918 first frame r0 red red:open:infantry:2 at 161,30 source=sight","1918 first frame r0 red red:open:infantry:4 at 173,42 source=sight","1918 first frame r0 red red:open:infantry:5 at 174,31 source=sight","1918 first frame r0 red red:open:infantry:6 at 168,30 source=sight","1918 first frame r0 red red:open:infantry:7 at 183,25 source=sight","1918 first frame r0 red red:open:infantry:8 at 175,20 source=sight","1918 first frame r0 red red:open:infantry:12 at 167,30 source=sight","1918 first frame r0 red red:open:infantry:13 at 160,30 source=sight","1918 first frame r0 red red:open:submarine:15 at 160,25 source=sight","1918 first frame r0 red red:open:cruiser:18 at 165,23 source=sight"]
+PB637_PROBE_FAIL 1 arm(s) red
+
+
+=== M-3-frames-not-deltas rc=1
+PASS (a) :: 1918 first frame == settled view (31 pieces, round 0)
+PASS (a) :: 1942 first frame == settled view (43 pieces, round 0)
+PASS (a) :: 1986 first frame == settled view (31 pieces, round 0)
+FAIL (b) :: round 1 produced no delta (saw ["room:0","room:0","room:0","room:1","room:2","room:3","room:4","room:5","room:6","room:7","room:8","room:9","room:10","room:11","room:12","room:13","room:14","room:15","room:16","room:17","room:18","room:19","room:20","room:21","room:22","room:23","room:24","room:25","room:26","room:27","room:28","room:29","room:30","room:31","room:32","room:33","room:34","room:35","room:36","room:37","room:38","room:39","room:40","room:41"])
+PASS (c) :: no red piece outside the sight ring or a paid door rode any frame or delta
+PB637_PROBE_FAIL 1 arm(s) red

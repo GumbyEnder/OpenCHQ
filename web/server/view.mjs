@@ -18,7 +18,7 @@
 
 import { CELL_W, SEATS } from "./board.mjs";
 import { combatRules, enemyRouteSteps, payEvery, peaceRules, roundSeconds as roundLength, sightCells } from "./rules.mjs";
-import { metersFor, oilReadout } from "./resources.mjs";
+import { meterOf, metersFor, oilReadout, resourceKinds } from "./resources.mjs";
 import { airBriefing, inactiveRounds, isAircraft } from "./air.mjs";
 import { unscreenedTransports } from "./escort.mjs";
 import { kitBriefing, ceasefireOf } from "./late.mjs";
@@ -295,6 +295,16 @@ function stateOf(unit, round) {
 function seatStatus(match, side) {
   const sides = match && match.sides;
   const entry = sides && typeof sides === "object" ? sides[side] : null;
+  // PB-637: BUILDING this payload must not be the thing that settles it. `oilReadout` below calls
+  // meterOf, which creates the fuel meter on FIRST TOUCH and writes `seat.fuel`; reading `entry`
+  // again one line later answered 3000, but the frame built before it answered null - and
+  // `reserves` read `held: null` while the SAME seat row's `oil.held` said 3000. The first frame a
+  // seat is handed is therefore not the view a sync returns for the same room state. Touch every
+  // meter this era carries BEFORE reading the seat, so one payload cannot disagree with itself and
+  // a read is never the write.
+  if (match && entry && typeof entry === "object") {
+    for (const kind of resourceKinds(match.era)) meterOf(match, side, kind);
+  }
   // null means the economy has not touched this side yet; Number(null) would report 0 and the
   // page would print a false "fuel 0".
   const cash = entry && entry.cash !== null && entry.cash !== undefined ? Number(entry.cash) : NaN;
