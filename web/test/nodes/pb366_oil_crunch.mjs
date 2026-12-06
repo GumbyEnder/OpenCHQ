@@ -66,8 +66,10 @@ function landPiece(match) {
 }
 
 // A land cell next to the piece, so the walk is legal terrain and the only reason it can fail is
-// the oil block. Water ids (3) and coastline (14) are skipped, as the placement code does.
-function landStep(board, piece) {
+// the oil block. Water ids (3) and coastline (14) are skipped, as the placement code does, and so
+// is any cell another piece already holds (PB-633: 1986 opens on a 66-piece army).
+function landStep(board, piece, match) {
+  const held = new Set(((match && match.pieces) || []).map((unit) => unit.x + "," + unit.y));
   for (let r = 1; r <= 3; r += 1) {
     for (let dy = -r; dy <= r; dy += 1) {
       for (let dx = -r; dx <= r; dx += 1) {
@@ -75,6 +77,7 @@ function landStep(board, piece) {
         const x = ((piece.x + dx) % CELL_W + CELL_W) % CELL_W;
         const y = piece.y + dy;
         if (y < 0 || y >= board.height) continue;
+        if (held.has(x + "," + y)) continue;
         const id = board.cells[y * CELL_W + x];
         if (typeof id === "number" && id > 2 && id !== 3 && id !== 14) return { x, y };
       }
@@ -140,7 +143,7 @@ export async function run() {
   if (blocked !== "fuel") fail("pb366: movementBlocked should name fuel, got " + JSON.stringify(blocked));
   const walker = landPiece(short);
   if (!walker) fail("pb366: the 1986 board has no blue land piece to walk");
-  const step = landStep(boardPayload(), walker);
+  const step = landStep(boardPayload(), walker, short);
   if (!step) fail("pb366: no land cell next to the blue walker");
   const from = { x: walker.x, y: walker.y };
   const order = issueOrder(short, "blue", walker.id, step.x, step.y);

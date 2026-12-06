@@ -37,14 +37,27 @@ export async function run(ctx) {
   }
 
   const match = openMatch("1986");
-  const walker = match.pieces.find((unit) => unit.id === "blue:land");
-  if (!walker) fail("1986 has no blue:land piece: " + JSON.stringify(match.pieces.map((p) => p.id)));
+  // PB-633: 1986 opens on its measured 66-piece army, so the walker is a blue land piece with a
+  // free one-pace neighbour east of it - not the old two-piece opening's blue:land.
+  const held = new Set(match.pieces.map((unit) => unit.x + "," + unit.y));
+  let walker = null;
+  let to = null;
+  for (const unit of match.pieces) {
+    if (unit.side !== "blue" || unit.domain !== "land") continue;
+    const x = wrapX(unit.x + 1);
+    const y = unit.y;
+    if (!held.has(x + "," + y) && Number(board.cells[y * CELL_W + x]) === 8) {
+      walker = unit;
+      to = { x, y };
+      break;
+    }
+  }
+  if (!walker) fail("1986 has no blue land piece with a free open step: " + JSON.stringify(match.pieces.map((p) => p.id)));
+  const walkerId = walker.id;
 
-  // A one-step land order east of the opening piece. Same cell `orders` uses, so the ground is
-  // known open; the pace comes from the path the order cuts, never from a number here.
-  const from = { x: wrapX(walker.x), y: walker.y };
-  const to = { x: from.x + 1, y: from.y };
-  const ordered = issueOrder(match, "blue", "blue:land", to.x, to.y);
+  // A one-step land order east of the picked piece; the aim cell is plain and free, and the pace
+  // comes from the path the order cuts, never from a number here.
+  const ordered = issueOrder(match, "blue", walkerId, to.x, to.y);
   if (!ordered || !ordered.ok) fail("pb206: the one-step order was refused: " + JSON.stringify(ordered));
   if (!Array.isArray(ordered.path) || ordered.path.length !== 1) {
     fail("pb206: a one-cell order is not one step: " + JSON.stringify(ordered.path));
@@ -53,7 +66,7 @@ export async function run(ctx) {
   match.clock = "running";
 
   // Control 1: a path in hand already reads moving (this half passed before the fix).
-  const withPath = seatPiece(match, "blue:land");
+  const withPath = seatPiece(match, walkerId);
   if (!withPath) fail("pb206: blue:land is absent from blue's own view");
   if (withPath.state !== "moving") fail("pb206: a piece carrying 1 step reads " + JSON.stringify(withPath.state));
 
@@ -67,7 +80,7 @@ export async function run(ctx) {
   }
 
   // THE ASSERTION the card is about: empty path, moved this round -> "moving".
-  const afterStep = seatPiece(match, "blue:land");
+  const afterStep = seatPiece(match, walkerId);
   if (!afterStep) fail("pb206: blue:land is absent from blue's own view after its step");
   if (afterStep.state !== "moving") {
     fail("pb206: a unit that spent its last step on round " + match.round +
@@ -80,7 +93,7 @@ export async function run(ctx) {
   if (Number(walker.movedRound) >= Number(match.round)) {
     fail("pb206: the walker re-stamped movedRound=" + walker.movedRound + " on round " + match.round);
   }
-  const nextRound = seatPiece(match, "blue:land");
+  const nextRound = seatPiece(match, walkerId);
   if (!nextRound) fail("pb206: blue:land is absent from blue's own view on the next round");
   if (nextRound.state !== "idle") {
     fail("pb206: a unit that did not move on round " + match.round + " reads " +
@@ -88,7 +101,7 @@ export async function run(ctx) {
   }
 
   // Control 3: a piece that never moved at all reads idle (the field is absent, not stale).
-  const still = match.pieces.find((unit) => unit.side === "blue" && unit.id !== "blue:land" && !unit.path?.length);
+  const still = match.pieces.find((unit) => unit.side === "blue" && unit.id !== walkerId && !unit.path?.length);
   if (still) {
     const view = seatPiece(match, still.id);
     if (view && view.state !== "idle") {
@@ -96,6 +109,6 @@ export async function run(ctx) {
     }
   }
 
-  console.log("pb206_last_step_idle: blue:land reads moving on its step round (" + stepRound +
+  console.log("pb206_last_step_idle: " + walkerId + " reads moving on its step round (" + stepRound +
     ") and idle on the next, from the walker's own movedRound stamp");
 }

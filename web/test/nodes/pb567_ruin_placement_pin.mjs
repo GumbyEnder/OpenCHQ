@@ -38,6 +38,9 @@ function board() {
 function matchWith(sites) {
   const match = warMatch("1986", []);
   match.sites = sites.map((site) => ({ ...site }));
+  // PB-633: the measured 1986 roster is cleared here - this pin grades the mask, and an opening
+  // piece standing on a site cell would make the mask read 0 for a reason the card never claimed.
+  match.pieces = [];
   return match;
 }
 

@@ -10,6 +10,8 @@
 //      back; a refused order's sentence arrives and is shown, not swallowed.
 
 import { openMatch } from "../../server/match.mjs";
+import { boardPayload, CELL_W, CELL_H } from "../../server/board.mjs";
+import { landPace } from "../../server/rules.mjs";
 import { issueOrder, planOrder } from "../../server/move.mjs";
 import {
   PICK_HINT,
@@ -28,9 +30,30 @@ import { fitViewport, paintPreview } from "../../public/render.mjs";
 
 export const name = "order_wire";
 
+// Page fixture coordinates (ROOM_PIECES), not the live roster: PB-633 below picks the server match's
+// own piece because 1986 now opens on its measured 66-piece army.
 const BLUE_CAPITAL = { x: 79, y: 44 };
 const BLUE_STEP = { x: 80, y: 44 };
 const RED_CAPITAL = { x: 183, y: 25 };
+
+// PB-633: 1986 opens on its measured 66-piece army. The module checks and the socket leg pick a
+// blue land piece with one free open step from the real roster (and a red one to aim at), instead
+// of the old two-piece opening's blue:land at Washington. ROOM_PIECES below stays the page fixture.
+function pickSeat(pieces, side, board) {
+  const occupied = new Set((pieces || []).map((unit) => unit.x + "," + unit.y));
+  for (const unit of pieces || []) {
+    if (unit.side !== side || unit.domain !== "land") continue;
+    for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+      const x = ((Number(unit.x) + dx) % CELL_W + CELL_W) % CELL_W;
+      const y = Number(unit.y) + dy;
+      if (y < 0 || y >= CELL_H) continue;
+      if (occupied.has(x + "," + y)) continue;
+      if (landPace(board.cells[y * CELL_W + x]) !== 1) continue;
+      return { id: unit.id, home: { x: unit.x, y: unit.y }, step: { x, y } };
+    }
+  }
+  return null;
+}
 
 const ROOM_PIECES = [
   { id: "blue:land", side: "blue", domain: "land", kind: null, x: 79, y: 44, path: [] },
@@ -182,10 +205,18 @@ export async function run(ctx) {
 
   // ---- 2. the planner previews without moving anything ---------------------------------
   const match = openMatch("1986");
+  const bluePick = pickSeat(match.pieces, "blue", boardPayload());
+  const redPick = pickSeat(match.pieces, "red", boardPayload());
+  if (!bluePick || !redPick) fail("the 1986 roster has no blue/red land piece with an open step");
+  const blueId = bluePick.id;
+  const redId = redPick.id;
+  const blueHome = bluePick.home;
+  const blueStep = bluePick.step;
+  const redHome = redPick.home;
   const before = JSON.stringify(match.pieces);
-  const plan = planOrder(match, "blue", "blue:land", BLUE_STEP.x, BLUE_STEP.y);
+  const plan = planOrder(match, "blue", blueId, blueStep.x, blueStep.y);
   if (!plan || plan.error) fail("the planner refused an adjacent open cell: " + JSON.stringify(plan));
-  eq(fail, "the plan is the next cell", plan.path[0], { x: BLUE_STEP.x, y: BLUE_STEP.y, pace: plan.path[0].pace });
+  eq(fail, "the plan is the next cell", plan.path[0], { x: blueStep.x, y: blueStep.y, pace: plan.path[0].pace });
   const cost = plan.path.reduce((sum, step) => sum + Math.max(1, step.pace), 0);
   eq(fail, "the plan states its cost in rounds", plan.rounds, cost);
   ok(fail, "the cost is at least one round per step", plan.rounds >= plan.path.length);
@@ -195,7 +226,7 @@ export async function run(ctx) {
   // combat decides. A cell held by a FRIEND is still refused AT PLAN TIME (PM 6416: planOrder's
   // holder check stays as it is until Q-new is answered against the DOSBox build). PB-097's half of
   // the rule lives in advance(), not here - see move_massed for the keep-the-order-and-retry leg.
-  const attack = planOrder(match, "blue", "blue:land", RED_CAPITAL.x, RED_CAPITAL.y);
+  const attack = planOrder(match, "blue", blueId, redHome.x, redHome.y);
   if (!attack || !attack.ok || !Array.isArray(attack.path) || attack.path.length === 0) {
     fail("the planner refused an order onto an enemy-held cell: " + JSON.stringify(attack).slice(0, 200));
   }
@@ -203,25 +234,25 @@ export async function run(ctx) {
   // itself is not a pin. The mate is planted on the step cell in a throwaway copy of the match.
   const pin = structuredClone(match);
   const mate = { id: "blue:mate", side: "blue", domain: "land", kind: null,
-    x: BLUE_STEP.x, y: BLUE_STEP.y, path: [] };
+    x: blueStep.x, y: blueStep.y, path: [] };
   pin.pieces.push(mate);
-  const ontoFriend = planOrder(pin, "blue", "blue:land", mate.x, mate.y);
+  const ontoFriend = planOrder(pin, "blue", blueId, mate.x, mate.y);
   if (!ontoFriend || !/holds that cell/.test(String(ontoFriend.error || ""))) {
     fail("the planner did not refuse a cell a friendly piece holds (PM 6416 keeps the holder check): " +
       JSON.stringify(ontoFriend).slice(0, 200));
   }
-  const refusedOffMap = planOrder(match, "blue", "blue:land", BLUE_CAPITAL.x, -1);
+  const refusedOffMap = planOrder(match, "blue", blueId, blueHome.x, -1);
   if (!refusedOffMap || !/off the map/.test(String(refusedOffMap.error || ""))) {
     fail("the planner did not refuse an off-map destination: " + JSON.stringify(refusedOffMap));
   }
-  const refusedArmy = planOrder(match, "blue", "red:land", RED_CAPITAL.x, RED_CAPITAL.y);
+  const refusedArmy = planOrder(match, "blue", redId, redHome.x, redHome.y);
   if (!refusedArmy || !/belongs/.test(String(refusedArmy.error || ""))) {
     fail("the planner previewed the other army's route: " + JSON.stringify(refusedArmy));
   }
   eq(fail, "a refused preview does not move the piece either", JSON.stringify(match.pieces), before);
 
   // The order applies exactly the route the preview showed.
-  const ordered = issueOrder(match, "blue", "blue:land", BLUE_STEP.x, BLUE_STEP.y);
+  const ordered = issueOrder(match, "blue", blueId, blueStep.x, blueStep.y);
   if (!ordered || ordered.error) fail("the order was refused: " + JSON.stringify(ordered));
   eq(fail, "the order walks the previewed route", ordered.path, plan.path);
 
@@ -246,29 +277,38 @@ export async function run(ctx) {
     sock.send({ op: "bot", era: "1986", side: "blue" });
     const start = await sock.wait((m) => m.op === "room" && m.room && m.room.mode === "bot", "bot room");
     const roomId = start.room.id;
+    // The seat view is fogged: blue sees its own pieces, not red's. Both ids come from the same
+    // deterministic match the bot room opened (PB-633 ids are the disposed roster's).
+    const serverMatch = openMatch("1986");
+    const wire = pickSeat(serverMatch.pieces, "blue", boardPayload());
+    if (!wire) fail("the 1986 match carries no blue land piece with an open step");
+    const enemy = (serverMatch.pieces || []).find((p) => p.side === "red" && p.domain === "land")
+      || (serverMatch.pieces || []).find((p) => p.side === "red");
+    if (!enemy) fail("the 1986 match carries no red piece");
+    if (!(start.room.pieces || []).some((p) => p.id === wire.id)) fail("the room view does not carry " + wire.id);
 
     // Hover: the reply is a route with a cost, and the piece has not moved.
     let mark = sock.box.length;
-    sock.send(routeRequest({ id: "blue:land" }, BLUE_STEP));
-    const hover = await sock.wait((m) => m.op === "route" && m.piece === "blue:land", "route preview", mark);
+    sock.send(routeRequest({ id: wire.id }, wire.step));
+    const hover = await sock.wait((m) => m.op === "route" && m.piece === wire.id, "route preview", mark);
     if (hover.error) fail("the hover was refused: " + JSON.stringify(hover));
     if (!Array.isArray(hover.path) || hover.path.length === 0) fail("the hover returned no route: " + JSON.stringify(hover));
-    eq(fail, "the hover route starts beside the capital", { x: hover.path[0].x, y: hover.path[0].y }, BLUE_STEP);
+    eq(fail, "the hover route starts beside the capital", { x: hover.path[0].x, y: hover.path[0].y }, wire.step);
     ok(fail, "the hover names a cost in rounds", Number(hover.rounds) >= hover.path.length);
     const storedAfterHover = storedMatch(ctx, roomId);
-    const hovered = storedAfterHover.pieces.find((p) => p.id === "blue:land");
-    if (hovered.x !== BLUE_CAPITAL.x || hovered.y !== BLUE_CAPITAL.y || hovered.path.length !== 0) {
+    const hovered = storedAfterHover.pieces.find((p) => p.id === wire.id);
+    if (hovered.x !== wire.home.x || hovered.y !== wire.home.y || hovered.path.length !== 0) {
       fail("a hover moved the piece: " + JSON.stringify(hovered));
     }
 
     // The click: {op:"order",piece,to:{x,y}} moves it, and is acknowledged in place.
     mark = sock.box.length;
-    sock.send(orderMessage({ id: "blue:land" }, BLUE_STEP));
-    const ack = await sock.wait((m) => m.op === "ordered" && m.piece === "blue:land", "order acknowledgement", mark);
-    eq(fail, "the acknowledgement repeats the destination", ack.to, BLUE_STEP);
+    sock.send(orderMessage({ id: wire.id }, wire.step));
+    const ack = await sock.wait((m) => m.op === "ordered" && m.piece === wire.id, "order acknowledgement", mark);
+    eq(fail, "the acknowledgement repeats the destination", ack.to, wire.step);
     eq(fail, "the acknowledgement carries the hovered cost", ack.rounds, hover.rounds);
     const queued = await sock.wait((m) => m.op === "room" && m.room && m.room.id === roomId &&
-      (m.room.pieces || []).some((p) => p.id === "blue:land" && p.path.length > 0), "ordered room view", mark);
+      (m.room.pieces || []).some((p) => p.id === wire.id && p.path.length > 0), "ordered room view", mark);
     ok(fail, "the seat sees its own order on the board", queued);
 
     // One round of the shipped clock takes the step.
@@ -284,14 +324,14 @@ export async function run(ctx) {
     await waitUntil(sock.box, mark, (m) => m.op === "room" && m.room && m.room.id === roomId &&
       m.room.round >= 1, "a round ran", roundMs + 4000, fail);
     await sock.wait((m) => m.op === "room" && m.room && m.room.id === roomId &&
-      (m.room.pieces || []).some((p) => p.id === "blue:land" && p.x === BLUE_STEP.x && p.y === BLUE_STEP.y),
+      (m.room.pieces || []).some((p) => p.id === wire.id && p.x === wire.step.x && p.y === wire.step.y),
       "the piece moved after a round", mark);
     sock.send({ op: "hold" });
 
     // A refusal arrives as the server's sentence and reads as one on the page. The destination is
     // off the map, so the answer cannot depend on terrain, a bot, or a piece's position.
     mark = sock.box.length;
-    sock.send(orderMessage({ id: "blue:land" }, { x: 0, y: -1 }));
+    sock.send(orderMessage({ id: wire.id }, { x: 0, y: -1 }));
     const refused = await sock.wait((m) => m.op === "error", "refused order", mark);
     if (!/off the map/.test(String(refused.error || ""))) {
       fail("the refusal reason is not the server's: " + JSON.stringify(refused));
@@ -301,7 +341,7 @@ export async function run(ctx) {
 
     // And the other army is still not this seat's to order.
     mark = sock.box.length;
-    sock.send(orderMessage({ id: "red:land" }, RED_CAPITAL));
+    sock.send(orderMessage({ id: enemy.id }, { x: enemy.x, y: enemy.y }));
     const foreign = await sock.wait((m) => m.op === "error", "foreign order refused", mark);
     if (!/belongs|not yours/i.test(String(foreign.error || ""))) {
       fail("ordering the other army was not refused: " + JSON.stringify(foreign));

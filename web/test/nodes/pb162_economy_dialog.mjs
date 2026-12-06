@@ -11,7 +11,7 @@
 //
 // What this pins:
 //   - the 1986 Blue opening counts 29 cities / 3 capitals / 6 bases / 27 docks / 11 oil fields,
-//     paying 31, and every figure matches the seat's own oil readout (In 2200 / Out 1754);
+//     paying 31, and every figure matches the seat's own oil readout (In 2200 / Out 1812);
 //   - a world.json sketch well (kind only, no subtype) is counted as no oil field, and a type-5
 //     `facility` is;
 //   - the oil line prints the reserve and the In/Out flow, and the generic fuel meter is not
@@ -66,10 +66,12 @@ export async function run(ctx) {
   // --- the stocks line is the real oil budget, not the fuel stand-in ---------
   must(model.oil, "the seat carries no oil budget");
   eq("the reserve is the seat's own", [model.oil.held, model.oil.cap], [3000, 10000]);
-  eq("In and Out are the seat's own", [model.oil.in, model.oil.out], [2200, 1754]);
+  // PB-633: 1986 opens with the original's 31 blue pieces, so the piece term is 62, not 4:
+  // 1750 + 62 = 1812, the figure ECONOMY_RE.md §3 measured in DOSBox.
+  eq("In and Out are the seat's own", [model.oil.in, model.oil.out], [2200, 1812]);
   eq("the top bar's In is 200 per type-5 field", model.oil.in, model.oil.wells * 200);
   eq("the oil line reads as the player sees it", oilLine(model.oil),
-    "oil: 3000 of 10000 held · In 2200 / Out 1754 a round");
+    "oil: 3000 of 10000 held · In 2200 / Out 1812 a round");
   eq("no generic fuel meter is drawn beside the oil budget", model.reserves.map((meter) => meter.kind), []);
   eq("a scenario that never spends the reserve says so",
     oilLine({ uses: false }), "oil: no oil use in this scenario");

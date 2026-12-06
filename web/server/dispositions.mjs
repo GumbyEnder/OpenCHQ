@@ -11,6 +11,11 @@
 // them restored it reads the same 60 records as the capture. The remake's four-piece opening was
 // therefore not a tuning choice, it was a missing army.
 //
+// Eras 3 (2023) and 4 (????) have no layout file, and the loader says what that means: the gate at
+// 20b1:1679e (`cmp ds:0x19e,3` / `jb` to the reader / `jmp 20b1:16b03`) returns 0 without opening
+// anything or placing a piece (docs/re/ERA_SETUP.md §9). Nothing is rolled and no other era's army
+// is copied, so a missing year stays empty here too.
+//
 // Nothing here reads the extract at runtime, exactly like era.mjs: the data file is committed, so a
 // host with no reference tree still opens on the original's disposition.
 import { readFileSync } from "node:fs";

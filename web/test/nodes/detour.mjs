@@ -53,8 +53,10 @@ export async function run(ctx) {
   // would be a friend (or a foe) none of these arms meant to test. Keep the walker and one red
   // land piece - the arms add their own blocker, runner and foe - and leave the corridor alone.
   const foeKeep = match.pieces.find((piece) => piece.side === "red" && piece.domain === "land") || null;
-  match.pieces = match.pieces.filter((piece) => piece === walker || piece === foeKeep);
   must(foeKeep, "1986 has no red land piece");
+  // Keep the walker alone for the corridor arms: a kept enemy anywhere on the run would be contact,
+  // not a detour, and the measured 66-piece roster stands on cells the old 2-piece opening did not.
+  match.pieces = match.pieces.filter((piece) => piece === walker);
 
   // ---- the order is the straight line, not a search --------------------------------------
   walker.x = run.x;
@@ -113,6 +115,10 @@ export async function run(ctx) {
   // enemy leg below); two blues on run.x would be a stack before the test starts.
   walker.x = run.x + 40;
   walker.y = run.y + 40;
+  // Clear the step from the arm above: a path is followed cell by cell, so a stale 4-step order
+  // would walk this piece straight back onto the corridor (PB-633's tank does it two cells a round).
+  walker.path = [];
+  walker.credit = 0;
   const runOrder = issueOrder(match, "blue", runner.id, run.x + 4, run.y);
   must(runOrder.ok, "the runner's order must be accepted: " + JSON.stringify(runOrder));
   // Pace is terrain's; pin it to open ground so the leg measures the crossing, not the map.
@@ -155,8 +161,8 @@ export async function run(ctx) {
     blocker.y = run.y + 3;
   }
   issueOrder(match, "blue", walker.id, run.x + 4, run.y);
-  const foe = match.pieces.find((piece) => piece.side === "red" && piece.domain === "land");
-  must(foe, "1986 has no red land piece");
+  const foe = foeKeep;
+  match.pieces.push(foe);
   foe.x = run.x + 1;
   foe.y = run.y;
   foe.path = [];

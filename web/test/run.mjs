@@ -661,24 +661,23 @@ async function main() {
   if (opening.era !== "1986") fail("opening era " + opening.era);
   if (opening.round !== 0) fail("a new match starts at round " + opening.round);
   if (!Array.isArray(opening.pieces)) fail("the room view has no pieces: " + JSON.stringify(opening));
-  const unit = (id) => opening.pieces.find((piece) => piece.id === id);
-  const expectUnit = (id, side, domain, x, y) => {
-    const found = unit(id);
-    if (!found) fail("opening is missing " + id + ": " + JSON.stringify(opening.pieces));
-    if (found.side !== side || found.domain !== domain || found.x !== x || found.y !== y) {
-      fail(id + " is " + JSON.stringify(found));
+  // PB-633: 1986 opens on the original's HQLAYOUT.210 army (31 blue / 35 red), so the seat's own
+  // view carries that roster cell for cell, and never a piece of the other side.
+  const sheet = JSON.parse(readFileSync(path.join(root, "web", "data", "dispositions.json"), "utf8"));
+  const roster = (sheet["1986"] && sheet["1986"].blue) || [];
+  if (!roster.length) fail("dispositions.json carries no 1986 blue army");
+  if (opening.pieces.length !== roster.length) {
+    fail("a blue seat saw " + opening.pieces.length + " pieces at the opening, expected its own " + roster.length);
+  }
+  const wanted = new Set(roster.map((row) => row.kind + "@" + row.x + "," + row.y));
+  for (const piece of opening.pieces) {
+    if (piece.side !== "blue") fail("the other seat's pieces were sent to blue: " + JSON.stringify(piece));
+    if (!wanted.has(piece.kind + "@" + piece.x + "," + piece.y)) {
+      fail("an opening piece is not the disposed army: " + JSON.stringify(piece));
     }
-    if (found.side !== "blue" && found.side !== "red") fail("piece on no side: " + JSON.stringify(found));
-  };
-  if (opening.pieces.length !== 2) fail("a blue seat saw " + opening.pieces.length + " pieces at the opening, expected its own 2");
-  expectUnit("blue:land", "blue", "land", 79, 44);
-  expectUnit("blue:sea", "blue", "sea", 0, 15);
-  if (unit("red:land") || unit("red:sea")) fail("the other seat's pieces were sent to blue: " + JSON.stringify(opening.pieces));
+  }
   if (JSON.stringify(opening).includes("hidden")) fail("a hidden piece was flagged instead of omitted");
-  const cellAt = (x, y) => board.cells[y * 320 + x];
-  if (cellAt(79, 44) !== 4 || cellAt(183, 25) !== 4) fail("the land pieces are not on the capitals");
-  if (cellAt(0, 15) !== 0 || cellAt(300, 70) !== 0) fail("the ships are not on ocean cells");
-  if (new Set(opening.pieces.map((piece) => piece.id)).size !== 2) fail("piece ids are not unique");
+  if (new Set(opening.pieces.map((piece) => piece.id)).size !== roster.length) fail("piece ids are not unique");
 
   const afterBot = adaBox.length;
   wsAda.send(JSON.stringify({ op: "run" }));
@@ -791,17 +790,18 @@ async function main() {
   }
   const gusHuman = await waitFor(gusBox, 0, (message) => message.op === "room" && message.room && message.room.mode === "human", "gus room");
   if (gusHuman.room.you !== "red") fail("gus side " + gusHuman.room.you);
-  // A human room opens the same match, and each seat gets its own two pieces plus nothing of
-  // the other side's.
-  if (!Array.isArray(human.room.pieces) || human.room.pieces.length !== 2) {
-    fail("1942 blue seat pieces " + JSON.stringify(human.room.pieces));
+  // A human room opens the same measured army (PB-633: 31 blue / 35 red in 1986), and each seat
+  // gets its own pieces plus nothing of the other side's.
+  const redRows = (sheet["1986"] && sheet["1986"].red) || [];
+  if (!Array.isArray(human.room.pieces) || human.room.pieces.length !== roster.length) {
+    fail("1986 blue seat pieces " + human.room.pieces.length + ", expected " + roster.length);
   }
   if (human.room.pieces.filter((piece) => piece.side !== "blue").length !== 0) {
-    fail("the human room leaked the other seat's pieces: " + JSON.stringify(human.room.pieces));
+    fail("the human room leaked the other seat's pieces: " + JSON.stringify(human.room.pieces.map((p) => p.id)));
   }
-  if (!Array.isArray(gusHuman.room.pieces) || gusHuman.room.pieces.length !== 2 ||
+  if (!Array.isArray(gusHuman.room.pieces) || gusHuman.room.pieces.length !== redRows.length ||
       gusHuman.room.pieces.filter((piece) => piece.side !== "red").length !== 0) {
-    fail("gus's seat view " + JSON.stringify(gusHuman.room.pieces));
+    fail("gus's seat view " + gusHuman.room.pieces.length + ", expected " + redRows.length);
   }
 
   // ---- a dropped client pauses the game, it does not end it ----------------------------
@@ -820,18 +820,39 @@ async function main() {
   if (!warRoom) fail("the cold war never ended on the human room");
   const roundMs = Math.max(1, Number(JSON.parse(readFileSync(path.join(root, "config", "game.json"), "utf8")).roundSeconds) || 5) * 1000;
 
-  // Red queues a standing order before it drops, on the cell beside Moscow. A human room runs
-  // no bot, so this path can only have come from red's own socket.
-  const RED_CAPITAL = { x: 183, y: 25 };
-  const RED_STEP = { x: 184, y: 25 };
+  // Red queues a standing order before it drops, on a free land cell beside one of its own pieces.
+  // A human room runs no bot, so this path can only have come from red's own socket. PB-633: the
+  // 1986 opening is the measured 35-piece red army, so the piece and its step come from red's own
+  // seat view instead of the old two-piece opening's red:land at Moscow.
+  const cellAt = (x, y) => board.cells[y * 320 + x];
+  const redHeld = new Set((gusHuman.room.pieces || []).map((piece) => piece.x + "," + piece.y));
+  let redUnit = null;
+  let RED_STEP = null;
+  for (const piece of gusHuman.room.pieces || []) {
+    if (piece.side !== "red" || piece.domain !== "land") continue;
+    for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+      const x = ((piece.x + dx) % 320 + 320) % 320;
+      const y = piece.y + dy;
+      if (y < 0 || y >= 136) continue;
+      if (redHeld.has(x + "," + y)) continue;
+      if (!(Number(cellAt(x, y)) > 2)) continue;
+      redUnit = piece;
+      RED_STEP = { x, y };
+      break;
+    }
+    if (redUnit) break;
+  }
+  if (!redUnit) fail("no red land piece with a free land step in the human room");
+  const RED_ID = redUnit.id;
+  const RED_CAPITAL = { x: redUnit.x, y: redUnit.y };
   const beforeGusOrder = gusBox.length;
-  wsGus.send(JSON.stringify({ op: "order", piece: "red:land", x: RED_STEP.x, y: RED_STEP.y }));
+  wsGus.send(JSON.stringify({ op: "order", piece: RED_ID, x: RED_STEP.x, y: RED_STEP.y }));
   const redQueued = await waitFor(gusBox, beforeGusOrder, (m) => {
     if (m.op !== "room" || !m.room || m.room.id !== survivedId) return false;
-    const red = (m.room.pieces || []).find((piece) => piece.id === "red:land");
+    const red = (m.room.pieces || []).find((piece) => piece.id === RED_ID);
     return red && red.path.length > 0;
   }, "red standing order");
-  const queuedRed = (redQueued.room.pieces || []).find((piece) => piece.id === "red:land");
+  const queuedRed = (redQueued.room.pieces || []).find((piece) => piece.id === RED_ID);
   if (queuedRed.x !== RED_CAPITAL.x || queuedRed.y !== RED_CAPITAL.y) fail("red moved before the clock ran: " + JSON.stringify(queuedRed));
 
   wsAda.send(JSON.stringify({ op: "run" }));
@@ -865,7 +886,7 @@ async function main() {
     fail("stored seats after a drop " + JSON.stringify(keptSeats));
   }
   // The standing order was in the row the drop wrote: a pause is not a cancel.
-  const keptRed = (JSON.parse(kept.state).match.pieces || []).find((piece) => piece.id === "red:land");
+  const keptRed = (JSON.parse(kept.state).match.pieces || []).find((piece) => piece.id === RED_ID);
   if (!keptRed || !Array.isArray(keptRed.path) || keptRed.path.length === 0) {
     fail("a drop dropped the absent seat's standing order: " + JSON.stringify(keptRed));
   }
@@ -886,16 +907,25 @@ async function main() {
   if (back.room.clock !== "held") fail("a reconnect resumed the clock: " + back.room.clock);
   if (/disconnected/.test(String(back.room.note || ""))) fail("the drop note outlived the reconnect: " + back.room.note);
   const backPieces = Array.isArray(back.room.pieces) ? back.room.pieces : [];
-  if (!backPieces.some((piece) => piece.id === "red:land")) {
+  if (!backPieces.some((piece) => piece.id === RED_ID)) {
     fail("a returning seat did not get its own pieces: " + JSON.stringify(backPieces.map((piece) => piece.id)));
   }
-  if (backPieces.some((piece) => piece.side !== "red")) {
-    fail("a returning seat's view leaked the other side: " + JSON.stringify(backPieces.map((piece) => piece.id)));
+  // The view is FOGGED, so it legitimately carries an enemy piece inside red's sight (PB-633's
+  // measured army puts them there at round 0). The drop test is that the returning seat gets the
+  // SAME filtered view it had before the socket closed - no piece gained, none of its own lost.
+  const redBeforeIds = new Set((redQueued.room.pieces || []).map((piece) => piece.id));
+  const gained = backPieces.filter((piece) => !redBeforeIds.has(piece.id)).map((piece) => piece.id);
+  if (gained.length) {
+    fail("a returning seat gained pieces it could not see before the drop: " + JSON.stringify(gained));
+  }
+  const ownBack = backPieces.filter((piece) => piece.side === "red").length;
+  if (ownBack !== redRows.length) {
+    fail("a returning seat got " + ownBack + " of its own pieces, expected " + redRows.length);
   }
   // The view is filtered, not the match: a returning seat sees what any seat sees.
   if (JSON.stringify(back.room).includes("hidden")) fail("a returning seat was sent a hidden flag");
   // The order queued before the drop is still on the piece, untouched by the return.
-  const backQueued = backPieces.find((piece) => piece.id === "red:land");
+  const backQueued = backPieces.find((piece) => piece.id === RED_ID);
   if (backQueued.path.length === 0) fail("a return lost the seat's standing order: " + JSON.stringify(backQueued));
   // ... and the seat that stayed is told the game is whole again.
   await waitUntil(adaBox, 0, (m) => m.op === "room" && m.room && m.room.id === survivedId &&
@@ -926,7 +956,7 @@ async function main() {
   if (!backAgain.room) fail("a returning socket got no room the second time");
   if (backAgain.room.id !== survivedId) fail("a returning socket landed in room " + backAgain.room.id);
   if (backAgain.room.you !== "red") fail("a returning socket lost its side: " + backAgain.room.you);
-  const moved = (backAgain.room.pieces || []).find((piece) => piece.id === "red:land");
+  const moved = (backAgain.room.pieces || []).find((piece) => piece.id === RED_ID);
   if (!moved) fail("a returning seat did not get its army back");
   if (moved.x !== RED_STEP.x || moved.y !== RED_STEP.y || moved.path.length !== 0) {
     fail("the absent seat's standing order did not execute: " + JSON.stringify(moved));

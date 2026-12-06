@@ -101,11 +101,13 @@ export async function run(ctx) {
   }), 2);
   const opening = openMatch("1986", matchSites("1986"));
   eq("the 1986 opening force is typed", untypedCount({ you: "blue", pieces: opening.pieces, seat: { side: "blue" } }), 0);
+  // PB-633: 1986 opens on the original's HQLAYOUT.210/.200 army, so the typed-force check is the
+  // disposed roster kind for kind - not the old "first land unit + first hull" pair.
   const openingKinds = opening.pieces.filter((piece) => piece.side === "blue").map((piece) => piece.kind).sort();
-  const roster = ctx.config.rosters["1986"];
-  const firstSea = roster.find((kind) => ["cruiser", "carrier", "submarine"].includes(kind));
-  eq("the opening land piece is the era's first land unit and the sea piece its first hull",
-    openingKinds, ["infantry", firstSea].sort());
+  const sheet = JSON.parse(readFileSync(new URL("../../data/dispositions.json", import.meta.url), "utf8"));
+  const want = (sheet["1986"] && sheet["1986"].blue ? sheet["1986"].blue : []).map((row) => row.kind).sort();
+  if (!want.length) fail("dispositions.json carries no 1986 blue roster");
+  eq("the 1986 opening force is the disposed army, kind for kind", openingKinds, want);
 
   // --- the economy dialogue -------------------------------------------------
   const model = economyModel(room);

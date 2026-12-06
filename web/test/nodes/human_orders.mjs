@@ -13,14 +13,29 @@
 
 import { openMatch } from "../../server/match.mjs";
 import { ordersFor } from "../../server/bot.mjs";
+import { boardPayload, CELL_W, CELL_H } from "../../server/board.mjs";
+import { landPace } from "../../server/rules.mjs";
 
 export const name = "human_orders";
 
-const BLUE_CAPITAL = { x: 79, y: 44 };
-const RED_CAPITAL = { x: 183, y: 25 };
-// Open ground next to each capital, read from the extract in the orders node already.
-const BLUE_STEP = { x: 80, y: 44 };
-const RED_STEP = { x: 184, y: 25 };
+// PB-633: 1986 opens on its measured 66-piece army, so each seat's ordered unit and its one open
+// step are picked from the roster instead of the old two-piece opening (blue:land / red:land at
+// Washington / Moscow). One helper, used for the room and for the bot probe.
+function pickSeat(pieces, side, board) {
+  const occupied = new Set(pieces.map((unit) => unit.x + "," + unit.y));
+  for (const unit of pieces) {
+    if (unit.side !== side || unit.domain !== "land") continue;
+    for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+      const x = ((Number(unit.x) + dx) % CELL_W + CELL_W) % CELL_W;
+      const y = Number(unit.y) + dy;
+      if (y < 0 || y >= CELL_H) continue;
+      if (occupied.has(x + "," + y)) continue;
+      if (landPace(board.cells[y * CELL_W + x]) !== 1) continue;
+      return { id: unit.id, home: { x: unit.x, y: unit.y }, step: { x, y } };
+    }
+  }
+  return null;
+}
 
 function opened(ws) {
   return new Promise((resolve, reject) => {
@@ -82,9 +97,11 @@ export async function run(ctx) {
   // A bot seat in the same shape is still ordered, so the check above is not "never order".
   const botProbe = openMatch("1986");
   botProbe.seats = { blue: { kind: "human" }, red: { kind: "bot" } };
-  if (botProbe.pieces.find((p) => p.id === "red:land").path.length !== 0) fail("bot probe started with a path");
+  const botPick = pickSeat(botProbe.pieces, "red", boardPayload());
+  if (!botPick) fail("the 1986 roster has no red land piece with an open step");
+  if (botProbe.pieces.find((p) => p.id === botPick.id).path.length !== 0) fail("bot probe started with a path");
   const botEvents = ordersFor(botProbe, "red");
-  const botMarch = botEvents.find((event) => event.type === "bot_order" && event.pieceId === "red:land");
+  const botMarch = botEvents.find((event) => event.type === "bot_order" && event.pieceId === botPick.id);
   if (!botMarch) fail("a bot seat was not ordered: " + JSON.stringify(botEvents));
   if (ordersFor(botProbe, "blue").some((event) => event.type === "bot_order")) {
     fail("the human seat beside a bot was ordered anyway");
@@ -117,6 +134,19 @@ export async function run(ctx) {
     if (blueRoom.room.blue.kind !== "human" || blueRoom.room.red.kind !== "human") {
       fail("a human room has a non-human seat: " + JSON.stringify([blueRoom.room.blue, blueRoom.room.red]));
     }
+    const board = boardPayload();
+    // The seat view is fogged, so red's pieces are not in blue's room payload; both picks come from
+    // the same deterministic match the room opened (PB-633 ids are the disposed roster's).
+    const serverMatch = openMatch("1986");
+    const bluePick = pickSeat(serverMatch.pieces, "blue", board);
+    const redPick = pickSeat(serverMatch.pieces, "red", board);
+    if (!bluePick || !redPick) fail("the 1986 match does not carry a blue and a red land piece with an open step");
+    const BLUE_CAPITAL = bluePick.home;
+    const RED_CAPITAL = redPick.home;
+    const BLUE_STEP = bluePick.step;
+    const RED_STEP = redPick.step;
+    const BLUE_ID = bluePick.id;
+    const RED_ID = redPick.id;
 
     // T-035 (RE-E4): 1986 opens in the cold war, which runs NO round. This leg is about a
     // wartime round, so blue presses Begin Hostilities first (manual printed p.31).
@@ -144,8 +174,8 @@ export async function run(ctx) {
 
     let stored = storedMatch(ctx, roomId);
     if (!stored || !stored.match) fail("the human room was not stored");
-    const blueIdle = pieceOf(stored.match, "blue:land", fail);
-    const redIdle = pieceOf(stored.match, "red:land", fail);
+    const blueIdle = pieceOf(stored.match, BLUE_ID, fail);
+    const redIdle = pieceOf(stored.match, RED_ID, fail);
     if (blueIdle.path.length !== 0 || redIdle.path.length !== 0) {
       fail("a bot ordered a human room: " + JSON.stringify({ blue: blueIdle.path, red: redIdle.path }));
     }
@@ -157,29 +187,29 @@ export async function run(ctx) {
 
     // ---- each socket orders its own army ----------------------------------------------
     mark = sa.box.length;
-    sa.send({ op: "order", piece: "blue:land", x: BLUE_STEP.x, y: BLUE_STEP.y });
+    sa.send({ op: "order", piece: BLUE_ID, x: BLUE_STEP.x, y: BLUE_STEP.y });
     const blueOrdered = await ctx.waitFor(sa.box, mark, (m) => {
       if (m.op !== "room" || !m.room || m.room.id !== roomId) return false;
-      const unit = (m.room.pieces || []).find((p) => p.id === "blue:land");
+      const unit = (m.room.pieces || []).find((p) => p.id === BLUE_ID);
       return unit && unit.path.length > 0;
     }, "blue order accepted");
     attributable(blueOrdered, fail);
     stored = storedMatch(ctx, roomId);
-    const blueWalk = pieceOf(stored.match, "blue:land", fail);
+    const blueWalk = pieceOf(stored.match, BLUE_ID, fail);
     if (blueWalk.path.length === 0 || blueWalk.path[0].x !== BLUE_STEP.x || blueWalk.path[0].y !== BLUE_STEP.y) {
       fail("blue's own order did not reach the match: " + JSON.stringify(blueWalk.path));
     }
     const bluePathAfterOrder = JSON.stringify(blueWalk.path);
 
     mark = sb.box.length;
-    sb.send({ op: "order", piece: "red:land", x: RED_STEP.x, y: RED_STEP.y });
+    sb.send({ op: "order", piece: RED_ID, x: RED_STEP.x, y: RED_STEP.y });
     await ctx.waitFor(sb.box, mark, (m) => {
       if (m.op !== "room" || !m.room || m.room.id !== roomId) return false;
-      const unit = (m.room.pieces || []).find((p) => p.id === "red:land");
+      const unit = (m.room.pieces || []).find((p) => p.id === RED_ID);
       return unit && unit.path.length > 0;
     }, "red order accepted");
     stored = storedMatch(ctx, roomId);
-    const redWalk = pieceOf(stored.match, "red:land", fail);
+    const redWalk = pieceOf(stored.match, RED_ID, fail);
     if (redWalk.path.length === 0 || redWalk.path[0].x !== RED_STEP.x || redWalk.path[0].y !== RED_STEP.y) {
       fail("red's own order did not reach the match: " + JSON.stringify(redWalk.path));
     }
@@ -188,25 +218,25 @@ export async function run(ctx) {
     // ---- a forged side is refused -------------------------------------------------------
     // Blue names red's side on its own piece: the side in the message is not believed.
     mark = sa.box.length;
-    sa.send({ op: "order", piece: "blue:land", x: BLUE_STEP.x, y: BLUE_STEP.y, side: "red" });
+    sa.send({ op: "order", piece: BLUE_ID, x: BLUE_STEP.x, y: BLUE_STEP.y, side: "red" });
     const forgedSide = await sa.wait((m) => m.op === "error", "forged side refused", mark);
     if (!/not yours|side/i.test(String(forgedSide.error || ""))) {
       fail("forged side refusal reads: " + JSON.stringify(forgedSide));
     }
     stored = storedMatch(ctx, roomId);
-    if (JSON.stringify(pieceOf(stored.match, "blue:land", fail).path) !== bluePathAfterOrder) {
+    if (JSON.stringify(pieceOf(stored.match, BLUE_ID, fail).path) !== bluePathAfterOrder) {
       fail("a forged side changed blue's own path");
     }
 
     // Blue names red's side and red's piece: the other army must not move.
     mark = sa.box.length;
-    sa.send({ op: "order", piece: "red:land", x: RED_CAPITAL.x, y: RED_CAPITAL.y, side: "red" });
+    sa.send({ op: "order", piece: RED_ID, x: RED_CAPITAL.x, y: RED_CAPITAL.y, side: "red" });
     const forgedArmy = await sa.wait((m) => m.op === "error", "forged army refused", mark);
     if (!/not yours|side|belongs/i.test(String(forgedArmy.error || ""))) {
       fail("forged army refusal reads: " + JSON.stringify(forgedArmy));
     }
     stored = storedMatch(ctx, roomId);
-    const redAfterForgery = pieceOf(stored.match, "red:land", fail);
+    const redAfterForgery = pieceOf(stored.match, RED_ID, fail);
     if (redAfterForgery.x !== RED_CAPITAL.x || redAfterForgery.y !== RED_CAPITAL.y) {
       fail("a forged order moved the other army to " + redAfterForgery.x + "," + redAfterForgery.y);
     }
@@ -217,13 +247,13 @@ export async function run(ctx) {
     // And the same forged piece without a side: the side comes from the seat, so red's piece
     // is refused to a blue socket even when no side is claimed.
     mark = sa.box.length;
-    sa.send({ op: "order", piece: "red:land", x: RED_STEP.x, y: RED_STEP.y });
+    sa.send({ op: "order", piece: RED_ID, x: RED_STEP.x, y: RED_STEP.y });
     const pieceRefusal = await sa.wait((m) => m.op === "error", "foreign piece refused without a side", mark);
     if (!/belongs|not yours/i.test(String(pieceRefusal.error || ""))) {
       fail("foreign piece refusal reads: " + JSON.stringify(pieceRefusal));
     }
     stored = storedMatch(ctx, roomId);
-    if (JSON.stringify(pieceOf(stored.match, "red:land", fail).path) !== redPathAfterOrder) {
+    if (JSON.stringify(pieceOf(stored.match, RED_ID, fail).path) !== redPathAfterOrder) {
       fail("blue repathed red's army with no side claimed");
     }
   } finally {
