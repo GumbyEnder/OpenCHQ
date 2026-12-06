@@ -65,3 +65,12 @@ tests/e2e/pb429-levels-live-*/
 
 # PB-458 Previous Message page-leg runs: an evidence JSON per run, same rule as the rest.
 tests/e2e/pb458-previous-message-*/
+
+# PM 13762 §5 ship: the four page legs and PB-590's live leg write screenshots + an evidence JSON
+# per run (3.2 MB for one pb584 run), so their output dirs stay on the machine like the rest.
+tests/e2e/pb584-solo-to-two-live-*/
+tests/e2e/pb604-invite-handover-*/
+tests/e2e/pb607-capital-live-*/
+tests/e2e/pb611-coldwar-held-*/
+tests/e2e/pb590-combat-log-*/
+tests/e2e/pb157a-*/

@@ -1,0 +1,13 @@
+pin: absent SKIP pb611-coldwar-held.mjs (no host named: this leg starts its own server)
+PASS a server answers — http://127.0.0.1:42097
+PASS the server names its literal — {"commit":"933ccd9d14daf39d44a7d4906ad42958b1906820","short":"933ccd9","source":"git","stamp":{"commit":"e2e5292333fe7c55d26d83d7fe8313e096b43ffe","short":"e2e5292","stamped":"2026-11-28T22:23:48.754Z"}}
+PASS 1: the 2023 room is dealt with the clock HELD at round 0 — clock held round 0
+PASS 1: the mandatory cold war is intact (5:00 window, not running) — peace {"active":true,"since":0,"units":19115,"seconds":299.9984305601331,"label":"5:00.0","canResume":false,"coldWar":true,"by":null,"brokenBy":null}
+PASS 1: A's own frame does not reveal red's army (p.31 peacetime fog, not a failure) — A frame red pieces 0
+PASS 2: the taker holds red in the same room — you red mode human room same
+PASS 2: B's own frame carries red pieces after a handover with no order and no press — B frame red pieces 1 round 0 clock held
+PASS 2: the clock is still held and the round is still 0 after the handover — clock held round 0
+PASS 2: the cold war is still at 5:00 (the handover spent none of it) — peace seconds 299.9984305601331
+PASS 3: zero page errors — 
+PB611 HELD ARM PASSED
+RC611=0
