@@ -3,7 +3,7 @@
 // Pure module test - no server, no sockets. Each match is built directly from openMatch so a
 // failure names the exact rule that broke. Radii come from ctx.config, never from a literal.
 
-import { CELL_W, SEATS } from "../../server/board.mjs";
+import { CELL_W, matchSites } from "../../server/board.mjs";
 import { openMatch } from "../../server/match.mjs";
 import { forSeat } from "../../server/view.mjs";
 
@@ -244,10 +244,14 @@ export async function run(ctx) {
   expect(fail, redBlind.capitals.blue === undefined || redBlind.capitals.blue === null, "red saw blue's capital without finding it");
 
   // a normal era never conceals a side
-  const openEra = openMatch("1918");
+  // PB-646 re-based this arm: 1918's seats come from the original's DS:0x1bbe table (blue 17 Paris,
+  // red 11 Berlin), and a site-less openMatch has no cells to join those ids to. Pass the era's own
+  // board, and assert the table's pair rather than the archive's Moscow.
+  const openEra = openMatch("1918", matchSites("1918"));
   openEra.pieces = [unit("blue:scout", "blue", 2, 60), unit("red:army", "red", 200, 100)];
   const openView = forSeat(openEra, "blue");
-  expect(fail, openView.capitals.red && openView.capitals.red.x === SEATS.red.x, "the 1918 view concealed the enemy capital");
+  expect(fail, openView.capitals.red && openView.capitals.red.x === 161 && openView.capitals.red.y === 30,
+    "the 1918 view concealed the enemy capital (Berlin 161,30)");
   expectAbsent(fail, openView, "red:army", "an enemy far from every blue piece in 1918");
 }
 
