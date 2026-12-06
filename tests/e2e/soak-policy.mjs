@@ -334,10 +334,12 @@ export function pickOrders(f, seenAt, opts = {}) {
     }))
     .filter((row) => row.near);
   const orderable = rows.filter((row) => (Number(row.piece[7]) === 0 || row.stalled >= stallRounds));
-  // The park rule belongs to the OIL arm. With no field visible (the concealed start) the seat is
-  // buying RANGE, not weight - PB-632 measured that arm with a walking scout - so that arm orders as
-  // before and parks nothing: a concealed seat that parked could never see anything.
-  if (short && fields.length) {
+  // The park rule belongs to the WAR arm. A side that can already see the enemy capital and is short
+  // must not deepen the deficit walking at it - that is the r397 red. A side that can see NO capital
+  // (the concealed start) is buying INFORMATION, not weight: PB-632 measured that arm with a walking
+  // scout, and a scout that parks can never see anything, so exploration is exempt. Measured on the
+  // merged tree, 9999 parked its scout at r14 (In 200 == fixed 200) and never saw Rome+Seoul again.
+  if (short && fields.length && capitals.length) {
     const keep = orderable
       .slice()
       .sort((a, b) => a.near.d - b.near.d || (Number(b.piece[7]) > 0) - (Number(a.piece[7]) > 0))
