@@ -239,10 +239,13 @@ export function pickOrders(f, seenAt, opts = {}) {
   // but cannot move every piece (the 1986 opening: In 2200 against fixed 1750 with 31 ground pieces)
   // is not losing oil, and pointing its army at wells loses the war: e776f3b, before the park rule,
   // took Moscow at r70; a166735 sent the same army at wells and capped at r900 with Moscow red.
-  // The park gate below keeps fuelShort(): parking is about what production can pay to MOVE, and the
-  // 2023 opening (In 600 < fixed 800) still reads as an oil deficit, so its wells are still target 1.
+  // The park gate below keeps fuelShort(): parking is about what production can pay to MOVE.
+  // `<=`, not `<`: at In == fixed production pays the bill and leaves ZERO to walk, so the army
+  // cannot move one cell and the side can never grow out of it - the 2023 regfix run sat at
+  // In 800 / fixed 800 from r9 to r536 with its one piece parked and no order ever issued. A well is
+  // the only thing that breaks that equality. 1986 (In 2200 > fixed 1750) is untouched by this.
   const budget = fuelBudget(f);
-  const oilDeficit = Boolean(budget) && budget.supply < budget.fixed;
+  const oilDeficit = Boolean(budget) && budget.supply <= budget.fixed;
   const goal = oilDeficit && fields.length ? fields : enemyCapitals(f);
   const rows = marchable(f)
     .map((p) => ({

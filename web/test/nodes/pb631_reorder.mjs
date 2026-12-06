@@ -117,6 +117,23 @@ export async function run(ctx) {
       JSON.stringify(shortPick.map((r) => [r.piece[0], r.park])));
   }
 
+  // ---- In == fixed is still an oil deficit ------------------------------------------------
+  // Production pays the bill and leaves NOTHING to walk: the regfix 2023 run sat at In 800 / fixed
+  // 800 from r9 to r536 with its one piece parked and no order issued, because 800 < 800 is false.
+  // A well is the only thing that breaks the equality, so the field is still the objective.
+  const brokeEven = frame({
+    round: 20,
+    sites: [...OPEN_SITES, ...CAPITAL_SITE],
+    capitals: [SMOLENSK],
+    pieces: [piece("blue:tank:1", 72, 56)],
+    oil: { in: 800, demand: 802, held: 1899, out: 802 },
+  });
+  const evenPick = pickOrders(brokeEven, new Map());
+  if (!evenPick.length || evenPick[0].near?.target?.name !== "Alberta Oil Sands") {
+    fail("PB-631: In 800 == fixed 800 with a field in view did not aim at the field: " +
+      JSON.stringify(evenPick.map((r) => [r.park, r.near?.target?.name])));
+  }
+
   // ---- the 1986 shape: short of WALKERS, not of oil, so the capital stays the objective --------
   // PM 13943 (1): In 2200 against fixed 1750 with 31 ground pieces is fuelShort() true (production
   // cannot move every piece) but In > fixed, so the side is NOT losing oil. a166735 pointed this
