@@ -46,7 +46,7 @@ MUTANTS = [
      "  const goal = capitals.length ? capitals : exploreTargets(f, seen, points, { land: opts.land || null });",
      "PB-631: while short of oil the first order did not aim at the nearest field"),
     ("M-4-no-park", POLICY,
-     "  if (short && fields.length) {",
+     "  if (short && fields.length && capitals.length) {",
      "  if (false) {",
      "PB-631: a fuel-short side ordered a piece it cannot pay to move"),
     ("M-5-no-reserve-walker", POLICY,

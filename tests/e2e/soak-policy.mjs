@@ -358,11 +358,16 @@ export function pickOrders(f, seenAt, opts = {}) {
     }))
     .filter((row) => row.near);
   const orderable = rows.filter((row) => (Number(row.piece[7]) === 0 || row.stalled >= stallRounds));
-  if (short && fields.length) {
-    // Orderable pieces first (idle, or stalled past the clock), nearest the field first so the
-    // walking the side can still afford buys land that pays it back. When production can pay for
-    // none, the reserve may pay for exactly one whole march (PM 13923.1) - never a second, and
-    // never one the reserve cannot carry to the well plus a round of the fixed bill.
+  // The park rule belongs to the WAR arm. A side that can already see the enemy capital and is short
+  // must not deepen the deficit walking at it - that is the r397 red. A side that can see NO capital
+  // (the concealed start) is buying INFORMATION, not weight: PB-632 measured that arm with a walking
+  // scout, and a scout that parks can never see anything, so exploration is exempt. Measured on the
+  // merged tree, 9999 parked its scout at r14 (In 200 == fixed 200) and never saw Rome+Seoul again.
+  //
+  // The one-walker arm (PM 13923.1) lives inside this same war arm: production pays for no walker
+  // while short, but the RESERVE may pay for exactly one whole march toward the nearest unheld well
+  // when it covers that path plus a round of the fixed bill. Every other marchable piece still parks.
+  if (short && fields.length && capitals.length) {
     let keep = orderable
       .slice()
       .sort((a, b) => a.near.d - b.near.d || (Number(b.piece[7]) > 0) - (Number(a.piece[7]) > 0))
