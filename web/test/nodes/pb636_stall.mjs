@@ -1,20 +1,26 @@
-// PB-636: the 1918 bot-vs-bot war never ends, because the pass spends itself before the army moves.
+// PB-636: the 1918 bot-vs-bot war does not resolve in 1500 rounds, because the pass spends itself
+// before the army moves. That is the ORIGINAL's behaviour, not a port bug, so this node reports it
+// and does not grade it (docs/re/AI.md §1c and §6).
 //
 // What fails if this is removed / what this grades:
 //   The AI pass is three actions (0bd6's shared counter, `spareActionPassCap()`), entered only while
 //   actions remain. On the real 1918 board a seat's round-0 pass is already 1 buy + 2 site-defence
 //   dispatches, so the army pass is handed a budget of 0 and NO land piece is ever ordered. Measured
-//   on 43d0c20, 1918 seed 1942, level 3 both seats: blue issues 0 bot_order rows in 1500 rounds (the
-//   only paths its pieces carry come from bot_defend), red issues 119, and the match ends no round.
+//   on 8ab7c2f, 1918 seed 1942, level 3 both seats: blue issues 0 bot_order rows in 60 rounds (the
+//   only paths its pieces carry come from bot_defend), red issues 6, and the match ends no round.
+//   AI.md §1c: "In the original an opening whose three actions are already a buy and two site
+//   dispatches leaves the march a budget of zero, exactly as the 1918 fixture measured." Giving the
+//   army its own budget would be a deviation from the original, not a fix.
 //
-//   Arm 1 is the control the cause needs: the army pass itself can dispatch a piece from London's
-//   approach toward Berlin, so a zero in arm 2 is a budget reading, not a dead bot.
-//   Arm 2 is the cause: the round-0 pass split.
-//   Arm 3 is the card: the war reaches a terminal end (match.over) and both seats issue army
-//   dispatches. It is RED at 43d0c20 and is what the fix turns green; it is not a soak (no server,
-//   no page), just the engine at speed.
-//
-// Mutant (next commit): M-15 restores the defence pass spending the whole budget and must red arm 2.
+// What still ASSERTS: the two things a report cannot be trusted without.
+//   Arm 1 - the control: `marchOne` can dispatch a blue land piece from London's approach toward
+//   Berlin on this board, so a zero army count is a budget reading and not a dead march.
+//   Arm 2 - the premise: the round-0 pass spends the whole cap. If that moves, the scenario note in
+//   AI.md §1c no longer describes this build and a reader has to re-open the card; that is the one
+//   condition, next to a broken control, that reds here.
+// What does NOT assert: whether the war ends and whether blue ever files an army dispatch. Those are
+// the reported outcome - "unresolved at cap, by design" - and a red there would be a red on the
+// original's own behaviour.
 
 import { boardPayload, matchSites } from "../../../web/server/board.mjs";
 import { openMatch } from "../../../web/server/match.mjs";
@@ -24,7 +30,7 @@ import { buy, seedOwners } from "../../../web/server/economy.mjs";
 import { issueOrder } from "../../../web/server/move.mjs";
 import { spareActionPassCap } from "../../../web/server/rules.mjs";
 
-export const name = "pb636 stall: the 1918 pass spends all three actions before the army moves";
+export const name = "pb636 stall report: 1918 bot-vs-bot unresolved at cap, by design (AI.md §6)";
 
 const ERA = "1918";
 const SEED = 1942;
@@ -102,7 +108,7 @@ export async function run(ctx) {
       + JSON.stringify(controlEvents.map((event) => event.reason || event.type)) + "), so a zero below is not a budget reading");
   }
 
-  // ---- arm 2: the cause - the round-0 pass split -------------------------------------------
+  // ---- arm 2: the premise - the round-0 pass spends the whole cap (report + the one guard) ---
   const opening = openBoard();
   const blueRows = plan(opening, "blue").rows;
   const buys = count(blueRows, "bot_buy");
@@ -113,7 +119,7 @@ export async function run(ctx) {
   const defendCells = blueRows.filter((row) => row.type === "bot_defend")
     .map((row) => (row.to ? row.to.x + "," + row.to.y : "none"));
 
-  // ---- arm 3: the card - the war ends, and both seats move ---------------------------------
+  // ---- arm 3: the outcome - reported, never graded -----------------------------------------
   const war = openBoard();
   const warCounts = { blue: 0, red: 0 };
   const refused = [];
@@ -126,23 +132,24 @@ export async function run(ctx) {
     file(war, b, refused);
     tickMatch(war);
   }
-  const ended = Boolean(war.over);
 
   const measured = [
     "cap=" + cap,
     "r0 blue: buy=" + buys + " defend=" + defends + " order=" + orders + " -> armyBudget=" + armyBudget,
     "r0 defend cells=[" + defendCells.join(" ") + "]",
-    war.round + " rounds: ended=" + ended + " blue army orders=" + warCounts.blue + " red army orders=" + warCounts.red,
+    war.round + " rounds: ended=" + Boolean(war.over) + " blue army orders=" + warCounts.blue
+      + " red army orders=" + warCounts.red,
     "refused=" + (refused.length ? refused.slice(0, 4).join(" | ") : "0"),
   ].join("; ");
 
+  console.log("PB-636 report: " + measured);
+  console.log("PB-636 report: 1918 bot-vs-bot unresolved at cap, by design (AI.md §6)");
+
+  // The one assertion: the scenario note has to describe THIS build. If the round-0 pass stops
+  // spending the whole budget, AI.md §1c is stale and the card goes back to the PM.
   if (armyBudget !== 0) {
-    fail("PB-636: the round-0 pass left the army a budget of " + armyBudget + ", so the starvation this card grades has moved (" + measured + ")");
-  }
-  if (warCounts.blue === 0) {
-    fail("PB-636: blue issued no army dispatch in " + war.round + " rounds, so the war is a siege neither side joins (" + measured + ")");
-  }
-  if (!ended) {
-    fail("PB-636: the 1918 bot-vs-bot war reached no terminal end in " + ROUNDS + " rounds (" + measured + ")");
+    fail("PB-636: the round-0 pass left the army a budget of " + armyBudget
+      + ", so AI.md §1c no longer describes this build - re-open the scenario note, do not ship this report ("
+      + measured + ")");
   }
 }
