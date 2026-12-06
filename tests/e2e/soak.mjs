@@ -14,14 +14,20 @@
 // The policy is deliberately simple, and it is a POLICY, not a rule:
 //   * buys: while the seat can afford a unit the era sells, buy the dearest land kind it can pay
 //     for (tank before infantry) at the READY friendly cell nearest the nearest enemy capital, and
-//     buy an aircraft every fourth purchase when the era offers one and an air berth is ready;
+//     buy an aircraft every fourth purchase when the era offers one and an air berth is ready.
+//     PB-631: where the era charges oil, the buy is also gated on the fuel ledger - a piece is
+//     only bought if every piece can still move one cell a round after it, because 2023 bought 26
+//     tanks against 3 fields and went `dry` at r6 with 347,850 cash in hand;
 //   * marches: every idle land piece is sent toward its nearest enemy-held capital in hops, because
 //     the original refuses a route whose ground costs more than a march (Manual p.21, path cost
 //     100): a single order from Washington to Berlin is refused, a 24-cell hop is not. Each hop is
 //     attempted at 24/16/10/6/3 cells and then at the capital itself, and the first the server
-//     accepts is the order;
+//     accepts is the order. PB-631: while production cannot cover the standing bill, the nearest
+//     oil field is the objective instead of the capital, and a piece that still carries a path but
+//     has not moved a cell for STALL_ROUNDS is re-ordered rather than left waiting;
 //   * sea pieces are left in port: the policy does not run a navy, and this harness grades the
-//     ground war plus the purse, not combined-arms play.
+//     ground war plus the purse, not combined-arms play. A ground piece ordered across water is
+//     cargo on the lanes, which is the land order's own sea leg, not a navy.
 //
 // HOW AN ACTION REACHES THE SERVER. A buy is the player's own path - the Buy panel's row arms the
 // placement mask, and a canvas click at a legal cell sends the purchase. Orders go through
@@ -38,17 +44,19 @@
 // request answered 5xx. The JSON report is the record: rounds, end reason, final owners and cash,
 // one row per round, every violation with its round, page errors, 5xx, and the log path.
 
-import { mkdirSync, writeFileSync, appendFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, appendFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { registerLegAccount } from "./testaccount.mjs";
 import { pinAtStartup } from "./pin.mjs";
+// PB-631: the buy gate and the re-order rule live in one pure module so a node test (and its
+// mutant) can feed them frames instead of playing a 600-round war.
+import { STALL_ROUNDS as POLICY_STALL, enemyCapitals, nearestOf, marchable, oilTargets, fuelShort, mayBuy, oilLine, pickOrders, stalledFor as policyStalledFor } from "./soak-policy.mjs";
 
 await pinAtStartup(import.meta.url);
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-
 function arg(name, fallback = "") {
   const hit = process.argv.find((value) => value.startsWith("--" + name + "="));
   if (hit) return hit.slice(name.length + 3);
@@ -133,9 +141,15 @@ const run = {
   server5xx: [],
   buys: [],
   orders: { accepted: 0, refused: 0 },
+  // PB-631 AC (b): one row per piece, so "ordered once and never again" is measured, not assumed.
+  ordersByPiece: {},
+  reorders: 0,
+  supply: [],
   actions: { roundsWithBuy: 0, roundsWithOrder: 0 },
   // PB-630: the cold-war arm this run saw, if any (null for wartime eras like 1942).
   peace: null,
+  // PB-631: the round the whole ground army stopped moving, if it did (a red).
+  stall: null,
   final: null,
   screenshots: [],
   logPath: LOG,
@@ -164,6 +178,20 @@ const FRAME = () => {
     you: room.you,
     cash,
     cashIsNumber: typeof cash === "number" && Number.isFinite(cash),
+    // PB-631: the OIL column the page draws. `demand` is the round's bill (cities + standing
+    // pieces + air), `held` the reserve; the policy keeps the army it can move inside `in`.
+    fuel: seat && Number.isFinite(Number(seat.fuel)) ? Number(seat.fuel) : null,
+    oil: seat && seat.oil
+      ? {
+          in: Number(seat.oil.in),
+          out: Number(seat.oil.out),
+          demand: Number(seat.oil.demand),
+          held: Number(seat.oil.held),
+          unmet: seat.oil.unmet === true,
+          short: seat.oil.short === true,
+          wells: Number(seat.oil.wells),
+        }
+      : null,
     pieces: (room.pieces || []).map((p) => [
       p.id, p.side, p.domain, p.kind, Number(p.x), Number(p.y), p.transport === true,
       Array.isArray(p.path) ? p.path.length : 0, Boolean(p.fighting), Number(p.strength),
@@ -242,31 +270,6 @@ function checkFrame(f, board, previousRound) {
 // ---- the policy -------------------------------------------------------------
 const sideOf = (f) => f.you;
 const other = (f) => (f.you === "blue" ? "red" : "blue");
-
-function siteById(f) {
-  const out = new Map();
-  for (const s of f.sites) out.set(String(s[0]), { id: s[0], kind: s[1], type: s[2], owner: s[3], name: s[4], x: s[5], y: s[6] });
-  return out;
-}
-function enemyCapitals(f) {
-  const byId = siteById(f);
-  const list = [];
-  for (const [siteId, name, owner] of f.capitals) {
-    if (owner === f.you) continue;
-    const site = byId.get(String(siteId));
-    if (!site) continue;
-    list.push({ id: siteId, name: site.name || name, x: site.x, y: site.y, owner });
-  }
-  return list;
-}
-function nearestOf(cell, list) {
-  let best = null;
-  for (const target of list) {
-    const d = cheb(cell, target);
-    if (!best || d < best.d) best = { target, d };
-  }
-  return best;
-}
 
 // A buy: the Buy panel's row arms the placement mask, the nearest READY cell to the target capital
 // is clicked. Ready is mask byte 1 - a city or base this side may build at now; the unready bytes
@@ -382,7 +385,8 @@ function hopCell(from, target, dist, k) {
   return { x: from.x + Math.round(dx * t), y: Number(from.y) + Math.round(dy * t) };
 }
 
-// A round's work: what the seat can afford, and who has nothing to do.
+// A round's work: what the seat can afford, who has nothing to do, and whether the fuel bill says
+// the army may grow at all (PB-631).
 async function act(f) {
   const targets = enemyCapitals(f);
   if (!targets.length) return { buys: 0, orders: 0 };
@@ -393,11 +397,16 @@ async function act(f) {
   const anchor = mine.length
     ? { x: Math.round(mine.reduce((sum, p) => sum + p[4], 0) / mine.length), y: Math.round(mine.reduce((sum, p) => sum + p[5], 0) / mine.length) }
     : { x: 0, y: 0 };
-  const buyTarget = nearestOf(anchor, targets).target;
+  // PB-631: while production cannot cover the standing bill, a well is worth more than a capital.
+  const short = fuelShort(f);
+  const fields = oilTargets(f);
+  const goal = short && fields.length ? fields : targets;
+  const buyTarget = nearestOf(anchor, goal).target;
 
   let buys = 0;
   let orders = 0;
-  // --- purchases: keep buying while the pool covers the dearest land kind on the shelf.
+  // --- purchases: keep buying while the pool covers the dearest land kind on the shelf AND the
+  // fuel ledger can still move the army. `short` also refuses aircraft (20 standing + 20 a mission).
   for (let attempt = 0; attempt < 3; attempt++) {
     const cur = await frame();
     if (!cur || cur.over) break;
@@ -405,12 +414,16 @@ async function act(f) {
     const airRow = cur.shop.find((row) => String(row[0]) === "aircraft" && !row[3]);
     const buyIndex = run.buys.length;
     let kind = null;
-    if (airRow && Number.isFinite(airRow[1]) && cur.cashIsNumber && cur.cash >= airRow[1] && buyIndex % 4 === 3) kind = "aircraft";
+    if (airRow && !short && Number.isFinite(airRow[1]) && cur.cashIsNumber && cur.cash >= airRow[1] && buyIndex % 4 === 3 && mayBuy(cur, "aircraft")) kind = "aircraft";
     if (!kind) {
       const affordable = land.filter((row) => cur.cashIsNumber && cur.cash >= row[1]).sort((a, b) => b[1] - a[1]);
-      if (affordable.length) kind = String(affordable[0][0]);
+      kind = affordable.length ? String(affordable[0][0]) : null;
     }
     if (!kind) break;
+    if (!mayBuy(cur, kind)) {
+      log("buy " + kind + " held: supply " + JSON.stringify(oilLine(cur)) + " cannot move one more piece");
+      break;
+    }
     const price = (cur.shop.find((row) => String(row[0]) === kind) || [null, null])[1];
     const bought = await tryBuy(kind, buyTarget, kind === "aircraft");
     if (!bought.piece) {
@@ -422,21 +435,23 @@ async function act(f) {
     log("buy r" + cur.round + " " + kind + " " + JSON.stringify(bought.at) + " for " + price + " -> " + bought.piece[0]);
   }
 
-  // --- the march: idle land pieces head for the nearest enemy capital, one hop at a time.
+  // --- the march: idle and stalled land pieces head for the nearest target, one hop at a time.
   const now = await frame();
   if (now && !now.over) {
-    const targets2 = enemyCapitals(now);
-    const idle = now.pieces
-      .filter((p) => p[1] === now.you && p[2] === "land" && String(p[3]) !== "aircraft" && p[7] === 0 && !p[8])
-      .map((p) => ({ piece: p, near: nearestOf({ x: p[4], y: p[5] }, targets2) }))
-      .filter((row) => row.near)
-      .sort((a, b) => a.near.d - b.near.d);
-    for (const row of idle.slice(0, 2)) {
+    for (const row of pickOrders(now, seenAt, { stallRounds: STALL_ROUNDS, limit: 2 })) {
       const res = await marchPiece(row.piece, row.near.target);
       if (res.ok) {
         orders += 1;
-        log("order r" + now.round + " " + row.piece[0] + " -> " + res.cell.x + "," + res.cell.y + " (path " + res.path + ") toward " + row.near.target.name);
+        run.ordersByPiece[row.piece[0]] = (run.ordersByPiece[row.piece[0]] || 0) + 1;
+        if (row.again) run.reorders += 1;
+        log((row.again ? "reorder" : "order") + " r" + now.round + " " + row.piece[0] + " -> " + res.cell.x + "," + res.cell.y + " (path " + res.path + ") toward " + row.near.target.name + (row.again ? " after " + row.stalled + " stalled rounds" : ""));
       }
+    }
+    // One supply line per run state change (or every 100 rounds), so the report can show the bill.
+    const line = oilLine(now);
+    const last = run.supply[run.supply.length - 1];
+    if (!last || last.short !== line.short || Number(now.round) - Number(last.round) >= 100) {
+      run.supply.push({ round: Number(now.round), ...line });
     }
   }
   return { buys, orders };
@@ -478,6 +493,11 @@ let resumeSentAt = null;
 let peaceLogWritten = false;
 let roundsWithBuy = 0;
 let roundsWithOrder = 0;
+// PB-631: one position map per run. STALL_ROUNDS is the floor the re-order uses, and the same
+// clock reds a run whose whole ground army has stopped moving with the target still unreached.
+const seenAt = new Map();
+const STALL_ROUNDS = Math.max(2, Number(arg("stall-rounds", "5")) || 5);
+let stallReported = false;
 
 try {
   await page.goto(BASE, { waitUntil: "domcontentloaded" });
@@ -567,6 +587,16 @@ try {
       lastRound = f.round;
       lastRoundAt = now;
       checkFrame(f, board, previousRound);
+      // PB-631: the army stopped. Every ground piece has held the same cell for STALL_ROUNDS
+      // while the target is still unreached — the shape the 2023 run had from r6 (dry on fuel)
+      // and the shape a missing re-order produces. Named once, with the count.
+      const poolNow = marchable(f);
+      const stalledNow = poolNow.filter((p) => policyStalledFor(p, f.round, seenAt) >= STALL_ROUNDS);
+      if (poolNow.length && stalledNow.length === poolNow.length && !stallReported) {
+        stallReported = true;
+        run.stall = { round: Number(f.round), pieces: stalledNow.length, rounds: STALL_ROUNDS };
+        violation(f.round, "stall", stalledNow.length + " ground pieces have not moved a cell in " + STALL_ROUNDS + "+ rounds (target unreached, war on)");
+      }
       run.perRound.push(snapshot(f));
       if (violations.length) { stop = "invariant"; break; }
       if (Number(f.round) >= CAP) { stop = "cap"; break; }
@@ -698,6 +728,8 @@ try {
     "  final: cash " + (run.final ? run.final.cash : "?") + ", cities " + JSON.stringify(run.final ? run.final.cities : null) + ", capitals " + JSON.stringify(run.final ? run.final.capitals : null),
     "  invariants: " + (run.invariants.ok ? "clean over " + run.invariants.roundsChecked + " rounds" : violations.length + " violation(s): " + JSON.stringify(violations.slice(0, 3))),
     "  peace: " + (run.peace ? JSON.stringify(run.peace) : "none"),
+    "  supply: " + JSON.stringify(run.supply),
+    "  orders: " + JSON.stringify(run.orders) + " reorders " + run.reorders + (run.stall ? " STALL r" + run.stall.round : ""),
     "  page errors: " + run.pageErrors.length + ", 5xx: " + run.server5xx.length,
     "  actions: " + JSON.stringify(run.actions),
     "  report: " + path.join(OUT, "report.json"),
