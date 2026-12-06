@@ -166,23 +166,24 @@ unit's `0x6fe` points (`4589`), and `FUN_15f4_0664` refills `0x6fe` from the sam
 walk wraps (`4782-4813`, `local_6 = byte[kind + 0x19a6]`). `FUN_15f4_0e7a` requests the same
 byte per unit when a side's allowance is recomputed (`5081`). Live dump, 1986, 2026-11-12:
 
-| Kind (`status & 0xf`) | `byte[0x19a6 + kind]` | inferred reading |
+| Kind (`status & 0xf`) | `byte[0x19a6 + kind]` | reading (PB-609 map) |
 |---|---|---|
-| 0 | 0 | unused / none |
+| 0 | 0 | empty slot |
 | 1 | 12 | infantry |
 | 2 | 24 | tank |
-| 3 | 0 | transport (moves as cargo) — UNVERIFIED |
-| 4 | 0 | coastal gun (immobile) — UNVERIFIED |
-| 5 | 36 | warship |
-| 6 | 36 | carrier |
-| 7 | 40 | aircraft |
-| 8 | 40 | air unit |
-| 9 | 40 | air/satellite class |
+| 3 | 0 | entrenched infantry (a state; a move reverts it to 1) |
+| 4 | 0 | no unit (never written by `0x2e22`) |
+| 5 | 36 | infantry in a transport |
+| 6 | 36 | tank in a transport |
+| 7 | 40 | submarine |
+| 8 | 40 | cruiser |
+| 9 | 40 | carrier |
 
 Ten bytes, `0x19a6..0x19af`; the next byte `0x19b0` is the `'P'` of the "Press key to assign to
-button" string, so the table's extent is not a guess. The kind names are the manual's unit
-order read against the values (tank exactly 2× infantry, ships above land, air above ships),
-**UNVERIFIED as names** — the numbers are the measured part. Live 1986 pieces carry kinds
+button" string, so the table's extent is not a guess. The kind names are the `0x906` nibble map
+pinned in PB-609 (`DS:0x1a01`, `DS:0x2e21`, `DS:0x2e22`), not the manual's unit order; the bytes
+remain the measured part. In particular **kind 6 is a tank in a transport, not a carrier** (kind 9
+is the carrier); the long water run that produced the 1.64-1.81 band read nibble 6 (PB-617). Live 1986 pieces carry kinds
 2, 3, 5, 7, 8 and 9 (`unit_table.py`), which is consistent with the ten-entry extent and rules
 out a shorter table.
 
@@ -305,7 +306,7 @@ concluded `+byte>>1`; the measured points sequences on a kind 2 piece (`24 -> 28
 `4813`) fire on the same wrap. The `>>1` is one of them, not the whole grant. `4813`'s exact
 condition is still UNVERIFIED.
 
-### Measured, open water — kind 6 carrier (unit 35)
+### Measured, open water — kind 6 tank cargo (unit 35)
 
 `notes/t008/s2_points.py`, ordered along the longest clear water run, `DS:0x1478` forced to 0.
 Each row is a **complete round** — the run ends when the countdown reaches 0 (129.2 s wall,
@@ -355,7 +356,7 @@ per round is a function of speed, not a constant**:
 | kind | speed 1 | speed 3 | speed 6 |
 |---|---|---|---|
 | 2 tank | 10-11 (round) | 16 (round) | 63-64 (round) |
-| 6 carrier | 18 (round) | 29 (round) | 113 (round) |
+| 6 cargo | 18 (round) | 29 (round) | 113 (round) |
 
 Both rows are now complete rounds with two runs each — no extrapolation left in the table.
 
@@ -365,7 +366,7 @@ Passes per round are the round-run counts above; cells/pass per kind are the two
 figures; cells/round is their product and is printed beside the measured count so a mismatch is
 visible rather than smoothed.
 
-| Speed | Passes / 129.2 s round | kind 1 inf (12) | kind 2 tank (24) | kind 6 carrier (36) |
+| Speed | Passes / 129.2 s round | kind 1 inf (12) | kind 2 tank (24) | kind 6 cargo (36) |
 |---|---|---|---|---|
 | 0 | 0 | 0 | 0 | 0 |
 | 1 | 11 | 0.45 -> 5 cells | 1.00 -> 11 cells | 1.64-1.73 -> 18-19 cells |
@@ -451,7 +452,7 @@ corridor first (the tank now sits at `(151,32)`). A stopped piece under orders i
 harness fault.
 
 **`0x906+idx` is not a stable unit identity.** After these rounds, the same record indexes read
-different kinds than they did during the measurement: idx 35 was 6 (carrier) and now reads 2,
+different kinds than they did during the measurement: idx 35 was 6 (tank in a transport) and now reads 2,
 idx 37 was 2 and now reads 3, while 38/57/59 are unchanged (6/9/8). Nothing in the harness wrote
 those bytes except the deliberate kind-1 override. So either records are re-derived between
 rounds or a second writer touches the field — **UNVERIFIED**, and it matters because every
@@ -559,7 +560,7 @@ pass, `q33_cross.py` run 3):
 - The piece **stands on an ocean cell** between two passes; it is not refused and it does not wait.
 - The step costs the usual 20 points, and the pace is the **land** pace (exactly 1.00 cell/pass,
   the same as the pure-land control leg at `(62,36)`, which ran 5 cells in 5 passes), not the
-  carrier's 1.64-1.81.
+  36-point kind's 1.64-1.81.
 - The status byte stays `0x42` (kind 2, blue) across the crossing — no kind change. This is *not*
   a check of an embark flag: no transport/cargo field was located or read, so "it walked on foot"
   rests on the pace and the unchanged kind, not on an embark bit.
