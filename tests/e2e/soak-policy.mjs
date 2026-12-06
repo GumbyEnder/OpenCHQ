@@ -15,7 +15,24 @@
 //   pickOrders   idle pieces AND stalled ones — a piece that has carried a path for STALL_ROUNDS
 //                without a cell of movement is re-ordered, not left waiting forever
 //
-// The numbers are config/game.json's own (resources.fuel); nothing here hard-codes a cost.
+// PB-632 adds the concealed start (era 9999, shown as ????): PB-490 hides red's capital and every
+// non-own site from Blue's seat at round 0, so the seat frame names NO enemy capital and the old
+// policy refused to move at all ("the room names no enemy-held capital"). The fog is the scenario,
+// not a broken deal, so the policy gains an EXPLORE goal and the harness gains two guards:
+//   sightMap / markSighted  the seat's own per-CELL sight map: one byte per cell, set when an own
+//                    piece has been within sightCells (8, config/game.json) of it. Coverage is per
+//                    cell, not per waypoint - a piece 8 cells from a waypoint has looked at the
+//                    waypoint and NOT at the ground 8 cells beyond it
+//   exploreTargets   lattice waypoints one sight radius apart whose own cell is unseen, on ground a
+//                    piece can stand on (the harness's terrain mask), nearest first
+//   seatFrameLeaksCapital  the r0 leak guard for PB-490: a 9999 seat frame that NAMES red's
+//                    capital before Blue has seen it is a violation, not a bonus target
+//   capitalDistanceSquared  the exe's own capital separation metric (PB-511: 0x5db = 1499 is a
+//                    SQUARED tile distance, wrap included), so the deal check reads what the
+//                    server's generator compares and not a converted number
+//
+// The numbers are config/game.json's own (resources.fuel, sightCells); nothing here hard-codes a
+// cost.
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -23,16 +40,23 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-export const FUEL = (() => {
+const CONFIG = (() => {
   try {
-    return JSON.parse(readFileSync(path.resolve(here, "..", "..", "config", "game.json"), "utf8")).resources?.fuel || null;
+    return JSON.parse(readFileSync(path.resolve(here, "..", "..", "config", "game.json"), "utf8"));
   } catch {
-    return null;
+    return {};
   }
 })();
 
+export const FUEL = CONFIG.resources?.fuel || null;
+export const SIGHT = Number(CONFIG.sightCells ?? 8) || 8;
+export const CONCEALED_ERA = "9999";
+export const CAPITAL_MIN_DIST2 = 0x5db; // 054c:16912 (1499, squared tiles)
+
 export const STALL_ROUNDS = 5;
 const CELL_W = 320;
+const CELL_H = 136;
+const MAP_WRAP_THRESHOLD = CELL_W / 2;
 
 export const PER_PIECE = Number(FUEL?.perPiece ?? 0);
 export const PER_AIR = Number(FUEL?.outPerAirUnit ?? 0);
@@ -139,6 +163,15 @@ export function fuelShort(f) {
   return moving > budget.supply;
 }
 
+// PB-632: the concealed start is a scenario state, not a defect. Its seat frame carries its own
+// capital and nothing else (PB-490, PB-502), so "no field is visible" cannot mean "there is no
+// field to take" - the fields exist, they are simply unfound. The opening exception therefore
+// reads the ERA, not the frame: on 9999 a side with no ground unit may always spend reserve on its
+// first unit, because that unit is the only way to find the ground that pays.
+export function concealedStart(f) {
+  return String(f.era || "") === CONCEALED_ERA;
+}
+
 // One more piece is affordable only if every piece can still move one cell a round after it.
 export function mayBuy(f, kind) {
   const budget = fuelBudget(f);
@@ -148,7 +181,7 @@ export function mayBuy(f, kind) {
   if (after <= budget.supply) return true;
   // The opening exception: a side with no ground unit may buy one from the reserve, because
   // otherwise it can never take the field that would pay for the army.
-  return marchable(f).length === 0 && budget.held > 400 && oilTargets(f).length > 0;
+  return marchable(f).length === 0 && budget.held > 400 && (oilTargets(f).length > 0 || concealedStart(f));
 }
 
 export function oilLine(f) {
@@ -196,22 +229,103 @@ export function affordableMovers(f) {
   return Math.max(0, Math.floor(left / price));
 }
 
+// ---- PB-632: exploration under concealment ---------------------------------
+
+// The waypoint lattice. A piece cannot aim at "the unknown"; it can aim at a cell it has not looked
+// at yet, so the map is cut into cells one sight radius apart and a waypoint is a candidate while
+// its own CELL is unseen. One radius of spacing matters: a piece that walks onto a waypoint sees
+// (+/-)sightCells around it, which is exactly its neighbours on the lattice, so sweeping every
+// waypoint looks at every cell.
+export const WAYPOINT_STEP = SIGHT;
+
+export function waypoints(opts = {}) {
+  const step = Math.max(1, Number(opts.step ?? WAYPOINT_STEP) || WAYPOINT_STEP);
+  const width = Math.max(1, Number(opts.width ?? CELL_W) || CELL_W);
+  const height = Math.max(1, Number(opts.height ?? CELL_H) || CELL_H);
+  const list = [];
+  for (let y = 0; y < height; y += step) {
+    for (let x = 0; x < width; x += step) list.push({ id: x + "," + y, x, y });
+  }
+  return list;
+}
+
+// The seat's own sight map. One byte per cell, 1 = an own piece has been within sightCells of it.
+// The first version of this module marked a waypoint "covered" when a piece was merely within sight
+// of the waypoint, which is not the same thing: a piece 8 cells away has looked at the waypoint and
+// NOT at the ground 8 cells beyond it, so 551 of 680 waypoints read covered while red's capital
+// (Bonn 272,83, seed 2218362345) stayed unseen for 900 rounds. Coverage is per CELL or it is a
+// fiction; this map is the real one, and it is what the explore goal filters on.
+export function sightMap(width = CELL_W, height = CELL_H) {
+  return new Uint8Array(Math.max(1, width) * Math.max(1, height));
+}
+
+export function markSighted(f, seen) {
+  if (!seen || !seen.length) return 0;
+  let added = 0;
+  const own = (f.pieces || []).filter((p) => p[1] === f.you);
+  for (const p of own) {
+    const px = Number(p[4]);
+    const py = Number(p[5]);
+    for (let dy = -SIGHT; dy <= SIGHT; dy++) {
+      const y = py + dy;
+      if (y < 0 || y >= CELL_H) continue;
+      for (let dx = -SIGHT; dx <= SIGHT; dx++) {
+        const x = ((px + dx) % CELL_W + CELL_W) % CELL_W;
+        const i = y * CELL_W + x;
+        if (!seen[i]) {
+          seen[i] = 1;
+          added += 1;
+        }
+      }
+    }
+  }
+  return added;
+}
+
+// Where to look next: lattice waypoints whose cell nobody has seen yet, on ground a piece can stand
+// on. Filtering on `seen` is the whole rule - a policy that re-targets seen ground sweeps in place
+// forever, which is the mutant this arm exists to red. `land` is the harness's terrain mask (0 is
+// water and 14 is wasteland), so an order is not sent to a cell the planner will refuse.
+export function exploreTargets(f, seen, points = waypoints(), opts = {}) {
+  const land = opts.land || null;
+  const out = [];
+  for (const point of points) {
+    const index = point.y * CELL_W + point.x;
+    if (seen && seen[index]) continue;
+    if (land && !land[index]) continue;
+    out.push({ id: point.id, name: "unexplored " + point.x + "," + point.y, x: point.x, y: point.y, owner: null, explore: true });
+  }
+  return out;
+}
+
 // The pieces to order this round, most urgent first: a stalled piece (it still carries a path and
 // has not moved) before an idle one, nearest target first within each. `again` marks the re-order,
 // which is what AC (b) counts.
 //
-// PB-631 re-cut (PM 13908 §1): while the side is fuel-short, pickOrders hands out no walk order it
-// cannot pay for. Only `affordableMovers` pieces keep walking (nearest the field first, because a
-// field is what ends the shortage), and every other piece comes back `park: true`: it is standing
-// still ON PURPOSE, so the stall clock must not read it as a stall (AC a). The invariant the park
-// buys is arithmetic, not narrative: fixed + k x moverCost + air stays inside production, so the
-// walkers no longer deepen the drain.
+// PB-631 re-cut (PM 13908 §1): while the side is fuel-short AND a field is visible, pickOrders hands
+// out no walk order it cannot pay for. Only `affordableMovers` pieces keep walking (nearest the
+// field first, because a field is what ends the shortage), and every other piece comes back
+// `park: true`: it is standing still ON PURPOSE, so the stall clock must not read it as a stall
+// (AC a). The invariant the park buys is arithmetic, not narrative: fixed + k x moverCost + air
+// stays inside production, so the walkers no longer deepen the drain.
+//
+// The goal, in the PB-631 order and with PB-632's third arm:
+//   1. short of fuel and a field is visible -> the nearest field (PB-631)
+//   2. an enemy capital is visible        -> the nearest one (the war's own objective)
+//   3. neither                            -> unexplored ground (PB-632, the concealed start)
+// Each row says which arm chose it in `why`, so the report can tell an explore order from an
+// attack order instead of reading every order as a march on a capital that was never named.
 export function pickOrders(f, seenAt, opts = {}) {
   const stallRounds = Number(opts.stallRounds ?? STALL_ROUNDS);
   const limit = Number(opts.limit ?? 2);
   const short = fuelShort(f);
   const fields = oilTargets(f);
-  const goal = short && fields.length ? fields : enemyCapitals(f);
+  const capitals = enemyCapitals(f);
+  const seen = opts.seen || sightMap();
+  const points = opts.waypoints || waypoints();
+  const goal = short && fields.length ? fields : capitals.length ? capitals : exploreTargets(f, seen, points, { land: opts.land || null });
+  const why = short && fields.length ? "oil" : capitals.length ? "capital" : "explore";
+  if (!goal.length) return [];
   const rows = marchable(f)
     .map((p) => ({
       piece: p,
@@ -220,23 +334,36 @@ export function pickOrders(f, seenAt, opts = {}) {
     }))
     .filter((row) => row.near);
   const orderable = rows.filter((row) => (Number(row.piece[7]) === 0 || row.stalled >= stallRounds));
-  if (short) {
-    // Orderable pieces first (idle, or stalled past the clock), nearest the field first so the
-    // walking the side can still afford buys land that pays it back.
+  // The park rule belongs to the OIL arm. With no field visible (the concealed start) the seat is
+  // buying RANGE, not weight - PB-632 measured that arm with a walking scout - so that arm orders as
+  // before and parks nothing: a concealed seat that parked could never see anything.
+  if (short && fields.length) {
     const keep = orderable
       .slice()
       .sort((a, b) => a.near.d - b.near.d || (Number(b.piece[7]) > 0) - (Number(a.piece[7]) > 0))
       .slice(0, Math.max(0, Math.min(limit, affordableMovers(f))));
     const keepIds = new Set(keep.map((row) => row.piece[0]));
     return [
-      ...keep.map((row) => ({ ...row, again: Number(row.piece[7]) > 0, park: false })),
-      ...rows.filter((row) => !keepIds.has(row.piece[0])).map((row) => ({ ...row, again: false, park: true })),
+      ...keep.map((row) => ({ ...row, again: Number(row.piece[7]) > 0, park: false, why })),
+      ...rows.filter((row) => !keepIds.has(row.piece[0])).map((row) => ({ ...row, again: false, park: true, why })),
     ].sort((a, b) => Number(a.park) - Number(b.park) || a.near.d - b.near.d);
   }
-  return orderable
-    .sort((a, b) => (Number(b.piece[7]) > 0) - (Number(a.piece[7]) > 0) || a.near.d - b.near.d)
-    .slice(0, limit)
-    .map((row) => ({ ...row, again: Number(row.piece[7]) > 0, park: false }));
+  // Two pieces must not walk to the same UNEXPLORED cell: the first row takes the waypoint out of
+  // the pool, so "nearest unseen" stays true for the row after it. A capital or an oil field is not
+  // a cell to share out - several pieces converging on one objective is the point, and PB-631's own
+  // node pins that two idle pieces both get an order at the same capital.
+  const taken = new Set();
+  const chosen = [];
+  for (const row of orderable.slice().sort((a, b) => (Number(b.piece[7]) > 0) - (Number(a.piece[7]) > 0) || a.near.d - b.near.d)) {
+    const key = String(row.near.target.id);
+    if (why === "explore") {
+      if (taken.has(key)) continue;
+      taken.add(key);
+    }
+    chosen.push({ ...row, again: Number(row.piece[7]) > 0, park: false, why });
+    if (chosen.length >= limit) break;
+  }
+  return chosen;
 }
 
 // The pieces the round's stall clock is allowed to watch: every marchable piece EXCEPT the parked
@@ -246,3 +373,36 @@ export function stallWatches(f, seenAt, opts = {}) {
   const parked = new Set(pickOrders(f, seenAt, opts).filter((row) => row.park).map((row) => row.piece[0]));
   return marchable(f).filter((p) => !parked.has(p[0]));
 }
+
+// ---- PB-632: the guards the concealed start needs --------------------------
+
+// PB-490's leak guard, as a predicate the node test can feed frames: in the concealed era, before
+// the first round, the seat frame must not name the other side's capital. A frame that does is the
+// concealment failing open, not a free target - the map would show a capital Blue has not found.
+export function seatFrameLeaksCapital(f) {
+  if (String(f.era || "") !== CONCEALED_ERA) return false;
+  if (Number(f.round) !== 0) return false;
+  return (f.capitals || []).some((row) => row[2] !== f.you);
+}
+
+// The enemy capital the seat can see this round, or null. `seen` is the run's own map: once a
+// capital has entered the view it stays a target even if the piece that found it walks away (the
+// sight rows do not, but the report's first-seen round must be a latch, not a mood).
+export function visibleEnemyCapital(f) {
+  const list = enemyCapitals(f);
+  return list.length ? list[0] : null;
+}
+
+// 054c:16912's own metric: dx*dx + dy*dy in tiles after ONE horizontal wrap, compared raw to
+// 0x5db. Copied from web/server/worldgen.mjs so the deal check reads the server's number; a
+// linear distance here would pass a pair the exe refuses (PB-511).
+export function capitalDistanceSquared(a, b) {
+  let ax = Number(a.x);
+  let bx = Number(b.x);
+  if (Math.abs(bx - ax) > MAP_WRAP_THRESHOLD) {
+    if (ax < bx) ax += CELL_W;
+    else bx += CELL_W;
+  }
+  const dx = ax - bx;
+  const dy = Number(a.y) - Number(b.y);
+  return dx * dx + dy * dy;}

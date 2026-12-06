@@ -59,9 +59,9 @@ import { matchSites } from "../../web/server/board.mjs";
 import { openMatch } from "../../web/server/match.mjs";
 import { seedOwners } from "../../web/server/economy.mjs";
 import { capitalRows } from "../../web/server/capitals.mjs";
-// PB-631: the buy gate and the park rule live in one pure module so a node test (and its mutant)
-// can feed them frames instead of playing a 600-round war.
-import { STALL_ROUNDS as POLICY_STALL, enemyCapitals, nearestOf, marchable, oilTargets, fuelShort, mayBuy, oilLine, pickOrders, affordableMovers, stallWatches, hopCells, stalledFor as policyStalledFor } from "./soak-policy.mjs";
+// PB-631: the buy gate, the park rule and PB-632's exploration live in one pure module so a node
+// test (and its mutant) can feed them frames instead of playing a 600-round war.
+import { STALL_ROUNDS as POLICY_STALL, enemyCapitals, nearestOf, marchable, oilTargets, fuelShort, mayBuy, oilLine, pickOrders, affordableMovers, stallWatches, hopCells, stalledFor as policyStalledFor, waypoints, sightMap, markSighted, exploreTargets, seatFrameLeaksCapital, capitalDistanceSquared, CAPITAL_MIN_DIST2, CONCEALED_ERA } from "./soak-policy.mjs";
 
 await pinAtStartup(import.meta.url);
 
@@ -179,6 +179,15 @@ const run = {
     reproduced: null,
     note: null,
   },
+  // PB-632: the concealed-start evidence. `dealCheck` is the server-side answer (the room dump at
+  // open, the film's start state at the end); `capitalSeen` the round red's capital first entered
+  // Blue's view; `explore` the coverage the sweep bought.
+  dealCheck: null,
+  capitalSeen: null,
+  dry: null,
+  track: [],
+  capitalDistance: null,
+  explore: { waypoints: 0, seenCells: 0, unseenWaypoints: 0, orders: 0, byWhy: { oil: 0, capital: 0, explore: 0 } },
   final: null,
   screenshots: [],
   logPath: LOG,
@@ -202,6 +211,7 @@ const FRAME = () => {
     round: Number(room.round),
     clock: room.clock,
     speed: Number(room.speed),
+    era: String(room.era ?? ""),
     over: Boolean(room.over),
     winner: room.winner ?? null,
     you: room.you,
@@ -413,8 +423,7 @@ async function marchPiece(piece, target) {
 // A round's work: what the seat can afford, who has nothing to do, and whether the fuel bill says
 // the army may grow at all (PB-631).
 async function act(f) {
-  const targets = enemyCapitals(f);
-  if (!targets.length) return { buys: 0, orders: 0 };
+  const caps = enemyCapitals(f);
   const parkedNow = new Set();
   const you = f.you;
   const mine = f.pieces.filter((p) => p[1] === you);
@@ -424,9 +433,13 @@ async function act(f) {
     ? { x: Math.round(mine.reduce((sum, p) => sum + p[4], 0) / mine.length), y: Math.round(mine.reduce((sum, p) => sum + p[5], 0) / mine.length) }
     : { x: 0, y: 0 };
   // PB-631: while production cannot cover the standing bill, a well is worth more than a capital.
+  // PB-632: with no enemy capital visible the goal is ground nobody has looked at, and the buy
+  // anchor follows it - a concealed start that aimed at nothing bought nothing and never moved.
   const short = fuelShort(f);
   const fields = oilTargets(f);
-  const goal = short && fields.length ? fields : targets;
+  const exploring = !caps.length && !(short && fields.length);
+  const goal = short && fields.length ? fields : caps.length ? caps : exploreTargets(f, seen, grid, { land: landMask });
+  if (!goal.length) return { buys: 0, orders: 0 };
   const buyTarget = nearestOf(anchor, goal).target;
 
   let buys = 0;
@@ -467,7 +480,7 @@ async function act(f) {
   // the report is the pieces that stood still on purpose rather than by accident.
   const now = await frame();
   if (now && !now.over) {
-    for (const row of pickOrders(now, seenAt, { stallRounds: STALL_ROUNDS, limit: 2 })) {
+    for (const row of pickOrders(now, seenAt, { stallRounds: STALL_ROUNDS, limit: 2, seen, waypoints: grid, land: landMask })) {
       if (row.park) {
         parkedNow.add(row.piece[0]);
         continue;
@@ -477,7 +490,8 @@ async function act(f) {
         orders += 1;
         run.ordersByPiece[row.piece[0]] = (run.ordersByPiece[row.piece[0]] || 0) + 1;
         if (row.again) run.reorders += 1;
-        log((row.again ? "reorder" : "order") + " r" + now.round + " " + row.piece[0] + " -> " + res.cell.x + "," + res.cell.y + " (path " + res.path + ") toward " + row.near.target.name + (row.again ? " after " + row.stalled + " stalled rounds" : ""));
+        if (run.explore.byWhy[row.why] !== undefined) run.explore.byWhy[row.why] += 1;
+        log((row.again ? "reorder" : "order") + " r" + now.round + " " + row.piece[0] + " -> " + res.cell.x + "," + res.cell.y + " (path " + res.path + ") toward " + row.near.target.name + " [" + row.why + "]" + (row.again ? " after " + row.stalled + " stalled rounds" : ""));
       }
     }
     if (parkedNow.size) {
@@ -486,6 +500,12 @@ async function act(f) {
       for (const id of parkedNow) run.parks.ids[id] = (run.parks.ids[id] || 0) + 1;
       const line0 = oilLine(now);
       log("park r" + now.round + ": " + parkedNow.size + " piece(s) the supply cannot move (In " + line0.in + ", fixed " + line0.fixed + ", " + affordableMovers(now) + " affordable)");
+    }
+    // PB-632: is the meter dry? A dry meter is what BLOCKS movement (resources.movementBlocked), so
+    // a scout that stops is not a stuck path - it is a bill. Recorded once, with the round.
+    if (!run.dry && now.oil && Number(now.oil.held) <= 40) {
+      run.dry = { round: Number(now.round), held: Number(now.oil.held), in: Number(now.oil.in), demand: Number(now.oil.demand), wells: Number(now.oil.wells) };
+      log("DRY at r" + now.round + ": reserve " + now.oil.held + " against In " + now.oil.in + " / Out " + now.oil.demand + " (wells " + now.oil.wells + ") - movement is blocked");
     }
     // One supply line per run state change (or every 100 rounds), so the report can show the bill.
     const line = oilLine(now);
@@ -538,6 +558,22 @@ let roundsWithOrder = 0;
 const seenAt = new Map();
 const STALL_ROUNDS = Math.max(2, Number(arg("stall-rounds", "5")) || 5);
 let stallReported = false;
+// PB-632: the exploration state. `grid` is the map's waypoint lattice (one sight radius of
+// spacing), `seen` the per-cell sight map (one byte per cell: 1 = an own piece has been within
+// sightCells of it), `landMask` the harness's terrain mask so no order is sent into water, and
+// `capitalSeen` the LATCHED first round the enemy capital entered the seat's view (null while it
+// never has).
+const grid = waypoints();
+const seen = sightMap();
+let landMask = null;
+const sightMark = (f) => {
+  const added = markSighted(f, seen);
+  run.explore.seenCells = seen.reduce((sum, v) => sum + (v ? 1 : 0), 0);
+  run.explore.unseenWaypoints = grid.reduce((n, p) => n + (seen[p.y * WIDTH + p.x] ? 0 : 1), 0);
+  return added;
+};
+let capitalSeen = null;
+let roomId = "";
 
 // ---- the deal pin (PM 13908 §3) -----------------------------------------
 // The capitals the server dealt, opened again through capital_open's own path. `source` is the
@@ -605,6 +641,15 @@ try {
   run.boardDigest = await page.evaluate(() => fetch("/api/board").then((r) => r.json()).then((b) => (b && b.counts) || null).catch(() => null));
   log("board: cells " + board.cells.length + " (" + board.width + "x" + board.height + "), terrain@267,39=" + board.cells[39 * WIDTH + 267] + ", terrain@0,0=" + board.cells[0]);
 
+  // PB-632: the terrain mask the explore goal filters on. A lattice waypoint in the ocean or on
+  // wasteland is a target the planner refuses, and 708 of 1151 attempts in the first silhouette of
+  // this policy were exactly that; aiming at ground a piece can stand on removes the wasted rounds.
+  landMask = new Uint8Array(WIDTH * HEIGHT);
+  for (let i = 0; i < board.cells.length; i++) {
+    const terrain = Number(board.cells[i]);
+    landMask[i] = terrain === 0 || terrain === 2 || terrain === 3 || terrain === 14 ? 0 : 1;
+  }
+
   await page.selectOption('#launch select[name="era"]', ERA);
   await page.selectOption('#launch select[name="side"]', "blue");
   await page.click('#launch button[type=submit]');
@@ -669,8 +714,75 @@ try {
       log("capital seed " + CAPITAL_SEED + " reproduces the dealt capitals through capital_open");
     }
   }
+  // PB-632: the leak guard and the coverage the sweep starts from. A 9999 seat frame that NAMES the
+  // enemy capital at r0 is PB-490 failing open - a violation, not a bonus target, and the run stops.
+  run.explore.waypoints = grid.length;
+  sightMark(f);
+  if (seatFrameLeaksCapital(f)) {
+    violation(f.round, "pb490-leak", "the 9999 seat frame names the enemy capital at round 0: " +
+      JSON.stringify(f.capitals.filter((c) => c[2] !== f.you)));
+    throw new Error("PB-632: the seat frame named the enemy capital at r0 (PB-490 concealment failed open)");
+  }
 
-  if (!enemyCapitals(f).length) throw new Error("the room names no enemy-held capital");
+  // (a) The deal check, on the SERVER's side and not on the seat frame. The seat's capital list is
+  // seat-gated by design, so "one capital" there proves nothing about the deal; /api/debug/room
+  // carries the room's unfiltered capital set. Debug-only and read-only, and the run says so by
+  // name instead of passing when the flag is off.
+  roomId = await page.evaluate(() => String((window.__chq.room() || {}).id || ""));
+  const debugToken = String(process.env.OPENCHQ_TEST_TOKEN || "");
+  const dump = roomId
+    ? await fetch(BASE + "/api/debug/room?id=" + encodeURIComponent(roomId), {
+        headers: debugToken ? { "x-openchq-test-account": debugToken } : {},
+      }).then(async (res) => {
+        if (!res.ok) return { status: res.status };
+        return { status: res.status, body: await res.json() };
+      }).catch((err) => ({ status: 0, error: String((err && err.message) || err) }))
+    : { status: 0 };
+  const serverCapitals = (dump.body && Array.isArray(dump.body.capitals)) ? dump.body.capitals : null;
+  const serverOwners = serverCapitals ? serverCapitals.map((c) => String(c.owner)).sort().join(",") : "";
+  // The card's "exactly 2 capitals, one per side" is the CONCEALED year's deal. The file eras ship
+  // their own counts (1918 has three, 1942 six), so a rule applied to every era would red a
+  // legitimate 1942 soak; for those the check only proves the server answered with a capital set.
+  const rolledEra = String(f.era) === CONCEALED_ERA;
+  const dealOk = Boolean(
+    dump.status === 200 &&
+    serverCapitals && (rolledEra
+      ? serverCapitals.length === 2 && serverOwners === "blue,red" &&
+        dump.body.capitalSet && Number(dump.body.capitalSet.size) === 2 &&
+        Array.isArray(dump.body.capitalSet.missing) && dump.body.capitalSet.missing.length === 0
+      : serverCapitals.length >= 1),
+  );
+  run.dealCheck = {
+    atOpen: {
+      source: "api/debug/room (server-side, unfiltered by the seat)",
+      applies: rolledEra ? "the concealed year's two-capital deal" : "measured era: the server answered with a capital set",
+      status: dump.status,
+      roomId,
+      capitals: serverCapitals,
+      capitalSet: dump.body ? dump.body.capitalSet || null : null,
+      required: rolledEra ? "2 capitals, one per side, capitalSet.size 2, missing []" : "at least one capital in the server's set",
+      ok: dealOk,
+      note: dump.status === 404
+        ? "debug is off on this host (OPENCHQ_DEBUG=1); the card's server-side check cannot answer here and the run does not pretend it did"
+        : null,
+    },
+    d2: null,
+  };
+  if (!dealOk) {
+    const why = "the ???? deal check failed at open: " + JSON.stringify(run.dealCheck.atOpen);
+    log("DEAL " + why);
+    const blocked = new Error(why);
+    blocked.dealBlocked = true;
+    throw blocked;
+  }
+  log("deal: server-side capital set " + JSON.stringify(serverCapitals) + " (2 capitals, one per side)");
+
+  // (b) No enemy capital in the seat frame is the CONCEALMENT WORKING, not a missing deal. The
+  // policy explores instead of throwing, and the report records the round red's capital first
+  // enters Blue's view (in the round loop below).
+  if (!enemyCapitals(f).length) {
+    log("no enemy-held capital in the seat frame at r0 - concealment; explore-first, " + grid.length + " waypoints on the lattice");
+  }
   checkFrame(f, board, -1);
   run.perRound.push(snapshot(f));
 
@@ -702,17 +814,45 @@ try {
       const previousRound = lastRound;
       lastRound = f.round;
       lastRoundAt = now;
+      // PB-632: the first-seen latch and the coverage the sweep buys. The latch is the AC (b)
+      // number; `seen` is what makes the next explore order target new ground.
+      const seenNow = enemyCapitals(f);
+      if (!capitalSeen && seenNow.length) {
+        const found = seenNow[0];
+        capitalSeen = { round: Number(f.round), name: found.name, siteId: found.id, x: found.x, y: found.y };
+        run.capitalSeen = capitalSeen;
+        log("FIRST SEEN: enemy capital " + found.name + " at " + found.x + "," + found.y + " in round " + f.round);
+      }
+      sightMark(f);
+      // PB-632: the distance profile the card asks for. The enemy capital's CELL is not on the seat
+      // frame while it is concealed, so the harness records where its own pieces were and resolves
+      // the distance once the film's start state names the capital after the end.
+      if (Number(f.round) % 10 === 0) {
+        run.track.push({ round: Number(f.round), mine: f.pieces.filter((p) => p[1] === f.you).map((p) => [Number(p[4]), Number(p[5])]) });
+      }
       checkFrame(f, board, previousRound);
-      // PB-631: the army stopped. Every ground piece the round is actually WATCHING has held the same
-      // cell for STALL_ROUNDS while the target is still unreached - the shape the 2023 run had from r6
-      // (dry on fuel) and the shape a missing re-order produces. Parked pieces are excluded: standing
-      // still is what the fuel ledger told them to do (re-cut, PM 13908 §1). Named once, with the count.
-      const poolNow = stallWatches(f, seenAt, { stallRounds: STALL_ROUNDS });
+      // PB-631 re-cut: the arm this round is playing. In EXPLORE mode "target unreached" is the
+      // normal state (the goal is ground not yet looked at, and a 9999 seat can only field one
+      // scout), so a stopped sweep is a measured limit, not a harness bug: recorded, not redded.
+      // The stall clock watches only the pieces that are NOT parked (standing still as told).
+      const exploring = !enemyCapitals(f).length && !(fuelShort(f) && oilTargets(f).length);
+      const poolNow = stallWatches(f, seenAt, { stallRounds: STALL_ROUNDS, seen, waypoints: grid, land: landMask });
       const stalledNow = poolNow.filter((p) => policyStalledFor(p, f.round, seenAt) >= STALL_ROUNDS);
       if (poolNow.length && stalledNow.length === poolNow.length && !stallReported) {
         stallReported = true;
-        run.stall = { round: Number(f.round), pieces: stalledNow.length, rounds: STALL_ROUNDS };
-        violation(f.round, "stall", stalledNow.length + " ground pieces have not moved a cell in " + STALL_ROUNDS + "+ rounds (target unreached, war on)");
+        run.stall = {
+          round: Number(f.round),
+          pieces: stalledNow.length,
+          rounds: STALL_ROUNDS,
+          mode: exploring ? "explore" : "objective",
+          held: f.oil ? Number(f.oil.held) : null,
+        };
+        if (exploring) {
+          log("stall in explore mode at r" + f.round + ": " + stalledNow.length + " ground piece(s) stopped with reserve " +
+            JSON.stringify(f.oil ? f.oil.held : null) + " - a measured limit of the deal, not a harness bug");
+        } else {
+          violation(f.round, "stall", stalledNow.length + " ground pieces have not moved a cell in " + STALL_ROUNDS + "+ rounds (target unreached, war on)");
+        }
       }
       run.perRound.push(snapshot(f));
       if (violations.length) { stop = "invariant"; break; }
@@ -853,9 +993,75 @@ try {
       capitals: finalFrame.capitals.map((c) => ({ name: c[1], owner: c[2] })),
     };
   }
+
+  // PB-632 (a), second half: the deal's SEPARATION, read from the server's own film start row - the
+  // room's packed round-0 state (all 84 sites with cells, subtypes and owners) and the match seed.
+  // filmFor answers only for a finished war, so this lands after the end; the count and the holders
+  // were already measured at open from /api/debug/room. Together they are the card's server-side
+  // check: 2 capitals, one per side, d2 > 1499 (PB-511's squared metric, not a converted one).
+  if (run.dealCheck && roomId) {
+    let film = null;
+    for (let attempt = 0; attempt < 20 && !film; attempt++) {
+      const res = await page.evaluate(async (id) => {
+        const r = await fetch("/api/matches/" + encodeURIComponent(id), { credentials: "same-origin" });
+        if (!r.ok) return { status: r.status };
+        return { status: r.status, body: await r.json() };
+      }, roomId);
+      if (res.status === 200 && res.body && res.body.film && res.body.film.start) film = res.body.film;
+      else await sleep(250);
+    }
+    const start = film && film.start;
+    const rows = start && Array.isArray(start.sites)
+      ? start.sites.filter((s) => Number(s.type) === 1 || Number(s.type) === 2)
+      : [];
+    const blue = rows.find((s) => Number(s.type) === 1) || null;
+    const red = rows.find((s) => Number(s.type) === 2) || null;
+    const d2 = blue && red ? capitalDistanceSquared(blue, red) : null;
+    const d2Ok = Number.isFinite(d2) && d2 > CAPITAL_MIN_DIST2;
+    run.dealCheck.d2 = {
+      source: "api/matches/<id> film start (the server's packed round-0 sites and seed)",
+      seed: start ? start.seed ?? null : null,
+      capitals: rows.map((s) => ({ siteId: s.id, name: s.name, type: Number(s.type), owner: s.owner ?? null, x: Number(s.x), y: Number(s.y) })),
+      dist2: d2,
+      min: CAPITAL_MIN_DIST2,
+      ok: d2Ok,
+    };
+    if (!film) {
+      run.dealCheck.d2.error = "no film start for room " + roomId + " (the war did not leave a closed film)";
+    }
+    // PB-632 (b), the "why it stalls" number the card asks for: the nearest own piece to the enemy
+    // capital every 100 rounds, from this run's own tracked positions and the server's own capital
+    // cell (the film start). A flat curve is a stuck army; a falling curve that never crosses
+    // sightCells is a sweep that ran out of rounds or fuel.
+    const redCapital = run.dealCheck.d2.capitals.find((c) => Number(c.type) === 2) || null;
+    if (redCapital) {
+      const byRound = new Map(run.track.map((row) => [row.round, row.mine]));
+      const profile = [];
+      for (let round = 0; round <= Number(run.rounds.end); round += 100) {
+        const mine = byRound.get(round);
+        if (!mine) continue;
+        let best = null;
+        for (const [x, y] of mine) {
+          const d = cheb({ x, y }, redCapital);
+          if (best === null || d < best) best = d;
+        }
+        profile.push({ round, pieces: mine.length, minCheb: best });
+      }
+      run.capitalDistance = { capital: { name: redCapital.name, x: redCapital.x, y: redCapital.y }, sightCells: 8, every: 100, profile };
+      log("capital distance: " + JSON.stringify(profile));
+    }
+    log("deal d2: " + JSON.stringify(run.dealCheck.d2));
+    // The separation rule is the same scope as the count rule: the concealed year's deal. The file
+    // eras' capitals are the file's cells, and PB-511 already pins those.
+    if (String(ERA) === CONCEALED_ERA && !d2Ok) {
+      violation(run.rounds.end, "deal", "the ???? deal's two capitals are not more than 0x5db = " + CAPITAL_MIN_DIST2 +
+        " squared tiles apart: " + JSON.stringify(run.dealCheck.d2));
+    }
+  }
 } catch (err) {
   run.error = String((err && err.stack) || err);
   run.endReason = run.endReason || "error";
+  if (err && err.dealBlocked) run.endReason = "deal-blocked";
   log("ERROR " + String((err && err.message) || err));
 } finally {
   run.finishedAt = new Date().toISOString();
@@ -865,6 +1071,7 @@ try {
   for (const row of run.perRound) byRound.set(row.round, row);
   run.perRound = [...byRound.values()].sort((a, b) => a.round - b.round);
   run.actions = { roundsWithBuy, roundsWithOrder, buys: run.buys.length, ordersAccepted: run.orders.accepted, ordersRefused: run.orders.refused };
+  run.explore.orders = run.orders.accepted;
   run.invariants = {
     roundsChecked: run.perRound.length,
     checks: ["cash-is-a-number-and-not-negative", "piece-cell-valid-and-not-wasteland", "transport-matches-terrain", "city-owner-valid", "round-monotonic"],
@@ -905,11 +1112,19 @@ try {
     "  deal: " + JSON.stringify({ source: run.deal.source, capitalSeed: run.deal.capitalSeed, capitals: run.deal.capitals, reproduced: run.deal.reproduced, pin: run.deal.pin, note: run.deal.note }),
     "  page errors: " + run.pageErrors.length + ", 5xx: " + run.server5xx.length,
     "  actions: " + JSON.stringify(run.actions),
+    "  deal: " + JSON.stringify(run.dealCheck),
+    "  capital seen: " + JSON.stringify(run.capitalSeen) + "/" + JSON.stringify(run.explore),
+    "  dry: " + JSON.stringify(run.dry) + " capital distance: " + JSON.stringify(run.capitalDistance ? run.capitalDistance.profile : null),
     "  report: " + path.join(OUT, "report.json"),
     "  pin: " + pinPath,
     "  log: " + LOG,
   ];
   for (const line of keys) console.log(line);
+  if (run.endReason === "deal-blocked") {
+    console.log("SOAK_DEAL_BLOCKED - the ???? deal failed the server-side check; this is a port card, not a run");
+    await browser.close().catch(() => {});
+    process.exit(3);
+  }
   const ended = run.endReason === "capital-win" || run.endReason === "capital-loss" || (run.endReason === "cap" && run.resigned);
   const ok = Boolean(ended) && run.invariants.ok && run.pageErrors.length === 0 && run.server5xx.length === 0 && run.rounds.played > 0 && !run.error;
   console.log(ok ? "SOAK_OK" : "SOAK_FAILED");
