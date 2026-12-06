@@ -20,14 +20,14 @@ node test ok: capital_open
 node test ok: capital_win
 node test ok: capitals_table
 node test ok: chrome
-bot 5ffb13e1739dd146 r1 buy infantry at 76,60
-bot 5ffb13e1739dd146 r1 order red:land -> 78,45
-bot 5ffb13e1739dd146 r2 buy infantry at 182,13
-bot 5ffb13e1739dd146 r2 order red:infantry:1 -> 80,43
-bot 5ffb13e1739dd146 r3 buy infantry at 292,23
-bot 5ffb13e1739dd146 r3 order red:infantry:2 -> 78,45
-bot af1c5a4fe3059851 r1 buy infantry at 76,60
-bot af1c5a4fe3059851 r1 order red:land -> 78,45
+bot 210432fa5e156d53 r1 buy infantry at 76,60
+bot 210432fa5e156d53 r1 order red:land -> 78,45
+bot 210432fa5e156d53 r2 buy infantry at 182,13
+bot 210432fa5e156d53 r2 order red:infantry:1 -> 80,43
+bot 210432fa5e156d53 r3 buy infantry at 292,23
+bot 210432fa5e156d53 r3 order red:infantry:2 -> 78,45
+bot 6cc4d42c78d59c6c r1 buy infantry at 76,60
+bot 6cc4d42c78d59c6c r1 order red:land -> 78,45
 clock gate: 140 beats of 50 ms, speed 0 = 0 rounds, speed 1 = 1 rounds, speed 6 = 11 rounds
 node test ok: clock_gate
 node test ok: combat
@@ -63,9 +63,9 @@ node test ok: lanes
 node test ok: late_kit
 node test ok: late_kit_visible
 node test ok: late_ops
-load_test: quiet window 3.0 s at start: baseline iowait 15% busy 4%; iowait threshold 40% = max(40% fixed, 15% baseline + 15% margin)
-load_test: sample 1/3 tick 13.3x / round 13.1x (clears >10x in the 0.14 s round), host busy 6% iowait 13% during the sample; iowait threshold 40% = max(40% fixed, 15% baseline + 15% margin) (load1=3.18 cpus=32)
-load_test: headroom floor 10x, 1000 rooms x 8 pieces, tick 13.3x, round 13.1x, held 0 writes, durable 1000/1000, 360 route steps round-tripped (1 sample, host busy 6% iowait 13% during the sample; iowait threshold 40% = max(40% fixed, 15% baseline + 15% margin) (load1=3.18 cpus=32))
+load_test: quiet window 3.0 s at start: baseline iowait 16% busy 4%; iowait threshold 40% = max(40% fixed, 16% baseline + 15% margin)
+load_test: sample 1/3 tick 13.3x / round 12.8x (clears >10x in the 0.14 s round), host busy 6% iowait 15% during the sample; iowait threshold 40% = max(40% fixed, 16% baseline + 15% margin) (load1=1.99 cpus=32)
+load_test: headroom floor 10x, 1000 rooms x 8 pieces, tick 13.3x, round 12.8x, held 0 writes, durable 1000/1000, 360 route steps round-tripped (1 sample, host busy 6% iowait 15% during the sample; iowait threshold 40% = max(40% fixed, 16% baseline + 15% margin) (load1=1.99 cpus=32))
 node test ok: load_test
 node test ok: log
 node test ok: measured_combat
@@ -78,8 +78,8 @@ node test ok: move_massed
     1918 r0/r1 owners stable, seats London/Berlin, pieces 4
     1942 r0/r1 owners stable, seats Washington/Berlin, pieces 60
     1986 r0/r1 owners stable, seats Washington/Moscow, pieces 4
-    2023 r0/r1 owners stable, seats Denver/Gorkiy, pieces 0
-    9999 r0/r1 owners stable, seats New York/Budapest, pieces 0
+    2023 r0/r1 owners stable, seats San Francisco/Kharkov, pieces 0
+    9999 r0/r1 owners stable, seats Sydney/Berlin, pieces 0
     1942 army 60: blue 29, dug in 25, 0 missing / 0 different
 node test ok: opening_dispositions
 order_ack_feedback: no ack in time says queued; an ack in time says nothing
@@ -253,16 +253,16 @@ node test ok: pb245b_coldwar
 node test ok: pb247_oil_word
 bot pb120-resume r1 buy infantry at 175,20
 bot pb120-resume r1 order red:land -> 147,30
-bot db2482231893e8a9 r1 buy infantry at 76,60
-bot db2482231893e8a9 r1 order red:land -> 78,45
-bot db2482231893e8a9 r2 cease fire accepted (cities red 17 vs blue 38)
-bot db2482231893e8a9 r2 buy infantry at 182,13
-bot db2482231893e8a9 r2 buy infantry at 175,20
-bot dddfe23a2d0ad04c r1 buy infantry at 173,42
-bot dddfe23a2d0ad04c r1 order blue:land -> 184,24
-bot dddfe23a2d0ad04c r2 cease fire declined (cities blue 38 vs red 17)
-bot dddfe23a2d0ad04c r2 buy infantry at 133,14
-bot dddfe23a2d0ad04c r2 order blue:infantry:1 -> 184,24
+bot d4af86acd18172d7 r1 buy infantry at 76,60
+bot d4af86acd18172d7 r1 order red:land -> 78,45
+bot d4af86acd18172d7 r2 cease fire accepted (cities red 17 vs blue 38)
+bot d4af86acd18172d7 r2 buy infantry at 182,13
+bot d4af86acd18172d7 r2 buy infantry at 175,20
+bot 1e5108588f74cf7b r1 buy infantry at 173,42
+bot 1e5108588f74cf7b r1 order blue:land -> 184,24
+bot 1e5108588f74cf7b r2 cease fire declined (cities blue 38 vs red 17)
+bot 1e5108588f74cf7b r2 buy infantry at 133,14
+bot 1e5108588f74cf7b r2 order blue:infantry:1 -> 184,24
 pb250_bot_ceasefire: 27 assertions passed
 node test ok: pb250_bot_ceasefire
 pb263_message_level: filter 6/5/4/3 lines at levels 3/2/1/0; cycle 3->2->1->0->3; capital alarm serious, city approach 3 = threat then 1 = serious; sighting spotted (level 3 only)
@@ -349,7 +349,7 @@ pb303 arm (l.114) ok: 1942 — one round took Moscow, ended the war blue, named 
 pb303 arm (l.114) ok: 1986 — one round took Moscow, ended the war blue, named it to both seats, and froze
 pb303 arm (air) ok: a plane over Moscow neither takes the cell nor ends the war
 pb303 arm (contest) ok: blue and red on Moscow leave it red and the war running
-pb303 arm (l.442) ok: blue never saw red's capital, took it in one round, and the end named Rome from the real set
+pb303 arm (l.442) ok: blue never saw red's capital, took it in one round, and the end named Sydney from the real set
 pb303 arm (store) ok: the finished war reloaded over/winner/cause intact - "Blue wins: Moscow fell at round 6, and blue holds every capital (4 of 4)."
 node test ok: pb303_endgame
 pb304 peace counter in layout mode: {"active":true,"since":0,"units":0,"seconds":0,"label":"0:00.0","canResume":true,"coldWar":true,"by":null,"brokenBy":null} -> {"active":true,"since":0,"units":0,"seconds":0,"label":"0:00.0","canResume":true,"coldWar":true,"by":null,"brokenBy":null} (round 0)
@@ -538,7 +538,7 @@ node test ok: pb481_bot_cash_floor
 pb483: an aid step that moves cities prints one '<City> city changed alignment' on the bar (the picked city when it moved, no cell, no tag), a banked step prints none, the other seat never reads it; a 1986/2023 payday whose oil penalty strikes cities prints '<N> of our cities is/are short of fuel' with N = citiesBeforeOil - cities, silent in 1942 and 9999, and the exe's |last - now| > 1 hysteresis holds
 node test ok: pb483_lines
 node test ok: pb484b_seat_sites
-pb486_match_seed: 20 fresh 1986 rooms carry 20 distinct seeds; first draws [30,40,4,85,88,48,11,83] (the era constant drew 97 every time); first nuke draws [73,33,22,59,39,37]; 60 concealed rooms rolled 60/60 distinct capital sets (20/20 on the pinned batch); the film row carries the room's seed; 20 seedless legacy rows each minted and stored a seed (first air draws [4,54,12,83,35,82], none on the fixture constant); air/nuke/aftermath all read matchSeedOf and the nuke and switch streams differ
+pb486_match_seed: 20 fresh 1986 rooms carry 20 distinct seeds; first draws [70,59,84,36,80,75,16,10] (the era constant drew 97 every time); first nuke draws [98,57,63,97,42,97]; 60 concealed rooms rolled 60/60 distinct capital sets (20/20 on the pinned batch); the film row carries the room's seed; 20 seedless legacy rows each minted and stored a seed (first air draws [84,12,2,72,11,96], none on the fixture constant); air/nuke/aftermath all read matchSeedOf and the nuke and switch streams differ
 node test ok: pb486_match_seed
 pb488: the actor keeps roll/roll2 on launch, strike_hit and air_mission_failed; the other seat gets the derived odds only, on the log beat and on the film frame; the stored record and its digest do not move.
 node test ok: pb488_mission_redact
@@ -565,77 +565,77 @@ pb515_inspect_noun ok: oil sentence carries one noun ("An oilfield in S Africa, 
 node test ok: pb515_inspect_noun
 pb516_refusal_order ok: home+shield+lead reads the home sentence, shield+lead reads the shield sentence, the lead alone still reads its own, nothing spent on any refusal
 node test ok: pb516_refusal_order
-bot 88d007a3a2367feb r1 buy infantry at 76,60
-bot 88d007a3a2367feb r1 buy infantry at 182,13
-bot 88d007a3a2367feb r1 buy infantry at 175,20
-bot 88d007a3a2367feb r1 buy infantry at 218,23
-bot 88d007a3a2367feb r1 buy infantry at 292,23
-bot 88d007a3a2367feb r1 buy infantry at 189,25
+bot af55c78a3d0bd26e r1 buy infantry at 76,60
+bot af55c78a3d0bd26e r1 buy infantry at 182,13
+bot af55c78a3d0bd26e r1 buy infantry at 175,20
+bot af55c78a3d0bd26e r1 buy infantry at 218,23
+bot af55c78a3d0bd26e r1 buy infantry at 292,23
+bot af55c78a3d0bd26e r1 buy infantry at 189,25
 a: 1986 window 7646 units -> 0 in 70 beats (133.0 s); 50 round intervals at peace; press -> war at round 2; moved=0
-bot bf990b6b042921b9 r1 setup buy infantry at 182,13
-bot bf990b6b042921b9 r1 buy infantry at 175,20
-bot bf990b6b042921b9 r1 buy infantry at 218,23
-bot bf990b6b042921b9 r1 buy infantry at 189,25
-bot bf990b6b042921b9 r1 buy infantry at 193,26
-bot bf990b6b042921b9 r1 buy infantry at 219,26
-bot bf990b6b042921b9 r1 buy infantry at 180,28
-bot bf990b6b042921b9 r1 buy infantry at 215,28
-bot bf990b6b042921b9 r1 buy infantry at 194,30
-bot bf990b6b042921b9 r1 buy infantry at 240,30
-bot bf990b6b042921b9 r1 buy infantry at 268,30
-bot bf990b6b042921b9 r1 buy infantry at 174,31
-bot bf990b6b042921b9 r1 buy infantry at 181,33
-bot bf990b6b042921b9 r1 buy infantry at 198,36
-bot bf990b6b042921b9 r1 buy infantry at 178,37
-bot bf990b6b042921b9 r1 buy infantry at 187,37
-bot bf990b6b042921b9 r1 buy infantry at 267,39
-bot bf990b6b042921b9 r1 buy infantry at 181,13
-bot bf990b6b042921b9 r1 buy infantry at 181,14
-bot bf990b6b042921b9 r1 buy infantry at 182,14
-bot bf990b6b042921b9 r1 buy infantry at 183,14
-bot bf990b6b042921b9 r1 buy infantry at 174,20
-bot bf990b6b042921b9 r1 buy infantry at 176,20
-bot bf990b6b042921b9 r1 buy infantry at 174,21
-bot bf990b6b042921b9 r1 buy infantry at 175,21
-bot bf990b6b042921b9 r1 buy infantry at 176,21
-bot bf990b6b042921b9 r1 buy infantry at 217,22
-bot bf990b6b042921b9 r1 buy infantry at 218,22
-bot bf990b6b042921b9 r1 buy infantry at 219,22
-bot bf990b6b042921b9 r1 buy infantry at 217,23
-bot bf990b6b042921b9 r1 buy infantry at 219,23
-bot bf990b6b042921b9 r1 buy infantry at 188,24
-bot bf990b6b042921b9 r1 buy infantry at 189,24
-bot bf990b6b042921b9 r1 buy infantry at 190,24
-bot bf990b6b042921b9 r1 buy infantry at 217,24
-bot bf990b6b042921b9 r1 buy infantry at 218,24
-bot bf990b6b042921b9 r1 buy infantry at 219,24
-bot bf990b6b042921b9 r1 buy infantry at 188,25
-bot bf990b6b042921b9 r1 buy infantry at 190,25
-bot bf990b6b042921b9 r1 buy infantry at 192,25
-bot bf990b6b042921b9 r1 buy infantry at 193,25
-bot bf990b6b042921b9 r1 buy infantry at 194,25
-bot bf990b6b042921b9 r1 buy infantry at 218,25
-bot bf990b6b042921b9 r1 buy infantry at 219,25
-bot bf990b6b042921b9 r1 buy infantry at 220,25
-bot bf990b6b042921b9 r1 buy infantry at 188,26
-bot bf990b6b042921b9 r1 buy infantry at 189,26
-bot bf990b6b042921b9 r1 buy infantry at 190,26
-bot bf990b6b042921b9 r1 buy infantry at 192,26
-bot bf990b6b042921b9 r1 buy infantry at 194,26
-bot bf990b6b042921b9 r1 buy infantry at 218,26
-bot bf990b6b042921b9 r1 buy infantry at 220,26
-bot bf990b6b042921b9 r1 buy infantry at 179,27
-bot bf990b6b042921b9 r1 buy infantry at 180,27
-bot bf990b6b042921b9 r1 buy infantry at 181,27
-bot bf990b6b042921b9 r1 buy infantry at 192,27
-bot bf990b6b042921b9 r1 buy infantry at 193,27
-bot bf990b6b042921b9 r1 buy infantry at 194,27
-bot bf990b6b042921b9 r1 buy infantry at 214,27
-bot bf990b6b042921b9 r1 buy infantry at 215,27
-bot bf990b6b042921b9 r1 buy infantry at 216,27
-bot bf990b6b042921b9 r1 buy infantry at 218,27
-bot bf990b6b042921b9 r1 buy infantry at 219,27
-bot bf990b6b042921b9 r1 buy infantry at 220,27
+bot 90d039b3f2e6f0d0 r1 setup buy infantry at 182,13
+bot 90d039b3f2e6f0d0 r1 buy infantry at 175,20
+bot 90d039b3f2e6f0d0 r1 buy infantry at 218,23
+bot 90d039b3f2e6f0d0 r1 buy infantry at 189,25
+bot 90d039b3f2e6f0d0 r1 buy infantry at 193,26
+bot 90d039b3f2e6f0d0 r1 buy infantry at 219,26
+bot 90d039b3f2e6f0d0 r1 buy infantry at 180,28
+bot 90d039b3f2e6f0d0 r1 buy infantry at 215,28
+bot 90d039b3f2e6f0d0 r1 buy infantry at 194,30
+bot 90d039b3f2e6f0d0 r1 buy infantry at 240,30
+bot 90d039b3f2e6f0d0 r1 buy infantry at 268,30
+bot 90d039b3f2e6f0d0 r1 buy infantry at 174,31
+bot 90d039b3f2e6f0d0 r1 buy infantry at 181,33
+bot 90d039b3f2e6f0d0 r1 buy infantry at 198,36
+bot 90d039b3f2e6f0d0 r1 buy infantry at 178,37
+bot 90d039b3f2e6f0d0 r1 buy infantry at 187,37
+bot 90d039b3f2e6f0d0 r1 buy infantry at 267,39
+bot 90d039b3f2e6f0d0 r1 buy infantry at 181,13
+bot 90d039b3f2e6f0d0 r1 buy infantry at 181,14
+bot 90d039b3f2e6f0d0 r1 buy infantry at 182,14
+bot 90d039b3f2e6f0d0 r1 buy infantry at 183,14
+bot 90d039b3f2e6f0d0 r1 buy infantry at 174,20
+bot 90d039b3f2e6f0d0 r1 buy infantry at 176,20
+bot 90d039b3f2e6f0d0 r1 buy infantry at 174,21
+bot 90d039b3f2e6f0d0 r1 buy infantry at 175,21
+bot 90d039b3f2e6f0d0 r1 buy infantry at 176,21
+bot 90d039b3f2e6f0d0 r1 buy infantry at 217,22
+bot 90d039b3f2e6f0d0 r1 buy infantry at 218,22
+bot 90d039b3f2e6f0d0 r1 buy infantry at 219,22
+bot 90d039b3f2e6f0d0 r1 buy infantry at 217,23
+bot 90d039b3f2e6f0d0 r1 buy infantry at 219,23
+bot 90d039b3f2e6f0d0 r1 buy infantry at 188,24
+bot 90d039b3f2e6f0d0 r1 buy infantry at 189,24
+bot 90d039b3f2e6f0d0 r1 buy infantry at 190,24
+bot 90d039b3f2e6f0d0 r1 buy infantry at 217,24
+bot 90d039b3f2e6f0d0 r1 buy infantry at 218,24
+bot 90d039b3f2e6f0d0 r1 buy infantry at 219,24
+bot 90d039b3f2e6f0d0 r1 buy infantry at 188,25
+bot 90d039b3f2e6f0d0 r1 buy infantry at 190,25
+bot 90d039b3f2e6f0d0 r1 buy infantry at 192,25
+bot 90d039b3f2e6f0d0 r1 buy infantry at 193,25
+bot 90d039b3f2e6f0d0 r1 buy infantry at 194,25
+bot 90d039b3f2e6f0d0 r1 buy infantry at 218,25
+bot 90d039b3f2e6f0d0 r1 buy infantry at 219,25
+bot 90d039b3f2e6f0d0 r1 buy infantry at 220,25
+bot 90d039b3f2e6f0d0 r1 buy infantry at 188,26
+bot 90d039b3f2e6f0d0 r1 buy infantry at 189,26
+bot 90d039b3f2e6f0d0 r1 buy infantry at 190,26
+bot 90d039b3f2e6f0d0 r1 buy infantry at 192,26
+bot 90d039b3f2e6f0d0 r1 buy infantry at 194,26
+bot 90d039b3f2e6f0d0 r1 buy infantry at 218,26
+bot 90d039b3f2e6f0d0 r1 buy infantry at 220,26
+bot 90d039b3f2e6f0d0 r1 buy infantry at 179,27
+bot 90d039b3f2e6f0d0 r1 buy infantry at 180,27
+bot 90d039b3f2e6f0d0 r1 buy infantry at 181,27
+bot 90d039b3f2e6f0d0 r1 buy infantry at 192,27
+bot 90d039b3f2e6f0d0 r1 buy infantry at 193,27
+bot 90d039b3f2e6f0d0 r1 buy infantry at 194,27
+bot 90d039b3f2e6f0d0 r1 buy infantry at 214,27
+bot 90d039b3f2e6f0d0 r1 buy infantry at 215,27
+bot 90d039b3f2e6f0d0 r1 buy infantry at 216,27
+bot 90d039b3f2e6f0d0 r1 buy infantry at 218,27
+bot 90d039b3f2e6f0d0 r1 buy infantry at 219,27
+bot 90d039b3f2e6f0d0 r1 buy infantry at 220,27
 d: 2023 window 19115 units -> 0 in 172 beats (326.8 s); 50 round intervals at peace; press -> war at round 2; moved=0
 node test ok: pb521_coldwar_bot
 pb523_era_gate ok: 1942 refuses a hand-made nuke with "A nuke is refused." at every target shape and spends nothing, 1986 still fires, and the other late tools keep the era sentence
@@ -701,30 +701,30 @@ pb568_ownerless_ruin ok: struck city owner null, paint cleared, pays nothing, re
 node test ok: pb568_ownerless_ruin
 node test ok: pb576_scramble
 node test ok: pb582_steel_removed
-bot da5e575e8385e72e r1 buy infantry at 157,15
-bot da5e575e8385e72e r1 order red:open:tank:0 -> 181,32
-bot da5e575e8385e72e r1 order red:open:infantry:1 -> 181,31
-bot da5e575e8385e72e r2 buy infantry at 174,31
-bot da5e575e8385e72e r2 order red:open:tank:2 -> 181,32
-bot da5e575e8385e72e r2 order red:open:infantry:3 -> 225,40
-bot aeae51f9740257d0 r1 buy infantry at 157,15
-bot aeae51f9740257d0 r1 order red:open:tank:0 -> 181,32
-bot aeae51f9740257d0 r1 order red:open:infantry:1 -> 181,31
-bot aeae51f9740257d0 r2 buy infantry at 174,31
-bot aeae51f9740257d0 r2 order red:open:tank:2 -> 181,32
-bot aeae51f9740257d0 r2 order red:open:infantry:3 -> 225,40
+bot 2a2d6d3960c63b16 r1 buy infantry at 157,15
+bot 2a2d6d3960c63b16 r1 order red:open:tank:0 -> 181,32
+bot 2a2d6d3960c63b16 r1 order red:open:infantry:1 -> 181,31
+bot 2a2d6d3960c63b16 r2 buy infantry at 174,31
+bot 2a2d6d3960c63b16 r2 order red:open:tank:2 -> 181,32
+bot 2a2d6d3960c63b16 r2 order red:open:infantry:3 -> 225,40
+bot 530c0c74c68e8537 r1 buy infantry at 157,15
+bot 530c0c74c68e8537 r1 order red:open:tank:0 -> 181,32
+bot 530c0c74c68e8537 r1 order red:open:infantry:1 -> 181,31
+bot 530c0c74c68e8537 r2 buy infantry at 174,31
+bot 530c0c74c68e8537 r2 order red:open:tank:2 -> 181,32
+bot 530c0c74c68e8537 r2 order red:open:infantry:3 -> 225,40
 node test ok: pb584_solo_to_two
 pb589 A ok: capital in pool, caps 2, scan sum 42 + base 133 over 4 -> 44
 pb589 B ok: capital outside the pool, caps 2, scan sum 42 + base 133 over 3 -> 58
 pb589 C ok: builds 1-5 clear a capital's timer; build 6 tires it
 pb589_readiness_exe ok: exe sum over the scan, capital divisor, concealed-era clear
 node test ok: pb589_readiness_exe
-bot 4a34986ea9c37c27 r1 buy infantry at 157,15
-bot 4a34986ea9c37c27 r1 order red:open:tank:0 -> 181,32
-bot 4a34986ea9c37c27 r1 order red:open:infantry:1 -> 181,31
-bot 4a34986ea9c37c27 r2 buy infantry at 174,31
-bot 4a34986ea9c37c27 r2 order red:open:tank:2 -> 181,32
-bot 4a34986ea9c37c27 r2 order red:open:infantry:3 -> 225,40
+bot 5c6cc7c6a3ff3552 r1 buy infantry at 157,15
+bot 5c6cc7c6a3ff3552 r1 order red:open:tank:0 -> 181,32
+bot 5c6cc7c6a3ff3552 r1 order red:open:infantry:1 -> 181,31
+bot 5c6cc7c6a3ff3552 r2 buy infantry at 174,31
+bot 5c6cc7c6a3ff3552 r2 order red:open:tank:2 -> 181,32
+bot 5c6cc7c6a3ff3552 r2 order red:open:infantry:3 -> 225,40
 pb591_film_handover ok: header pb591_blue/Bot -> pb591_blue/pb591_red; start_state and 2 frame(s) unchanged; another film untouched; finished film opens for both accounts
 node test ok: pb591_film_handover
 node test ok: pb598_dogfight_cost
@@ -734,59 +734,59 @@ pb607 criterion A-F ok: 30 pinned seeds 1..30, subtype 1/2 written from drawnBy,
 node test ok: pb607_capital_subtype
 node test ok: pb608_land_damage
 node test ok: pb609_kind_map
-bot b19da8ecef01bf04 r1 setup buy infantry at 182,13
-bot b19da8ecef01bf04 r1 buy infantry at 175,20
-bot b19da8ecef01bf04 r1 buy infantry at 218,23
-bot b19da8ecef01bf04 r1 buy infantry at 189,25
-bot b19da8ecef01bf04 r1 buy infantry at 193,26
-bot b19da8ecef01bf04 r1 buy infantry at 219,26
-bot b19da8ecef01bf04 r1 buy infantry at 180,28
-bot b19da8ecef01bf04 r1 buy infantry at 215,28
-bot b19da8ecef01bf04 r1 buy infantry at 194,30
-bot b19da8ecef01bf04 r1 buy infantry at 240,30
-bot b19da8ecef01bf04 r1 buy infantry at 268,30
-bot b19da8ecef01bf04 r1 buy infantry at 174,31
-bot b19da8ecef01bf04 r1 buy infantry at 181,33
-bot b19da8ecef01bf04 r1 buy infantry at 198,36
-bot b19da8ecef01bf04 r1 buy infantry at 178,37
-bot b19da8ecef01bf04 r1 buy infantry at 187,37
-bot b19da8ecef01bf04 r1 buy infantry at 267,39
-bot b19da8ecef01bf04 r1 buy infantry at 181,13
-bot b19da8ecef01bf04 r1 buy infantry at 181,14
-bot b19da8ecef01bf04 r1 buy infantry at 182,14
-bot b19da8ecef01bf04 r1 buy infantry at 183,14
-bot b19da8ecef01bf04 r1 buy infantry at 174,20
-bot b19da8ecef01bf04 r1 buy infantry at 176,20
-bot b19da8ecef01bf04 r1 buy infantry at 174,21
-bot b19da8ecef01bf04 r1 buy infantry at 175,21
-bot b19da8ecef01bf04 r1 buy infantry at 176,21
-bot 99e791306f362b4f r1 setup buy infantry at 182,13
-bot 88f417d27ea36568 r1 buy infantry at 157,15
-bot 88f417d27ea36568 r1 order red:open:tank:0 -> 181,32
-bot 88f417d27ea36568 r1 order red:open:infantry:1 -> 181,31
-bot 88f417d27ea36568 r2 buy infantry at 174,31
-bot 88f417d27ea36568 r2 order red:open:tank:2 -> 181,32
-bot 88f417d27ea36568 r2 order red:open:infantry:3 -> 225,40
-bot 88f417d27ea36568 r3 buy infantry at 153,39
-bot 88f417d27ea36568 r3 order red:open:tank:4 -> 181,32
-bot 88f417d27ea36568 r3 order red:open:tank:5 -> 181,30
-bot 88f417d27ea36568 r13 buy infantry at 270,46
-bot 88f417d27ea36568 r13 order red:open:tank:0 -> 181,35
-bot 88f417d27ea36568 r13 order red:open:infantry:6 -> 182,33
-bot 88f417d27ea36568 r21 buy infantry at 161,30
-bot 88f417d27ea36568 r21 order red:open:infantry:1 -> 181,24
-bot 88f417d27ea36568 r21 order red:open:tank:4 -> 180,26
-bot b71526a08c8e2679 r1 buy infantry at 76,60
-bot b71526a08c8e2679 r1 buy infantry at 182,13
-bot b71526a08c8e2679 r1 buy infantry at 175,20
-bot 65b63eae7f919c08 r1 buy infantry at 147,21
-bot 65b63eae7f919c08 r2 buy infantry at 146,22
-bot 65b63eae7f919c08 r3 buy infantry at 147,22
-bot 65b63eae7f919c08 r3 order red:infantry:2 -> 141,77
-bot 65b63eae7f919c08 r4 buy infantry at 146,22
-bot 65b63eae7f919c08 r4 order red:infantry:3 -> 141,77
-bot 65b63eae7f919c08 r5 buy infantry at 147,22
-bot 65b63eae7f919c08 r5 order red:infantry:4 -> 141,77
+bot a231ebc169088104 r1 setup buy infantry at 182,13
+bot a231ebc169088104 r1 buy infantry at 175,20
+bot a231ebc169088104 r1 buy infantry at 218,23
+bot a231ebc169088104 r1 buy infantry at 189,25
+bot a231ebc169088104 r1 buy infantry at 193,26
+bot a231ebc169088104 r1 buy infantry at 219,26
+bot a231ebc169088104 r1 buy infantry at 180,28
+bot a231ebc169088104 r1 buy infantry at 215,28
+bot a231ebc169088104 r1 buy infantry at 194,30
+bot a231ebc169088104 r1 buy infantry at 240,30
+bot a231ebc169088104 r1 buy infantry at 268,30
+bot a231ebc169088104 r1 buy infantry at 174,31
+bot a231ebc169088104 r1 buy infantry at 181,33
+bot a231ebc169088104 r1 buy infantry at 198,36
+bot a231ebc169088104 r1 buy infantry at 178,37
+bot a231ebc169088104 r1 buy infantry at 187,37
+bot a231ebc169088104 r1 buy infantry at 267,39
+bot a231ebc169088104 r1 buy infantry at 181,13
+bot a231ebc169088104 r1 buy infantry at 181,14
+bot a231ebc169088104 r1 buy infantry at 182,14
+bot a231ebc169088104 r1 buy infantry at 183,14
+bot a231ebc169088104 r1 buy infantry at 174,20
+bot a231ebc169088104 r1 buy infantry at 176,20
+bot a231ebc169088104 r1 buy infantry at 174,21
+bot a231ebc169088104 r1 buy infantry at 175,21
+bot a231ebc169088104 r1 buy infantry at 176,21
+bot a69aab9d34a6603e r1 setup buy infantry at 182,13
+bot b75bd8d92c824862 r1 buy infantry at 157,15
+bot b75bd8d92c824862 r1 order red:open:tank:0 -> 181,32
+bot b75bd8d92c824862 r1 order red:open:infantry:1 -> 181,31
+bot b75bd8d92c824862 r2 buy infantry at 174,31
+bot b75bd8d92c824862 r2 order red:open:tank:2 -> 181,32
+bot b75bd8d92c824862 r2 order red:open:infantry:3 -> 225,40
+bot b75bd8d92c824862 r3 buy infantry at 153,39
+bot b75bd8d92c824862 r3 order red:open:tank:4 -> 181,32
+bot b75bd8d92c824862 r3 order red:open:tank:5 -> 181,30
+bot b75bd8d92c824862 r13 buy infantry at 270,46
+bot b75bd8d92c824862 r13 order red:open:tank:0 -> 181,35
+bot b75bd8d92c824862 r13 order red:open:infantry:6 -> 182,33
+bot b75bd8d92c824862 r21 buy infantry at 161,30
+bot b75bd8d92c824862 r21 order red:open:infantry:1 -> 181,24
+bot b75bd8d92c824862 r21 order red:open:tank:4 -> 180,26
+bot 1e69c5b5e7a3c485 r1 buy infantry at 76,60
+bot 1e69c5b5e7a3c485 r1 buy infantry at 182,13
+bot 1e69c5b5e7a3c485 r1 buy infantry at 175,20
+bot a6687c5eb4067d97 r1 buy infantry at 32,28
+bot a6687c5eb4067d97 r2 buy infantry at 32,27
+bot a6687c5eb4067d97 r3 buy infantry at 33,28
+bot a6687c5eb4067d97 r3 order red:infantry:2 -> 44,26
+bot a6687c5eb4067d97 r4 buy infantry at 32,27
+bot a6687c5eb4067d97 r4 order red:infantry:3 -> 45,27
+bot a6687c5eb4067d97 r5 buy infantry at 33,28
+bot a6687c5eb4067d97 r5 order red:infantry:4 -> 44,26
 node test ok: pb611_coldwar_setup_buy
 node test ok: pb615_path_cost
 pb_era_key_throw arm unknown-era-throws ok
@@ -868,24 +868,24 @@ node test ok: t032b_snapshot_order
 rates ok: reserve/cap/In/Out/per-kind/air all read from the spec with its source
 t033_oil ok: rates, In/Out, stall, air, income, ships, eras, foe readout, opening
 node test ok: t033_oil
-bot 49f74b96e4bef881 r1 buy infantry at 157,15
-bot 49f74b96e4bef881 r1 order red:open:tank:0 -> 181,32
-bot 49f74b96e4bef881 r1 order red:open:infantry:1 -> 181,31
+bot 090207bdc1c9032a r1 buy infantry at 157,15
+bot 090207bdc1c9032a r1 order red:open:tank:0 -> 181,32
+bot 090207bdc1c9032a r1 order red:open:infantry:1 -> 181,31
 node test ok: t034_absence
 [rating] m-f left unrated: red account not found
 node test ok: t034_finish
 node test ok: t034_leaderboard
 t034_rating: zero-sum over the grid; closest approach to a .5 fraction was 0.5083 at 800/950 blue
 node test ok: t034_rating
-bot 18703d501cbc03d2 r1 buy infantry at 157,15
-bot 18703d501cbc03d2 r1 order red:open:tank:0 -> 181,32
-bot 18703d501cbc03d2 r1 order red:open:infantry:1 -> 181,31
-bot 18703d501cbc03d2 r2 buy infantry at 174,31
-bot 18703d501cbc03d2 r2 order red:open:tank:2 -> 181,32
-bot 18703d501cbc03d2 r2 order red:open:infantry:3 -> 225,40
-bot 18703d501cbc03d2 r3 buy infantry at 153,39
-bot 18703d501cbc03d2 r3 order red:open:tank:4 -> 181,32
-bot 18703d501cbc03d2 r3 order red:open:tank:5 -> 181,30
+bot 9ab0c18985c1b973 r1 buy infantry at 157,15
+bot 9ab0c18985c1b973 r1 order red:open:tank:0 -> 181,32
+bot 9ab0c18985c1b973 r1 order red:open:infantry:1 -> 181,31
+bot 9ab0c18985c1b973 r2 buy infantry at 174,31
+bot 9ab0c18985c1b973 r2 order red:open:tank:2 -> 181,32
+bot 9ab0c18985c1b973 r2 order red:open:infantry:3 -> 225,40
+bot 9ab0c18985c1b973 r3 buy infantry at 153,39
+bot 9ab0c18985c1b973 r3 order red:open:tank:4 -> 181,32
+bot 9ab0c18985c1b973 r3 order red:open:tank:5 -> 181,30
 node test ok: t034_stats
 
 
@@ -916,4 +916,3 @@ ws_takeover: newer tab wins, older tab told once, close 4001, no reconnect cycle
 node test ok: ws_takeover
 node tests: 390 passed, 0 failed, 0 skipped
 WEB_OK
-SUITE_RC=0
