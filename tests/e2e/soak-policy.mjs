@@ -51,7 +51,12 @@ export const cheb = (a, b) => Math.max(Math.abs(wrapDelta(a.x, b.x)), Math.abs(N
 // cell here is the outcome a re-order owes: it has to differ from the piece's own cell, or the
 // "re-order" changed nothing (PM 13908 §2).
 export function hopCell(from, target, dist, k) {
-  const dx = wrapDelta(target.x, from.x);
+  // PB-644: the x component is the one that wraps, and the direction is target - from. This line
+  // called wrapDelta(target, from) against a helper whose parameters are (from, to), so the hop
+  // walked AWAY from the objective across the seam: the re-order ladder never landed a step and
+  // the soak's march stalled (bisect: first bad 7f77130, the inverted dx dates from 48caf31).
+  // soak.mjs:379 has always called its own (to, from) helper correctly.
+  const dx = wrapDelta(from.x, target.x);
   const dy = Number(target.y) - Number(from.y);
   const t = Math.min(1, k / Math.max(1, dist));
   return { x: from.x + Math.round(dx * t), y: Number(from.y) + Math.round(dy * t) };

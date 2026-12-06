@@ -1,0 +1,8 @@
+=== M0-clean-tree rc=0
+ONE_CTX_OK pb644_hop_dx.mjs
+(node:1771263) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+=== M-1-inverted-dx rc=1
+ONE_CTX_FAIL pb644_hop_dx.mjs: PB-644: the hop crossed the x seam backward: from 300,20 to 10,45 at k 24 asked for {"x":276,"y":40}, expected {x:324,y:40} (east 24, dy +20)
