@@ -409,6 +409,28 @@ export function fuelFirst(f, k = FUEL_FIRST_K) {
   return { ...r, k, fires: r.runway < Number(k) };
 }
 
+// PB-647: what a RE-ORDER's hop costs, as a floor, and whether the reserve can pay it.
+//
+// The 2023 seed-1 leg on 5bdbde5 re-ordered blue:tank:14 every round r529-r558 toward Leningrad
+// (paths 3..26, all accepted) while the seat's own oil readout held 80 and a tank cell costs 29:
+// 87..754 against 80. The engine bills a cell as it is entered (resources.chargeOil refuses only
+// when held < one cell's price), so a one-cell step out of 80 is funded - and the piece did step,
+// one cell at r515, r532 and r549, on the rounds the 5-round stall gap left it alone. What is NOT
+// funded is the hop the order asks for, and PB-492 makes every new order REPLACE the stored path,
+// so a re-order every round throws away the march it just paid into. The gate therefore lives at
+// the re-order, priced on the CHEAPEST rung of the ladder (the harness shuffles the middle rungs),
+// so a piece parks only when no rung it could ask for is affordable.
+export function reorderBill(f, piece, target, ks = [24, 16, 10, 6, 3]) {
+  const budget = fuelBudget(f);
+  if (!budget || !Number.isFinite(budget.held)) return null;
+  const from = { x: Number(piece[4]), y: Number(piece[5]) };
+  const hops = hopCells(from, target, ks);
+  if (!hops.length) return null;
+  const cells = Math.min(...hops.map((hop) => cheb(from, hop)));
+  const cost = cells * MOVE_COST(piece[3]);
+  return { cells, cost, held: budget.held, short: budget.held < cost };
+}
+
 export function pickOrders(f, seenAt, opts = {}) {
   const stallRounds = Number(opts.stallRounds ?? STALL_ROUNDS);
   const limit = Number(opts.limit ?? 2);
@@ -435,6 +457,20 @@ export function pickOrders(f, seenAt, opts = {}) {
     }))
     .filter((row) => row.near);
   const orderable = rows.filter((row) => (Number(row.piece[7]) === 0 || row.stalled >= stallRounds));
+  // PB-647: a RE-ORDER the reserve cannot fund is a park, not an order. AC (b) names it fuelShort:
+  // it is exempt from the stall clock exactly like a bill-park (stallWatches reads this same
+  // pickOrders call), because standing still on purpose is not a stall. A FIRST order is left alone:
+  // spending the reserve to put a piece on the board is the opening move, and PB-632's dry-terminal
+  // rule already covers a side that has run the meter out.
+  const fuelPark = [];
+  const spendable = orderable.filter((row) => {
+    if (!(Number(row.piece[7]) > 0)) return true;
+    const bill = reorderBill(f, row.piece, row.near.target, opts.hopKs);
+    if (!bill || !bill.short) return true;
+    fuelPark.push({ ...row, again: true, park: true, why: "fuelShort", bill });
+    return false;
+  });
+  const fuelParkIds = new Set(fuelPark.map((row) => row.piece[0]));
   // The park rule belongs to the WAR arm. A side that can already see the enemy capital and cannot
   // pay its bill must not deepen the deficit walking at it - that is the r397 red. A side that can
   // see NO capital (the concealed start) is buying INFORMATION, not weight: PB-632 measured that arm
@@ -447,18 +483,19 @@ export function pickOrders(f, seenAt, opts = {}) {
   // unheld well when it covers that path plus a round of the fixed bill. Every other marchable piece
   // still parks. PM 13970 §1: the gate is the BILL (supply <= fixed), not fuelShort().
   if (bill && fields.length && capitals.length) {
-    let keep = orderable
+    let keep = spendable
       .slice()
       .sort((a, b) => a.near.d - b.near.d || (Number(b.piece[7]) > 0) - (Number(a.piece[7]) > 0))
       .slice(0, Math.max(0, Math.min(limit, affordableMovers(f))));
     if (!keep.length && why === "oil") {
-      const paid = reserveWalker(f, orderable, { stallRounds });
+      const paid = reserveWalker(f, spendable, { stallRounds });
       if (paid) keep = [paid];
     }
     const keepIds = new Set(keep.map((row) => row.piece[0]));
     return [
       ...keep.map((row) => ({ ...row, again: Number(row.piece[7]) > 0, park: false, why })),
-      ...rows.filter((row) => !keepIds.has(row.piece[0])).map((row) => ({ ...row, again: false, park: true, why })),
+      ...rows.filter((row) => !keepIds.has(row.piece[0]) && !fuelParkIds.has(row.piece[0])).map((row) => ({ ...row, again: false, park: true, why })),
+      ...fuelPark,
     ].sort((a, b) => Number(a.park) - Number(b.park) || a.near.d - b.near.d);
   }
   // Two pieces must not walk to the same UNEXPLORED cell: the first row takes the waypoint out of
@@ -467,7 +504,7 @@ export function pickOrders(f, seenAt, opts = {}) {
   // node pins that two idle pieces both get an order at the same capital.
   const taken = new Set();
   const chosen = [];
-  for (const row of orderable.slice().sort((a, b) => (Number(b.piece[7]) > 0) - (Number(a.piece[7]) > 0) || a.near.d - b.near.d)) {
+  for (const row of spendable.slice().sort((a, b) => (Number(b.piece[7]) > 0) - (Number(a.piece[7]) > 0) || a.near.d - b.near.d)) {
     const key = String(row.near.target.id);
     if (why === "explore") {
       if (taken.has(key)) continue;
@@ -476,7 +513,7 @@ export function pickOrders(f, seenAt, opts = {}) {
     chosen.push({ ...row, again: Number(row.piece[7]) > 0, park: false, why });
     if (chosen.length >= limit) break;
   }
-  return chosen;
+  return [...chosen, ...fuelPark];
 }
 
 // The pieces the round's stall clock is allowed to watch: every marchable piece EXCEPT the parked

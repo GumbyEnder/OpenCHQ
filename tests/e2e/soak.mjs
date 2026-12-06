@@ -173,6 +173,9 @@ const run = {
   // PB-631 re-cut: the pieces the policy parked (standing still because the side cannot pay to walk
   // them) and the rounds it parked any. A parked piece is not a stall (PM 13908 §1).
   parks: { rounds: 0, pieces: 0, ids: {} },
+  // PB-647: re-orders the reserve could not fund at their cheapest rung - parked as fuelShort,
+  // exempt from the stall clock (a re-order that asks for more than the meter holds is not a march).
+  fuelShort: { orders: 0, pieces: 0, ids: {}, bills: [] },
   // PB-631 re-cut: the deal pin. `capitals` is what the seat frame showed at open; `capitalSeed` and
   // `reproduced` are filled after the war from the finished film, through capital_open's own path.
   deal: {
@@ -497,6 +500,13 @@ async function act(f) {
     for (const row of pickOrders(now, seenAt, { stallRounds: STALL_ROUNDS, limit: 2, seen, waypoints: grid, land: landMask })) {
       if (row.park) {
         parkedNow.add(row.piece[0]);
+        if (row.why === "fuelShort") {
+          run.fuelShort.orders += 1;
+          run.fuelShort.ids[row.piece[0]] = (run.fuelShort.ids[row.piece[0]] || 0) + 1;
+          run.fuelShort.pieces = Math.max(run.fuelShort.pieces, Object.keys(run.fuelShort.ids).length);
+          if (run.fuelShort.bills.length < 24) run.fuelShort.bills.push({ round: Number(now.round), piece: row.piece[0], ...row.bill });
+          log("fuelpark r" + now.round + " " + row.piece[0] + " -> " + row.near.target.name + " (cheapest hop " + row.bill.cells + " cells = " + row.bill.cost + " against held " + row.bill.held + ")");
+        }
         continue;
       }
       const res = await marchPiece(row.piece, row.near.target);
@@ -1159,6 +1169,7 @@ try {
     "  supply: " + JSON.stringify(run.supply),
     "  orders: " + JSON.stringify(run.orders) + " reorders " + run.reorders + (run.stall ? " STALL r" + run.stall.round : ""),
     "  parks: " + JSON.stringify({ rounds: run.parks.rounds, pieces: run.parks.pieces }),
+    "  fuelShort parks: " + JSON.stringify({ orders: run.fuelShort.orders, pieces: Object.keys(run.fuelShort.ids).length }),
     "  deal: " + JSON.stringify({ source: run.deal.source, capitalSeed: run.deal.capitalSeed, capitals: run.deal.capitals, reproduced: run.deal.reproduced, pin: run.deal.pin, note: run.deal.note }),
     "  page errors: " + run.pageErrors.length + ", 5xx: " + run.server5xx.length,
     "  actions: " + JSON.stringify(run.actions),
