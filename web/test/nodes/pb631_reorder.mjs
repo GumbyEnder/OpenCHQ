@@ -25,7 +25,6 @@ import {
   affordableMovers,
   airRefused,
   billShort,
-  buyGoal,
   cheb,
   enemyCapitals,
   fuelBudget,
@@ -39,6 +38,8 @@ import {
   pickOrders,
   stallWatches,
   STALL_ROUNDS,
+  buyGoal,
+  fuelFirst,
 } from "../../../tests/e2e/soak-policy.mjs";
 
 export const name = "pb631 fuel gate, park and re-order outcome";
@@ -97,11 +98,12 @@ export async function run(ctx) {
   });
   if (mayBuy(twenty, "tank")) fail("PB-631: In 1200 with 20 pieces (bill 1501 when moving) bought a 21st piece");
 
-  // ---- the field is the target when PRODUCTION cannot pay the bill itself ------------------
-  // In 780 against fixed 800 the side is losing oil every round (In < fixed), so the well is the
-  // objective; production affords no walker, so the reserve pays for the one march (13923.1). Graded
-  // FIRST: a goal that fell back to the enemy capital would find no well in reserveWalker's field
-  // filter and return nothing, so this arm tells "wrong objective" apart from "no walker" (M-3).
+  // ---- the field is the target when the side is losing oil --------------------------------
+  // In 780 against fixed 800 the side is bill-short AND losing 24 oil a round; held 500 is 20.8
+  // rounds of runway, under K=30, so the oil arm wins on both cards' keys. The reserve pays for the
+  // one march (13923.1). Graded FIRST: a goal that fell back to the enemy capital would find no well
+  // in reserveWalker's field filter and return nothing, so this arm tells "wrong objective" apart
+  // from "no walker" (M-3).
   const targets = oilTargets(opening);
   if (!targets.some((t) => t.name === "Alberta Oil Sands")) fail("PB-631: a neutral oil field is not an oil target: " + JSON.stringify(targets));
   const shortPick = pickOrders(
@@ -110,7 +112,7 @@ export async function run(ctx) {
       sites: OPEN_SITES,
       capitals: [SMOLENSK],
       pieces: [piece("blue:tank:1", 60, 40), piece("blue:tank:2", 61, 41)],
-      oil: { in: 780, demand: 804, held: 3000, out: 804 },
+      oil: { in: 780, demand: 804, held: 500, out: 804 },
     }),
     new Map(),
   );
@@ -125,13 +127,14 @@ export async function run(ctx) {
   // ---- In == fixed is still an oil deficit ------------------------------------------------
   // Production pays the bill and leaves NOTHING to walk: the regfix 2023 run sat at In 800 / fixed
   // 800 from r9 to r536 with its one piece parked and no order issued, because 800 < 800 is false.
-  // A well is the only thing that breaks the equality, so the field is still the objective.
+  // A well is the only thing that breaks the equality, so the field is still the objective. held 59
+  // against a 2-a-round deficit is 29.5 rounds of runway, under K=30, so PB-632's arm agrees.
   const brokeEven = frame({
     round: 20,
     sites: [...OPEN_SITES, ...CAPITAL_SITE],
     capitals: [SMOLENSK],
     pieces: [piece("blue:tank:1", 72, 56)],
-    oil: { in: 800, demand: 802, held: 1899, out: 802 },
+    oil: { in: 800, demand: 802, held: 59, out: 802 },
   });
   const evenPick = pickOrders(brokeEven, new Map());
   if (!evenPick.length || evenPick[0].near?.target?.name !== "Alberta Oil Sands") {
@@ -156,16 +159,27 @@ export async function run(ctx) {
   const army1986 = pickOrders(armyFrame, new Map());
   if (!fuelShort(armyFrame)) fail("PB-631: the 1986 opening shape did not read as short of walkers");
   if (billShort(armyFrame)) fail("PB-631: In 2200 against fixed 1750 read as a bill deficit");
+  // PB-632 runway, the same frame: demand 1812 < In 2200, so the reserve lasts forever and the
+  // fuel-first arm must NOT fire. The stock test read 1.7 rounds here and fired - the 1986 regression
+  // in different units. This is the arm the stock-only mutant (M-8) reds, graded before the goal so
+  // the failure names the predicate and not its consequence.
+  const armyReserve = fuelFirst(armyFrame);
+  if (!armyReserve || armyReserve.runway !== Infinity || armyReserve.fires) {
+    fail("PB-632: the 1986 shape (held 3000, In 2200, demand 1812) is not an Infinity runway with no oil arm: " +
+      JSON.stringify(armyReserve));
+  }
   if (army1986.some((row) => row.park === true)) {
     fail("PB-631: the 1986 opening parked pieces while its bill was paid (fuelShort must not gate a park): " +
       JSON.stringify(army1986.filter((r) => r.park).map((r) => r.piece[0])));
   }
-  // frodo 13978 §8.4: grade the DISCRIMINATING PAIR at the fixture's own anchor (108,40), not just
-  // "the goal is a capital". There the capital is d 72 and Alberta Oil Sands is d 50, so a
-  // fuelShort-keyed goal (M-8) picks the nearer WELL; the arm has to show the well was the nearer
-  // alternative and the bill key still chose the capital. Without the pair a wrong-goal regression
-  // passes green. Graded before pickOrders' own target so M-8 reds THIS arm, not the sibling one.
+  if (!army1986.length || army1986[0].near.target.name !== "Smolensk") {
+    fail("PB-631: a side that pays its cities but cannot move every piece aimed at a well, not the capital: " +
+      JSON.stringify(army1986.slice(0, 2).map((r) => [r.park, r.near?.target?.name])));
+  }
   const armyGoal = buyGoal(armyFrame);
+  // frodo 13978 §8.4: the pair at the fixture's own anchor (108,40). The capital is d 72 and
+  // Alberta Oil Sands is d 50, so a fuelShort-keyed goal picks the nearer well; the bill key must
+  // still take the capital. Graded before the generic goal check so M-8-driver-goal reds THIS arm.
   const armyAnchor = { x: 108, y: 40 };
   const capNear = nearestOf(armyAnchor, enemyCapitals(armyFrame));
   const wellNear = nearestOf(armyAnchor, oilTargets(armyFrame));
@@ -178,15 +192,9 @@ export async function run(ctx) {
   if (wellNear.d >= capNear.d) {
     fail("PB-631: the buy-goal arm does not discriminate: the field (d " + wellNear.d + ") is not nearer than the capital (d " + capNear.d + ")");
   }
-  // One assertion carries the pair: the bill key must take the capital (d 72) even though the field
-  // (d 50) is nearer. M-8 reds exactly here.
   if (armyGoal.why !== "capital" || armyGoal.goal[0]?.name !== "Smolensk" || armyGoal.goal.some((g) => g.name === "Alberta Oil Sands")) {
     fail("PB-631: the bill-keyed buy anchor took the nearer well (d 50), not the capital (d 72): " +
       JSON.stringify([armyGoal.why, armyGoal.goal.map((g) => g.name)]));
-  }
-  if (!army1986.length || army1986[0].near.target.name !== "Smolensk") {
-    fail("PB-631: a side that pays its cities but cannot move every piece aimed at a well, not the capital: " +
-      JSON.stringify(army1986.slice(0, 2).map((r) => [r.park, r.near?.target?.name])));
   }
   if (airRefused(armyFrame)) fail("PB-631: 1986 (In 2200, fixed 1750) refused an air buy it can pay for");
   if (!airRefused(opening)) fail("PB-631: 2023 (In 600, fixed 800) allowed an air buy that leaves the bill unpaid");
@@ -340,7 +348,7 @@ export async function run(ctx) {
   // is the parent's behaviour on 1986.
   const shortButPayable = frame({
     round: 10,
-    sites: [...OPEN_SITES, ...CAPITAL_SITE],
+    sites: [...RICH_SITES, ...CAPITAL_SITE],
     capitals: [SMOLENSK],
     pieces: [piece("blue:tank:B", 172, 30, 4), piece("blue:tank:A", 100, 60, 0)],
     oil: { in: 840, demand: 804, held: 900, out: 804 },

@@ -15,7 +15,24 @@
 //   pickOrders   idle pieces AND stalled ones — a piece that has carried a path for STALL_ROUNDS
 //                without a cell of movement is re-ordered, not left waiting forever
 //
-// The numbers are config/game.json's own (resources.fuel); nothing here hard-codes a cost.
+// PB-632 adds the concealed start (era 9999, shown as ????): PB-490 hides red's capital and every
+// non-own site from Blue's seat at round 0, so the seat frame names NO enemy capital and the old
+// policy refused to move at all ("the room names no enemy-held capital"). The fog is the scenario,
+// not a broken deal, so the policy gains an EXPLORE goal and the harness gains two guards:
+//   sightMap / markSighted  the seat's own per-CELL sight map: one byte per cell, set when an own
+//                    piece has been within sightCells (8, config/game.json) of it. Coverage is per
+//                    cell, not per waypoint - a piece 8 cells from a waypoint has looked at the
+//                    waypoint and NOT at the ground 8 cells beyond it
+//   exploreTargets   lattice waypoints one sight radius apart whose own cell is unseen, on ground a
+//                    piece can stand on (the harness's terrain mask), nearest first
+//   seatFrameLeaksCapital  the r0 leak guard for PB-490: a 9999 seat frame that NAMES red's
+//                    capital before Blue has seen it is a violation, not a bonus target
+//   capitalDistanceSquared  the exe's own capital separation metric (PB-511: 0x5db = 1499 is a
+//                    SQUARED tile distance, wrap included), so the deal check reads what the
+//                    server's generator compares and not a converted number
+//
+// The numbers are config/game.json's own (resources.fuel, sightCells); nothing here hard-codes a
+// cost.
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -23,16 +40,30 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-export const FUEL = (() => {
+const CONFIG = (() => {
   try {
-    return JSON.parse(readFileSync(path.resolve(here, "..", "..", "config", "game.json"), "utf8")).resources?.fuel || null;
+    return JSON.parse(readFileSync(path.resolve(here, "..", "..", "config", "game.json"), "utf8"));
   } catch {
-    return null;
+    return {};
   }
 })();
 
+export const FUEL = CONFIG.resources?.fuel || null;
+export const SIGHT = Number(CONFIG.sightCells ?? 8) || 8;
+export const CONCEALED_ERA = "9999";
+export const CAPITAL_MIN_DIST2 = 0x5db; // 054c:16912 (1499, squared tiles)
+
 export const STALL_ROUNDS = 5;
+// PB-632 fuel-first (PM 13932/13940, frodo 13941 §3): while exploring, a reserve below K rounds of
+// Out goes to the nearest seen unheld well before any waypoint. K is in ROUNDS of the side's own
+// demand, never a raw barrel count: on the pinned 9999 board demand is 202/round, so K=30 means
+// "reserve < 6060" and the arm fires from r1 whenever a well is in view. The gate is
+// held < K*demand and never fuelShort(): short is about what production can move, fuel-first is
+// about how long the reserve lasts.
+export const FUEL_FIRST_K = 30;
 const CELL_W = 320;
+const CELL_H = 136;
+const MAP_WRAP_THRESHOLD = CELL_W / 2;
 
 export const PER_PIECE = Number(FUEL?.perPiece ?? 0);
 export const PER_AIR = Number(FUEL?.outPerAirUnit ?? 0);
@@ -166,13 +197,23 @@ export function airRefused(f) {
 // march and the harness driver's BUY anchor. A side that cannot pay its bill heads for the nearest
 // unheld well; every other side heads for the enemy capital. The driver used to key its BUY anchor on
 // fuelShort() while pickOrders keyed the march on the bill, so 1986 bought toward a well and marched
-// on Moscow at the same time. It is extracted rather than inlined because an arm cannot grade a const
-// inside act(): the extraction is what makes item 3 gradeable.
+// on Moscow at the same time. PB-632 unions the RUNWAY arm (fuelFirst, 13957 §2) into the march on
+// top of this key; the key itself stays the bill's, because the stock test is retired and 9999 must
+// explore at open (runway Infinity) while 2023 (bill short, runway 15) takes its wells.
 export function buyGoal(f) {
   const fields = oilTargets(f);
   const cap = enemyCapitals(f);
   const oil = billShort(f) && fields.length > 0;
   return { goal: oil ? fields : cap, why: oil ? "oil" : "capital" };
+}
+
+// PB-632: the concealed start is a scenario state, not a defect. Its seat frame carries its own
+// capital and nothing else (PB-490, PB-502), so "no field is visible" cannot mean "there is no
+// field to take" - the fields exist, they are simply unfound. The opening exception therefore
+// reads the ERA, not the frame: on 9999 a side with no ground unit may always spend reserve on its
+// first unit, because that unit is the only way to find the ground that pays.
+export function concealedStart(f) {
+  return String(f.era || "") === CONCEALED_ERA;
 }
 
 // One more piece is affordable only if every piece can still move one cell a round after it.
@@ -184,7 +225,7 @@ export function mayBuy(f, kind) {
   if (after <= budget.supply) return true;
   // The opening exception: a side with no ground unit may buy one from the reserve, because
   // otherwise it can never take the field that would pay for the army.
-  return marchable(f).length === 0 && budget.held > 400 && oilTargets(f).length > 0;
+  return marchable(f).length === 0 && budget.held > 400 && (oilTargets(f).length > 0 || concealedStart(f));
 }
 
 export function oilLine(f) {
@@ -255,6 +296,75 @@ export function reserveWalker(f, candidates, opts = {}) {
   return budget.held >= pick.pathCost + budget.fixed ? pick : null;
 }
 
+// ---- PB-632: exploration under concealment ---------------------------------
+
+// The waypoint lattice. A piece cannot aim at "the unknown"; it can aim at a cell it has not looked
+// at yet, so the map is cut into cells one sight radius apart and a waypoint is a candidate while
+// its own CELL is unseen. One radius of spacing matters: a piece that walks onto a waypoint sees
+// (+/-)sightCells around it, which is exactly its neighbours on the lattice, so sweeping every
+// waypoint looks at every cell.
+export const WAYPOINT_STEP = SIGHT;
+
+export function waypoints(opts = {}) {
+  const step = Math.max(1, Number(opts.step ?? WAYPOINT_STEP) || WAYPOINT_STEP);
+  const width = Math.max(1, Number(opts.width ?? CELL_W) || CELL_W);
+  const height = Math.max(1, Number(opts.height ?? CELL_H) || CELL_H);
+  const list = [];
+  for (let y = 0; y < height; y += step) {
+    for (let x = 0; x < width; x += step) list.push({ id: x + "," + y, x, y });
+  }
+  return list;
+}
+
+// The seat's own sight map. One byte per cell, 1 = an own piece has been within sightCells of it.
+// The first version of this module marked a waypoint "covered" when a piece was merely within sight
+// of the waypoint, which is not the same thing: a piece 8 cells away has looked at the waypoint and
+// NOT at the ground 8 cells beyond it, so 551 of 680 waypoints read covered while red's capital
+// (Bonn 272,83, seed 2218362345) stayed unseen for 900 rounds. Coverage is per CELL or it is a
+// fiction; this map is the real one, and it is what the explore goal filters on.
+export function sightMap(width = CELL_W, height = CELL_H) {
+  return new Uint8Array(Math.max(1, width) * Math.max(1, height));
+}
+
+export function markSighted(f, seen) {
+  if (!seen || !seen.length) return 0;
+  let added = 0;
+  const own = (f.pieces || []).filter((p) => p[1] === f.you);
+  for (const p of own) {
+    const px = Number(p[4]);
+    const py = Number(p[5]);
+    for (let dy = -SIGHT; dy <= SIGHT; dy++) {
+      const y = py + dy;
+      if (y < 0 || y >= CELL_H) continue;
+      for (let dx = -SIGHT; dx <= SIGHT; dx++) {
+        const x = ((px + dx) % CELL_W + CELL_W) % CELL_W;
+        const i = y * CELL_W + x;
+        if (!seen[i]) {
+          seen[i] = 1;
+          added += 1;
+        }
+      }
+    }
+  }
+  return added;
+}
+
+// Where to look next: lattice waypoints whose cell nobody has seen yet, on ground a piece can stand
+// on. Filtering on `seen` is the whole rule - a policy that re-targets seen ground sweeps in place
+// forever, which is the mutant this arm exists to red. `land` is the harness's terrain mask (0 is
+// water and 14 is wasteland), so an order is not sent to a cell the planner will refuse.
+export function exploreTargets(f, seen, points = waypoints(), opts = {}) {
+  const land = opts.land || null;
+  const out = [];
+  for (const point of points) {
+    const index = point.y * CELL_W + point.x;
+    if (seen && seen[index]) continue;
+    if (land && !land[index]) continue;
+    out.push({ id: point.id, name: "unexplored " + point.x + "," + point.y, x: point.x, y: point.y, owner: null, explore: true });
+  }
+  return out;
+}
+
 // The pieces to order this round, most urgent first: a stalled piece (it still carries a path and
 // has not moved) before an idle one, nearest target first within each. `again` marks the re-order,
 // which is what AC (b) counts.
@@ -266,13 +376,57 @@ export function reserveWalker(f, candidates, opts = {}) {
 // against fixed 1750 with 31 ground pieces) is NOT parked - the parent marched all 31 while short
 // and won at r74/r90, and withholding 12 of them was the regression. fuelShort() no longer gates
 // anything; it stays in the report.
+//
+// The goal, in the PB-631 order and with PB-632's third arm:
+//   1. the reserve RUNWAY is under K rounds and a field is visible -> the nearest field (PB-632)
+//   2. an enemy capital is visible        -> the nearest one (the war's own objective)
+//   3. neither                            -> unexplored ground (PB-632, the concealed start)
+// Each row says which arm chose it in `why`, so the report can tell an explore order from an
+// attack order instead of reading every order as a march on a capital that was never named.
+//
+// How many rounds of its own DEFICIT the reserve can still pay (PM 13957 §2): runway =
+// held / (demand - supply) when demand > supply, else Infinity. `demand` is not on fuelBudget()'s
+// return (it is only the local the fixed term is recovered from), so it is rebuilt from the same
+// terms: fixed + pieces*PER_PIECE + air*PER_AIR. A free era has no budget and no reserve rule.
+// The stock test (held < K*demand) is NOT this: on the 1986 opening it reads 1.7 "rounds" and fires
+// the oil arm on a side that is not losing oil at all.
+export function reserveRounds(f) {
+  const budget = fuelBudget(f);
+  if (!budget) return null;
+  const demand = budget.fixed + budget.pieces * PER_PIECE + budget.air * PER_AIR;
+  if (!(demand > 0)) return null;
+  const supply = budget.supply;
+  const runway = demand > supply ? budget.held / (demand - supply) : Infinity;
+  return { held: budget.held, supply, demand, runway };
+}
+
+// The fuel-first arm: fewer than K rounds of runway, so a well in view is worth more than an unseen
+// cell. Returns the runway so the report can print it. Boundary: 9999 at held 60 is exactly 30
+// rounds, which does NOT fire; the first firing held is 58 (29 rounds).
+export function fuelFirst(f, k = FUEL_FIRST_K) {
+  const r = reserveRounds(f);
+  if (!r) return null;
+  return { ...r, k, fires: r.runway < Number(k) };
+}
+
 export function pickOrders(f, seenAt, opts = {}) {
   const stallRounds = Number(opts.stallRounds ?? STALL_ROUNDS);
   const limit = Number(opts.limit ?? 2);
   const fields = oilTargets(f);
   const capitals = enemyCapitals(f);
   const bill = billShort(f);
-  const { goal } = buyGoal(f);
+  const seen = opts.seen || sightMap();
+  const points = opts.waypoints || waypoints();
+  // PB-632 fuel-first: the OIL arm is the reserve's RUNWAY (13957 §2, 13970 §3). A side that can
+  // move its army but has four rounds of reserve left still needs the well first; a side with 60
+  // rounds in hand does not stop exploring for one. This arm is deliberately NOT buyGoal(): the
+  // PARK gate and the BUY anchor key on the bill, the MARCH oil arm keys on the runway, and the
+  // fixtures pin the difference (14.9 fires, 49.5 does not, even while the bill is unpaid).
+  const reserve = fuelFirst(f);
+  const oilFirst = Boolean(reserve && reserve.fires && fields.length);
+  const goal = oilFirst ? fields : capitals.length ? capitals : exploreTargets(f, seen, points, { land: opts.land || null });
+  const why = oilFirst ? "oil" : capitals.length ? "capital" : "explore";
+  if (!goal.length) return [];
   const rows = marchable(f)
     .map((p) => ({
       piece: p,
@@ -281,28 +435,48 @@ export function pickOrders(f, seenAt, opts = {}) {
     }))
     .filter((row) => row.near);
   const orderable = rows.filter((row) => (Number(row.piece[7]) === 0 || row.stalled >= stallRounds));
+  // The park rule belongs to the WAR arm. A side that can already see the enemy capital and cannot
+  // pay its bill must not deepen the deficit walking at it - that is the r397 red. A side that can
+  // see NO capital (the concealed start) is buying INFORMATION, not weight: PB-632 measured that arm
+  // with a walking scout, and a scout that parks can never see anything, so exploration is exempt.
+  // Measured on the merged tree, 9999 parked its scout at r14 (In 200 == fixed 200) and never saw
+  // Rome+Seoul again.
+  //
+  // The one-walker arm (PM 13923.1) lives inside this same war arm: production pays for no walker
+  // while the bill is unpaid, but the RESERVE may pay for exactly one whole march toward the nearest
+  // unheld well when it covers that path plus a round of the fixed bill. Every other marchable piece
+  // still parks. PM 13970 §1: the gate is the BILL (supply <= fixed), not fuelShort().
   if (bill && fields.length && capitals.length) {
-    // Bill-short leaves zero affordable walkers by definition (supply - fixed <= 0), so `keep` is
-    // empty unless the reserve pays for exactly one whole march toward the nearest well (PM 13923.1),
-    // and never a second.
     let keep = orderable
       .slice()
       .sort((a, b) => a.near.d - b.near.d || (Number(b.piece[7]) > 0) - (Number(a.piece[7]) > 0))
       .slice(0, Math.max(0, Math.min(limit, affordableMovers(f))));
-    if (!keep.length && fields.length) {
+    if (!keep.length && why === "oil") {
       const paid = reserveWalker(f, orderable, { stallRounds });
       if (paid) keep = [paid];
     }
     const keepIds = new Set(keep.map((row) => row.piece[0]));
     return [
-      ...keep.map((row) => ({ ...row, again: Number(row.piece[7]) > 0, park: false })),
-      ...rows.filter((row) => !keepIds.has(row.piece[0])).map((row) => ({ ...row, again: false, park: true })),
+      ...keep.map((row) => ({ ...row, again: Number(row.piece[7]) > 0, park: false, why })),
+      ...rows.filter((row) => !keepIds.has(row.piece[0])).map((row) => ({ ...row, again: false, park: true, why })),
     ].sort((a, b) => Number(a.park) - Number(b.park) || a.near.d - b.near.d);
   }
-  return orderable
-    .sort((a, b) => (Number(b.piece[7]) > 0) - (Number(a.piece[7]) > 0) || a.near.d - b.near.d)
-    .slice(0, limit)
-    .map((row) => ({ ...row, again: Number(row.piece[7]) > 0, park: false }));
+  // Two pieces must not walk to the same UNEXPLORED cell: the first row takes the waypoint out of
+  // the pool, so "nearest unseen" stays true for the row after it. A capital or an oil field is not
+  // a cell to share out - several pieces converging on one objective is the point, and PB-631's own
+  // node pins that two idle pieces both get an order at the same capital.
+  const taken = new Set();
+  const chosen = [];
+  for (const row of orderable.slice().sort((a, b) => (Number(b.piece[7]) > 0) - (Number(a.piece[7]) > 0) || a.near.d - b.near.d)) {
+    const key = String(row.near.target.id);
+    if (why === "explore") {
+      if (taken.has(key)) continue;
+      taken.add(key);
+    }
+    chosen.push({ ...row, again: Number(row.piece[7]) > 0, park: false, why });
+    if (chosen.length >= limit) break;
+  }
+  return chosen;
 }
 
 // The pieces the round's stall clock is allowed to watch: every marchable piece EXCEPT the parked
@@ -312,3 +486,36 @@ export function stallWatches(f, seenAt, opts = {}) {
   const parked = new Set(pickOrders(f, seenAt, opts).filter((row) => row.park).map((row) => row.piece[0]));
   return marchable(f).filter((p) => !parked.has(p[0]));
 }
+
+// ---- PB-632: the guards the concealed start needs --------------------------
+
+// PB-490's leak guard, as a predicate the node test can feed frames: in the concealed era, before
+// the first round, the seat frame must not name the other side's capital. A frame that does is the
+// concealment failing open, not a free target - the map would show a capital Blue has not found.
+export function seatFrameLeaksCapital(f) {
+  if (String(f.era || "") !== CONCEALED_ERA) return false;
+  if (Number(f.round) !== 0) return false;
+  return (f.capitals || []).some((row) => row[2] !== f.you);
+}
+
+// The enemy capital the seat can see this round, or null. `seen` is the run's own map: once a
+// capital has entered the view it stays a target even if the piece that found it walks away (the
+// sight rows do not, but the report's first-seen round must be a latch, not a mood).
+export function visibleEnemyCapital(f) {
+  const list = enemyCapitals(f);
+  return list.length ? list[0] : null;
+}
+
+// 054c:16912's own metric: dx*dx + dy*dy in tiles after ONE horizontal wrap, compared raw to
+// 0x5db. Copied from web/server/worldgen.mjs so the deal check reads the server's number; a
+// linear distance here would pass a pair the exe refuses (PB-511).
+export function capitalDistanceSquared(a, b) {
+  let ax = Number(a.x);
+  let bx = Number(b.x);
+  if (Math.abs(bx - ax) > MAP_WRAP_THRESHOLD) {
+    if (ax < bx) ax += CELL_W;
+    else bx += CELL_W;
+  }
+  const dx = ax - bx;
+  const dy = Number(a.y) - Number(b.y);
+  return dx * dx + dy * dy;}
