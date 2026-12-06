@@ -22,7 +22,9 @@
 //   e. a neutral capital blocks both sides;
 //   f. n = 19 detonations end it by nuclear_winter with no winner;
 //   g. a resignation carries reason "resignation", names the ender, and invents no capital
-//      (the producer itself is pb199_endgame's arm).
+//      (the producer itself is pb199_endgame's arm);
+//   h. n = 20 detonations do NOT end it: the exe's divisor is exactly 0 there (PB-622), so the
+//      port's chance is 0, the strike itself still resolves, and nothing throws.
 //
 // Product bytes: none. This is RE + arms only.
 
@@ -36,6 +38,7 @@ import { resultOf, resultNote } from "../../server/view.mjs";
 import { useTool } from "../../server/late.mjs";
 import { seedOwners } from "../../server/economy.mjs";
 import { cellCountry, homeCountriesOf, resolvedCapitals } from "../../server/nukestrike.mjs";
+import { detonatedCount, winterChancePercent } from "../../server/nukes.mjs";
 
 export const name = "pb618_endgame";
 
@@ -266,6 +269,35 @@ function armWinter() {
   eq(result.winner, null, "result.winner on a winter");
 }
 
+// ---- h. n = 20: the exe's divisor is 0, so the port's chance is 0 and nothing throws ----------
+// PB-622: at exactly 20 detonations `sub cx` leaves 0 and `div cx` is a divide error; one later
+// the 16-bit subtract wraps to 65536-(n-20) (65535 at n=21) and the quotient truncates to 0. The
+// port does not reproduce a crash (PB-594's fix), so the twentieth strike must resolve, must not
+// throw, and must not end the war on any seed.
+function armWinterEdge() {
+  eq(winterChancePercent(19), 100, "the chance at 19 is not the exe's quotient 100");
+  eq(winterChancePercent(20), 0, "the chance at 20 is not 0: the exe's divisor is exactly zero there");
+  eq(winterChancePercent(21), 0, "the chance at 21 is not 0: 65536-(n-20) is 65535 and the quotient is 0");
+  for (let seed = 0; seed < 20; seed += 1) {
+    const { match, payload } = winterMatch();
+    match.nukes = { detonated: 19 };
+    const at = winterTarget(match, payload);
+    if (!at) fail("no legal winter target on the 1986 board");
+    let launched = null;
+    try {
+      launched = useTool(match, "blue", "nuke", at);
+    } catch (err) {
+      fail("the 20th detonation threw on seed " + seed + ": " + (err && err.message ? err.message : String(err)));
+    }
+    if (!launched || launched.error) {
+      fail("the 20th detonation was refused on seed " + seed + ": " + JSON.stringify(launched));
+    }
+    eq(detonatedCount(match), 20, "the arm did not reach detonation 20");
+    must(!match.over, "the 20th detonation ended the war on seed " + seed + " (the chance is 0)");
+    eq(match.winner, null, "a war that did not end still named a winner");
+  }
+}
+
 // ---- g. resignation: a named ender, no capital -----------------------------------------------
 function armResignation() {
   // The producer is pb199_endgame's arm (a real socket resign). Here: the match shape resignOp
@@ -290,4 +322,5 @@ export async function run() {
   arm("e", armNeutral);
   arm("f", armWinter);
   arm("g", armResignation);
+  arm("h", armWinterEdge);
 }

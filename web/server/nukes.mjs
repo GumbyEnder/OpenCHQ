@@ -87,7 +87,7 @@ export function incomeSkipPercent(n) {
 // 100 / (winterDivisor - n), as the original divides it: `mov $0x64,%ax; cwtd; mov $0x14,%cx;
 // sub 0x148c,%cx; div %cx` at file 0x13604-0x13611 (1eb5:0eae, decompiled.c 12193). Two edge
 // branches, both decoded rather than guessed:
-//   - n > divisor: `sub` wraps in 16-bit, so the divisor is 65416.. and the quotient truncates to 0.
+//   - n > divisor: `sub` wraps in 16-bit, so the divisor is 65536-(n-20), i.e. 65535 at n=21, and the quotient truncates to 0.
 //     The winter roll can never fire again; the old 100 here INVERTED that (PB-594).
 //   - n == divisor: the divisor is exactly 0 and `div` raises DOS's divide error (INT 0). The
 //     original faults at the twentieth detonation; this port does not reproduce a crash, and 0 is
