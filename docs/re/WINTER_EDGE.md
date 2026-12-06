@@ -86,10 +86,12 @@ room 13468; `git merge-base --is-ancestor 979107b origin/web` rc 1 at dfbba85) c
 That rule matches the exe exactly at 21 and is the honest port choice at 20 (a port does not
 reproduce a crash). Two corrections to that commit's own text, not to its rule:
 
-- its comment says the wrapped divisor is "65416.."; the wrap is `65536 - (n - 20)`, so 65535 at
-  n=21 (65416 would be n=140). The quotient is 0 either way.
+- the accepted 979107b's comment said the wrapped divisor was "65416.."; the wrap is `65536 - (n - 20)`,
+  so 65535 at n=21 (65416 would be n=140). The quotient is 0 either way. The shipped stack carries this
+  correction: c326b55's parent 53fe403 is the patch-id-identical restack, and the comment-only follow-up
+  on this branch (after c326b55 landed) rewrites that one line so the served tree reads the right formula.
 - its note calls the whole range `n >= 20` decoded and only `n == 20` an extrapolation - which is
-  right; the 65416 is the only wrong number.
+  right; the 65416 was the only wrong number.
 
 ## The pin, and why this card has none
 
