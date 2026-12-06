@@ -134,6 +134,8 @@ const run = {
   buys: [],
   orders: { accepted: 0, refused: 0 },
   actions: { roundsWithBuy: 0, roundsWithOrder: 0 },
+  // PB-630: the cold-war arm this run saw, if any (null for wartime eras like 1942).
+  peace: null,
   final: null,
   screenshots: [],
   logPath: LOG,
@@ -171,6 +173,19 @@ const FRAME = () => {
     shop: (room.shop || []).map((s) => [s.kind, s.price, s.domain, s.refused || null]),
     result: room.result
       ? { reason: room.result.reason ?? null, winner: room.result.winner ?? null, lastCapital: (room.result.lastCapital && room.result.lastCapital.name) || null }
+      : null,
+    // PB-630: the cold war is a real state the round counter cannot leave, so the harness has to
+    // read it. 1986 opens at 2:00.0 of mandatory peace (PB-507) and 2023 at 5:00.0; the counter
+    // is real time, not rounds, and the war begins only after it reads zero AND a seat resumes.
+    peace: room.peace
+      ? {
+          active: room.peace.active === true,
+          coldWar: room.peace.coldWar === true,
+          seconds: Number(room.peace.seconds),
+          units: Number(room.peace.units),
+          canResume: room.peace.canResume === true,
+          label: room.peace.label ?? null,
+        }
       : null,
     note: room.note || "",
   };
@@ -453,6 +468,14 @@ let board = null;
 let finalFrame = null;
 let lastRound = -1;
 let lastRoundAt = Date.now();
+// PB-630: a cold-war room runs no round until the mandatory peace counter reads zero and a seat
+// resumes, so "the round sat" is not a fault while that counter is spending itself down. These
+// track the one peace arm this run saw, how long the resume took to bite, and whether it was sent.
+const PEACE_GRACE_MS = 30000;
+let peaceSeenAt = null;
+let peaceSecondsAtOpen = null;
+let resumeSentAt = null;
+let peaceLogWritten = false;
 let roundsWithBuy = 0;
 let roundsWithOrder = 0;
 
@@ -545,6 +568,43 @@ try {
       if (violations.length) { stop = "invariant"; break; }
       const after = await frame();
       if (after && after.round - f.round > 15) log("policy lags the clock: round " + f.round + " -> " + after.round + " in one turn");
+    } else if (f.peace && f.peace.active) {
+      // PB-630: the mandatory cold war. No round can run while it is active - that is the scenario,
+      // not a stall - so the guard below is reset instead of fired. Two things can still be wrong
+      // and both are reds: a counter that never reaches zero, and a resume_war that never starts
+      // the war after it does.
+      if (!peaceSeenAt) {
+        peaceSeenAt = now;
+        peaceSecondsAtOpen = Number.isFinite(f.peace.seconds) ? f.peace.seconds : null;
+        run.peace = {
+          activeAtOpen: true,
+          coldWar: f.peace.coldWar === true,
+          secondsAtOpen: peaceSecondsAtOpen,
+          unitsAtOpen: Number.isFinite(f.peace.units) ? f.peace.units : null,
+          labelAtOpen: f.peace.label,
+        };
+      }
+      if (!peaceLogWritten && (!peaceSecondsAtOpen || peaceSecondsAtOpen - f.peace.seconds >= 1)) {
+        peaceLogWritten = true;
+        log("peace at r" + f.round + ": " + f.peace.label + " remaining" + (f.peace.coldWar ? " (cold war)" : ""));
+      }
+      lastRoundAt = now;
+      if (f.peace.seconds > 0 && peaceSecondsAtOpen !== null && now - peaceSeenAt > (peaceSecondsAtOpen + 45) * 1000) {
+        violation(f.round, "peace", "the mandatory peace counter did not reach zero in " + Math.round((now - peaceSeenAt) / 1000) + " s (opened at " + peaceSecondsAtOpen.toFixed(1) + " s)");
+        stop = "invariant";
+        break;
+      }
+      if (f.peace.canResume && resumeSentAt === null) {
+        await page.evaluate(() => window.__chq.send({ op: "resume_war" })).catch(() => {});
+        resumeSentAt = now;
+        run.peace = Object.assign(run.peace || {}, { resumeSentAtRound: f.round, resumeSentAt: new Date(now).toISOString() });
+        log("peace counter reads zero at r" + f.round + "; sent resume_war");
+      }
+      if (resumeSentAt !== null && now - resumeSentAt > PEACE_GRACE_MS) {
+        violation(f.round, "peace", "resume_war did not begin the war within " + Math.round(PEACE_GRACE_MS / 1000) + " s of the counter reading zero");
+        stop = "invariant";
+        break;
+      }
     } else if (f.clock === "running" && !f.over && now - lastRoundAt > STALL_MS) {
       violation(f.round, "stall", "the round counter sat at " + f.round + " for " + Math.round((now - lastRoundAt) / 1000) + " s with the clock running");
       stop = "stall";
@@ -629,6 +689,7 @@ try {
     "  end: " + (run.endReason || "none") + (run.winner ? " winner=" + run.winner : "") + (run.resigned ? " (resigned)" : ""),
     "  final: cash " + (run.final ? run.final.cash : "?") + ", cities " + JSON.stringify(run.final ? run.final.cities : null) + ", capitals " + JSON.stringify(run.final ? run.final.capitals : null),
     "  invariants: " + (run.invariants.ok ? "clean over " + run.invariants.roundsChecked + " rounds" : violations.length + " violation(s): " + JSON.stringify(violations.slice(0, 3))),
+    "  peace: " + (run.peace ? JSON.stringify(run.peace) : "none"),
     "  page errors: " + run.pageErrors.length + ", 5xx: " + run.server5xx.length,
     "  actions: " + JSON.stringify(run.actions),
     "  report: " + path.join(OUT, "report.json"),
