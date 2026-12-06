@@ -8,6 +8,8 @@
 //            string predicate (8 hand readers + pb296b); under this helper-only predicate 1 / 147.
 //            Batch 2 pinned 27 more (28/148), batch 3 58/148, batch 4 88/148, batch 5 118/148, and
 //            this final batch asserts the END state: 148/148, blind 0, with the same scan.
+//            PM 13762 §5: four page legs and PB-590's live leg landed after batch 6, so the same
+//            scan runs again over 153 and the four that were still blind now pin - 153/153, blind 0.
 //            PIN-FIXTURE feeds a source with no reader through the same predicate, so a scan that
 //            cannot see a blind leg cannot report a moved census for the right reason either.
 //   ORDER    in every leg the pin call precedes the first request (fetch / page.goto / account
