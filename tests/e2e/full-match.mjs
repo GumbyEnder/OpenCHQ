@@ -270,7 +270,9 @@ async function orderFirstRouted(pieceId, caps) {
 async function escortArm() {
   const facts = { tries: [], screen: [], samples: [], clause: null, refusal: null };
   let view = await room();
-  let choices = escortChoices(view, you);
+  // The seat side is the room's own answer (`you` in main() is a local; this arm runs as a call).
+  const seat = view && view.you ? view.you : "blue";
+  let choices = escortChoices(view, seat);
 
   // A transport is only offered the button while it is UNSCREENED (a friendly warship within the
   // sight radius screens it - escort.mjs). At open, 1942's own transport has three hulls inside
@@ -304,7 +306,7 @@ async function escortArm() {
       .waitForFunction((r) => window.__chq.room().round >= r, fromRound + 2, { timeout: 90000, polling: 250 })
       .catch(() => {});
     view = await room();
-    choices = escortChoices(view, you);
+    choices = escortChoices(view, seat);
   }
 
   if (!choices.canOrder) {
@@ -351,7 +353,13 @@ async function escortArm() {
   // The refused-route clause, graded on the sentence the server prints (PB-640's refusal set) and
   // never on a literal: the transport is aimed at a red capital it cannot march at, and the arm
   // keeps whatever the page's own note carries.
-  const cap = foeCaps[0];
+  const redCaps = ((await room()).sites || []).filter((s) => (Number(s.type) === 1 || Number(s.type) === 2) && s.owner !== seat);
+  if (!redCaps.length) {
+    na("escort: a refused transport route is graded on the server's own sentence", "no red capital in the seat's site list");
+    summary.escort = facts;
+    return;
+  }
+  const cap = redCaps[0];
   const refused = await orderTo(transportId, { x: cap.x, y: cap.y });
   const sentence = String(refused.said || refused.why || "");
   facts.refusal = { capital: cap.name, ok: refused.ok, said: sentence };
