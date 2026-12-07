@@ -386,25 +386,69 @@ async function escortArm() {
     const nav = [...document.querySelectorAll(".navbtn")].find((el) => el.dataset.dialog === "kit");
     if (nav && nav.classList.contains("armed")) nav.click();
   });
-  // Live run 1 graded the first capital and the server ROUTED it (ok:true), so the only sentence
-  // read was the screening toast - not a refusal. The card wants the refusal the SERVER prints, so
-  // try the capitals in distance order and keep the first line the planner actually refuses; if the
-  // server routes every one, that is an N/A with the reason, never a pass on a toast.
-  const refusals = [];
-  for (const cap of redCaps) {
-    const tried = await orderTo(transportId, { x: cap.x, y: cap.y });
-    refusals.push({ capital: cap.name, ok: tried.ok, said: String(tried.said || tried.why || "").slice(0, 160) });
-    if (ESCORT_REFUSAL.test(String(tried.said || ""))) {
-      facts.refusal = { capital: cap.name, ok: tried.ok, said: tried.said };
-      mark(true, "escort: a refused transport route is graded on the server's own sentence", { capital: cap.name, said: String(tried.said).slice(0, 160) });
-      break;
+  // A transport is not refused at every capital - the first one tried was ROUTABLE, so that row was
+  // vacuous (orderTo answered ok and the note held the unscreened alarm instead). Walk the red
+  // capitals, then a few far inland cells, and keep the first refusal the server gives; the sentence
+  // is read off the wire reply first and the note second, never the note alone.
+  //
+  // WIRE ATTRIBUTION (PB-652 re-run, PM 14289 §2 / my 14284 (ii); hand-resolved from lane B's
+  // 3a0dd2a/a0be8f4 onto this arm, PM 14305 §1(a)): `__chq.wire()` is a ring shared by every frame
+  // the page has been handed, so the newest `route` line can belong to an EARLIER order (a hover
+  // preview, the previous capital). The arm therefore takes a high-water mark before it clicks and
+  // grades only the lines that arrived after it. The ring keeps labels, not JSON
+  // ("route · <server sentence>" / "route · N rounds"), so a refusal is a route label whose payload
+  // is not the routed-rounds form.
+  const wireMark = async () => page.evaluate(() => ((window.__chq.wire && window.__chq.wire()) || []).length).catch(() => 0);
+  const readWireSaid = async (from) => page.evaluate((f) => {
+    const lines = (window.__chq.wire && window.__chq.wire()) || [];
+    const mark0 = Math.max(0, Number(f) || 0);
+    // A ring that shifted past the mark (40 labels between click and read) leaves nothing to slice;
+    // say so with the marker row rather than grading an older order's sentence.
+    if (lines.length < mark0) return { said: "", shifted: true };
+    for (let i = lines.length - 1; i >= mark0; i -= 1) {
+      // A refused order reaches the page as `error · <sentence>` (a routed one as `route · N
+      // rounds`); the wire reader takes the last payload of either kind and the arm tests it with
+      // the shared refusal set, so no sentence is composed here.
+      const m = /^(route|error)\s*·\s*(.*)$/.exec(String(lines[i]));
+      if (!m) continue;
+      const payload = String(m[2] || "").trim();
+      if (!payload || /^\d+\s+rounds?$/.test(payload)) continue;
+      return { said: payload, kind: m[1], shifted: false };
+    }
+    return { said: "", shifted: false };
+  }, from).catch(() => ({ said: "", shifted: false }));
+  const targets = redCaps.map((c) => ({ name: c.name, x: c.x, y: c.y }));
+  const here = (await room()).pieces.find((p) => String(p.id) === transportId);
+  if (here) {
+    for (const far of [40, 60, 80]) {
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        targets.push({ name: "d" + far + "/" + dx + "," + dy, x: (Number(here.x) + dx * far + 320) % 320, y: Number(here.y) + dy * far });
+      }
     }
   }
-  if (!facts.refusal) {
-    facts.refusal = { capitals: refusals, note: "the server routed every red capital from this transport's cell" };
-    na("escort: a refused transport route is graded on the server's own sentence",
-      "no red capital the planner refused: " + JSON.stringify(refusals));
+  facts.refusalTries = [];
+  let refusal = null;
+  for (const target of targets) {
+    if (target.y < 0 || target.y > 199) continue;
+    const mark = await wireMark();
+    const tried = await orderTo(transportId, { x: target.x, y: target.y });
+    const wire = await readWireSaid(mark);
+    const said = String(wire.said || (ESCORT_REFUSAL.test(String(tried.said || "")) ? tried.said : "") || "");
+    facts.refusalTries.push({ target: target.name, ok: tried.ok, said: said.slice(0, 120), shifted: Boolean(wire.shifted) });
+    // Two carriers, one sentence. A refused click can be answered on the WIRE (`error · <sentence>`
+    // / `route · <sentence>`) or refused by the page's own preview before anything is sent - the
+    // note then holds the planner's text. `orderTo`'s own `ok` is not the verdict either: it calls
+    // an order routed when the piece still carries the PREVIOUS order's path, so a refused re-task
+    // reads ok:true on every target. The arm therefore grades the sentence and says which carrier it
+    // read it from (measured at 3a0dd2a: target d60/0,-1, carrier note, the Tokyo path-cost line).
+    const carrier = wire.said && ESCORT_REFUSAL.test(String(wire.said)) ? "wire"
+      : (ESCORT_REFUSAL.test(String(tried.said || "")) ? "note" : null);
+    if (carrier) { refusal = { target: target.name, said: String(wire.said || tried.said), carrier }; break; }
   }
+  facts.refusal = refusal
+    ? { target: refusal.target, said: refusal.said, carrier: refusal.carrier }
+    : { target: null, said: String((facts.refusalTries.map((t) => t.said).filter(Boolean).slice(-1)[0]) || "") };
+  mark(Boolean(refusal), "escort: a refused transport route is graded on the server's own sentence", { target: facts.refusal.target, carrier: facts.refusal.carrier, said: facts.refusal.said.slice(0, 160) });
   // Travel: aim the LINKED transport at water the server routes, then sample the rounds. The cell
   // is read from the room, not from the pre-screening view (PB-652 live run 4).
   const tNow = (await room()).pieces.find((p) => String(p.id) === escortTarget) || transportNow;
