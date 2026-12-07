@@ -23,7 +23,7 @@
 //
 // --gate=none  buys only, no phase gate (kept for the control leg: the same policy without the
 //              pause-before-attack step).
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
@@ -31,6 +31,7 @@ import { registerLegAccount } from "./testaccount.mjs";
 import { orderFirstRouted as chooseRoutedCapital, ROUTE_REFUSAL } from "./lib/route-order.mjs";
 
 import { pinAtStartup } from "./pin.mjs";
+import { peaceDeadlineMs, peaceDisplayMs, peaceRate } from "./peace-deadline.mjs";
 
 await pinAtStartup(import.meta.url);
 
@@ -62,6 +63,17 @@ const STALL_MS = Number(arg("stall-ms", "45000")) || 45000;
 // pb633-live-1986 for 45 s of a 118 s cold war. The arm below reads the counter the room publishes,
 // sends the resume the page offers, and only then lets the stall clock run.
 const PEACE_GRACE_MS = Number(arg("peace-grace-ms", "45000")) || 45000;
+// PB-642: the wait is the COUNTER's, sized in wall time (units / unitsPerSecond), not the display's
+// value plus a margin. The two clocks differ (59.17 vs 63.717 units/s), so `--peace-rate` exists
+// only to drive the arithmetic in a test; the default is the shipped config's own number.
+const PEACE_CFG = (() => {
+  try {
+    return JSON.parse(readFileSync(path.join(here, "..", "..", "config", "game.json"), "utf8")).peace || {};
+  } catch {
+    return {};
+  }
+})();
+const PEACE_RATE = Number(arg("peace-rate", "")) > 0 ? Number(arg("peace-rate", "")) : peaceRate(PEACE_CFG);
 const OUT = path.join(here, "t010-full-match-" + ERA + "-s" + WANT_SPEED + "-" + new Date().toISOString().replace(/[:.]/g, "-"));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -376,13 +388,21 @@ async function peaceStep(now, phase) {
       secondsAtOpen: peaceSecondsAtOpen,
       unitsAtOpen: Number.isFinite(Number(p.units)) ? Number(p.units) : null,
       labelAtOpen: p.label ?? null,
+      // PB-642: both clocks, so a red can be read without arithmetic in a log.
+      ratePerSecond: PEACE_RATE,
+      displayMsAtOpen: peaceDisplayMs(Number(p.units)),
+      deadlineMsAtOpen: peaceDeadlineMs(Number(p.units), PEACE_RATE),
       resumeSentAtRound: null,
       resumeSentAt: null,
     };
     console.log("peace at r" + now.round + ": " + (p.label || secs) + " remaining" + (p.coldWar ? " (cold war)" : ""));
   }
-  if (peaceSecondsAtOpen !== null && secs > 0 && Date.now() - peaceSeenAt > (peaceSecondsAtOpen + PEACE_GRACE_MS / 1000) * 1000) {
-    peaceRed = "the mandatory peace counter did not reach zero in " + Math.round((Date.now() - peaceSeenAt) / 1000) + " s (opened at " + peaceSecondsAtOpen.toFixed(1) + " s)";
+  const peaceBudgetMs = summary.peace ? summary.peace.deadlineMsAtOpen : null;
+  if (peaceBudgetMs !== null && secs > 0 && Date.now() - peaceSeenAt > peaceBudgetMs + PEACE_GRACE_MS) {
+    peaceRed = "the mandatory peace counter did not reach zero in " + Math.round((Date.now() - peaceSeenAt) / 1000) +
+      " s of wall time, budget " + Math.round(peaceBudgetMs / 1000) + " s (" + summary.peace.unitsAtOpen +
+      " units at " + PEACE_RATE + "/s; the display said " + Math.round((summary.peace.displayMsAtOpen || 0) / 1000) +
+      " s) + " + Math.round(PEACE_GRACE_MS / 1000) + " s margin";
     mark(false, "the mandatory peace counter reached zero", peaceRed);
     return true;
   }
