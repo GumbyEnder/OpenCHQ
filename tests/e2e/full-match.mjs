@@ -12,7 +12,9 @@
 //      DESTINATION by the manual's own gesture (select twice, then the destination - PB-245b), the
 //      counter is read, resume_war is sent when it reads zero, and only then does the stall clock run.
 //   3. presses Play and waits for first contact (a piece of ours carrying a `fighting` link);
-//   4. pauses, orders every land piece at the nearest red-held capital, plays again;
+//   4. pauses, orders every land piece at the red-held capitals in distance order, taking the
+//      first capital the server ROUTES (its own order preview), and keeps a tank bought beside
+//      any capital no land route reaches; plays again;
 //   5. screenshots the first "took <name>" line and the end screen, and stops at room().over.
 //
 // Every action goes through the page: the Buy rows, canvas clicks, #clockBtn and #speedUp. Nothing
@@ -26,6 +28,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { registerLegAccount } from "./testaccount.mjs";
+import { orderFirstRouted as chooseRoutedCapital, ROUTE_REFUSAL } from "./lib/route-order.mjs";
 
 import { pinAtStartup } from "./pin.mjs";
 
@@ -164,13 +167,30 @@ async function armDestination(pieceId, cell) {
   const ok = Boolean(dest) && Number(dest.x) === Number(cell.x) && Number(dest.y) === Number(cell.y);
   return { ok, dest, armed: true, why: ok ? "" : "the server did not store the destination" };
 }
+// PB-640: what the server says when it will not plan a march. The order preview is the server's
+// own answer (op:"route"), read BEFORE the click, so a refusal is a routing fact and not a stall.
+// The sentence set lives with the kernel (lib/route-order.mjs) so the node fixture grades the same
+// one this leg reads.
+
 async function orderTo(pieceId, cell) {
-  const cur = await room();
-  const me = (cur.pieces || []).find((p) => p.id === pieceId);
+  let cur = await room();
+  let me = (cur.pieces || []).find((p) => p.id === pieceId);
   if (!me) return { ok: false, why: "piece not in the view" };
-  await clickCell({ x: me.x, y: me.y });
-  await page.waitForFunction(() => window.__chq.state().selected !== null, null, { timeout: 6000 }).catch(() => {});
-  const selected = await page.evaluate(() => window.__chq.state().selected);
+  // PB-640: the re-task clock runs while these orders are placed, so a piece can step off the cell
+  // read a moment earlier. Re-read the room and click again rather than calling a moving piece
+  // "not selected" - that is the harness's race, not the server's refusal.
+  let selected = null;
+  for (let attempt = 0; attempt < 3 && String(selected) !== String(pieceId); attempt += 1) {
+    if (attempt) {
+      await sleep(150);
+      cur = await room();
+      me = (cur.pieces || []).find((p) => p.id === pieceId);
+      if (!me) return { ok: false, why: "piece not in the view" };
+    }
+    await clickCell({ x: me.x, y: me.y });
+    await page.waitForFunction(() => window.__chq.state().selected !== null, null, { timeout: 6000 }).catch(() => {});
+    selected = await page.evaluate(() => window.__chq.state().selected);
+  }
   if (String(selected) !== String(pieceId)) return { ok: false, why: "not selected" };
   const pt = await page.evaluate(({ x, y }) => window.__chq.cellToScreen(x, y), cell);
   await page.mouse.move(pt.x, pt.y);
@@ -193,7 +213,36 @@ async function orderTo(pieceId, cell) {
   const after = await room();
   const piece = (after.pieces || []).find((p) => p.id === pieceId);
   const moved = Boolean(piece && Array.isArray(piece.path) && piece.path.length > 0);
-  return { ok: moved, note: note.slice(0, 120), path: piece ? piece.path.length : 0 };
+  // A refusal can be spoken before the click (the preview) or after it (the ack's own line). Read
+  // both, and carry the sentence the server actually gave rather than a made-up reason.
+  const afterNote = String(await page.evaluate(() => (document.querySelector("#boardNote") || {}).textContent || "")).trim();
+  const said = [String(note || "").trim(), afterNote].find((s) => ROUTE_REFUSAL.test(s)) || (afterNote || String(note || "").trim());
+  return {
+    ok: moved,
+    note: note.slice(0, 120),
+    said: said.slice(0, 240),
+    refused: !moved && ROUTE_REFUSAL.test(said),
+    why: moved ? "" : (said || "the server stored no path"),
+    path: piece ? piece.path.length : 0,
+  };
+}
+
+// PB-640: the re-task block used to point every idle piece at the NEAREST red capital whether or
+// not the server would plan the march. Once Berlin and Paris had fallen, every European piece was
+// ordered at Tokyo, the preview refused the line (p.21 path cost 100), and the piece stood idle
+// again next round - the 638 leg's 981-round stall. Here the red capitals are tried in distance
+// order and the first one the server ROUTES is the order; every refusal it gives is kept as a
+// routing fact for the summary. The walk itself is lib/route-order.mjs, so web/test/nodes/
+// pb640_route.mjs grades this same kernel against the server's planner with no browser.
+async function orderFirstRouted(pieceId, caps) {
+  const cur = await room();
+  const me = (cur.pieces || []).find((p) => p.id === pieceId);
+  if (!me) return { ok: false, why: "piece not in the view", tried: [] };
+  return chooseRoutedCapital(caps, {
+    from: me,
+    ask: (cap) => orderTo(pieceId, { x: cap.x, y: cap.y }),
+    log: (cap, res) => console.log("route " + pieceId + " -> " + cap.name + ": " + (res.ok ? "ok path " + res.path : res.why)),
+  });
 }
 // Buy one unit as near as the server's own mask allows, but never on a cell the target could be
 // captured from at distance 0..3, and never on an enemy-held site: the point is a march, not a
@@ -524,7 +573,7 @@ try {
   for (const cap of foeCaps) {
     const unit = await buyNear("tank", cap, 4);
     if (unit) tanks[cap.name] = unit.id;
-    console.log("buy near " + cap.name + ": " + (unit ? unit.id + "@" + unit.x + "," + unit.y + " (d=" + dist(unit, cap) + ")" : "none yet"));
+    console.log("buy near " + cap.name + ": " + (unit ? unit.id + "@" + unit.x + "," + unit.y + " (d=" + dist(unit, cap) + (unit.transport ? ", cargo" : "") + ")" : "none yet"));
   }
   mark(Object.keys(tanks).length > 0, "a tank bought beside an enemy capital", tanks);
   await clockIs("held");
@@ -579,6 +628,10 @@ try {
   await shot("02-first-contact.png");
 
   // ---- phase 2: take the capitals -----------------------------------------
+  // Every red capital a piece cannot be ROUTED to is kept here with the server's own sentence.
+  // That map is what spends the pool on a buyNear tank beside it and what the summary line says.
+  const unrouted = new Map();
+  const routeFacts = [];
   if (GATE === "contact" && !NO_ORDERS && !capped && !stall) {
     await clockIs("held");
     for (const cap of foeCaps) {
@@ -589,9 +642,16 @@ try {
     }
     const mine = (await room()).pieces.filter((p) => p.side === you && p.domain === "land");
     for (const piece of mine) {
-      const nearest = [...foeCaps].sort((a, b) => dist(piece, a) - dist(piece, b))[0];
-      const res = await orderTo(piece.id, { x: nearest.x, y: nearest.y });
-      console.log("order " + piece.id + " -> " + nearest.name + ": " + (res.ok ? "ok" : res.why));
+      const r = await orderFirstRouted(piece.id, foeCaps);
+      routeFacts.push({ piece: piece.id, ...r });
+      if (!r.ok) for (const t of r.tried) if (t.refused) unrouted.set(t.capital, t.why);
+    }
+    // A capital nobody has a land route to still gets a unit standing beside it: the march cannot
+    // reach it, so the answer is a fresh buyNear tank at the nearest cell the mask allows.
+    for (const cap of foeCaps) {
+      if (!unrouted.has(cap.name) || tanks[cap.name]) continue;
+      const unit = await buyNear("tank", cap, 4);
+      if (unit) tanks[cap.name] = unit.id;
     }
     mark(await clockIs("running"), "clock running for the attack");
   }
@@ -663,15 +723,15 @@ try {
       if (reds.length) {
         const idle = (now.pieces || []).filter((p) => p.side === you && p.domain === "land" && !(p.path || []).length && !p.fighting);
         for (const piece of idle.slice(0, 2)) {
-          const nearest = [...reds].sort((a, b) => dist(piece, a) - dist(piece, b))[0];
-          const res = await orderTo(piece.id, { x: nearest.x, y: nearest.y });
-          console.log("re-order " + piece.id + " -> " + nearest.name + ": " + (res.ok ? "path " + res.path : res.why));
+          const r = await orderFirstRouted(piece.id, reds);
+          routeFacts.push({ piece: piece.id, round: now.round, ...r });
+          if (!r.ok) for (const t of r.tried) if (t.refused) unrouted.set(t.capital, t.why);
+          else unrouted.delete(r.capital);
         }
-        for (const cap of foeCaps) {
-          if (reds.some((s) => s.name === cap.name) && !tanks[cap.name]) {
-            const unit = await buyNear("tank", cap, 4);
-            if (unit) tanks[cap.name] = unit.id;
-          }
+        for (const cap of reds) {
+          if (!unrouted.has(cap.name) && tanks[cap.name]) continue;
+          const unit = await buyNear("tank", cap, 4);
+          if (unit) tanks[cap.name] = unit.id;
         }
       }
     }
@@ -712,9 +772,40 @@ try {
     ownersAt.set(e.name, e.to);
     countOwners(e.round);
   }
+  // PB-640 D re-cut (PM 14214): every row above is a CHANGE, so without a closing row the last row
+  // is the last change, not the end - a reader took r104 as the end of a leg that ended at r624 and
+  // dated the holders wrong. Close the series with the end round, re-counted from the same owner
+  // map, so the last row IS the end.
+  if (summary.endRound !== null && summary.endRound !== undefined &&
+      (!series.length || Number(series[series.length - 1].round) !== Number(summary.endRound))) {
+    countOwners(summary.endRound);
+  }
   summary.capitalHoldSeries = series;
+  summary.holderAtEnd = series.length ? series[series.length - 1] : null;
   summary.firstContactRound = timeline.firstContact;
   summary.capturesByRound = summary.captureRounds.map((e) => `${e.name}@r${e.round}`);
+
+  // PB-640 (PM 13893 + frodo's pb640-requirement.md): ONE sentence that names the end, EVERY
+  // red-held capital by name, and the p.21 refusal for the capital the arm could not route a land
+  // piece to - with the path cost the server itself quotes. A red capital then cannot be read as
+  // a win or as a blue capture, and a refusal is a recorded reason rather than a stall.
+  const heldBy = (who) => summary.captures.filter((c) => String(c).endsWith(":" + who)).map((c) => String(c).split(":")[0]);
+  const redHeld = summary.captures.filter((c) => !String(c).endsWith(":" + you)).map((c) => String(c).split(":")[0]);
+  const endWord = summary.over
+    ? (final && final.winner === you ? "capital win" : "loss to " + ((final && final.winner) || "?"))
+    : (capped ? "cap" : "no end");
+  const refusals = [...unrouted.entries()]
+    .filter(([name]) => redHeld.includes(name))
+    .map(([name, why]) => name + ":red, " + why);
+  summary.unrouted = Object.fromEntries(unrouted);
+  summary.routeFacts = routeFacts;
+  summary.summaryLine =
+    ERA + ": " + endWord + " at r" + summary.endRound +
+    ", capitals held {" + heldBy(you).join(", ") + "}" +
+    (refusals.length
+      ? ", " + refusals.join("; ") + " - taken by transport / bought beside it through buyNear"
+      : ", no red capitals");
+  console.log("SUMMARY " + summary.summaryLine);
 
   if (stall) {
     mark(false, "rounds kept advancing (no stall)", {
