@@ -150,10 +150,17 @@ export async function run(ctx) {
 
   // ---- 5. the 2023 opening rides on seedOwners --------------------------------------------
   // 2023's era row is ownerSource "rolled" and every one of its 84 owners is null, so its opening
-  // is decided by seedOwners from world.json's country map, not by the original's owner file.
-  // world.json's countries are a sketch (like its wells), so the two counts below are a pin of
-  // today's board and NOT a measurement of the original: if the sketch moves, this goes red and
-  // the number has to be re-derived, not preserved.
+  // is decided by seedOwners, not by the original's owner file.
+  //
+  // PB-656 (PM 14220 §2) replaced the old country-map seeding here with the DEAL: each seat gets its
+  // capital plus 5 coastal cities, 4 inland cities and 6 subtype-5 facilities rolled from the match
+  // seed, and the 52 sites left over are neutral. Under PM 14229 §2(i) the class is the record's own
+  // kind code, so each seat's 9 cities are 5 subtype-4 (coastal) + 4 subtype-3 (inland).
+  // PB-150 pays subtype 4 only, so the pins below are 5/5 and .250/.250 (cityIncome 50) - NOT the
+  // deal's 9. Whether a subtype-3 dealt city pays the per-city term at round 0 is OPEN RE (PB-657,
+  // the original's 450 = 9 x 50): this arm re-baselines to the port's own rule and does not assert
+  // the original's count. The drawn capital is subtype 1/2 (PB-607's write), so a missing subtype
+  // write would read 6 on that side and red this line.
   {
     const table = eraTable("2023");
     must(table && Array.isArray(table.sites), "2023 must have a baked era row", fail);
@@ -165,12 +172,13 @@ export async function run(ctx) {
     // PB-607: 13/7 and 650/350 were the counts before the draw wrote the site's subtype. The exe's
     // setup hands each drawn site to FUN_23aa_0b46 (:17091-17092, called for 2023 at :17346), which
     // stores subtype 1/2, so a rolled capital stops paying as a type-4 city: each side loses exactly
-    // its own drawn site, Blue 13 -> 12 (650 -> 600 at 50b a city) and Red 7 -> 6 (350 -> 300).
-    eq(payoutFor(match, "blue").cities, 12, "2023 Blue paying sites (seedOwners opening)", fail);
-    eq(payoutFor(match, "red").cities, 6, "2023 Red paying sites (seedOwners opening)", fail);
-    eq(payoutFor(match, "blue").amount, 600, "2023 Blue pays .600 b (seedOwners opening)", fail);
-    eq(payoutFor(match, "red").amount, 300, "2023 Red pays .300 b (seedOwners opening)", fail);
-    console.log("pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)");
+    // its own drawn site. PB-656's deal then leaves 5 type-4 cities a seat (the 4 subtype-3 inland
+    // ones pay nothing under PB-150), so 9 -> 5 and 450 -> 250 at 50b a city.
+    eq(payoutFor(match, "blue").cities, 5, "2023 Blue paying sites (5 subtype-4 of the deal's 9 cities)", fail);
+    eq(payoutFor(match, "red").cities, 5, "2023 Red paying sites (5 subtype-4 of the deal's 9 cities)", fail);
+    eq(payoutFor(match, "blue").amount, 250, "2023 Blue pays .250 b (5 subtype-4 cities x 50)", fail);
+    eq(payoutFor(match, "red").amount, 250, "2023 Red pays .250 b (5 subtype-4 cities x 50)", fail);
+    console.log("pb150 criterion 5 ok: 2023 5/5 paying sites off the dealt opening (5 subtype-4 cities a seat; the 4 subtype-3 inland cities do not pay under PB-150, PB-657 owns whether they should)");
   }
 
   console.log("pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners");

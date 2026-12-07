@@ -100,6 +100,12 @@ export async function run(ctx) {
     // country/region.
     const table = tableOf(era);
     const fromFile = Boolean(table && table.ownerSource === "file");
+    // PB-656: 2023's opening is DEALT from the match seed (web/server/deal.mjs, PM 14220 §2), so its
+    // owners come from neither the file nor the country map - "a site in the side's own country" was
+    // exactly the rule this year does not use. The deal's own composition (5 coastal + 4 inland + 6
+    // facilities per seat, capitals kept) is pinned in web/test/nodes/pb656_deal.mjs; what this file
+    // still owes the year is that both seats hold ground and a city, above.
+    const dealt = era === "2023";
     if (fromFile) {
       const rows = match.sites.filter((site) => Number.isInteger(site.id));
       for (const site of rows) {
@@ -133,11 +139,13 @@ export async function run(ctx) {
       if (countryless(site) || isDock(site) || isWell(site)) continue;
       // A table site's owner came from the file, not from its country.
       if (fromFile && site.type !== undefined) continue;
+      if (dealt) continue; // PB-656: 2023 is dealt, not country-seeded
       if (site.country_id !== 0) fail(era + ": blue owns " + site.name + " in country " + site.country_id);
     }
     for (const site of own.red) {
       if (countryless(site) || isDock(site) || isWell(site)) continue;
       if (fromFile && site.type !== undefined) continue;
+      if (dealt) continue; // PB-656: 2023 is dealt, not country-seeded
       if (site.country_id !== 1) fail(era + ": red owns " + site.name + " in country " + site.country_id);
     }
     for (const site of own.none) {
@@ -149,8 +157,18 @@ export async function run(ctx) {
       if (isDock(site)) continue;
       // A table year's neutrals are the file's own ruling, not a country the seeder skipped.
       if (fromFile && site.type !== undefined) continue;
+      // PB-656: a dealt year's neutrals are the 52 sites the deal did not name - "is it in a side's
+      // country" is not a rule for 2023 any more, and a neutral there is the deal's own answer. The
+      // count is the claim this file keeps; the composition is pb656_deal.mjs's.
+      if (dealt) continue;
       if (site.country_id === 0 || site.country_id === 1) {
         fail(era + ": " + site.name + " is in a side's country but has no owner");
+      }
+    }
+    if (dealt) {
+      const typedNeutral = own.none.filter((site) => site.type !== undefined).length;
+      if (typedNeutral !== 52) {
+        fail(era + " leaves " + typedNeutral + " typed site records neutral; the deal leaves 52");
       }
     }
 
