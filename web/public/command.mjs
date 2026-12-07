@@ -558,6 +558,16 @@ export function peaceIncomeOf(seat) {
   // 0 is a RATE, not an absence: a peace that pays nothing says 0M/s rather than falling back to the
   // war payday (frodo 9569 section 3f: "row disappears" is indistinguishable from "peace is off").
   if (!Number.isFinite(perSecond) || perSecond < 0) return null;
+  // PB-655 (RE-E4 FUN_15f4_0cdc): the original pays the flat tick only while money is under 20000
+  // units, and the server stops crediting at `cashPerTickCap`. A seat at or above that cap earns
+  // nothing, so the purse must not quote a rate it cannot pay: the readout is a paused state, and
+  // no caller may print it as income. The cap rides the seat (view.mjs peaceIncome), so a retune
+  // moves the pause with the credit - no number of the rule lives here.
+  const cap = Number(tick.cap);
+  const cash = Number(seat.cash);
+  if (Number.isFinite(cap) && cap > 0 && Number.isFinite(cash) && cash >= cap) {
+    return { paused: true, cap };
+  }
   const perTick = Number(tick.perTick);
   const rate = Number(tick.ticksPerSecond);
   return {
@@ -565,6 +575,12 @@ export function peaceIncomeOf(seat) {
     perTick: Number.isFinite(perTick) && perTick >= 0 ? perTick : null,
     ticksPerSecond: Number.isFinite(rate) && rate > 0 ? rate : null,
   };
+}
+
+// The paused line, in the same money unit as the strip's cash leg ("paused at the 500b cap").
+export function peacePausedText(income) {
+  const cap = Number(income && income.cap);
+  return "paused at the " + (Number.isFinite(cap) && cap > 0 ? formatWholeBillions(cap) + "b" : "peace") + " cap";
 }
 
 // purseText draws the seat's own budget; when the Alternate Function is on, the same chip draws
@@ -591,7 +607,10 @@ export function purseText(seat, showFoe = false) {
   // PB-268: while the peace is on there is no countdown to print — the round is frozen, so
   // "payment in N rounds" would be a counter that can never move. The rate is the truth there.
   const peace = peaceIncomeOf(seat);
-  if (peace) {
+  if (peace && peace.paused === true) {
+    // PB-655: at the cap the peace pays nothing, so the chip names the pause and no rate.
+    parts.push("peace income " + peacePausedText(peace));
+  } else if (peace) {
     parts.push(
       "peace income " + formatRate(peace.perSecond) + " a second"
         + (peace.perTick !== null && peace.ticksPerSecond !== null
@@ -639,6 +658,13 @@ export function purseSummaryParts(seat, foeIncome = null) {
   // `peaceIncome` (peaceRules()), never a number this module owns. The Alternate Function still
   // marks whose leg it is; both seats are paid the same flat tick, so the figure is the same one.
   const peace = peaceIncomeOf(seat);
+  if (peace && peace.paused === true) {
+    // PB-655: the pool is at the cap, so the income leg carries no rate at all (the cash leg stays).
+    return {
+      cash: Number.isFinite(cash) ? formatWholeBillions(cash) + "b" : "",
+      income: "",
+    };
+  }
   if (peace) {
     const rate = formatRate(peace.perSecond);
     return {

@@ -169,6 +169,71 @@ export async function run(ctx) {
     eq("zero rate: the foe row is still a peace row", foeIncomeValue(model), "0M a second (the peace tick, both seats)");
   }
 
+  // ---- PB-655: AT THE CAP THE PEACE PAYS NOTHING, SO NO ROW QUOTES A RATE -----------------------
+  // (a) at or above `peace.cashPerTickCap` the peace-income part is either left out or says it is
+  // paused at the cap, and no rate is stated as income. (b) below the cap the text is unchanged.
+  // The 2023 opening pool is 600b, above the shipped 500b cap; a 1986 opening is 57b, below it.
+  {
+    const capped = { ...peaceSeat(), cash: 600000 };
+    eq("PB655-cap: the strip's cash leg still prints", purseSummaryParts(capped).cash, "600b");
+    eq("PB655-cap: the strip quotes no peace rate", purseSummaryParts(capped).income, "");
+    eq("PB655-cap: the strip has no rate at all", purseSummary(capped), "600b");
+    const full = purseText(capped);
+    ok(/peace income paused at the 500b cap/.test(full),
+      "PB655-cap: the chip title does not name the pause: " + full);
+    ok(!/peace income [0-9]/.test(full), "PB655-cap: the chip title states a rate as income: " + full);
+    ok(!/M a second|M\/s/.test(full), "PB655-cap: the chip title still quotes a rate: " + full);
+    ok(!/payment in \d/.test(full), "PB655-cap: the chip title fell back to a war countdown: " + full);
+
+    const model = economyModel({ seat: capped, you: "blue", peace: { active: true }, pieces: [], sites: [] });
+    const rows = paydayRows(model);
+    eq("PB655-cap: the dialogue keeps ONE peace row", rows.length, 1);
+    eq("PB655-cap: the dialogue row names the pause", rows[0].value,
+      "paused at the 500b cap · no payday during the peace");
+    eq("PB655-cap: the foe line quotes no rate", foeIncomeValue(model),
+      "paused at the 500b cap (the peace tick, both seats)");
+
+    // (b) below the cap the old text is byte-identical. 50,000 is the real 1986 opening pool.
+    const below = { ...peaceSeat(), cash: 50000 };
+    eq("PB655-cap: below the cap the strip is unchanged", purseSummaryParts(below).income, " +500M/s");
+    eq("PB655-cap: below the cap the chip is unchanged", purseText(below),
+      "pool 50b · fuel 8 · peace income 500M a second (250M a tick, 2 ticks a second)");
+    const belowModel = economyModel({ seat: below, you: "blue", peace: { active: true }, pieces: [], sites: [] });
+    eq("PB655-cap: below the cap the dialogue row is unchanged", paydayRows(belowModel)[0].value,
+      "500M a second (250M a tick, 2 a second) · no payday during the peace");
+
+    // The pause follows the server's cap, not a copy of it: raising the cap un-pauses the same seat.
+    eq("PB655-cap: a higher cap un-pauses the same seat",
+      purseSummaryParts({ ...capped, peaceIncome: { ...capped.peaceIncome, cap: 700000 } }).income, " +500M/s");
+  }
+
+  // ---- PB-655 GROUNDING: the shipped 2023/1986 openings sit on both sides of the shipped cap ------
+  if (resolveDataRoot()) {
+    resetRules();
+    const peace = JSON.parse(readFileSync(shippedPath, "utf8")).peace || {};
+    const cap = Number(peace.cashPerTickCap);
+    const seatOf = (era) => {
+      const match = openMatch(era, matchSites(era));
+      return {
+        cash: Number(match.sides.blue.cash),
+        peaceIncome: {
+          perTick: peace.cashPerTick,
+          ticksPerSecond: peace.ticksPerSecond,
+          perSecond: peace.cashPerTick * peace.ticksPerSecond,
+          cap: peace.cashPerTickCap,
+        },
+      };
+    };
+    const open2023 = seatOf("2023");
+    const open1986 = seatOf("1986");
+    ok(open2023.cash >= cap, "PB655-cap: 2023 does not open at or above the cap: " + open2023.cash);
+    ok(open1986.cash < cap, "PB655-cap: 1986 does not open below the cap: " + open1986.cash);
+    eq("PB655-cap: the real 2023 opening quotes no rate", purseSummaryParts(open2023).income, "");
+    ok(/peace income paused at the 500b cap/.test(purseText(open2023)),
+      "PB655-cap: the real 2023 chip does not name the pause: " + purseText(open2023));
+    eq("PB655-cap: the real 1986 opening keeps the rate", purseSummaryParts(open1986).income, " +500M/s");
+  }
+
   // ---- STRUCTURAL: the client owns no rate, and the readout has one gated producer -------------
   // Frodo 9569 §3f G1: grade this structurally rather than with a digit grep over JavaScript.
   {
