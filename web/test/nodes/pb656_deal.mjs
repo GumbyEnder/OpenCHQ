@@ -47,9 +47,9 @@ const QUOTA = { coastal: 5, inland: 4, facilities: 6 };
 // {seed}) + seedOwners, rows "id:owner:subtype" sorted, sha256, first 16 hex. Two seeds each, equal
 // where the era ignores the seed (the file years), different for the generated year by design.
 const BASE_OWNERS = {
-  1918: { rows: 25, neutral: 2, hash: "2a054c29e70da0ae", in: [200, 200], out: [892, 646] },
-  1942: { rows: 64, neutral: 1, hash: "147892d88f84ef7a", in: [200, 200], out: [1808, 1162] },
-  1986: { rows: 84, neutral: 10, hash: "7efb41dd4f33f8d2", in: [2200, 1600], out: [1812, 770] },
+  1918: { rows: 25, neutral: 2, hash: "2a054c29e70da0ae", in: [200, 200], out: [850, 600] },
+  1942: { rows: 64, neutral: 1, hash: "147892d88f84ef7a", in: [200, 200], out: [1890, 1280] },
+  1986: { rows: 84, neutral: 10, hash: "7efb41dd4f33f8d2", in: [2200, 1600], out: [1870, 820] },
   9999: {
     seeds: {
       1: { hash: "15861a9c49785817", neutral: 82 },

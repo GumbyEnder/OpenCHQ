@@ -66,7 +66,11 @@ const CELL_H = 136;
 const MAP_WRAP_THRESHOLD = CELL_W / 2;
 
 export const PER_PIECE = Number(FUEL?.perPiece ?? 0);
-export const PER_AIR = Number(FUEL?.outPerAirUnit ?? 0);
+// PB-659 (PM 14273 (b)): there is NO standing per-air Out term in either frame. The 20 the policy
+// used to read as outPerAirUnit is the region-flag charge (20 per owned 0x1364 slot), so the plane's
+// own standing cost is the same 2-per-piece every piece pays in the round frame. Kept as a named 0
+// so the term is visible in the arithmetic instead of silently deleted.
+export const PER_AIR = 0;
 export const MOVE_COST = (kind) => Number(FUEL?.moveCostByKind?.[String(kind)] ?? 0);
 
 const wrapDelta = (from, to) => {
@@ -147,9 +151,11 @@ export function oilTargets(f) {
 }
 
 // The seat's OIL readout in the policy's terms: production, the bill the side pays whatever it
-// does (`fixed`: cities + base + air), the reserve, and the pieces. demand is the round's bill
-// (cities*outPerCity + outBase + perPiece*pieces + perAir*air), so the fixed part is recovered by
-// subtracting the piece terms.
+// does (`fixed`: cities + base + region flags), the reserve, and the pieces. demand is the round's
+// bill (PB-659: cities*outPerCity + outBase + 2 x EVERY piece of the seat + 20 x ALL region flags
+// on red), so the fixed part is recovered by subtracting the piece term. On a round-frame seat the
+// flag term is inside `fixed` - and for blue it is zero, because the original bills all flags to
+// red. An aircraft is a piece like any other here: it pays the same 2, and PER_AIR is 0.
 export function fuelBudget(f) {
   if (!FUEL || !f.oil) return null;
   // A free era (1918/1942) lists an In/Out budget but never pays it: the seat's own readout says
@@ -160,7 +166,8 @@ export function fuelBudget(f) {
   if (f.oil.demand === null || f.oil.demand === undefined) return null;
   const mine = f.pieces.filter((p) => p[1] === f.you);
   const air = mine.filter((p) => String(p[3]) === "aircraft").length;
-  const pieces = mine.length - air;
+  // PB-659: every piece of the seat carries the 2, aircraft included, so the piece term counts them.
+  const pieces = mine.length;
   const demand = Number(f.oil.demand);
   const supply = Number(f.oil.in);
   if (!Number.isFinite(demand) || !Number.isFinite(supply)) return null;
@@ -185,9 +192,12 @@ export function billShort(f) {
   return Boolean(budget) && budget.supply <= budget.fixed;
 }
 
-// A plane's own standing cost is the test (PM 13975 §4): refuse the air buy when supply <= fixed +
-// PER_AIR, i.e. when the plane would leave the bill unpaid. 1986 (2200 vs 1750+20) may buy air;
-// 2023 (600 vs 800) may not.
+// The BILL is the test (PB-659 (h), PM 14273; my 14268 §3 default): refuse the air buy when
+// supply <= fixed, i.e. when production cannot pay the bill the side already stands on. Before
+// 659 this read `fixed + PER_AIR` because a plane was assumed to add 20/round; it adds none (the 20
+// in the original's code is the region-flag charge), so the threshold loses that term. The policy
+// change is deliberate and reported: a side whose production covers its bill may now buy air where
+// the old rule refused. The 2023 legs are the ones that move if the bill fits.
 export function airRefused(f) {
   const budget = fuelBudget(f);
   return Boolean(budget) && budget.supply <= budget.fixed + PER_AIR;

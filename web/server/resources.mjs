@@ -283,6 +283,27 @@ function oilEra(match) {
   return String(eraOf(match && match.era) || "");
 }
 
+// PB-659 (PM 14273 (a)/(b)/(c)): the number of region-flag objects (0x1364+i) each seat owns, by
+// era. The original counts the objects on its own board; the port's board is a different object
+// set, so the count travels in config beside reserveByEra and is read here, once, for both frames.
+// 1918 0/0, 1942 7/9, 1986 6/6, 2023 0/0, 9999 0/0 (five-era opening census, PB-659 step 1).
+// An era the table does not name owns no flags; that is also the 9999 concealed start, whose seat
+// frame carries no region objects at all.
+export function regionFlagsOf(era) {
+  const spec = oilSpec();
+  const table = spec && spec.regionFlagsByEra && typeof spec.regionFlagsByEra === "object"
+    ? spec.regionFlagsByEra
+    : null;
+  const year = String(eraOf(era) || "");
+  const row = table && Object.hasOwn(table, year) ? table[year] : null;
+  const blue = Array.isArray(row) ? Number(row[0]) : 0;
+  const red = Array.isArray(row) ? Number(row[1]) : 0;
+  return {
+    blue: Number.isFinite(blue) ? blue : 0,
+    red: Number.isFinite(red) ? red : 0,
+  };
+}
+
 // The free-era list is a Set built once per loaded tunables file: this runs per side per round,
 // and rebuilding an array from config on every call showed up in the round bench.
 let freeEraSpec = null;
@@ -362,6 +383,22 @@ export function buildOilSummary(match) {
 
 // In and Out for one side, from what it owns. Counts are of owned sites, the same list the rest
 // of the economy uses; a well held by nobody produces for nobody.
+//
+// PB-659 (PM 14273, accepted from frodo 14271): the original bills Out with TWO different writers,
+// and they are not the same formula.
+//   OPENING FRAME, round 0 - FUN_15f4_0e7a @ 15f4:0e7a (decompiled.c 5055-5101):
+//       Out = 50 x paying cities + 200 + 20 x THAT SEAT's own region flags (a4be-a4c9). No
+//       per-piece term exists in this pass.
+//   ROUND FRAME, round 1 and later - FUN_15f4_0664's own body (4665-4860):
+//       Out = 50 x paying cities + 200 + 2 per piece of that seat + 20 x ALL region flags.
+//       The flag loop recomputes the seat at 4838 as (local_16 != 0x40) from a 0/1 value, i.e.
+//       seat 1, so every flag charge lands on RED. Both seats' flags are billed, none of them to
+//       blue. That is the original's own arithmetic (frodo 14271, measured twice); it is ported on
+//       purpose as a candidate original bug - RULES: "original behavior, PM decision (Shane's Dec 4
+//       delegation), mechanism label UNVERIFIED". Do not "fix" the asymmetry without a PM ruling.
+// outPerAirUnit is gone from both frames: the 20 in the code is the flag term, and no pass charges
+// a standing cost per aircraft (frodo 14271 (i)). The mission charge (airMission) is a different
+// spend and is untouched.
 export function oilFlow(match, side) {
   const spec = oilSpec();
   if (!spec || !match || !Array.isArray(match.sites)) return null;
@@ -369,30 +406,37 @@ export function oilFlow(match, side) {
   const fields = counted.fields;
   const cities = counted.cities;
   const pieces = counted.pieces;
-  // Air units are their own Out term, 20 each (7668 Out list, FUN_15f4_0664 4704-4723). A side
-  // that owns no aircraft pays nothing for them; the mission charge (airMission) is separate.
   const air = Number(counted.air) || 0;
   const minWells = Number.isFinite(Number(spec.inMinWells)) ? Number(spec.inMinWells) : 0;
   const inRate = Number(spec.inPerWell);
   const outRate = Number(spec.outPerCity);
   // PB-658 (re-cut of PB-654, PM 14243 §3): ONE Out base for every round a player reads, 200
-  // (FUN_15f4_0664 @ 15f4:0664). The original's SETUP pass does write a 100 base
-  // (FUN_20b1_01b6 @ 20b1:0b46, decompiled.c 13140-13145), but that pass computes the subtype-3
-  // count and is overwritten by the first per-round recompute before any frame is drawn - the
-  // census and the Out column are read in the same instant (frodo 14242 §3, 4 reads, all 450 on
-  // 2023). config's outBaseSetup keeps the RE fact only; nothing here may read it.
+  // (FUN_15f4_0e7a a418-a426 and FUN_15f4_0664 both write it). The original's SETUP pass does
+  // write a 100 base (FUN_20b1_01b6 @ 20b1:0b46, decompiled.c 13140-13145), but that pass is
+  // overwritten by the first per-round recompute before any frame is drawn. config's outBaseSetup
+  // keeps the RE fact only; nothing here may read it.
   const base = Number.isFinite(Number(spec.outBase)) ? Number(spec.outBase) : 0;
   const perPiece = Number.isFinite(Number(spec.perPiece)) ? Number(spec.perPiece) : 0;
-  const perAir = Number.isFinite(Number(spec.outPerAirUnit)) ? Number(spec.outPerAirUnit) : 0;
+  const flags = regionFlagsOf(match && match.era);
+  const ownFlags = side === "red" ? flags.red : flags.blue;
+  const allFlags = flags.blue + flags.red;
+  const roundFrame = (Number(match && match.round) || 0) > 0;
   const countedWells = Math.max(minWells, fields);
   const inAmount = Number.isFinite(inRate) ? countedWells * inRate : null;
   const cityOut = Number.isFinite(outRate) ? cities * outRate + base : null;
-  const outAmount = Number.isFinite(cityOut) ? cityOut + perPiece * pieces + perAir * air : null;
-  return { fields, cities, pieces, air, cityOut, in: inAmount, out: outAmount };
+  const pieceOut = roundFrame ? perPiece * pieces : 0;
+  // Round frame: both seats' flags, all of them on red. Opening frame: that seat's own only.
+  const flagOut = roundFrame ? (side === "red" ? 20 * allFlags : 0) : 20 * ownFlags;
+  const outAmount = Number.isFinite(cityOut) ? cityOut + pieceOut + flagOut : null;
+  return {
+    fields, cities, pieces, air, cityOut,
+    pieceOut, flagOut, flags: ownFlags, roundFrame,
+    in: inAmount, out: outAmount,
+  };
 }
 
-// The Out bill, split into the terms the round pays in order (7668 Out list: cities, then each air
-// unit, then each piece), and how far a given amount of oil can actually pay it.
+// The Out bill, split into the terms the round pays in order (7668 Out list: cities, then the
+// region flags, then each piece), and how far a given amount of oil can actually pay it.
 //
 // PB-368: ONE body of arithmetic, THREE readers. settleOil pays the allocation, and oilReadout
 // reports the same two totals to the page — `demand` (what the round asks for) and `supplied` (what
@@ -401,31 +445,32 @@ export function oilFlow(match, side) {
 // shows how much you have", and p.27: "the red bar above the 'Out' oil column indicates how much oil
 // you would be using if you had enough for all your units and cities." Splitting the settlement in
 // two is what makes the page's two figures the settlement's own numbers rather than a second guess.
+//
+// PB-659: the terms are the flow's own (it decided the frame), not a second reading of config. The
+// air term is gone: no pass charges a standing cost per aircraft (frodo 14271 (i)).
 function oilBills(spec, flow) {
   const city = Number(flow && flow.cityOut) || 0;
-  const perAir = Number.isFinite(Number(spec && spec.outPerAirUnit)) ? Number(spec.outPerAirUnit) : 0;
-  const air = perAir * (Number(flow && flow.air) || 0);
-  const perPiece = Number.isFinite(Number(spec && spec.perPiece)) ? Number(spec.perPiece) : 0;
-  const pieces = perPiece * (Number(flow && flow.pieces) || 0);
-  return { city, air, pieces, demand: city + air + pieces };
+  const pieces = Number(flow && flow.pieceOut) || 0;
+  const flags = Number(flow && flow.flagOut) || 0;
+  return { city, pieces, flags, demand: city + pieces + flags };
 }
 
 function oilAllocation(available, bills) {
   const paidCity = Math.min(available, bills.city);
   let residual = available - paidCity;
-  const airPaid = Math.min(residual, bills.air);
-  residual -= airPaid;
+  const flagPaid = Math.min(residual, bills.flags);
+  residual -= flagPaid;
   const piecePaid = Math.min(residual, bills.pieces);
   residual -= piecePaid;
   // `short` is the settlement's own shortfall test: any term that could not be paid in full leaves
   // the reserve at 0 rather than draining it to the floor.
-  const short = paidCity < bills.city || airPaid < bills.air || piecePaid < bills.pieces;
+  const short = paidCity < bills.city || flagPaid < bills.flags || piecePaid < bills.pieces;
   return {
     paidCity,
-    airPaid,
+    flagPaid,
     piecePaid,
     demand: bills.demand,
-    supplied: paidCity + airPaid + piecePaid,
+    supplied: paidCity + flagPaid + piecePaid,
     residual,
     short,
   };
@@ -625,15 +670,15 @@ function settleOil(match, side, spec) {
     syncFuel(match, side, meter);
     return null;
   }
-  const flow = oilFlow(match, side) || { in: 0, cityOut: 0, out: 0, pieces: 0 };
+  const flow = oilFlow(match, side) || { in: 0, cityOut: 0, out: 0, pieces: 0, pieceOut: 0, flagOut: 0 };
   const held = Number.isFinite(Number(meter.held)) ? Number(meter.held) : 0;
   // PB-157: oil taken by a bombing run last round is not available this round. One-shot: the
   // queue is cleared here, whether or not the loss empties the pool.
   const bombed = Math.max(0, Number(meter.bombed) || 0);
   if (bombed > 0) meter.bombed = 0;
   const available = Math.max(0, held + Number(flow.in || 0) - bombed);
-  // The terms are paid in the brief's order (7668 Out list: cities, then each air unit, then each
-  // piece) out of what is available; a shortfall in any one leaves the reserve at 0 rather than
+  // The terms are paid in the brief's order (7668 Out list: cities, then the region flags, then
+  // each piece) out of what is available; a shortfall in any one leaves the reserve at 0 rather than
   // draining it to the floor. PB-368: the same two functions feed the page's Out and demand.
   const billed = oilBills(spec, flow);
   const paid = oilAllocation(available, billed);

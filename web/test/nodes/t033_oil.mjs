@@ -77,21 +77,36 @@ export async function run(ctx) {
   eq(Number(fuel.moveCostByKind.infantry), 5 + 12, "infantry per-cell: 5 base + allowance 12 (0x19a6)", fail);
   eq(Number(fuel.moveCostByKind.tank), 5 + 24, "tank per-cell: 5 base + allowance 24 (0x19a6)", fail);
   eq(Number(fuel.airMission), 20, "air mission (0d7e(0x14), 4839)", fail);
-  eq(Number(fuel.outPerAirUnit), 20, "Out per air unit (7668 Out list; 4704-4723)", fail);
+  // PB-659 (PM 14273 (b)): no frame charges a standing cost per aircraft. The 20 in the code is the
+  // region-flag charge, so the config key is an RE trail only and the two frames read the flag table.
+  const flags = fuel.regionFlagsByEra;
+  eq(Number(flags["1942"][0]), 7, "1942 blue region flags (PB-659 step 1 census)", fail);
+  eq(Number(flags["1942"][1]), 9, "1942 red region flags (PB-659 step 1 census)", fail);
+  eq(Number(flags["1986"][0]), 6, "1986 blue region flags (PB-659 step 1 census)", fail);
+  eq(Number(flags["1986"][1]), 6, "1986 red region flags (PB-659 step 1 census)", fail);
   eq(fuel.freeEras, ["1918", "1942"], "the two scenarios whose reserve is rewritten (4700)", fail);
   console.log("rates ok: reserve/cap/In/Out/per-kind/air all read from the spec with its source");
 
-  // ---- 2. In and Out ---------------------------------------------------------------------
+  // ---- 2. In and Out, in the TWO frames PB-659 measured -----------------------------------
   {
+    const blueFlags = Number(flags["1986"][0]);
+    const redFlags = Number(flags["1986"][1]);
+    // Round 0 is FUN_15f4_0e7a: cities + base + THAT SEAT's own flags, and nothing else.
     const match = room([field(1, "blue"), field(2, "blue"), city(3, "blue"), city(4, "blue")]);
     const flow = oilFlow(match, "blue");
     eq(flow.fields, 2, "two owned type-5 oil fields", fail);
     eq(flow.cities, 2, "two owned paying cities", fail);
     eq(flow.pieces, 0, "a room with no pieces pays no per-piece term", fail);
     eq(flow.in, 2 * Number(fuel.inPerWell), "In must be fields * inPerWell", fail);
-    eq(flow.out, 2 * Number(fuel.outPerCity) + Number(fuel.outBase), "Out must be cities * outPerCity + outBase", fail);
-    // The per-piece term: every live piece costs 2 a round (FUN_15f4_0664 4850).
+    eq(flow.roundFrame, false, "round 0 is the opening frame", fail);
+    eq(flow.out, 2 * Number(fuel.outPerCity) + Number(fuel.outBase) + 20 * blueFlags,
+      "opening-frame Out must be cities * outPerCity + outBase + 20 x own flags", fail);
+    const redOpen = oilFlow(match, "red");
+    eq(redOpen.out, redOpen.cityOut + 20 * redFlags,
+      "opening-frame Out bills each seat its OWN flags", fail);
+    // Round 1+ is FUN_15f4_0664: 2 per piece of the seat, plus ALL flags billed to red only.
     const crewed = room([city(3, "blue")]);
+    crewed.round = 1;
     crewed.pieces = [
       { id: "b1", side: "blue", kind: "tank", domain: "land", x: 1, y: 1, path: [] },
       { id: "b2", side: "blue", kind: "submarine", domain: "sea", x: 2, y: 2, path: [] },
@@ -99,11 +114,16 @@ export async function run(ctx) {
     ];
     const flow2 = oilFlow(crewed, "blue");
     eq(flow2.pieces, 2, "only blue's pieces bill blue", fail);
+    eq(flow2.roundFrame, true, "round 1 is the round frame", fail);
     eq(flow2.out, Number(fuel.outPerCity) + Number(fuel.outBase) + 2 * Number(fuel.perPiece),
-      "Out must add perPiece for each of the side's pieces", fail);
-    // An aircraft is its own Out term, 20 a round on top of the 2 per piece (7668 Out list:
-    // "each air unit: 20"; FUN_15f4_0664 4704-4723). The mission charge (airMission) is separate.
+      "round-frame blue pays perPiece and NO flag term (all flags bill red)", fail);
+    eq(flow2.flagOut, 0, "round-frame blue carries no region-flag charge", fail);
+    const redRound = oilFlow(crewed, "red");
+    eq(redRound.out, redRound.cityOut + Number(fuel.perPiece) + 20 * (blueFlags + redFlags),
+      "round-frame red pays BOTH seats' flags", fail);
+    // An aircraft is a piece, not its own Out term: it pays the same 2 and no standing 20.
     const winged = room([city(3, "blue")]);
+    winged.round = 1;
     winged.pieces = [
       { id: "b1", side: "blue", kind: "aircraft", domain: "air", x: 1, y: 1, path: [] },
       { id: "b2", side: "blue", kind: "tank", domain: "land", x: 2, y: 2, path: [] },
@@ -111,17 +131,17 @@ export async function run(ctx) {
     ];
     const wingedFlow = oilFlow(winged, "blue");
     eq(wingedFlow.air, 1, "only blue's aircraft bill blue", fail);
-    eq(wingedFlow.out, Number(fuel.outPerCity) + Number(fuel.outBase) + 2 * Number(fuel.perPiece) + Number(fuel.outPerAirUnit),
-      "Out must add 20 for each of the side's air units", fail);
-    // ...and it comes out of the reserve at settlement, not only in the flow reading.
+    eq(wingedFlow.out, Number(fuel.outPerCity) + Number(fuel.outBase) + 2 * Number(fuel.perPiece),
+      "Out must charge an aircraft the 2-per-piece term only", fail);
+    // ...and the bill comes out of the reserve at settlement, not only in the flow reading.
     const airSettle = room([city(3, "blue")]);
     airSettle.pieces = [{ id: "b1", side: "blue", kind: "aircraft", domain: "air", x: 1, y: 1, path: [] }];
     airSettle.sides.blue.resources = { fuel: { held: 1000, dry: false } };
     airSettle.sides.blue.fuel = 1000;
     airSettle.round = 1;
     upkeepResources(airSettle);
-    // available 1000 + 200; Out = 250 city + 2 piece + 20 air = 272 -> reserve 928.
-    eq(meterOf(airSettle, "blue", "fuel").held, 928, "the 20-per-air-unit term must be paid at settlement", fail);
+    // available 1000 + 200; Out = 250 city + 2 piece = 252 -> reserve 948. No 20 for the plane.
+    eq(meterOf(airSettle, "blue", "fuel").held, 948, "a plane pays the 2-per-piece term, not a standing 20", fail);
     // A world.json sketched well has no subtype and produces nothing (PB-153).
     const sketched = room([own("oilfield", 9, "blue"), own("well", 10, "blue")]);
     eq(oilFlow(sketched, "blue").in, Number(fuel.inMinWells) * Number(fuel.inPerWell),
@@ -263,17 +283,23 @@ export async function run(ctx) {
 
   // ---- 8. the opponent's readout rides the seat payload (p.27 Alternate Function) ----------
   {
-    const match = room([own("oilfield", 1, "blue"), own("city", 2, "red"), own("city", 3, "red")]);
+    // PB-659: the opening frame now carries blue's 6 region flags (120), so a one-well side would
+    // read In 200 < Out 320 and flash a warning it does not have on the real board (2200 vs 1870).
+    // Two wells keep this arm about the payload, not about a synthetic deficit.
+    const match = room([field(1, "blue"), field(4, "blue"), own("city", 2, "red"), own("city", 3, "red")]);
     match.sides.blue.resources = { fuel: { held: 700, dry: false } };
-    match.sides.red.resources = { fuel: { held: 120, dry: false } };
+    match.sides.red.resources = { fuel: { held: 1000, dry: false } };
     match.sides.blue.fuel = 700;
-    match.sides.red.fuel = 120;
+    match.sides.red.fuel = 1000;
     const view = forSeat(match, "blue");
     const seat = view.seat || view;
     must(seat.oil && seat.oil.side === "blue", "the seat must carry its own oil row: " + JSON.stringify(seat.oil), fail);
     must(seat.foeOil && seat.foeOil.side === "red", "the seat must carry the opponent's oil row (p.27)", fail);
-    eq(seat.foeOil.held, 120, "the opponent's reserve must be their own number", fail);
-    eq(seat.foeOil.out, 2 * Number(fuel.outPerCity) + Number(fuel.outBase), "the opponent's Out must be counted from their cities", fail);
+    eq(seat.foeOil.held, 1000, "the opponent's reserve must be their own number", fail);
+    // PB-659: the opening frame adds that seat's own flags on top of the city term, so the real
+    // 1986 board's two red cities read 300 + 6 x 20 = 420, not 300.
+    eq(seat.foeOil.out, 2 * Number(fuel.outPerCity) + Number(fuel.outBase) + 20 * Number(flags["1986"][1]),
+      "the opponent's Out must be counted from their cities and their own flags", fail);
     // The page draws both rows, and the warning is the server's flag, not a page-side guess.
     const ownText = oilText(seat.oil, false);
     const foeText = oilText(seat.foeOil, true);
@@ -286,10 +312,12 @@ export async function run(ctx) {
     must(purseText(drySeat).includes("OIL SHORT"), "a short budget must print OIL SHORT in the chip", fail);
   }
 
-  // ---- hand-worked 1986 Blue opening (7696 item 5) -----------------------------------------
+  // ---- hand-worked 1986 Blue opening, BOTH frames (7696 item 5; PB-659) ---------------------
   // The real board, not a synthetic one: every term written out against RE-E5's panel
-  // (docs/re/ECONOMY_RE.md §1.1-1.2, §3). In matches the DOSBox reading exactly; Out differs
-  // only because the remake opens with 2 pieces a side where the original scenario has 31.
+  // (docs/re/ECONOMY_RE.md §1.1-1.2, §3) and PB-659's five-era census. Round 0 is
+  // FUN_15f4_0e7a: 31 x 50 + 200 + 6 x 20 = 1870. Round 1+ is FUN_15f4_0664: 31 x 50 + 200 +
+  // 2 x 31 = 1812 (176 is the PORT's own round-frame value; the original's at r1 is also 1812
+  // because its flags bill red, not blue).
   {
     const { matchSites } = await import("../../server/board.mjs");
     const { seedOwners } = await import("../../server/economy.mjs");
@@ -312,9 +340,17 @@ export async function run(ctx) {
     eq(flow.cities, paying, "the flow's city count must be the PB-150 paying count", fail);
     eq(flow.cityOut, paying * Number(fuel.outPerCity) + Number(fuel.outBase), "city term: 50 x paying + 200", fail);
     eq(flow.pieces, pieces, "the flow must count the side's pieces", fail);
-    eq(flow.out, flow.cityOut + pieces * Number(fuel.perPiece), "Out = city term + 2 per piece", fail);
-    eq([flow.in, flow.cityOut, pieces, flow.out], [2200, 1750, 31, 1812],
-      "the hand-worked 1986 Blue opening (In, city term, pieces, Out)", fail);
+    eq(flow.roundFrame, false, "a freshly opened room is the opening frame", fail);
+    eq(flow.out, flow.cityOut + 20 * Number(flags["1986"][0]),
+      "opening-frame Out = city term + 20 x own flags (no per-piece)", fail);
+    eq([flow.in, flow.cityOut, pieces, flow.out], [2200, 1750, 31, 1870],
+      "the hand-worked 1986 Blue opening frame (In, city term, pieces, Out)", fail);
+    // The same real board one round later: the per-piece term returns and blue's flag term leaves.
+    opening.round = 1;
+    const rolled = oilFlow(opening, "blue");
+    eq(rolled.out, rolled.cityOut + pieces * Number(fuel.perPiece),
+      "round-frame Out = city term + 2 per piece, flags bill red", fail);
+    eq(rolled.out, 1812, "1986 Blue's round-frame Out is the measured 1812", fail);
   }
 
   console.log("t033_oil ok: rates, In/Out, stall, air, income, ships, eras, foe readout, opening");
