@@ -106,8 +106,9 @@ export async function run() {
   const opened = openMatch("1986", matchSites("1986"));
   seedOwners(opened);
   const readOpened = oilReadout(opened, "blue");
-  // PB-633: 1986 opens on the original's 31 blue pieces, so Out is the measured 1812.
-  eq([readOpened.in, readOpened.out], [2200, 1812], "(d) the 1986 opening board's flow");
+  // PB-659: round 0 is FUN_15f4_0e7a - 31 x 50 + 200 + 6 x 20 = 1870 (the original's measured
+  // opening frame). 1812 is the PORT's round frame (1750 + 2 x 31), read from round 1 on.
+  eq([readOpened.in, readOpened.out], [2200, 1870], "(d) the 1986 opening board's flow");
   eq(readOpened.short, false, "(d) 1986 Blue opens quiet; the flash is a state the player can reach");
 
   // ---- (e) an era with no oil use never enters the state -------------------------------------

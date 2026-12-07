@@ -21,7 +21,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { oilFlow, resourceSpec } from "../../server/resources.mjs";
+import { oilFlow, resourceSpec, regionFlagsOf } from "../../server/resources.mjs";
 import { matchSites } from "../../server/board.mjs";
 import { openMatch } from "../../server/match.mjs";
 import { seedOwners } from "../../server/economy.mjs";
@@ -51,7 +51,6 @@ export async function run() {
   const spec = resourceSpec("fuel");
   const perCity = Number(fuel.outPerCity);
   const perPiece = Number(fuel.perPiece);
-  const perAir = Number(fuel.outPerAirUnit);
 
   // ---- (c) the config carries the recompute's 200, and the setup key says what it is ----
   eq("(c) the Out base is the recompute's 200", Number(fuel.outBase), 200);
@@ -70,17 +69,25 @@ export async function run() {
     const r0 = { blue: oilFlow(match, "blue"), red: oilFlow(match, "red") };
     match.round = 1;
     const r1 = { blue: oilFlow(match, "blue"), red: oilFlow(match, "red") };
+    const flags = regionFlagsOf(era);
     for (const seat of ["blue", "red"]) {
       const flow = r0[seat];
       must(flow, "(a) " + era + " " + seat + ": no flow");
-      // The formula the per-round recompute writes, spelled out for this board.
-      const expected = flow.cities * perCity + 200 + flow.pieces * perPiece + flow.air * perAir;
+      // The base is the claim: the recompute's 200 in BOTH frames, never the setup pass's 100.
       eq("(a) " + era + " " + seat + " round 0 pays the recompute's base, not SETUP's",
         flow.cityOut, flow.cities * perCity + 200);
-      eq("(a) " + era + " " + seat + " round-0 Out", flow.out, expected);
-      // ...and the same board at round 1 is the same bill: no round-0 discount anywhere.
-      eq("(a) " + era + " " + seat + " round 0 == round 1 on the same board",
-        [flow.cityOut, flow.out], [r1[seat].cityOut, r1[seat].out]);
+      eq("(a) " + era + " " + seat + " round 1 pays the same base",
+        r1[seat].cityOut, r0[seat].cityOut);
+      // PB-659 SUPERSEDES the old "round 0 == round 1" equality: the opening frame
+      // (FUN_15f4_0e7a) bills 20 x that seat's own flags and no per-piece term; the round frame
+      // (FUN_15f4_0664) bills 2 per piece and ALL flags on red. This node keeps the BASE pin and
+      // leaves the frame pins to pb659_frames.mjs.
+      const own = seat === "red" ? flags.red : flags.blue;
+      eq("(a) " + era + " " + seat + " opening-frame Out",
+        flow.out, flow.cityOut + 20 * own);
+      const all = flags.blue + flags.red;
+      eq("(a) " + era + " " + seat + " round-frame Out",
+        r1[seat].out, r1[seat].cityOut + r1[seat].pieces * perPiece + (seat === "red" ? 20 * all : 0));
       // The four war years open with owned, paying ground; the concealed year owns nothing, so its
       // frame is the bare base - which is exactly where a 100 base would show.
       if (era === "9999") {

@@ -67,11 +67,12 @@ export async function run(ctx) {
   must(model.oil, "the seat carries no oil budget");
   eq("the reserve is the seat's own", [model.oil.held, model.oil.cap], [3000, 10000]);
   // PB-633: 1986 opens with the original's 31 blue pieces, so the piece term is 62, not 4:
-  // 1750 + 62 = 1812, the figure ECONOMY_RE.md §3 measured in DOSBox.
-  eq("In and Out are the seat's own", [model.oil.in, model.oil.out], [2200, 1812]);
+  // PB-659: round 0 is the opening frame - 31 x 50 + 200 + 6 x 20 = 1870. 1750 + 62 = 1812 is the
+  // PORT's round-frame value (and the original's r1); it is not this frame's number.
+  eq("In and Out are the seat's own", [model.oil.in, model.oil.out], [2200, 1870]);
   eq("the top bar's In is 200 per type-5 field", model.oil.in, model.oil.wells * 200);
   eq("the oil line reads as the player sees it", oilLine(model.oil),
-    "oil: 3000 of 10000 held · In 2200 / Out 1812 a round");
+    "oil: 3000 of 10000 held · In 2200 / Out 1870 a round");
   eq("no generic fuel meter is drawn beside the oil budget", model.reserves.map((meter) => meter.kind), []);
   eq("a scenario that never spends the reserve says so",
     oilLine({ uses: false }), "oil: no oil use in this scenario");
