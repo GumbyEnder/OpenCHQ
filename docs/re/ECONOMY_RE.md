@@ -25,6 +25,14 @@ Blue's 31 pieces by kind: `2 n=6`, `3 n=8`, `7 n=4`, `8 n=9`, `9 n=4`; Red's 35:
 ### 1.2 One full round live-sampled (`re5-live.py sample`, 24 s)
 
 - Round boundary: reserve 3000 -> 3388; Out reset 1870 -> **1812**; paid **1812**.
+
+  > **CORRECTION (PB-659, 2026-12-07).** That 1812 was the *peacetime* pass's last write
+  > (city 1750 + 2 x 31 pieces, no region flags at that instant), not the value the opening frame
+  > paints. The 1986 war-room opening frame reads **1870 blue / 820 red**: the war pass
+  > (`FUN_15f4_0e7a`) bills 20 per owned region flag, 6 a seat. See
+  > `/mnt/nas/host-ops/openchq/pb659-re/REPORT-659-step1.md` (five-era census, zero residual).
+  > The round frame (`FUN_15f4_0664`) does bill 1812 blue from round 1 on, with all 20-per-flag
+  > charges on red (PM 14273, candidate original bug ported on purpose).
 - 3388 = 3000 + In 2200 - Out 1812, so the settlement is `held + In - Out`.
 - **In = 200 x owned type-5 fields**: 11 fields = 2200. Confirmed by the capture's field count.
 - **Paid 1812 = 31 x 50 + 200 + 2 x 31** — the city term plus 2 per piece.
@@ -89,7 +97,8 @@ One honest gap:
 - **In matches the original on both sides** (2200 / 1600) — the type-5 field count is right.
 - **Blue's paying count matches** (31); the Out difference is entirely the piece term: the
   remake's opening roster places **2 pieces a side**, the original scenario has **31 / 35**.
-  With 31 pieces the formula reproduces the measured 1812 exactly (1750 + 62).
+  With 31 pieces the formula reproduces the port's 1812 exactly (1750 + 62); the original's
+  opening frame is 1870/820 (PB-659).
 - The roster gap is T-013b's subject, not T-033's; T-033's own AC ("opening In and Out match
   RE-E5 within 1 display unit") therefore cannot be met on Out until the roster is full. The
   In leg can be, and is.

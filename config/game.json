@@ -391,7 +391,7 @@
       },
       "airMission": 20,
       "shipKinds": [],
-      "_shipNote": "RE-E5 DOSBox 1986 Blue, MEASURED: ordering one submarine one leg raised Out 1812 -> 1817 and cut that round's reserve delta by exactly 5. Ships are charged the 5 per-move base and the 2 per round like every piece. MANUAL p.27 ('ships use none') is contradicted by the running code; the code wins (7668). The list is empty on purpose: it was the free-ship exemption.",
+      "_shipNote": "Port-leg measurement (1812 is the PORT's round-frame value; the original's opening frame is 1870/820 - PB-657/PB-659): ordering one submarine one leg raised Out 1812 -> 1817 and cut that round's reserve delta by exactly 5. Ships are charged the 5 per-move base and the 2 per round like every piece. MANUAL p.27 ('ships use none') is contradicted by the running code; the code wins (7668). The list is empty on purpose: it was the free-ship exemption.",
       "freeEras": [
         "1918",
         "1942"

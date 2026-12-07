@@ -73,7 +73,8 @@ The manual (p.36, and p.27's "ships use none") says ships use no oil. In the cod
 piece pays the `5` base through `0d7e(5)` at 4798, and sea kinds (5/6 in the allowance table,
 `DS:0x19a2` for their pace) take no per-kind allowance on top. Whether a live sea move order
 reaches that charge is no longer **UNVERIFIED**: RE-E5 MEASURED it in DOSBox 1986 Blue — ordering
-one submarine one leg raised Out 1812 -> 1817 and cut that round's reserve delta by exactly 5
+one submarine one leg raised the port's Out 1812 -> 1817 (the original's opening frame is
+1870/820, PB-659) and cut that round's reserve delta by exactly 5
 (capture `docs/re/evidence/re5/`, numbers in `docs/re/ECONOMY_RE.md`). The running code contradicts
 the manual, so the code wins: **the remake charges ships the 5 base.** `moveCostByKind` has no ship
 entry, so `oilCostPerCell` (`web/server/resources.mjs`) falls through to `moveCostPerCell` = 5, and
