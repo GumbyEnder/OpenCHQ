@@ -1682,6 +1682,11 @@ export function citySquareBoxes(sites, view, markers) {
   return out;
 }
 
+// PB-643: the rect the page actually paints for a name - the text box plus the plate's bleed.
+export function plateBox(box) {
+  return { ...box, x: box.x - 2, y: box.y - 1, width: box.width + 4, height: box.height + 2 };
+}
+
 export function capitalLabels(markers, view, opts = {}) {
   const out = [];
   if (!view) return out;
@@ -1689,10 +1694,15 @@ export function capitalLabels(markers, view, opts = {}) {
   const occupied = Array.isArray(opts.occupied) ? opts.occupied.slice() : [];
   // Every ring in the set is reserved before the first name is tried (PB-138), so a plate never
   // lands on a capital ring - this one's or a neighbour's.
-  occupied.push(...capitalRingBoxes(list, view));
+  // PB-643: the reservation is the PLATE the page draws, not the text box inside it. A plate paints
+  // a 2 px x-bleed and a 1 px y-bleed around the text (`plateRect` in the pb641 row), and on the
+  // 1280x800 fit that bleed is what covered 1942 Moscow's and Washington's city squares: the text
+  // box cleared the square by one pixel, the background did not. Rings and city squares are
+  // therefore reserved bled; badges keep the plain box, which is the rule that was measured.
+  occupied.push(...capitalRingBoxes(list, view).map(plateBox));
   // PB-144: ordinary city squares are reserved too. Before this the capital name pass knew nothing
   // about city markers, so a plate sat on a city's square and read as a renamed city.
-  occupied.push(...citySquareBoxes(opts.sites, view, list));
+  occupied.push(...citySquareBoxes(opts.sites, view, list).map(plateBox));
   const fontPx = Math.max(9, Math.round(view.scale * 0.75));
   // A badge standing on the capital covers its ring and several cells around it, so the name is
   // tried close to the ring first and then further out, past the badge (PB-069). Without this the

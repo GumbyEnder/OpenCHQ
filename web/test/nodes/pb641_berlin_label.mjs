@@ -137,13 +137,16 @@ export async function run(ctx) {
               Math.round(ring.ringX) + "," + Math.round(ring.ringY));
           }
         }
-        // Ordinary city squares are PB-144's rule, and this canvas already carries coverage on
-        // 1942 Moscow and Washington at 5969c48 (2 at 1x, 1 at 2x) - measured on the parent, not
-        // introduced here, so this row does not re-open PB-144. The ticket's own era must stay
-        // clean, or the rescue would have re-created the renamed-city read it was built to avoid.
-        if (era === "1918") {
-          for (const city of cities) {
-            if (overlaps(plate, city)) fail(key + ": " + label.name + "'s plate covers an ordinary city square");
+        // Ordinary city squares are PB-144's rule, and PB-643 closes the hole this row used to
+        // carve out of it: the arm ran only for 1918 because the parent (5969c48) carried 2 plates
+        // over 1942 city squares at 1x (Moscow, Washington) and 1 at 2x - the plate's own 2 px
+        // bleed was the cover, and the placer was reserving the text box inside it. The reservation
+        // is the plate now (render.mjs capitalLabels: rings and city squares are reserved bled), so
+        // EVERY era this row draws is held to zero coverage, at both device pixel ratios.
+        for (const city of cities) {
+          if (overlaps(plate, city)) {
+            fail(key + ": " + label.name + "'s plate covers an ordinary city square at " +
+              Math.round(city.x) + "," + Math.round(city.y));
           }
         }
         // The badge rule is the placer's own: the TEXT box may not touch a badge box (the plate's
