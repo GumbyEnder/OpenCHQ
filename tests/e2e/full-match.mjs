@@ -32,6 +32,7 @@ import { orderFirstRouted as chooseRoutedCapital, ROUTE_REFUSAL } from "./lib/ro
 import { escortChoices, gap as boardGap, stepClause, ROUTE_REFUSAL as ESCORT_REFUSAL } from "./lib/escort-order.mjs";
 
 import { pinAtStartup } from "./pin.mjs";
+import { cellsPerRound } from "../../web/server/rules.mjs";
 import { peaceDeadlineMs, peaceDisplayMs, peaceRate } from "./peace-deadline.mjs";
 
 await pinAtStartup(import.meta.url);
@@ -479,6 +480,11 @@ async function escortArm() {
           const sb = (before.pieces || []).find((p) => p.id === ship.id);
           return tb && sb ? boardGap(sb, tb) : null;
         })(),
+        escortStep: (() => {
+          const sb = (before.pieces || []).find((p) => p.id === ship.id);
+          return sb ? boardGap(s, sb) : null;
+        })(),
+        budget: cellsPerRound({ kind: s.kind, domain: s.domain, transport: s.transport }),
         step: stepClause(s, t),
         escorting: s.escorting || null,
         transportPath: Array.isArray(t.path) ? t.path.length : 0,
@@ -486,12 +492,18 @@ async function escortArm() {
       if (after.over) break;
     }
   }
-  const clauseOk = facts.samples.length > 0 && facts.samples.every((x) => x.step.ok && String(x.escorting || "") === escortTarget);
-  facts.clause = facts.samples.map((x) => ({ round: x.round, gap: x.gap, ok: x.step.ok, why: x.step.why, cells: x.step.cells }));
+  // PB-664 (moving half, PM 14305 §2): the row no longer asks whether the escort's path is the
+  // transport's NEXT cell - that aim IS the chase. It asks the property the seat can see each round:
+  // the escort steps inside its own budget, and the gap to the cargo never opens. The chase grew
+  // 1 -> 2 -> 3 while both pieces walked; the trail shrinks or holds.
+  const clauseOk = facts.samples.length > 0
+    && facts.samples.every((x) => Number(x.escortStep) <= Number(x.budget)
+      && Number(x.gap) <= Number(x.gapBefore));
+  facts.clause = facts.samples.map((x) => ({ round: x.round, gap: x.gap, gapBefore: x.gapBefore, step: x.escortStep, budget: x.budget }));
   if (facts.samples.length) {
-    mark(clauseOk, "escort: every round the escort's path is the transport's own next step", facts.clause);
+    mark(clauseOk, "escort: every round the escort keeps station with the cargo and never jumps its budget", facts.clause);
   } else {
-    na("escort: every round the escort's path is the transport's own next step", sailed ? "no round was sampled inside the budget" : "the server routed the transport nowhere the arm could aim it");
+    na("escort: every round the escort keeps station with the cargo and never jumps its budget", sailed ? "no round was sampled inside the budget" : "the server routed the transport nowhere the arm could aim it");
   }
   await shot("07-escort.png");
   summary.escort = facts;

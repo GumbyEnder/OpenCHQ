@@ -35,22 +35,19 @@ NODE_FILE = "pb652_escort_arm.mjs"
 RUNNER = "web/test/run-one-node.mjs"
 ESCORT = "web/server/escort.mjs"
 
-STEP = (
-    "    if (gap(ship, step) <= 1) {\n"
-    "      ship.path = [{ x: Number(step.x), y: Number(step.y), pace: Math.max(1, Number(step.pace) || 1) }];\n"
-    "      ship.pace = Math.max(1, Number(step.pace) || 1);\n"
-    "      continue;\n"
-    "    }\n"
-)
 # PB-663: the pre-fix branch, which handed the ship the transport's step cell whatever the distance
 # and made one advance() emit a single move event across the whole gap (284,96 -> 268,40, gap 59).
 PLAN = (
-    "    const plan = planOrder(match, ship.side, ship.id, Number(step.x), Number(step.y));\n"
+    "    const plan = planOrder(vacating, ship.side, ship.id, station.x, station.y);\n"
     "    if (plan && !plan.error && Array.isArray(plan.path) && plan.path.length) {\n"
     "      ship.path = plan.path;\n"
     "      ship.pace = Math.max(1, Number(plan.path[0].pace) || 1);\n"
     "    } else {\n"
 )
+# PB-664 (moving half): the station the escort is planned to. It is the cell the transport is
+# leaving; the chase this card removes aimed at the transport's next cell (the live 1942 leg's
+# "alongside: no step", gap 1->2->3).
+STATION = "    const station = { x: Number(transport.x), y: Number(transport.y) };\n"
 LINK = (
     "  ship.escorting = transport.id;\n"
     "  transport.escortedBy = ship.id;\n"
@@ -58,23 +55,32 @@ LINK = (
 
 MUTANTS = [
     ("M-1-escort-walks-the-route", ESCORT,
-     STEP,
-     "    // MUTANT M-1: the escort copies the transport's route instead of taking its next step\n"
-     "    ship.path = Array.isArray(transport.path) ? transport.path.map((cell) => ({ ...cell })) : [];\n"
-     "    continue;\n",
-     "a route of its own"),
+     "      ship.path = plan.path;\n",
+     "      // MUTANT M-1: the escort copies the transport's route instead of taking its station\n"
+     "      ship.path = Array.isArray(transport.path) ? transport.path.map((cell) => ({ ...cell })) : [];\n",
+     "not the cell the transport is leaving"),
     ("M-2-link-not-written", ESCORT,
      LINK,
      "  // MUTANT M-2: only the ship's side of the link is written\n"
      "  ship.escorting = transport.id;\n",
      "does not carry the ship id"),
+    ("M-4-station-aims-at-the-transport", ESCORT,
+     "      for (const spot of freeCellsBeside(match, transport, ship)) {\n",
+     "      // MUTANT M-4 (PB-664): the station is the transport's own cell, which no piece may occupy\n"
+     "      for (const spot of [{ x: Number(transport.x), y: Number(transport.y) }]) {\n",
+     "gave its escort no station"),
     ("M-3-one-point-path-restored", ESCORT,
      PLAN,
      "    // MUTANT M-3 (PB-663): the pre-fix one-point path, whatever the distance\n"
-     "    ship.path = [{ x: Number(step.x), y: Number(step.y), pace: 1 }];\n"
+     "    ship.path = [{ x: station.x, y: station.y, pace: 1 }];\n"
      "    ship.pace = 1;\n"
      "    if (false) {\n",
      "moved"),
+    ("M-5-station-is-the-next-cell", ESCORT,
+     STATION,
+     "    // MUTANT M-5 (PB-664): the station is the transport's NEXT cell - the chase\n"
+     "    const station = { x: Number(transport.path[0].x), y: Number(transport.path[0].y) };\n",
+     "aimed at the transport's NEXT cell"),
 ]
 
 

@@ -199,7 +199,15 @@ export async function run() {
     const m = match([escort, transport]);
     orderEscort(m, "blue", "a", "t");
     followEscorts(m);
-    eq("the escort takes the transport's next step", escort.path, [{ x: 31, y: 30, pace: 1 }]);
+    // PB-664 (moving half): the station is the cell the transport is LEAVING (30,30), never its next
+    // cell (31,30) - that aim was the chase the 1942 leg carried as a REASON row.
+    const station = Array.isArray(escort.path) && escort.path.length ? escort.path[escort.path.length - 1] : null;
+    if (!station || Number(station.x) !== 30 || Number(station.y) !== 30) {
+      fail("the escort's station is not the cell the transport is leaving: " + JSON.stringify(escort.path));
+    }
+    if (escort.path.length === 1 && Number(escort.path[0].x) === 31 && Number(escort.path[0].y) === 30) {
+      fail("the escort was handed the transport's NEXT cell as its one step");
+    }
 
     // Far: a walk, contiguous cell by cell, ending on that same step cell - or no path at all.
     escort.x = 20;
@@ -219,14 +227,21 @@ export async function run() {
     }
     if (walk.length) {
       const last = walk[walk.length - 1];
-      eq("the walk ends on the transport's next step", { x: Number(last.x), y: Number(last.y) }, { x: 31, y: 30 });
+      eq("the walk ends on the cell the transport is leaving", { x: Number(last.x), y: Number(last.y) }, { x: 30, y: 30 });
     }
 
-    // Alongside: nothing to chase.
+    // Alongside a MOVING transport: the escort takes the cell it is vacating (PB-664) - a one-cell
+    // step onto 30,30, which the mover allows because the transport walks out of it this round.
     escort.x = 30;
     escort.y = 31;
     followEscorts(m);
-    eq("an escort alongside holds station", escort.path, []);
+    eq("an escort alongside a moving transport takes the cell it is leaving", escort.path, [{ x: 30, y: 30, pace: 1 }]);
+
+    // Alongside a STOPPED transport: nothing to chase, it holds station.
+    transport.path = [];
+    escort.path = [];
+    followEscorts(m);
+    eq("an escort alongside a stopped transport holds station", escort.path, []);
 
     // A transport that landed releases its escort.
     transport.transport = false;

@@ -83,7 +83,11 @@ export async function run() {
   const reorder = orderEscort(match, "blue", escort.id, transport.id);
   if (!reorder || reorder.error) fail("the station could not be restored for the movement arms: " + (reorder && reorder.error));
 
-  // --- arm b: the escort takes the transport's own next step, and lands where it left -----------
+  // --- arm b: the escort's station is the cell the transport is LEAVING, and it keeps station -----
+  // PB-664 (moving half, PM 14305 §2): the target is the cell the transport just left - the cell it
+  // stands on when the follow is planned - and never the transport's next cell. The old target put
+  // both pieces on one cell and held the escort a round short (live 1942: "alongside: no step",
+  // gap 1->2->3).
   let lane = null;
   for (let r = 3; r <= 12 && !lane; r += 1) {
     for (const [dx, dy] of STEPS) {
@@ -99,28 +103,106 @@ export async function run() {
   if (sailed.error) fail("the transport's lane was refused: " + sailed.error);
 
   const nextStep = transport.path[0];
-  // PB-663: "one cell" is only one cell when the step cell is ADJACENT. Put the escort on a free
-  // water cell beside the transport's step so this arm reads the trailing regime the clause is
-  // about, and let the far regime below read the walk.
+  const vacating = { x: Number(transport.x), y: Number(transport.y) };
+  // Put the escort two cells from the transport on free water, so it is inside one round's reach and
+  // the arm reads the trail rather than a long walk (arm e reads the walk).
   const freeWater = (x, y) => waterAt(board, x, y) && !match.pieces.some((p) => p.x === x && p.y === y);
-  // Two cells from the transport (one from its step), never one: at one cell the "alongside" branch
-  // ends the follow before the step clause is ever built, and the trailing regime reads as vacuous.
-  const stand = STEPS.map(([dx, dy]) => ({ x: (nextStep.x + dx + W) % W, y: nextStep.y + dy }))
+  // A transport is a LAND piece carrying cargo: a land plan walks it out of the water, the cargo
+  // flag drops (PB-625) and the escort is released. Every lane these arms order must keep the first
+  // eight cells wet, or the moving-transport rows would grade a piece that has already landed.
+  const wetLane = (cells) => cells.slice(0, 8).every((c) => waterAt(board, c.x, c.y));
+  const keepTransportWet = () => {
+    if (Array.isArray(transport.path) && transport.path.length >= 8 && wetLane(transport.path)) return;
+    for (const [dx, dy] of STEPS) {
+      for (let r = 24; r >= 10; r -= 2) {
+        const x = (transport.x + dx * r + W) % W;
+        const y = transport.y + dy * r;
+        if (y < 0 || y > 199 || !waterAt(board, x, y)) continue;
+        const plan = planOrder(match, "blue", transport.id, x, y);
+        if (!plan || plan.error || plan.path.length < 8 || !wetLane(plan.path)) continue;
+        const ordered = issueOrder(match, "blue", transport.id, x, y);
+        if (!ordered.error) return;
+      }
+    }
+    fail("arm g: no water lane of eight cells leaves the transport's cell, so the moving trail cannot be read");
+  };
+  const stand = STEPS.map(([dx, dy]) => ({ x: (transport.x + dx * 2 + W) % W, y: transport.y + dy * 2 }))
     .find((c) => c.y >= 0 && c.y < 200 && freeWater(c.x, c.y) && gap(c, transport) === 2);
-  if (!stand) fail("no free water cell beside the transport's step, so the trailing regime cannot be read");
+  if (!stand) fail("no free water cell two cells from the transport, so the trailing regime cannot be read");
   escort.x = stand.x;
   escort.y = stand.y;
   escort.path = [];
+  escort.credit = 0;
   followEscorts(match);
-  const clause = stepClause(escort, transport);
-  if (!clause.ok) fail("arm b: " + clause.why + " (path " + JSON.stringify(escort.path) + ", transport next " + JSON.stringify(nextStep) + ")");
+  const planned = Array.isArray(escort.path) ? escort.path : [];
+  if (!planned.length) fail("arm b: a moving transport gave its escort no station");
+  const plannedTo = planned[planned.length - 1];
+  if (String(plannedTo.x) === String(nextStep.x) && String(plannedTo.y) === String(nextStep.y)) {
+    fail("arm b: the escort was aimed at the transport's NEXT cell " + nextStep.x + "," + nextStep.y
+      + " - the chase PB-664 removes");
+  }
+  if (String(plannedTo.x) !== String(vacating.x) || String(plannedTo.y) !== String(vacating.y)) {
+    fail("arm b: the escort's station is " + plannedTo.x + "," + plannedTo.y + ", not the cell the transport is leaving "
+      + vacating.x + "," + vacating.y);
+  }
   const before = { escort: { x: escort.x, y: escort.y }, round: match.round };
   advance(match);
-  if (Number(escort.x) !== Number(before.escort.x) && gap({ x: escort.x, y: escort.y }, before.escort) > 1) {
-    fail("the adjacent escort did not take a one-cell step: it stood at " + before.escort.x + "," + before.escort.y + " and moved to " + escort.x + "," + escort.y);
-  }
-  // Measured, not asserted away: how far the escort actually travelled, in the trailing regime.
   const travelled = gap({ x: escort.x, y: escort.y }, before.escort);
+  if (travelled > cellsPerRound(escort)) {
+    fail("arm b: the escort moved " + travelled + " cells in one round; its budget is " + cellsPerRound(escort));
+  }
+  // The trail: on the vacated cell, or held one cell short of it by the mover when the escort walks
+  // before the transport vacates (a friendly on the destination keeps the walker one cell short).
+  // Either way the gap stays inside two cells and never opens round after round - the chase this
+  // card removes grew 1 -> 2 -> 3 and had no station at all.
+  if (gap(escort, transport) > 2) {
+    fail("arm b: the escort ended the round " + gap(escort, transport) + " cells from its transport");
+  }
+
+  // --- arm g (PB-664 moving half): a transport that keeps walking is trailed, never chased ---------
+  // Sampled over four rounds with the transport re-ordered each time it arrives: the escort's target
+  // is the cell the transport is leaving every round, its step stays inside its budget, and the gap
+  // never opens beyond one cell.
+  // Twelve cells behind: far enough that the close is monotone over four rounds (an escort already
+  // alongside oscillates by the transport's own pace, which is the hold the 1942 leg reports as the
+  // chase when it grows).
+  const behind = STEPS.map(([dx, dy]) => ({ x: (transport.x + dx * 12 + W) % W, y: transport.y + dy * 12 }))
+    .find((c) => c.y >= 0 && c.y < 200 && freeWater(c.x, c.y) && gap(c, transport) === 12);
+  if (!behind) fail("arm g: no free water cell twelve cells from the transport");
+  escort.x = behind.x;
+  escort.y = behind.y;
+  escort.path = [];
+  escort.credit = 0;
+  const trail = [];
+  keepTransportWet();
+  let previousGap = gap(escort, transport);
+  for (let i = 0; i < 4; i += 1) {
+    if (transport.transport !== true) fail("arm g: the transport landed at round " + i + " - the lane left the water");
+    const leaving = { x: Number(transport.x), y: Number(transport.y) };
+    const ahead = transport.path[0];
+    escort.path = [];
+    followEscorts(match);
+    const path = Array.isArray(escort.path) ? escort.path : [];
+    if (!path.length) fail("arm g: round " + i + " gave the escort no station (gap " + gap(escort, transport)
+      + ", transport path " + (Array.isArray(transport.path) ? transport.path.length : "none")
+      + ", escort " + escort.x + "," + escort.y + ", transport " + transport.x + "," + transport.y + ")");
+    const to = path[path.length - 1];
+    if (String(to.x) === String(ahead.x) && String(to.y) === String(ahead.y)) {
+      fail("arm g: round " + i + " aimed the escort at the transport's next cell");
+    }
+    if (String(to.x) !== String(leaving.x) || String(to.y) !== String(leaving.y)) {
+      fail("arm g: round " + i + " aimed the escort at " + to.x + "," + to.y + ", not the cell being left");
+    }
+    const from = { x: escort.x, y: escort.y };
+    advance(match);
+    const step = gap({ x: escort.x, y: escort.y }, from);
+    const now = gap(escort, transport);
+    trail.push({ round: match.round, step, gap: now, was: previousGap });
+    if (step > cellsPerRound(escort)) fail("arm g: round " + i + " moved the escort " + step + " cells");
+    if (now > previousGap) fail("arm g: round " + i + " opened the gap from " + previousGap + " to " + now
+      + " - the escort is being left behind (the chase PB-664 removes)");
+    previousGap = now;
+  }
 
   // --- arm e (PB-663): a hull many cells behind WALKS its way in, at its own per-round budget -----
   // The defect this card exists for: followEscorts handed a far ship the transport's step cell, and
@@ -146,17 +228,15 @@ export async function run() {
   let maxStep = 0;
   let rounds = 0;
   let closedAt = null;
-  for (let i = 0; i < 40; i += 1) {
-    // Keep the transport walking, or the target stops moving and the close measures a statue.
-    if (!Array.isArray(transport.path) || transport.path.length === 0) {
-      for (const [dx, dy] of STEPS) {
-        const x = (transport.x + dx * 12 + W) % W;
-        const y = transport.y + dy * 12;
-        if (y < 0 || y > 199 || !waterAt(board, x, y)) continue;
-        const plan = planOrder(match, "blue", transport.id, x, y);
-        if (plan && !plan.error) { issueOrder(match, "blue", transport.id, x, y); break; }
-      }
-    }
+  // The transport keeps walking at its own pace while the escort closes, so the closing rate is the
+  // difference, not the hull's budget (a transport at 2 and a ship at 3 close one cell a round).
+  const closeRate = Math.max(1, rate - cellsPerRound(transport));
+  if (!Number.isFinite(closeRate) || closeRate < 1) fail("arm e: the escort cannot close on a transport that fast");
+  for (let i = 0; i < 120; i += 1) {
+    // Keep the transport walking, or the target stops moving and the close measures a statue. The
+    // lane must stay wet: a landed transport releases its escort and the row would measure nothing.
+    if (transport.transport !== true) fail("arm e: the transport landed at round " + i + " - the lane left the water");
+    keepTransportWet();
     followEscorts(match);
     const from = { x: escort.x, y: escort.y };
     advance(match);
@@ -166,21 +246,33 @@ export async function run() {
   }
   if (maxStep > rate) fail("arm e: the escort moved " + maxStep + " cells in one round; its budget is " + rate);
   if (closedAt === null) fail("arm e: the escort never closed " + startGap + " cells in " + rounds + " rounds (gap " + gap(escort, transport) + ")");
-  if (closedAt > Math.ceil(startGap / rate) + 6) {
-    fail("arm e: the close took " + closedAt + " rounds for " + startGap + " cells at " + rate + "/round");
+  if (closedAt > Math.ceil(startGap / closeRate) + 6) {
+    fail("arm e: the close took " + closedAt + " rounds for " + startGap + " cells at " + closeRate + "/round closing rate");
   }
 
-  // --- arm c: a refused route is the SERVER's sentence, and neither piece invents one ----------
+  // --- arm c: a refused route is the SERVER's sentence, and the follow invents no step ----------
   const redCapital = match.sites.find((s) => (Number(s.type) === 1 || Number(s.type) === 2) && s.owner !== "blue");
   if (!redCapital) fail("the 1942 board has no red capital to aim the transport at");
   const refused = planOrder(match, "blue", transport.id, redCapital.x, redCapital.y);
   if (!refused || !refused.error) fail("the transport routed at " + redCapital.name + ", so the refusal arm is vacuous here");
   const sentence = String(refused.error);
   if (!ROUTE_REFUSAL.test(sentence)) fail("the planner's refusal is not in the arm's refusal set: " + sentence);
+  // A refused route leaves the transport where it stands (the preview wrote nothing): with no step to
+  // take, the escort is given a station BESIDE it (PB-664), never the transport's own cell and never
+  // a cell of its own invention.
+  transport.path = [];
+  escort.path = [];
   followEscorts(match);
-  const routeClause = stepClause(escort, transport);
-  if (!routeClause.ok) fail("a refused transport route gave the escort a step of its own: " + routeClause.why);
-  if ((escort.path || []).length > 1) fail("the escort holds a multi-cell route after the transport was refused");
+  const refusedPath = Array.isArray(escort.path) ? escort.path : [];
+  if (refusedPath.length) {
+    const to = refusedPath[refusedPath.length - 1];
+    if (String(to.x) === String(transport.x) && String(to.y) === String(transport.y)) {
+      fail("a refused transport route aimed the escort at the transport's own cell");
+    }
+    if (gap({ x: Number(to.x), y: Number(to.y) }, transport) !== 1) {
+      fail("a refused transport route invented a station " + to.x + "," + to.y + " that is not beside it");
+    }
+  }
 
   // --- arm d: the mutant's policy on this fixture, so arm b's clause is not vacuous -------------
   // M-1 is an escort that walks the transport's own route (a copy of the transport's path, which
@@ -195,9 +287,65 @@ export async function run() {
   const mutantClause = stepClause({ ...escort, path: mutantPath }, transport);
   if (mutantClause.ok) fail("stepClause accepted a multi-cell escort route, so it cannot fail");
 
+  // --- arm f (PB-664): a stopped transport gets its escort on a free cell BESIDE it -------------
+  // The transport has arrived by now (its lane was walked above), so this is the station case:
+  // "alongside" is a free neighbour, never the transport's own cell (planOrder refuses that, which
+  // is why the close used to stop a cell short in silence).
+  transport.path = [];
+  let stationCell = null;
+  for (const [dx, dy] of STEPS) {
+    const x = (transport.x + dx * 10 + W) % W;
+    const y = transport.y + dy * 10;
+    if (y < 0 || y > 199 || !waterAt(board, x, y)) continue;
+    stationCell = { x, y };
+    break;
+  }
+  if (!stationCell) fail("no water cell ten cells from the transport, so the station arm cannot be read");
+  escort.x = stationCell.x;
+  escort.y = stationCell.y;
+  escort.path = [];
+  escort.credit = 0;
+  followEscorts(match);
+  const stationPath = Array.isArray(escort.path) ? escort.path : [];
+  if (!stationPath.length) fail("arm f: a stopped transport gave its escort no station");
+  const last = stationPath[stationPath.length - 1];
+  if (String(last.x) === String(transport.x) && String(last.y) === String(transport.y)) {
+    fail("arm f: the escort was aimed at the transport's own cell, which no piece may occupy");
+  }
+  if (gap({ x: Number(last.x), y: Number(last.y) }, transport) !== 1) {
+    fail("arm f: the station " + last.x + "," + last.y + " is not a cell BESIDE the transport");
+  }
+
+  // Boxed in: every neighbour of the transport holds a friendly piece, so there is no station. The
+  // escort must hold where it is and say why - once, not once a round.
+  const boxers = [];
+  for (const [dx, dy] of STEPS) {
+    const x = (transport.x + dx + W) % W;
+    const y = transport.y + dy;
+    const piece = { id: "boxer:" + x + ":" + y, side: "blue", domain: "land", kind: "infantry", x, y, path: [], transport: false };
+    boxers.push(piece);
+    match.pieces.push(piece);
+  }
+  match.pendingEvents = [];
+  escort.path = [];
+  followEscorts(match);
+  const heldOnce = (match.pendingEvents || []).filter((e) => e && e.type === "escort_hold").length;
+  if (heldOnce !== 1) fail("arm f: a boxed-in escort produced " + heldOnce + " hold rows, wanted exactly 1");
+  if ((escort.path || []).length) fail("arm f: a boxed-in escort was given a path: " + JSON.stringify(escort.path));
+  followEscorts(match);
+  const heldTwice = (match.pendingEvents || []).filter((e) => e && e.type === "escort_hold").length;
+  if (heldTwice !== 1) fail("arm f: the hold spoke again on the next round (" + heldTwice + " rows)");
+  for (const piece of boxers) {
+    const at = match.pieces.indexOf(piece);
+    if (at >= 0) match.pieces.splice(at, 1);
+  }
+  delete escort.escortHoldFor;
+  const holdWhy = "no free cell beside the transport";
+
   ctx_status(match, {
     transport, escort, travelled, lane: lane.path.length, sentence, mutantCells,
     rate, startGap, maxStep, closedAt: closedAt ?? 0,
+    station: last ? { x: Number(last.x), y: Number(last.y) } : null, holdWhy,
   });
 }
 
@@ -207,6 +355,7 @@ function ctx_status(match, facts) {
     "pb652: transport " + facts.transport.id + " escort " + facts.escort.id +
     " lane " + facts.lane + " travelled " + facts.travelled +
     " budget " + facts.rate + " farGap " + facts.startGap + " maxStep " + facts.maxStep + " closedAt " + facts.closedAt +
+    " station " + JSON.stringify(facts.station) + " hold=\"" + facts.holdWhy + "\"" +
     " refused=\"" + facts.sentence + "\" mutantCells " + facts.mutantCells +
     " round " + match.round
   );

@@ -519,6 +519,14 @@ export function logLines(match, side, events, round) {
           firstFightCell(row.event));
         break;
       }
+      case "escort_hold": {
+        // PB-664: the escort has nowhere to stand beside its transport and says so - silence would
+        // read as an escort that is working while it stands still. Once per hold, not once a round.
+        if (!mine) break;
+        push("an escort has no free cell beside its transport and holds station");
+        break;
+      }
+
       case "escort": {
         // Your own escort always reads; the enemy's only when one of your pieces can see the spot.
         if (!mine) break;
