@@ -448,6 +448,15 @@ async function escortArm() {
     lastCargoCell = { x: transportNow.x, y: transportNow.y };
   }
   await escortDiag(afterOrder, "link", ship.id);
+  // The panel must not swallow the board clicks the travel (and refusal) legs make: they are board
+  // orders, and a click that lands on the Kit dialog leaves the previous piece selected - the
+  // "not selected" refusal this arm read 32 times in one run. Close the same door the player would,
+  // BEFORE ordering anything else.
+  await page.evaluate(() => {
+    const nav = [...document.querySelectorAll(".navbtn")].find((el) => el.dataset.dialog === "kit");
+    if (nav && nav.classList.contains("armed")) nav.click();
+  });
+  await sleep(200);
 
   // Travel FIRST (PM 14352 §3, measured by the 14353 diagnostic): the button links the board's own
   // transport, and the 1942 scenario walks that transport at the enemy column. By the time an
@@ -465,7 +474,8 @@ async function escortArm() {
       Math.min(Math.abs(Number(p.x) - cell.x), 320 - Math.abs(Number(p.x) - cell.x)),
       Math.abs(Number(p.y) - cell.y))), 999);
     if (cargo) {
-      for (let r = 3; r <= 12 && !sailed; r += 3) {
+      let blocked = false;
+      for (let r = 3; r <= 12 && !sailed && !blocked; r += 3) {
         const cells = [];
         for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
           const cell = { x: (Number(cargo.x) + dx * r + 320) % 320, y: Number(cargo.y) + dy * r };
@@ -479,6 +489,9 @@ async function escortArm() {
           const res = await orderTo(escortTarget, cell);
           facts.tries.push({ cell, ok: res.ok, path: res.path, said: res.ok ? "" : (res.said || res.why || "") });
           if (res.ok) { sailed = cell; break; }
+          // "not selected" is the PAGE's state (a dialog still swallowing the click), not the
+          // board's answer: retrying 31 more cells buys nothing and spends the clock.
+          if (/not selected/i.test(String(res.said || res.why || ""))) { blocked = true; break; }
         }
       }
     }
