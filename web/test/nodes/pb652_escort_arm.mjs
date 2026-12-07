@@ -6,13 +6,20 @@
 //
 //   arm a  the order LINKS the two pieces in the view the seat reads (one escort per transport,
 //          and a second warship takes the station and the first is told so);
-//   arm b  the escort's stored path is the transport's OWN next step — one cell, pace 1 — and
-//          after the round it stands on the cell the transport just left. A ship that plans a
-//          route of its own reds here (mutant M-1);
+//   arm b  the escort's station is a free cell BESIDE the cell the cargo lands on this round - never
+//          a cell the cargo walks through - and after the round it has kept station (gap 1). A ship
+//          that plans a route of its own reds here (mutant M-1);
 //   arm c  a refused transport destination is graded on the sentence planOrder prints. The node
 //          compares it with the server's own return value and with the shared refusal set; no
 //          sentence is typed into this file;
-//   arm d  non-vacuity: the mutant's policy is computed here too, so arm b cannot pass by luck.
+//   arm d  non-vacuity: the mutant's policy is computed here too, so arm b cannot pass by luck;
+//   arm g  a cargo that keeps walking is followed, never chased: four sampled rounds, the station is
+//          beside the landing cell, the step stays inside the budget and the gap never opens;
+//   arm h  the live 1942 shape: the cargo's landing cell is the escort's OWN cell. The station must
+//          move off it and the cargo must still walk its full step - each blocking the other is the
+//          defect the live trace read as gap 2 -> 3 -> 4;
+//   arm i  the ashore case: a cargo ordered onto the beach gets a WATER station beside it (or the
+//          logged hold), never the beach cell.
 //
 // Product bytes: none. The escort module shipped long ago (T-004); this card is the proof it is
 // driven end to end, and the live arm in tests/e2e/full-match.mjs is the page's half of it.
@@ -83,11 +90,12 @@ export async function run() {
   const reorder = orderEscort(match, "blue", escort.id, transport.id);
   if (!reorder || reorder.error) fail("the station could not be restored for the movement arms: " + (reorder && reorder.error));
 
-  // --- arm b: the escort's station is the cell the transport is LEAVING, and it keeps station -----
-  // PB-664 (moving half, PM 14305 §2): the target is the cell the transport just left - the cell it
-  // stands on when the follow is planned - and never the transport's next cell. The old target put
-  // both pieces on one cell and held the escort a round short (live 1942: "alongside: no step",
-  // gap 1->2->3).
+  // --- arm b: the escort's station is BESIDE the cell the cargo lands on, and it keeps station -----
+  // PB-664 (moving half, PM 14305 §2 / 14333 §3): never the cell the cargo is stepping into. The cell
+  // being LEFT is not a station either, measured on the real board: a transport walks two cells a
+  // round, so a hull that ends on the vacated cell is two behind, and where the hull's route to it is
+  // a detour the gap opens a cell a round (the 1942 leg's 2 -> 3 -> 4). A free cell beside the
+  // LANDING cell is still beside the cargo once it lands.
   let lane = null;
   for (let r = 3; r <= 12 && !lane; r += 1) {
     for (const [dx, dy] of STEPS) {
@@ -102,10 +110,21 @@ export async function run() {
   const sailed = issueOrder(match, "blue", transport.id, lane.x, lane.y);
   if (sailed.error) fail("the transport's lane was refused: " + sailed.error);
 
-  const nextStep = transport.path[0];
-  const vacating = { x: Number(transport.x), y: Number(transport.y) };
+  const same = (a, b) => Number(a.x) === Number(b.x) && Number(a.y) === Number(b.y);
+  // The cells a piece OCCUPIES this round: advance() never spends more than the piece's own rate, so
+  // the cargo ends on the last of them. A station inside this list is a cell the cargo needs.
+  const walkOf = (unit) => {
+    const path = Array.isArray(unit.path) ? unit.path : [];
+    const cells = path.slice(0, cellsPerRound(unit));
+    return cells.length ? cells : [{ x: Number(unit.x), y: Number(unit.y) }];
+  };
+  const landingCell = (unit) => {
+    const cells = walkOf(unit);
+    return cells[cells.length - 1];
+  };
+
   // Put the escort two cells from the transport on free water, so it is inside one round's reach and
-  // the arm reads the trail rather than a long walk (arm e reads the walk).
+  // the arm reads the station rather than a long walk (arm e reads the walk).
   const freeWater = (x, y) => waterAt(board, x, y) && !match.pieces.some((p) => p.x === x && p.y === y);
   // A transport is a LAND piece carrying cargo: a land plan walks it out of the water, the cargo
   // flag drops (PB-625) and the escort is released. Every lane these arms order must keep the first
@@ -137,13 +156,16 @@ export async function run() {
   const planned = Array.isArray(escort.path) ? escort.path : [];
   if (!planned.length) fail("arm b: a moving transport gave its escort no station");
   const plannedTo = planned[planned.length - 1];
-  if (String(plannedTo.x) === String(nextStep.x) && String(plannedTo.y) === String(nextStep.y)) {
-    fail("arm b: the escort was aimed at the transport's NEXT cell " + nextStep.x + "," + nextStep.y
+  const lands = landingCell(transport);
+  // The station may be a cell the cargo walks THROUGH (it is empty by the time the hull stands
+  // there) but never the cell it LANDS on, which is the cell the old chase aimed at.
+  if (same(plannedTo, lands)) {
+    fail("arm b: the escort was aimed at the cell the cargo lands on " + lands.x + "," + lands.y
       + " - the chase PB-664 removes");
   }
-  if (String(plannedTo.x) !== String(vacating.x) || String(plannedTo.y) !== String(vacating.y)) {
-    fail("arm b: the escort's station is " + plannedTo.x + "," + plannedTo.y + ", not the cell the transport is leaving "
-      + vacating.x + "," + vacating.y);
+  if (gap(plannedTo, lands) !== 1) {
+    fail("arm b: the escort's station " + plannedTo.x + "," + plannedTo.y + " is not a cell BESIDE the cell the cargo lands on "
+      + lands.x + "," + lands.y);
   }
   const before = { escort: { x: escort.x, y: escort.y }, round: match.round };
   advance(match);
@@ -151,21 +173,15 @@ export async function run() {
   if (travelled > cellsPerRound(escort)) {
     fail("arm b: the escort moved " + travelled + " cells in one round; its budget is " + cellsPerRound(escort));
   }
-  // The trail: on the vacated cell, or held one cell short of it by the mover when the escort walks
-  // before the transport vacates (a friendly on the destination keeps the walker one cell short).
-  // Either way the gap stays inside two cells and never opens round after round - the chase this
-  // card removes grew 1 -> 2 -> 3 and had no station at all.
-  if (gap(escort, transport) > 2) {
-    fail("arm b: the escort ended the round " + gap(escort, transport) + " cells from its transport");
+  // Keeping station: one cell from the cargo at the end of the round. The chase this card removes had
+  // no station at all and grew 1 -> 2 -> 3 while both pieces walked.
+  if (gap(escort, transport) !== 1) {
+    fail("arm b: the escort ended the round " + gap(escort, transport) + " cells from its transport, not alongside it");
   }
 
-  // --- arm g (PB-664 moving half): a transport that keeps walking is trailed, never chased ---------
-  // Sampled over four rounds with the transport re-ordered each time it arrives: the escort's target
-  // is the cell the transport is leaving every round, its step stays inside its budget, and the gap
-  // never opens beyond one cell.
-  // Twelve cells behind: far enough that the close is monotone over four rounds (an escort already
-  // alongside oscillates by the transport's own pace, which is the hold the 1942 leg reports as the
-  // chase when it grows).
+  // --- arm g (PB-664 moving half): a cargo that keeps walking is followed, never chased ------------
+  // Sampled over four rounds from twelve cells behind: the station is beside the cell the cargo lands
+  // on every round, its step stays inside its budget, and the gap never opens.
   const behind = STEPS.map(([dx, dy]) => ({ x: (transport.x + dx * 12 + W) % W, y: transport.y + dy * 12 }))
     .find((c) => c.y >= 0 && c.y < 200 && freeWater(c.x, c.y) && gap(c, transport) === 12);
   if (!behind) fail("arm g: no free water cell twelve cells from the transport");
@@ -178,8 +194,8 @@ export async function run() {
   let previousGap = gap(escort, transport);
   for (let i = 0; i < 4; i += 1) {
     if (transport.transport !== true) fail("arm g: the transport landed at round " + i + " - the lane left the water");
-    const leaving = { x: Number(transport.x), y: Number(transport.y) };
-    const ahead = transport.path[0];
+    const walking = walkOf(transport).map((cell) => ({ ...cell }));
+    const landsNow = walking[walking.length - 1];
     escort.path = [];
     followEscorts(match);
     const path = Array.isArray(escort.path) ? escort.path : [];
@@ -187,11 +203,13 @@ export async function run() {
       + ", transport path " + (Array.isArray(transport.path) ? transport.path.length : "none")
       + ", escort " + escort.x + "," + escort.y + ", transport " + transport.x + "," + transport.y + ")");
     const to = path[path.length - 1];
-    if (String(to.x) === String(ahead.x) && String(to.y) === String(ahead.y)) {
-      fail("arm g: round " + i + " aimed the escort at the transport's next cell");
+    if (same(to, landsNow)) {
+      fail("arm g: round " + i + " aimed the escort at the cell the cargo lands on " + to.x + "," + to.y
+        + " (walk " + walking.map((c) => c.x + "," + c.y).join(" -> ") + ")");
     }
-    if (String(to.x) !== String(leaving.x) || String(to.y) !== String(leaving.y)) {
-      fail("arm g: round " + i + " aimed the escort at " + to.x + "," + to.y + ", not the cell being left");
+    if (gap(to, landsNow) !== 1) {
+      fail("arm g: round " + i + " aimed the escort at " + to.x + "," + to.y + ", not a cell beside where the cargo lands ("
+        + landsNow.x + "," + landsNow.y + ")");
     }
     const from = { x: escort.x, y: escort.y };
     advance(match);
@@ -251,10 +269,25 @@ export async function run() {
   }
 
   // --- arm c: a refused route is the SERVER's sentence, and the follow invents no step ----------
-  const redCapital = match.sites.find((s) => (Number(s.type) === 1 || Number(s.type) === 2) && s.owner !== "blue");
-  if (!redCapital) fail("the 1942 board has no red capital to aim the transport at");
-  const refused = planOrder(match, "blue", transport.id, redCapital.x, redCapital.y);
-  if (!refused || !refused.error) fail("the transport routed at " + redCapital.name + ", so the refusal arm is vacuous here");
+  // Which route the planner refuses depends on where the cargo stands by now (the arms above walk it),
+  // so the arm hunts for a refusal instead of assuming one capital is always refused. The red
+  // capitals come first, then a ring of far cells; the sentence must be the server's own, from the
+  // shared refusal set.
+  const targets = match.sites
+    .filter((s) => (Number(s.type) === 1 || Number(s.type) === 2) && s.owner !== "blue")
+    .map((s) => ({ name: s.name, x: Number(s.x), y: Number(s.y) }));
+  for (let d = 40; d <= 200; d += 40) {
+    for (const [dx, dy] of STEPS) {
+      targets.push({ name: "far " + dx + "," + dy + " " + d, x: (transport.x + dx * d + W) % W, y: transport.y + dy * d });
+    }
+  }
+  let refused = null;
+  for (const target of targets) {
+    if (target.y < 0 || target.y > 199) continue;
+    const plan = planOrder(match, "blue", transport.id, target.x, target.y);
+    if (plan && plan.error && ROUTE_REFUSAL.test(String(plan.error))) { refused = plan; break; }
+  }
+  if (!refused) fail("no transport route on this board is refused, so the refusal arm cannot be read");
   const sentence = String(refused.error);
   if (!ROUTE_REFUSAL.test(sentence)) fail("the planner's refusal is not in the arm's refusal set: " + sentence);
   // A refused route leaves the transport where it stands (the preview wrote nothing): with no step to
@@ -342,11 +375,96 @@ export async function run() {
   delete escort.escortHoldFor;
   const holdWhy = "no free cell beside the transport";
 
+  // --- arm h (PB-664 close range): the cargo's own landing cell is the escort's cell ---------------
+  // The live 1942 trace (PM 14333 §3: gap 2 -> 3 -> 4 with steps 3,3,3,2) came from here. At diagonal
+  // adjacency the cell the cargo steps into is the escort's own cell; with the old station (the vacated
+  // cell) each piece blocked the other, neither moved, and the gap opened. The station must leave the
+  // cargo's walk free, and the cargo must still take its full step.
+  keepTransportWet();
+  const walkNow = walkOf(transport).map((cell) => ({ ...cell }));
+  const landNow = walkNow[walkNow.length - 1];
+  escort.x = landNow.x;
+  escort.y = landNow.y;
+  escort.path = [];
+  escort.credit = 0;
+  match.pendingEvents = [];
+  followEscorts(match);
+  const closePath = Array.isArray(escort.path) ? escort.path : [];
+  if (!closePath.length) fail("arm h: a cargo whose landing cell the escort stood on gave it no station");
+  const closeStation = closePath[closePath.length - 1];
+  if (same(closeStation, landNow)) {
+    fail("arm h: the station " + closeStation.x + "," + closeStation.y + " is the cell the cargo lands on");
+  }
+  if (gap(closeStation, landNow) !== 1) {
+    fail("arm h: the station " + closeStation.x + "," + closeStation.y + " is not beside the cargo's landing cell "
+      + landNow.x + "," + landNow.y);
+  }
+  advance(match);
+  if (!same(transport, landNow)) {
+    fail("arm h: the cargo did not reach its own landing cell " + landNow.x + "," + landNow.y + " - it stands at "
+      + transport.x + "," + transport.y + ", blocked by its own escort");
+  }
+  if (gap(escort, transport) !== 1) {
+    fail("arm h: the escort ended the round " + gap(escort, transport) + " cells from its transport, not alongside it");
+  }
+
+  // --- arm i (PM 14333 §3, the ashore case): a cargo ordered onto the SHORE -------------------------
+  // The landing cell is beach, which no warship may end on. The escort still gets a WATER station
+  // beside the cargo (or holds with the logged reason), and never the beach cell.
+  // The wet lane above leaves the cargo in open water, so put it back on the water cell it first
+  // embarked onto: that cell is beside the shore by construction.
+  transport.x = boarded.to.x;
+  transport.y = boarded.to.y;
+  transport.path = [];
+  let beach = null;
+  for (let d = 1; d <= 6 && !beach; d += 1) {
+    for (const [dx, dy] of STEPS) {
+      const x = (transport.x + dx * d + W) % W;
+      const y = transport.y + dy * d;
+      if (y < 0 || y > 199 || waterAt(board, x, y)) continue;
+      const plan = planOrder(match, "blue", transport.id, x, y);
+      if (!plan || plan.error) continue;
+      // The ARM is about the cell the cargo LANDS on this round: it must be the beach, or the order
+      // is a long walk with water still under it and there is no ashore case to read.
+      const walk = plan.path.slice(0, cellsPerRound(transport));
+      const end = walk[walk.length - 1];
+      if (!end || waterAt(board, end.x, end.y)) continue;
+      const ashore = issueOrder(match, "blue", transport.id, x, y);
+      if (ashore.error) continue;
+      beach = { x, y, land: { x: Number(end.x), y: Number(end.y) } };
+      break;
+    }
+  }
+  if (!beach) fail("arm i: no shore cell the cargo can reach this round, so the ashore case cannot be read");
+  match.pendingEvents = [];
+  escort.path = [];
+  followEscorts(match);
+  const ashorePath = Array.isArray(escort.path) ? escort.path : [];
+  if (ashorePath.length) {
+    const to = ashorePath[ashorePath.length - 1];
+    if (!waterAt(board, to.x, to.y)) {
+      fail("arm i: the escort was sent to " + to.x + "," + to.y + ", which is not water, for a cargo going ashore");
+    }
+    if (same(to, beach.land)) fail("arm i: the escort was sent onto the beach cell the cargo is landing on");
+    // Beside the beach the cargo is landing on, or on the water cell it is leaving: both keep the
+    // hull with the cargo once it is ashore, and neither is the beach itself.
+    if (!same(to, transport) && gap(to, beach.land) !== 1) {
+      fail("arm i: the ashore station " + to.x + "," + to.y + " is neither beside the beach the cargo lands on nor the cell it is leaving (cargo "
+        + transport.x + "," + transport.y + ", beach " + beach.land.x + "," + beach.land.y + ")");
+    }
+  } else {
+    const holds = (match.pendingEvents || []).filter((e) => e && e.type === "escort_hold").length;
+    if (holds !== 1) fail("arm i: an ashore cargo left the escort with neither a water station nor one hold row");
+  }
+  const ashoreStation = ashorePath.length ? ashorePath[ashorePath.length - 1] : null;
+
   ctx_status(match, {
     transport, escort, travelled, lane: lane.path.length, sentence, mutantCells,
     rate, startGap, maxStep, closedAt: closedAt ?? 0,
     station: last ? { x: Number(last.x), y: Number(last.y) } : null, holdWhy,
   });
+  console.log("pb652: closeRange station " + (ashoreStation ? ashoreStation.x + "," + ashoreStation.y : "hold")
+    + " beach " + beach.x + "," + beach.y + " cargo " + transport.x + "," + transport.y);
 }
 
 function ctx_status(match, facts) {

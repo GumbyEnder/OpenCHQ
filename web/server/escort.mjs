@@ -9,7 +9,7 @@
 // sightCells, 8 cells Chebyshev with X wrap) — a transport is screened when a friendly warship can
 // see it or has been told to travel with it. The follower moves one cell a round like every other
 // piece: it takes the transport's own next step, so an escort never finds a route of its own.
-import { sightCells } from "./rules.mjs";
+import { cellsPerRound, sightCells } from "./rules.mjs";
 // PB-663: the escort walks to the transport's step with the server's own planner when it is too far
 // to take that cell in one step. escort.mjs is imported by lobby/tick/view and move.mjs imports none
 // of them, so this is not a cycle.
@@ -55,11 +55,25 @@ export function freeCellsBeside(match, transport, ship) {
     .sort((a, b) => gap(ship, a) - gap(ship, b));
 }
 
+// PB-664 close range: the free cells beside a GIVEN cell - the cell a walking cargo is stepping into.
+// The cell itself is never a station (a piece may not share a cell), but the transport's own cell is,
+// because it is being vacated this round; that is why both the ship and the transport are left out of
+// the occupancy set here and the planner decides what is reachable.
+function freeCellsAround(match, cell, ship, transport) {
+  const taken = new Set(
+    (match && Array.isArray(match.pieces) ? match.pieces : [])
+      .filter((unit) => unit && unit !== ship && unit !== transport)
+      .map((unit) => String(unit.x) + "," + String(unit.y))
+  );
+  return RING
+    .map(([dx, dy]) => ({ x: (Number(cell.x) + dx + CELL_W) % CELL_W, y: Number(cell.y) + dy }))
+    .filter((spot) => spot.y >= 0 && spot.y < 200 && !taken.has(spot.x + "," + spot.y));
+}
+
 // A transport: the flag move.mjs sets when a land piece is in the water.
 export function isTransport(unit) {
   return Boolean(unit) && unit.transport === true;
 }
-
 // Order a warship to travel with a transport. Passing no transport releases the ship.
 export function orderEscort(match, side, shipId, transportId) {
   if (!match) return { error: "There is no match to order." };
@@ -170,27 +184,82 @@ export function followEscorts(match) {
     // server's planner gives the contiguous way, and advance() then spends at most the piece's own
     // per-round budget on it, so the gap closes over ceil(distance / cellsPerRound) rounds.
     //
-    // PB-664 (moving half, PM 14305 §2): the station is the cell the transport is LEAVING this
-    // round - the cell it stands on now - and never the cell it is stepping into. Aiming at the next
-    // cell puts both pieces on one cell and holds the escort a round short: the live 1942 leg read
-    // "alongside: no step" with gap 1->2->3 while the transport walked away. The escort ends each
-    // round on the cell the transport just left, which is the one-cell trail the order promises.
-    // The alongside case returned above: a ship standing beside the transport holds station and
-    // takes the vacated cell only once it is clear of it, so the two never share a cell.
-    const station = { x: Number(transport.x), y: Number(transport.y) };
-    // The planner refuses a destination another piece holds, and at this instant the transport still
-    // stands on the station: plan against a board with the transport lifted off its cell, because it
-    // will have vacated it by the time the walker arrives. Nothing else about the board changes.
-    const vacating = { ...match, pieces: match.pieces.filter((unit) => unit !== transport) };
-    const plan = planOrder(vacating, ship.side, ship.id, station.x, station.y);
-    if (plan && !plan.error && Array.isArray(plan.path) && plan.path.length) {
-      ship.path = plan.path;
-      ship.pace = Math.max(1, Number(plan.path[0].pace) || 1);
-    } else {
-      // No plan to that cell on this board (a lane the hull's class cannot take): hold station and
-      // retry next round instead of pretending the cell is one step away.
-      ship.path = [];
+    // PB-664 (moving half, PM 14305 §2 / 14333 §3): the station is a free cell BESIDE the cell the
+    // cargo is stepping into - never that cell - and the cell the cargo leaves is the last resort.
+    // Aiming at the vacated cell was measured NOT to keep station on the real 1942 board: at diagonal
+    // adjacency the cargo's next cell IS the escort's own cell, so each blocks the other and neither
+    // moves; and where the hull's route to the vacated cell is a detour longer than the cargo's step,
+    // the gap opens a cell a round (frodo's per-round trace, PM 14333 §3: gap 2 -> 3 -> 4 with steps
+    // 3,3,3,2). A cell beside the LANDING cell is still beside the cargo once it lands, so the gap
+    // falls to one and stays there - the row the local 1942 leg grades.
+    const rate = cellsPerRound(ship);
+    // The cell the cargo ENDS this round on, not the first cell it steps into: a transport walks more
+    // than one cell a round (cellsPerRound 2 in the shipped table), and a station beside the first
+    // step is behind the cargo by the second. advance() never spends more than the piece's own rate in
+    // one round, so the landing cell is that many cells along the stored path.
+    const transportRate = cellsPerRound(transport);
+    const walk = Array.isArray(transport.path) ? transport.path.slice(0, transportRate) : [];
+    const landing = walk.length ? walk[walk.length - 1] : { x: Number(transport.x), y: Number(transport.y) };
+    const stations = [];
+    for (const spot of freeCellsAround(match, landing, ship, transport)) {
+      if (Number(spot.x) === Number(landing.x) && Number(spot.y) === Number(landing.y)) continue;
+      const plan = planOrder(match, ship.side, ship.id, spot.x, spot.y);
+      if (!plan || plan.error || !Array.isArray(plan.path) || !plan.path.length) continue;
+      // ... and never a route that would LEAVE the hull standing on the landing cell this round: the
+      // cargo could not enter its own next cell, which is the same mutual block in another order.
+      const endsAt = plan.path[Math.min(rate, plan.path.length) - 1];
+      if (Number(endsAt.x) === Number(landing.x) && Number(endsAt.y) === Number(landing.y)) continue;
+      stations.push({ spot, plan, beside: true, arrives: plan.path.length <= rate });
     }
+    // The cell the cargo is leaving - the one-cell trail the order promises, and the only station
+    // guaranteed to be water. The planner refuses a destination another piece holds and the transport
+    // still stands there, so plan against a board with it lifted: it has vacated the cell by the time
+    // the walker arrives. Nothing else about the board changes.
+    const vacating = { ...match, pieces: match.pieces.filter((unit) => unit !== transport) };
+    const trail = planOrder(vacating, ship.side, ship.id, transport.x, transport.y);
+    if (trail && !trail.error && Array.isArray(trail.path) && trail.path.length) {
+      stations.push({
+        spot: { x: Number(transport.x), y: Number(transport.y) },
+        plan: trail,
+        beside: false,
+        arrives: trail.path.length <= rate,
+      });
+    }
+    // A station reached THIS round beside where the cargo lands wins; then an arriving trail; then the
+    // shortest beside route that takes more than a round; then a trail that does. Array.sort is
+    // stable, so equal rows keep the ring's own order.
+    stations.sort((a, b) =>
+      (a.arrives === b.arrives ? 0 : a.arrives ? -1 : 1)
+      || (a.beside === b.beside ? 0 : a.beside ? -1 : 1)
+      || a.plan.path.length - b.plan.path.length
+      || gap(ship, a.spot) - gap(ship, b.spot));
+    const chosen = stations[0];
+    if (chosen) {
+      ship.path = chosen.plan.path;
+      ship.pace = Math.max(1, Number(chosen.plan.path[0].pace) || 1);
+      delete ship.escortHoldFor;
+      continue;
+    }
+    // b4f0fbf's ashore fallback, carried into the moving branch (PM 14333 §2a): a transport ordered
+    // onto the SHORE has a landing cell no warship may end on, and sometimes a refused trail as well.
+    // Take the nearest free cell beside it, and only hold - with the logged reason - when the board
+    // offers nothing at all.
+    let planted = false;
+    for (const spot of freeCellsBeside(match, transport, ship)) {
+      const beside = planOrder(match, ship.side, ship.id, spot.x, spot.y);
+      if (!beside || beside.error || !Array.isArray(beside.path) || !beside.path.length) continue;
+      ship.path = beside.path;
+      ship.pace = Math.max(1, Number(beside.path[0].pace) || 1);
+      planted = true;
+      break;
+    }
+    if (planted) {
+      delete ship.escortHoldFor;
+      continue;
+    }
+    // No plan to any station on this board (a lane the hull's class cannot take): hold station and
+    // retry next round instead of pretending the cell is one step away.
+    ship.path = [];
   }
   return events;
 }

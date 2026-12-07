@@ -187,29 +187,36 @@ export async function run() {
     eq("the enemy is not told about your escort", theirs.length, 0);
   }
 
-  // --- the follower steps where the transport steps -----------------------------------------
+  // --- the follower keeps station beside where the cargo is going ---------------------------
   // PB-663: "one cell" is only one cell when the step cell is ADJACENT to the ship. The old fixture
   // put the ship ten cells away and expected the step cell as its path - which is exactly what let
-  // one advance() teleport a hull 54 cells. Two rows now: adjacent takes the step; anything further
-  // gets a contiguous walk (or, when the planner cannot reach the cell, it holds station - never a
-  // single non-adjacent cell, which the mover would walk as a step).
+  // one advance() teleport a hull 54 cells.
+  // PB-664 (moving half): the station is a free cell BESIDE the cell the cargo lands on this round,
+  // never that cell: the cell the transport is LEAVING is a round behind it (a transport walks two
+  // cells in the shipped table), and aiming at the cell it steps into is the chase the 1942 leg read
+  // as "alongside: no step".
   {
     const transport = land("t", "blue", 30, 30, { transport: true, path: [{ x: 31, y: 30, pace: 1 }] });
     const escort = ship("a", "blue", 32, 30);
     const m = match([escort, transport]);
     orderEscort(m, "blue", "a", "t");
+    const landing = { x: 31, y: 30 };
     followEscorts(m);
-    // PB-664 (moving half): the station is the cell the transport is LEAVING (30,30), never its next
-    // cell (31,30) - that aim was the chase the 1942 leg carried as a REASON row.
     const station = Array.isArray(escort.path) && escort.path.length ? escort.path[escort.path.length - 1] : null;
-    if (!station || Number(station.x) !== 30 || Number(station.y) !== 30) {
-      fail("the escort's station is not the cell the transport is leaving: " + JSON.stringify(escort.path));
+    if (!station) fail("the escort was given no station beside a moving transport");
+    if (Number(station.x) === 31 && Number(station.y) === 30) {
+      fail("the escort was handed the transport's LANDING cell as its station: " + JSON.stringify(escort.path));
     }
-    if (escort.path.length === 1 && Number(escort.path[0].x) === 31 && Number(escort.path[0].y) === 30) {
-      fail("the escort was handed the transport's NEXT cell as its one step");
+    const seat = { x: Number(station.x), y: Number(station.y) };
+    const beside = Math.max(Math.abs(seat.x - 31), Math.abs(seat.y - 30));
+    if (beside !== 1) fail("the escort's station " + JSON.stringify(seat) + " is not a cell BESIDE the landing cell");
+    if (escort.path.length === 1) {
+      const only = escort.path[0];
+      const d = Math.max(Math.abs(Number(only.x) - 32), Math.abs(Number(only.y) - 30));
+      if (d > 1) fail("an adjacent escort was handed a one-point path " + JSON.stringify(only) + ": that is the jump");
     }
 
-    // Far: a walk, contiguous cell by cell, ending on that same step cell - or no path at all.
+    // Far: a walk, contiguous cell by cell, ending on a cell beside the landing cell.
     escort.x = 20;
     escort.y = 30;
     escort.path = [];
@@ -227,15 +234,25 @@ export async function run() {
     }
     if (walk.length) {
       const last = walk[walk.length - 1];
-      eq("the walk ends on the cell the transport is leaving", { x: Number(last.x), y: Number(last.y) }, { x: 30, y: 30 });
+      const far = Math.max(Math.abs(Number(last.x) - landing.x), Math.abs(Number(last.y) - landing.y));
+      eq("a distant escort walks to a cell beside the landing cell", far, 1);
     }
 
-    // Alongside a MOVING transport: the escort takes the cell it is vacating (PB-664) - a one-cell
-    // step onto 30,30, which the mover allows because the transport walks out of it this round.
+    // Alongside a MOVING transport: one step onto a cell beside the landing cell (PB-664), never the
+    // landing cell itself and never a non-adjacent one-point path.
     escort.x = 30;
     escort.y = 31;
+    escort.path = [];
     followEscorts(m);
-    eq("an escort alongside a moving transport takes the cell it is leaving", escort.path, [{ x: 30, y: 30, pace: 1 }]);
+    if (escort.path.length !== 1) {
+      fail("an escort alongside a moving transport was given " + escort.path.length + " cells, not one step");
+    }
+    const step = escort.path[0];
+    if (Number(step.x) === landing.x && Number(step.y) === landing.y) {
+      fail("an escort alongside a moving transport was aimed at the landing cell");
+    }
+    eq("an escort alongside a moving transport steps beside the landing cell",
+      Math.max(Math.abs(Number(step.x) - landing.x), Math.abs(Number(step.y) - landing.y)), 1);
 
     // Alongside a STOPPED transport: nothing to chase, it holds station.
     transport.path = [];

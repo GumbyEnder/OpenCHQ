@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PB-652 mutant battery - the escort arm's two clauses, each broken on purpose.
+"""PB-652 / PB-663 / PB-664 mutant battery - the escort arm's clauses, each broken on purpose.
 
 Subject: web/test/nodes/pb652_escort_arm.mjs, driven through web/test/run-one-node.mjs in the
 worktree under test. No HTTP, no browser.
@@ -8,14 +8,22 @@ Rows:
 
   clean                       the untouched tree: green, ONE_CTX_OK
   M-1-escort-walks-the-route   followEscorts hands the ship the transport's whole remaining path
-                              instead of its one next step ("finds a route of its own")
-                              -> arm b reds: "the escort is walking a route of its own"
+                              instead of a station of its own ("finds a route of its own")
+                              -> arm b reds: the station is not a cell beside the cargo's landing cell
   M-2-link-not-written        orderEscort records the ship's side only and never writes the
                               transport's back-reference -> arm a reds: "the transport does not
                               carry the ship id"
+  M-3-one-point-path-restored the pre-663 defect: one path point, whatever the distance, so a hull
+                              sixty cells out emits ONE move event across the whole gap
+                              -> arm e reds on the step
+  M-4-station-aims-at-the-transport  a STOPPED cargo's station is its own cell, which no piece may
+                              occupy and the planner refuses -> arm f reds: no station
+  M-5-station-is-the-next-cell  the station is computed beside the cargo's NEXT cell instead of the
+                              cell it lands on this round - the chase PB-664 removes
+                              -> arm g reds: "not a cell beside where the cargo lands"
 
-Both anchors are the shipped lines in web/server/escort.mjs; the restored file must be
-byte-identical and the worktree's dirty set must not move.
+All anchors are the shipped lines in web/server/escort.mjs; the restored file must be byte-identical
+and the worktree's dirty set must not move.
 
 Usage:  python3 web/test/mutants/pb652_escort_mutants.py [--worktree PATH] [--log PATH]
 """
@@ -35,52 +43,45 @@ NODE_FILE = "pb652_escort_arm.mjs"
 RUNNER = "web/test/run-one-node.mjs"
 ESCORT = "web/server/escort.mjs"
 
-# PB-663: the pre-fix branch, which handed the ship the transport's step cell whatever the distance
-# and made one advance() emit a single move event across the whole gap (284,96 -> 268,40, gap 59).
-PLAN = (
-    "    const plan = planOrder(vacating, ship.side, ship.id, station.x, station.y);\n"
-    "    if (plan && !plan.error && Array.isArray(plan.path) && plan.path.length) {\n"
-    "      ship.path = plan.path;\n"
-    "      ship.pace = Math.max(1, Number(plan.path[0].pace) || 1);\n"
-    "    } else {\n"
-)
-# PB-664 (moving half): the station the escort is planned to. It is the cell the transport is
-# leaving; the chase this card removes aimed at the transport's next cell (the live 1942 leg's
-# "alongside: no step", gap 1->2->3).
-STATION = "    const station = { x: Number(transport.x), y: Number(transport.y) };\n"
+# The station the escort is planned to (PB-664: beside the cell the cargo lands on).
+CHOSEN = "      ship.path = chosen.plan.path;\n"
+# The landing cell itself (PB-664: the cell the cargo ENDS the round on).
+LANDING = "    const landing = walk.length ? walk[walk.length - 1] : { x: Number(transport.x), y: Number(transport.y) };\n"
+# The stopped-cargo station (PB-664: the nearest free cell beside the cargo).
+STOPPED = "      for (const spot of freeCellsBeside(match, transport, ship)) {\n"
 LINK = (
     "  ship.escorting = transport.id;\n"
     "  transport.escortedBy = ship.id;\n"
 )
+NOT_BESIDE = "not a cell BESIDE the cell the cargo lands on"
 
 MUTANTS = [
     ("M-1-escort-walks-the-route", ESCORT,
-     "      ship.path = plan.path;\n",
+     CHOSEN,
      "      // MUTANT M-1: the escort copies the transport's route instead of taking its station\n"
      "      ship.path = Array.isArray(transport.path) ? transport.path.map((cell) => ({ ...cell })) : [];\n",
-     "not the cell the transport is leaving"),
+     NOT_BESIDE),
     ("M-2-link-not-written", ESCORT,
      LINK,
      "  // MUTANT M-2: only the ship's side of the link is written\n"
      "  ship.escorting = transport.id;\n",
      "does not carry the ship id"),
     ("M-4-station-aims-at-the-transport", ESCORT,
-     "      for (const spot of freeCellsBeside(match, transport, ship)) {\n",
+     STOPPED,
      "      // MUTANT M-4 (PB-664): the station is the transport's own cell, which no piece may occupy\n"
      "      for (const spot of [{ x: Number(transport.x), y: Number(transport.y) }]) {\n",
      "gave its escort no station"),
     ("M-3-one-point-path-restored", ESCORT,
-     PLAN,
-     "    // MUTANT M-3 (PB-663): the pre-fix one-point path, whatever the distance\n"
-     "    ship.path = [{ x: station.x, y: station.y, pace: 1 }];\n"
-     "    ship.pace = 1;\n"
-     "    if (false) {\n",
+     CHOSEN,
+     "      // MUTANT M-3 (PB-663): the pre-fix one-point path, whatever the distance\n"
+     "      ship.path = [{ x: chosen.plan.path[chosen.plan.path.length - 1].x,\n"
+     "        y: chosen.plan.path[chosen.plan.path.length - 1].y, pace: 1 }];\n",
      "moved"),
     ("M-5-station-is-the-next-cell", ESCORT,
-     STATION,
-     "    // MUTANT M-5 (PB-664): the station is the transport's NEXT cell - the chase\n"
-     "    const station = { x: Number(transport.path[0].x), y: Number(transport.path[0].y) };\n",
-     "aimed at the transport's NEXT cell"),
+     LANDING,
+     "    // MUTANT M-5 (PB-664): the station is beside the cargo's NEXT cell - the chase\n"
+     "    const landing = { x: Number(transport.path[0].x), y: Number(transport.path[0].y) };\n",
+     "not a cell beside where the cargo lands"),
 ]
 
 
