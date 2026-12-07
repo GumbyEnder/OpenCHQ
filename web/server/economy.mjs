@@ -25,6 +25,9 @@ import { eraTable } from "./era.mjs";
 // PB-483: `eraOf` names the era for the fuel-shortage line's own 1986/2023 test.
 import { capitalSetFor, eraOf } from "./match.mjs";
 import { applyCapitalSubtypes } from "./capitals.mjs";
+// PB-656: the 2023 opening deal (web/server/deal.mjs). The module reads the tunables file itself;
+// this edge is the only place ownership seeding calls it, so a year with no deal block is untouched.
+import { applyOpeningDeal } from "./deal.mjs";
 import { isConcealedEra } from "./worldgen.mjs";
 import { matchSeedOf } from "./rng.mjs";
 // The berth list is air.mjs's, not a second copy here: capture destroys the enemy aircraft on the
@@ -199,14 +202,7 @@ export function seedOwners(match) {
   // file years (1942's owners come from the era table, and Japan/Korea/Turkey are neither USA
   // nor USSR), which left all 150 docks neutral beside owned cities - every unit that stepped
   // on one "captured" it. Docks are synced, never captured: see occupy().
-  for (const site of match.sites) {
-    if (!site || !isDockKind(site.kind)) continue;
-    const port = site.port === undefined || site.port === null
-      ? null
-      : match.sites.find((row) => row && String(row.id) === String(site.port));
-    if (!port) continue; // a dock with no port in play keeps the country seed above
-    site.owner = port.owner === "blue" || port.owner === "red" ? port.owner : null;
-  }
+  syncDockOwners(match);
   // A rolled era draws its two capitals from the sites a side already owns, so the draw has to run
   // after this seeding. openMatch built the set on the unseeded board, where every owner was still
   // null: both 2023 and the concealed year came back with two NEUTRAL capitals, which blocks both
@@ -219,6 +215,31 @@ export function seedOwners(match) {
     // city (13/7). The write is the exe's FUN_23aa_0b46 (:17091-17092); it lives in capitals.mjs so
     // a one-row fixture can call it without a whole board.
     applyCapitalSubtypes(match);
+  }
+  // PB-656 (PM 14220 §2): the 2023 opening is DEALT, not country-seeded. The original's 2023 has
+  // no fixed owner table (frodo's census, 14215/14216: two DOSBox legs, the table set at launch),
+  // and the manual calls the year "a balanced but randomly selected mix of cities and oil fields"
+  // (p.16). The country fallback above is what a 2023 room used to open on. It runs AFTER the
+  // capital draw on purpose: the capitals are the existing seeded pick and must not move, and a
+  // drawn capital is then subtype 1/2, so it can never be dealt as a city. Everything the deal
+  // does not name goes neutral, and the docks follow their ports again - the deal changed them.
+  const deal = applyOpeningDeal(match);
+  if (deal) {
+    syncDockOwners(match);
+    match.openingDeal = deal;
+  }
+}
+
+// A dock's owner is its port's owner, wherever the port's owner came from (country seeding, the
+// era file, or the 2023 deal). One body, two callers: seedOwners before the deal and after it.
+function syncDockOwners(match) {
+  for (const site of match.sites) {
+    if (!site || !isDockKind(site.kind)) continue;
+    const port = site.port === undefined || site.port === null
+      ? null
+      : match.sites.find((row) => row && String(row.id) === String(site.port));
+    if (!port) continue; // a dock with no port in play keeps the owner it arrived with
+    site.owner = port.owner === "blue" || port.owner === "red" ? port.owner : null;
   }
 }
 

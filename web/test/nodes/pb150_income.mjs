@@ -150,10 +150,14 @@ export async function run(ctx) {
 
   // ---- 5. the 2023 opening rides on seedOwners --------------------------------------------
   // 2023's era row is ownerSource "rolled" and every one of its 84 owners is null, so its opening
-  // is decided by seedOwners from world.json's country map, not by the original's owner file.
-  // world.json's countries are a sketch (like its wells), so the two counts below are a pin of
-  // today's board and NOT a measurement of the original: if the sketch moves, this goes red and
-  // the number has to be re-derived, not preserved.
+  // is decided by seedOwners, not by the original's owner file.
+  //
+  // PB-656 (PM 14220 §2) replaced the old country-map seeding here with the DEAL: each seat gets its
+  // capital plus 5 coastal cities, 4 inland cities and 6 subtype-5 facilities rolled from the match
+  // seed, and the 52 sites left over are neutral. That is 9 paying cities a seat, so the pins below
+  // are 9/9 and .450/.450 (cityIncome is 50). The drawn capital is subtype 1/2 (PB-607's write), so
+  // it does not pay and 9 is the deal's whole city count - a missing subtype write would read 10.
+  // The numbers are the card's composition, not a measurement of the original's one census deal.
   {
     const table = eraTable("2023");
     must(table && Array.isArray(table.sites), "2023 must have a baked era row", fail);
@@ -166,11 +170,11 @@ export async function run(ctx) {
     // setup hands each drawn site to FUN_23aa_0b46 (:17091-17092, called for 2023 at :17346), which
     // stores subtype 1/2, so a rolled capital stops paying as a type-4 city: each side loses exactly
     // its own drawn site, Blue 13 -> 12 (650 -> 600 at 50b a city) and Red 7 -> 6 (350 -> 300).
-    eq(payoutFor(match, "blue").cities, 12, "2023 Blue paying sites (seedOwners opening)", fail);
-    eq(payoutFor(match, "red").cities, 6, "2023 Red paying sites (seedOwners opening)", fail);
-    eq(payoutFor(match, "blue").amount, 600, "2023 Blue pays .600 b (seedOwners opening)", fail);
-    eq(payoutFor(match, "red").amount, 300, "2023 Red pays .300 b (seedOwners opening)", fail);
-    console.log("pb150 criterion 5 ok: 2023 12/6 paying sites off seedOwners (PB-607 writes the capital subtype, so the drawn site stops paying)");
+    eq(payoutFor(match, "blue").cities, 9, "2023 Blue paying sites (the deal deals 9 cities)", fail);
+    eq(payoutFor(match, "red").cities, 9, "2023 Red paying sites (the deal deals 9 cities)", fail);
+    eq(payoutFor(match, "blue").amount, 450, "2023 Blue pays .450 b (9 cities x 50)", fail);
+    eq(payoutFor(match, "red").amount, 450, "2023 Red pays .450 b (9 cities x 50)", fail);
+    console.log("pb150 criterion 5 ok: 2023 9/9 paying sites off the dealt opening (PB-607 writes the capital subtype, so the drawn capital stops paying)");
   }
 
   console.log("pb150_income ok: era openings, capture counts, subtype-only income, incomeGate, 2023 seedOwners");

@@ -9,7 +9,9 @@
 //      as a type-4 city: income 13/7. The exe hands each drawn site to FUN_23aa_0b46 (:17091-17092,
 //      called for 2023 at :17346), which stores `side + 1`: blue 1, red 2. With the write, each side
 //      owns exactly one capital, caps = 1 + 1 = 2 (pb154_readiness:85 pins that literal) and the
-//      drawn site stops paying: income 12/6, the max-price term floor(533/2) = 266.
+//      drawn site stops paying: income 12/6, the max-price term floor(533/2) = 266. (PB-656 then
+//      dealt the 2023 opening - 9 cities a seat - so C's counts are 9/9 now; the arm's job, that the
+//      capital does not pay as a city, is what the 9 pins.)
 //   2. rollCapitals' pool tested `kind`, not the subtype, so a base was drawable. `kind` calls site 0
 //      at 182,13 a city; its subtype is 3. Measured 500 seeds on the pre-fix tree: red drew site 0 at
 //      153 of them (30.6%) and red's income stayed 7, which is the flake frodo measured 9/30 on the
@@ -92,10 +94,13 @@ export async function run() {
     eq(PRE.get(ids[1]), 4, "B seed " + seed + " red drew a subtype-4 site (a subtype-3 base is never drawn)", fail);
     eq([capitalDivisor(match, "blue"), capitalDivisor(match, "red")], [2, 2],
       "C seed " + seed + " caps 1 owned capital -> 2 per side", fail);
-    eq([payoutFor(match, "blue").cities, payoutFor(match, "red").cities], [12, 6],
-      "C seed " + seed + " income 12/6", fail);
-    eq([payoutFor(match, "blue").amount, payoutFor(match, "red").amount], [600, 300],
-      "C seed " + seed + " pays 600/300", fail);
+    // PB-656: the 2023 deal hands each seat 9 cities, so the paying count is 9/9 and the cash is
+    // 9 x 50 = .450 a seat. The ARM is unchanged - the drawn capital is subtype 1/2 and must not pay,
+    // so a missing subtype write reads 10 on the drawn side and reds this line.
+    eq([payoutFor(match, "blue").cities, payoutFor(match, "red").cities], [9, 9],
+      "C seed " + seed + " income 9/9", fail);
+    eq([payoutFor(match, "blue").amount, payoutFor(match, "red").amount], [450, 450],
+      "C seed " + seed + " pays 450/450", fail);
 
     const file = openMatch("1942", matchSites("1942"), { seed });
     seedOwners(file);
@@ -150,6 +155,6 @@ export async function run() {
   }
 
   console.log("pb607 criterion A-F ok: 30 pinned seeds 1..30, subtype 1/2 written from drawnBy, "
-    + "caps 2/2, income 12/6, 1942 4/4 31/18 and 9999 generated 2/2 0/0 unchanged, "
+    + "caps 2/2, income 9/9 (the 2023 deal's 9 cities), 1942 4/4 31/18 and 9999 generated 2/2 0/0 unchanged, "
     + "seed 1 id 38 survives the swap as 2/2 -> 1/3, one-row red fixture writes 2");
 }

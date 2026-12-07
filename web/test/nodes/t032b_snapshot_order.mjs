@@ -11,7 +11,8 @@
 //   1. ORDER (static, over the harness source): `seedOwners(match);` appears before
 //      `openingCapitals(match)` and before the `const start = {` snapshot inside playMatch.
 //   2. BOARD (behavioural, over the engine): for each era, the pre-seed count vs the post-seed count.
-//      2023 seed 2023 must read 0/0 before and 13/10 after; a second seedOwners call must not move a
+//      2023 seed 2023 must read 0/0 before and 10/10 after (PB-656 deals 9 cities + a capital a seat);
+//      a second seedOwners call must not move a
 //      single owner (the engine seeds once per match object, WeakSet-guarded). The three file eras
 //      are the negative control: their counts must be identical on both sides of the seed.
 //
@@ -97,12 +98,16 @@ export async function run(ctx) {
       era + " re-seed moved an owner: " + labels(after) + " -> " + labels(again));
   }
 
-  // The AC's literal figure: 2023's seeded opening is 13/10, and the pre-seed reading is the 0/0 defect.
+  // The AC's literal figure: 2023's seeded opening is 10/10, and the pre-seed reading is the 0/0
+  // defect. (It was 13/10 while 2023 seeded from world.json's country map; PB-656 deals the opening
+  // instead - 9 city-kind records + the seat's drawn capital, kind "capital", which this count
+  // includes - so each seat reads 10 and the literal moves with the deal, not with the rule.) The
+  // pre-seed reading is untouched: 2023's era row still ships no owners, so it must read 0/0.
   const y2023 = measured["2023"];
   check(labels(y2023.before) === "0/0",
     "2023 pre-seed must read 0/0 (the defect this ticket fixes), read " + labels(y2023.before));
-  check(labels(y2023.after) === "13/10",
-    "2023 seeded opening must read 13/10, read " + labels(y2023.after));
+  check(labels(y2023.after) === "10/10",
+    "2023 seeded opening must read 10/10 (9 dealt cities + the drawn capital), read " + labels(y2023.after));
   // The capital pair is the second pre-seed read (frodo 9475 §3a): pre-seed it is the pair rolled on an
   // ownerless board (24/32, both null); post-seed it is the pair the match actually uses (28 blue, 8 red).
   // Seeding between openingCapitals and the start snapshot would fix citiesStart and leave this wrong.
