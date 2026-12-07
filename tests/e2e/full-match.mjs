@@ -392,6 +392,12 @@ async function escortArm() {
   const transportId = String(choices.unscreened[0]);
   const transport = choices.transports.find((t) => String(t.id) === transportId) || { id: transportId, x: null, y: null };
   const ship = [...choices.ships].sort((a, b) => boardGap(a, transport) - boardGap(b, transport))[0];
+  // PB-668: the arm is a GESTURE, not a race. At speed 6 the board runs two rounds a second and the
+  // 1942 crossing is under enemy guns, so a ship or its cargo can die between the read and the press
+  // (measured: the link row read shipPresent:false at round 55 in a run where the arm began at r32).
+  // Hold the clock for the selection, the button and the order; the samples below run the clock.
+  const held = await clockIs("held");
+  facts.held = held;
   const selected = await clickCell({ x: ship.x, y: ship.y });
   await page.waitForFunction(() => window.__chq.state().selected !== null, null, { timeout: 6000 }).catch(() => {});
   const selectedId = await page.evaluate(() => window.__chq.state().selected);
@@ -498,6 +504,8 @@ async function escortArm() {
     facts.sailed = sailed;
     await escortDiag(await room(), "before-sail", ship.id);
   }
+  // Run the board again: the sampled rounds (and the rest of the leg) need a walking clock.
+  await clockIs("running");
 
   // The refused-route clause, graded on the sentence the server prints (PB-640's refusal set) and
   // never on a literal: the transport is aimed at a red capital it cannot march at, and the arm
