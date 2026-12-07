@@ -278,7 +278,8 @@ async function escortArm() {
   // answers whether the RAW match still holds the id and what domain it has now - the difference
   // between "sunk" (deleted) and "landed" (still there, domain land). Read-only.
   const DIAG_DEATH = /\blost\b|\bdestroyed\b|\bsunk\b|\bwent down\b|\bdies\b/i;
-  const DIAG_LAND = /\blanded\b|\bashore\b/i;
+  // "landed a hit" is combat; only a cargo's own landing counts.
+  const DIAG_LAND = /\blanded\b(?! a hit)|\bashore\b/i;
   const TERRAIN_NAME = ["ocean", "docks", "shallows", "lake", "capital", "base", "city", "oilfield",
     "plain", "forest", "mountain", "desert", "jungle", "polar", "wasteland", "facility"];
   const boardCells = await page.evaluate(async () => {
@@ -297,7 +298,7 @@ async function escortArm() {
     if (id === undefined || id === null) return null;
     return { id, name: TERRAIN_NAME[Number(id)] || String(id), water: Number(id) <= 2 };
   };
-  const rawPieceIn = (roomId, id) => page.evaluate(async (rid, pid) => {
+  const rawPieceIn = (roomId, id) => page.evaluate(async ({ rid, pid }) => {
     try {
       const res = await fetch("/api/debug/room?id=" + encodeURIComponent(String(rid || "")));
       if (!res.ok) return { status: res.status };
@@ -309,7 +310,7 @@ async function escortArm() {
     } catch (err) {
       return { error: String(err && err.message ? err.message : err) };
     }
-  }, roomId, id).catch((err) => ({ error: String(err && err.message ? err.message : err) }));
+  }, { rid: roomId, pid: id }).catch((err) => ({ error: String(err && err.message ? err.message : err) }));
   let lastCargoCell = null;
   const escortDiag = async (snap, tag, shipId) => {
     const pieces = Array.isArray(snap.pieces) ? snap.pieces : [];
@@ -448,14 +449,50 @@ async function escortArm() {
   }
   await escortDiag(afterOrder, "link", ship.id);
 
+  // Travel FIRST (PM 14352 §3, measured by the 14353 diagnostic): the button links the board's own
+  // transport, and the 1942 scenario walks that transport at the enemy column. By the time an
+  // eight-target refusal leg has spent its rounds the id is gone from the seat's payload - the
+  // cargo was sunk - and every sail order is refused for a reason that has nothing to do with the
+  // escort. So the linked cargo is ordered IMMEDIATELY, to water the enemy is furthest from, and the
+  // rounds are sampled while it is certainly afloat. The refusal leg follows it, on a cargo that is
+  // still alive (or N/A if the board has none).
+  let sailed = null;
+  if (linked) {
+    const before = await room();
+    const cargo = (before.pieces || []).find((p) => String(p.id) === escortTarget);
+    const reds = (before.pieces || []).filter((p) => p.side !== seat);
+    const reach = (cell) => reds.reduce((worst, p) => Math.min(worst, Math.max(
+      Math.min(Math.abs(Number(p.x) - cell.x), 320 - Math.abs(Number(p.x) - cell.x)),
+      Math.abs(Number(p.y) - cell.y))), 999);
+    if (cargo) {
+      for (let r = 3; r <= 12 && !sailed; r += 3) {
+        const cells = [];
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
+          const cell = { x: (Number(cargo.x) + dx * r + 320) % 320, y: Number(cargo.y) + dy * r };
+          if (cell.y < 0 || cell.y > 199) continue;
+          cells.push(cell);
+        }
+        // Furthest from the nearest enemy first: the 1942 crossing is lethal within a few cells, and
+        // a cell behind the column is the only water this cargo survives long enough to be sampled.
+        cells.sort((a, b) => reach(b) - reach(a));
+        for (const cell of cells) {
+          const res = await orderTo(escortTarget, cell);
+          facts.tries.push({ cell, ok: res.ok, path: res.path, said: res.ok ? "" : (res.said || res.why || "") });
+          if (res.ok) { sailed = cell; break; }
+        }
+      }
+    }
+    facts.sailed = sailed;
+    await escortDiag(await room(), "before-sail", ship.id);
+  }
+
   // The refused-route clause, graded on the sentence the server prints (PB-640's refusal set) and
   // never on a literal: the transport is aimed at a red capital it cannot march at, and the arm
   // keeps whatever the page's own note carries.
   const redCaps = ((await room()).sites || []).filter((s) => (Number(s.type) === 1 || Number(s.type) === 2) && s.owner !== seat);
   if (!redCaps.length) {
+    // The samples from the travel block still belong to this run, so this arm does not return here.
     na("escort: a refused transport route is graded on the server's own sentence", "no red capital in the seat's site list");
-    summary.escort = facts;
-    return;
   }
   // The panel must not swallow the board clicks the rest of the arm makes (the refusal and travel
   // legs are board orders). Close the same door the player would, BEFORE ordering anything else.
@@ -495,7 +532,11 @@ async function escortArm() {
     return { said: "", shifted: false };
   }, from).catch(() => ({ said: "", shifted: false }));
   const targets = redCaps.map((c) => ({ name: c.name, x: c.x, y: c.y }));
-  const here = (await room()).pieces.find((p) => String(p.id) === transportId);
+  // The refusal leg gets its own cargo: the linked one is being sampled, and a transport ordered at
+  // a red capital is not a transport anyone wants to keep. Any live cargo of the seat's will do.
+  const liveCargo = (await room()).pieces.filter((p) => p.side === seat && p.transport === true);
+  const refusalCargo = liveCargo.find((p) => String(p.id) !== escortTarget) || liveCargo[0] || null;
+  const here = refusalCargo;
   if (here) {
     for (const far of [40, 60, 80]) {
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
@@ -505,10 +546,13 @@ async function escortArm() {
   }
   facts.refusalTries = [];
   let refusal = null;
-  for (const target of targets) {
+  if (!refusalCargo) {
+    na("escort: a refused transport route is graded on the server's own sentence", "the seat holds no live cargo for the refusal leg");
+  }
+  for (const target of refusalCargo ? targets : []) {
     if (target.y < 0 || target.y > 199) continue;
     const mark = await wireMark();
-    const tried = await orderTo(transportId, { x: target.x, y: target.y });
+    const tried = await orderTo(String(refusalCargo.id), { x: target.x, y: target.y });
     const wire = await readWireSaid(mark);
     const said = String(wire.said || (ESCORT_REFUSAL.test(String(tried.said || "")) ? tried.said : "") || "");
     facts.refusalTries.push({ target: target.name, ok: tried.ok, said: said.slice(0, 120), shifted: Boolean(wire.shifted) });
@@ -525,21 +569,10 @@ async function escortArm() {
   facts.refusal = refusal
     ? { target: refusal.target, said: refusal.said, carrier: refusal.carrier }
     : { target: null, said: String((facts.refusalTries.map((t) => t.said).filter(Boolean).slice(-1)[0]) || "") };
-  mark(Boolean(refusal), "escort: a refused transport route is graded on the server's own sentence", { target: facts.refusal.target, carrier: facts.refusal.carrier, said: facts.refusal.said.slice(0, 160) });
-  // Travel: aim the LINKED transport at water the server routes, then sample the rounds. The cell
-  // is read from the room, not from the pre-screening view (PB-652 live run 4).
-  const tNow = (await room()).pieces.find((p) => String(p.id) === escortTarget) || transportNow;
-  let sailed = null;
-  await escortDiag(await room(), "before-sail", ship.id);
-  for (let r = 4; r <= 14 && !sailed; r += 2) {
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
-      const cell = { x: (Number(tNow.x) + dx * r + 320) % 320, y: Number(tNow.y) + dy * r };
-      if (cell.y < 0 || cell.y > 199) continue;
-      const res = await orderTo(escortTarget, cell);
-      facts.tries.push({ cell, ok: res.ok, path: res.path, said: res.ok ? "" : (res.said || res.why || "") });
-      if (res.ok) { sailed = cell; break; }
-    }
+  if (redCaps.length) {
+    mark(Boolean(refusal), "escort: a refused transport route is graded on the server's own sentence", { target: facts.refusal.target, carrier: facts.refusal.carrier, said: facts.refusal.said.slice(0, 160) });
   }
+  // Travel already happened (see the block right after the link): the samples below are those rounds.
   if (sailed) {
     for (let k = 0; k < 4; k += 1) {
       const before = await room();

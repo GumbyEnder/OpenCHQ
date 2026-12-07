@@ -123,6 +123,34 @@ export function orderEscort(match, side, shipId, transportId) {
 
 // Every round, before pieces advance: an escort holds station beside its transport, and steps where
 // the transport steps. A transport that stopped being cargo (it landed) releases its escort.
+//
+// PB-668: a link cannot outlive its cargo. A transport that is GONE (sunk), taken, or no longer
+// cargo leaves the escort holding an id nothing answers - the seat's own payload drops the piece,
+// and every order aimed at that id is refused for a reason the player cannot act on. The release
+// below clears BOTH halves, stops the hull running a station that no longer means anything (its own
+// orders are what it falls back to), and puts one line in the owner's log naming why.
+function releaseEscort(match, ship, transport) {
+  const transportId = String(ship.escorting ?? "");
+  const why = !transport ? "sunk" : (transport.side !== ship.side ? "captured" : "landed");
+  // Both halves, whatever state the other one is in. A transport that landed still carried the
+  // ship's id until now, and a piece that changed hands can too.
+  if (transport && String(transport.escortedBy) === String(ship.id)) delete transport.escortedBy;
+  delete ship.escorting;
+  delete ship.escortHoldFor;
+  // The path in hand is the escort's station plan, not an order of the ship's own: a hull left
+  // walking to the last place its dead cargo was would read as an escort still on duty.
+  ship.path = [];
+  return {
+    type: "escort_released",
+    side: ship.side,
+    shipId: ship.id,
+    pieceId: ship.id,
+    transportId,
+    why,
+    at: { x: Number(ship.x), y: Number(ship.y) },
+  };
+}
+
 export function followEscorts(match) {
   const events = [];
   if (!match || !Array.isArray(match.pieces)) return events;
@@ -130,7 +158,7 @@ export function followEscorts(match) {
     if (!ship || !ship.escorting) continue;
     const transport = pieceById(match, ship.escorting);
     if (!transport || transport.side !== ship.side || !isTransport(transport)) {
-      delete ship.escorting;
+      events.push(releaseEscort(match, ship, transport));
       continue;
     }
     if (transport.escortedBy !== ship.id) transport.escortedBy = ship.id;

@@ -536,6 +536,19 @@ export function logLines(match, side, events, round) {
         break;
       }
 
+      case "escort_released": {
+        // PB-668: the link ended without the player asking. One line, in the owner's log only, and
+        // it says WHY - a hull that quietly stops following reads as a bug, which is what it was.
+        if (!mine) break;
+        const why = String(event.why || "");
+        const said = why === "sunk" ? " - it was sunk"
+          : why === "captured" ? " - it was taken"
+            : why === "landed" ? " - it landed"
+              : "";
+        push("a warship stopped escorting a transport" + said);
+        break;
+      }
+
       case "scramble": {
         // A scramble is your own aeroplane going up: the enemy's is only news if you can see it.
         if (!mine && !legible(match, side, event)) break;

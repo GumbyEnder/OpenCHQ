@@ -159,8 +159,10 @@ export function tickMatch(match) {
     match.pendingEvents = [];
   }
   // An escort holds station before its transport moves, so the ship trails the transport rather
-  // than chasing the cell it just left.
-  followEscorts(match);
+  // than chasing the cell it just left. Its own events (PB-668: a link whose cargo is gone) land in
+  // this round's log, not a round later - the seat has to be told while it can still act.
+  const escortEvents = followEscorts(match);
+  if (Array.isArray(escortEvents)) events.push(...escortEvents);
   // Modules that are still stubs return [] (or nothing). A round does not depend on them
   // producing events; it only depends on them being called in this order: advance, attrition,
   // combat, entrench, repair, capture, air, upkeep, pay (T-003's order, from Manual p.20-25).
