@@ -269,8 +269,79 @@ async function orderFirstRouted(pieceId, caps) {
 // are the page's own. The node fixture (web/test/nodes/pb652_escort_arm.mjs) grades the same
 // clauses with no browser, so a red here is a fact about the page or the server, not about a click.
 async function escortArm() {
-  const facts = { tries: [], screen: [], samples: [], clause: null, refusal: null };
+  const facts = { tries: [], screen: [], samples: [], clause: null, refusal: null, diag: [] };
   let view = await room();
+  // ---- PM 14353 diagnostic (one run, once) ------------------------------------------------
+  // Is the linked cargo still a PIECE? Per observation: the ship's `escorting` value, whether the
+  // seat's payload carries a piece with that id, the cargo's last known cell and its terrain, and
+  // the log rows that could be its death or landing. `/api/debug/room` (OPENCHQ_DEBUG=1 only)
+  // answers whether the RAW match still holds the id and what domain it has now - the difference
+  // between "sunk" (deleted) and "landed" (still there, domain land). Read-only.
+  const DIAG_DEATH = /\blost\b|\bdestroyed\b|\bsunk\b|\bwent down\b|\bdies\b/i;
+  const DIAG_LAND = /\blanded\b|\bashore\b/i;
+  const TERRAIN_NAME = ["ocean", "docks", "shallows", "lake", "capital", "base", "city", "oilfield",
+    "plain", "forest", "mountain", "desert", "jungle", "polar", "wasteland", "facility"];
+  const boardCells = await page.evaluate(async () => {
+    try {
+      const res = await fetch("/api/board");
+      if (!res.ok) return null;
+      const body = await res.json();
+      return Array.isArray(body.cells) ? body.cells : null;
+    } catch {
+      return null;
+    }
+  }).catch(() => null);
+  const terrainAt = (cell) => {
+    if (!boardCells || !cell || !Number.isFinite(Number(cell.x)) || !Number.isFinite(Number(cell.y))) return null;
+    const id = boardCells[Number(cell.y) * 320 + Number(cell.x)];
+    if (id === undefined || id === null) return null;
+    return { id, name: TERRAIN_NAME[Number(id)] || String(id), water: Number(id) <= 2 };
+  };
+  const rawPieceIn = (roomId, id) => page.evaluate(async (rid, pid) => {
+    try {
+      const res = await fetch("/api/debug/room?id=" + encodeURIComponent(String(rid || "")));
+      if (!res.ok) return { status: res.status };
+      const body = await res.json();
+      const row = (body.pieces || []).find((p) => String(p.id) === String(pid));
+      return row
+        ? { present: true, side: row.side, domain: row.domain, kind: row.kind, x: row.x, y: row.y, steps: row.steps }
+        : { present: false };
+    } catch (err) {
+      return { error: String(err && err.message ? err.message : err) };
+    }
+  }, roomId, id).catch((err) => ({ error: String(err && err.message ? err.message : err) }));
+  let lastCargoCell = null;
+  const escortDiag = async (snap, tag, shipId) => {
+    const pieces = Array.isArray(snap.pieces) ? snap.pieces : [];
+    const ship = pieces.find((p) => String(p.id) === String(shipId)) || {};
+    const id = String(ship.escorting || "");
+    const cargo = id ? pieces.find((p) => String(p.id) === id) : null;
+    if (cargo) lastCargoCell = { x: cargo.x, y: cargo.y };
+    const cell = cargo || lastCargoCell;
+    const log = Array.isArray(snap.log) ? snap.log : [];
+    const spoken = log.slice(-60).filter((line) => {
+      const text = String((line && line.text) || line || "");
+      return DIAG_DEATH.test(text) || DIAG_LAND.test(text);
+    }).map((line) => (line && line.text ? "r" + line.round + " " + line.text : String(line)));
+    const row = {
+      tag,
+      round: snap.round,
+      ship: String(shipId),
+      shipPresent: Boolean(ship.id),
+      escorting: id || null,
+      cargoPresent: Boolean(cargo),
+      cargo: cargo
+        ? { id: cargo.id, x: cargo.x, y: cargo.y, domain: cargo.domain, kind: cargo.kind, transport: cargo.transport === true }
+        : null,
+      lastKnown: cell,
+      terrain: terrainAt(cell),
+      raw: id ? await rawPieceIn(snap.id, id) : null,
+      logDeathLand: spoken.slice(-6),
+    };
+    facts.diag.push(row);
+    console.log("escort-diag " + JSON.stringify(row));
+    return row;
+  };
   // The seat side is the room's own answer (`you` in main() is a local; this arm runs as a call).
   const seat = view && view.you ? view.you : "blue";
   let choices = escortChoices(view, seat);
@@ -371,6 +442,11 @@ async function escortArm() {
   };
   mark(Boolean(selected && pressed.found && pressed.pressed), "escort: the page shows the Escort button and it is the order sent", { ship: ship.id, transport: transportId });
   mark(linked, "escort: the server links the ship to the transport in the seat's view", { escorting: shipNow.escorting || null, escortedBy: transportNow.escortedBy || null });
+  // PM 14353: the link observation, taken from the FIRST room after the button pressed.
+  if (transportNow && Number.isFinite(Number(transportNow.x)) && Number.isFinite(Number(transportNow.y))) {
+    lastCargoCell = { x: transportNow.x, y: transportNow.y };
+  }
+  await escortDiag(afterOrder, "link", ship.id);
 
   // The refused-route clause, graded on the sentence the server prints (PB-640's refusal set) and
   // never on a literal: the transport is aimed at a red capital it cannot march at, and the arm
@@ -454,6 +530,7 @@ async function escortArm() {
   // is read from the room, not from the pre-screening view (PB-652 live run 4).
   const tNow = (await room()).pieces.find((p) => String(p.id) === escortTarget) || transportNow;
   let sailed = null;
+  await escortDiag(await room(), "before-sail", ship.id);
   for (let r = 4; r <= 14 && !sailed; r += 2) {
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
       const cell = { x: (Number(tNow.x) + dx * r + 320) % 320, y: Number(tNow.y) + dy * r };
@@ -514,6 +591,8 @@ async function escortArm() {
           return Boolean(noPath && cargoWalking && sb && tb && boardGap(sb, tb) > 1);
         })(),
       });
+      // PM 14353: every sampled round, same four facts.
+      await escortDiag(after, "sample-" + (k + 1), ship.id);
       if (after.over) break;
     }
   }
