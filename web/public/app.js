@@ -2839,7 +2839,15 @@ function armTool(tool) {
 function toolRow(room) {
   const list = Array.isArray(room && room.tools) ? room.tools : [];
   const wanted = list.filter((tool) => TOOL_WORDS[tool.name]);
-  if (!wanted.length) return null;
+  // PB-652 (live 1942 leg, 2026-12-07): the Escort button lived BELOW this early return, so it
+  // existed only in eras whose Kit row has a named tool. 1918/1942/1986 list only buy+entrench
+  // (both handled by their own panels, neither in TOOL_WORDS), so `wanted` was empty and the
+  // Escort control was unreachable in exactly the eras where a crossing is most exposed. The row
+  // must exist whenever there is an escort to offer, even with no tool to print.
+  const unscreenedHere = Array.isArray(room && room.unscreened) ? room.unscreened : [];
+  const escortOnly = Boolean(selected && selected.side === (room && room.you)
+    && selected.domain === "sea" && selected.transport !== true && unscreenedHere.length > 0);
+  if (!wanted.length && !escortOnly) return null;
   const row = document.createElement("div");
   row.className = "shop tools";
   // The server's own words for each tool: what it does, what it costs a side, and every stand-in

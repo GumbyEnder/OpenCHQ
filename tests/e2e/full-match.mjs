@@ -371,6 +371,12 @@ async function escortArm() {
     summary.escort = facts;
     return;
   }
+  // The panel must not swallow the board clicks the rest of the arm makes (the refusal and travel
+  // legs are board orders). Close the same door the player would, BEFORE ordering anything else.
+  await page.evaluate(() => {
+    const nav = [...document.querySelectorAll(".navbtn")].find((el) => el.dataset.dialog === "kit");
+    if (nav && nav.classList.contains("armed")) nav.click();
+  });
   // Live run 1 graded the first capital and the server ROUTED it (ok:true), so the only sentence
   // read was the screening toast - not a refusal. The card wants the refusal the SERVER prints, so
   // try the capitals in distance order and keep the first line the planner actually refuses; if the
@@ -390,13 +396,6 @@ async function escortArm() {
     na("escort: a refused transport route is graded on the server's own sentence",
       "no red capital the planner refused: " + JSON.stringify(refusals));
   }
-  // The panel must not swallow the board clicks the rest of the arm makes (the refusal and travel
-  // legs are board orders). Close the same door the player would.
-  await page.evaluate(() => {
-    const nav = [...document.querySelectorAll(".navbtn")].find((el) => el.dataset.dialog === "kit");
-    if (nav && nav.classList.contains("armed")) nav.click();
-  });
-
   // Travel: aim the transport at water the server routes, then sample the rounds.
   let sailed = null;
   for (let r = 4; r <= 14 && !sailed; r += 2) {
