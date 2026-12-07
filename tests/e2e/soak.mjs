@@ -68,7 +68,7 @@ import { openMatch } from "../../web/server/match.mjs";
 import { seedOwners } from "../../web/server/economy.mjs";
 // PB-631: the buy gate, the park rule and PB-632's exploration live in one pure module so a node
 // test (and its mutant) can feed them frames instead of playing a 600-round war.
-import { STALL_ROUNDS as POLICY_STALL, enemyCapitals, nearestOf, marchable, oilTargets, mayBuy, oilLine, pickOrders, affordableMovers, stallWatches, hopCells, stalledFor as policyStalledFor, waypoints, sightMap, markSighted, exploreTargets, seatFrameLeaksCapital, capitalDistanceSquared, CAPITAL_MIN_DIST2, CONCEALED_ERA, airRefused, buyGoal, fuelFirst } from "./soak-policy.mjs";
+import { STALL_ROUNDS as POLICY_STALL, enemyCapitals, nearestOf, marchable, oilTargets, mayBuy, oilLine, pickOrders, affordableMovers, stallWatches, hopCells, bounceFree, stalledFor as policyStalledFor, waypoints, sightMap, markSighted, exploreTargets, seatFrameLeaksCapital, capitalDistanceSquared, CAPITAL_MIN_DIST2, CONCEALED_ERA, airRefused, buyGoal, fuelFirst } from "./soak-policy.mjs";
 // PB-648: the leg-level movement floor. Pure, so the node test feeds it the a935afb park instead of
 // playing 900 rounds, and the soak folds its verdict into the same invariant list.
 import { floorViolations } from "./soak-floor.mjs";
@@ -414,11 +414,21 @@ async function sendOrder(pieceId, cell, id) {
 }
 
 let orderSeq = 0;
-async function marchPiece(piece, target) {
+// PB-653: the cell each piece stood on in the previous round's frame. A re-order that lands back on
+// it buys no ground (tank:11 walked out and back for three rounds on the pinned leg), so the hop
+// ladder skips that cell when another rung is available.
+const prevCells = new Map();
+const cellKey = (p) => wrapX(Number(p[4])) + "," + Number(p[5]);
+const remember = (f) => {
+  prevCells.clear();
+  for (const p of f.pieces) prevCells.set(String(p[0]), cellKey(p));
+};
+
+async function marchPiece(piece, target, prev) {
   const from = { x: piece[4], y: piece[5] };
   // The ladder lives in the policy module so the node test can grade the FIRST cell a re-order
   // actually asks for (PM 13908 §2). `--seed` only shuffles the middle rungs.
-  const hops = hopCells(from, target, shuffle([24, 16, 10, 6, 3]));
+  const hops = bounceFree(hopCells(from, target, shuffle([24, 16, 10, 6, 3])), prev ?? null);
   const tried = new Set();
   for (const hop of hops) {
     const key = wrapX(hop.x) + "," + hop.y;
@@ -504,7 +514,7 @@ async function act(f) {
         parkedNow.add(row.piece[0]);
         continue;
       }
-      const res = await marchPiece(row.piece, row.near.target);
+      const res = await marchPiece(row.piece, row.near.target, prevCells.get(String(row.piece[0])));
       if (res.ok) {
         orders += 1;
         run.ordersByPiece[row.piece[0]] = (run.ordersByPiece[row.piece[0]] || 0) + 1;
@@ -519,6 +529,8 @@ async function act(f) {
         log("oil refused r" + now.round + " " + row.piece[0] + " toward " + row.near.target.name + " (" + (res.tried ?? "?") + " rung(s) refused)");
       }
     }
+    // PB-653: this round's cells become the "previous cell" the next round's hop ladder avoids.
+    remember(now);
     if (parkedNow.size) {
       run.parks.rounds += 1;
       run.parks.pieces = Math.max(run.parks.pieces, parkedNow.size);

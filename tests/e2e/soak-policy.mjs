@@ -273,6 +273,68 @@ export function affordableMovers(f) {
   return Math.max(0, Math.floor(left / price));
 }
 
+// ---- PB-653 (PM 14205 §2): the meter, the ration and the rotation --------------------------
+//
+// WHY THE TAIL STARVES. advance() walks `for (const piece of match.pieces)` (move.mjs:1271) and
+// debits every entered cell against the seat's oil (move.mjs:1566); a side that cannot pay is held
+// there and the order stays live. So the round's cells go to the pieces FIRST in creation order, and
+// whatever the arm queued last never walks. On the pinned 52663281 leg that is the whole freeze: at
+// r330-339 only tank:9 and tank:10 walked (2 cells each) and tank:19/tank:21 stood behind them for
+// the 20-round window, while the policy kept re-ordering the same near pieces.
+//
+// The budget is measurable to the cell. Every one of the six oil_hold rounds walked exactly
+// floor(held / 29) cells - 168/29 = 5, 126/29 = 4, 106/29 = 3, 86/29 = 2 against the tank charge
+// (perPiece 5 + moveCostByKind.tank 24). meterCells() is that number, RESERVE INCLUDED: it answers a
+// different question from affordableMovers(), which asks whether PRODUCTION pays a walker.
+export function meterCells(f) {
+  const budget = fuelBudget(f);
+  if (!budget) return Infinity;
+  const price = moverCost(f);
+  if (!(price > 0)) return Infinity;
+  return Math.max(0, Math.floor(Math.max(0, budget.held) / price));
+}
+
+// The same list rotated so the piece at `round % n` goes first. Rotation is the only lever the
+// policy has over WHO walks: the walk's order is the engine's, so a second rule cannot jump the
+// queue - it can only stop queueing the same pieces every round.
+export function rotateList(list, round) {
+  if (list.length < 2) return list.slice();
+  const start = ((Math.max(0, Number(round) || 0) % list.length) + list.length) % list.length;
+  return list.slice(start).concat(list.slice(0, start));
+}
+
+// The subset of `rows` to order this round: rotated, and rationed so an order is sent only when the
+// meter can still reach that piece. Cells owed to a live path AHEAD of the row in creation order are
+// spent first, so they count against it; an order this round adds one more path behind it.
+export function rationRows(f, rows, opts = {}) {
+  const limit = Number(opts.limit ?? rows.length);
+  const cells = Number(opts.cells ?? meterCells(f));
+  if (!rows.length || !(limit > 0)) return [];
+  const ring = opts.rotate === false ? rows.slice() : rotateList(rows, f.round);
+  const index = new Map(f.pieces.map((p, i) => [String(p[0]), i]));
+  const mine = f.pieces.filter((p) => p[1] === f.you);
+  const out = [];
+  for (const row of ring) {
+    if (out.length >= limit) break;
+    if (!Number.isFinite(cells)) { out.push(row); continue; }
+    const at = index.get(String(row.piece[0])) ?? 0;
+    const aheadPaths = mine.filter((p) => (index.get(String(p[0])) ?? 0) < at && Number(p[7]) > 0).length;
+    const aheadOrders = out.filter((r) => (index.get(String(r.piece[0])) ?? 0) < at).length;
+    if (cells > aheadPaths + aheadOrders) out.push(row);
+  }
+  return out;
+}
+
+// A re-order that puts the piece back on the cell it stood on last round buys no ground: tank:11 on
+// the pinned leg walked (39,33) -> (38,33) -> (39,33) for three rounds, 2 cells a round, and the
+// floor's net-position test read it as still. `prev` is that cell as "x,y".
+export function bounceFree(hops, prev) {
+  if (!prev) return hops;
+  const wrap = (x) => ((Number(x) % CELL_W) + CELL_W) % CELL_W;
+  const keep = hops.filter((hop) => wrap(hop.x) + "," + Number(hop.y) !== prev);
+  return keep.length ? keep : hops;
+}
+
 // PB-631 one-walker (PM 13923.1): production pays for no walker, but the RESERVE may still pay for
 // ONE piece's whole march toward the nearest unheld well. It is allowed only when the reserve covers
 // that piece's entire path cost (cells x the kind's move charge) plus one round of the fixed bill
@@ -291,7 +353,10 @@ export function reserveWalker(f, candidates, opts = {}) {
     .filter((row) => Number(row.piece[7]) === 0 || row.stalled >= stallRounds)
     .map((row) => ({ ...row, pathCost: row.near.d * MOVE_COST(row.piece[3]) }))
     .sort((a, b) => a.pathCost - b.pathCost);
-  const pick = priced[0];
+  // PB-653: the cheapest rung is the same rung every round, so the same hull is the paid walker for
+  // the whole leg and the tail never gets a turn. Rotate the priced list - the reserve bargain is
+  // unchanged, only who the reserve is spent on.
+  const pick = rotateList(priced, f.round)[0];
   if (!pick) return null;
   return budget.held >= pick.pathCost + budget.fixed ? pick : null;
 }
@@ -326,7 +391,10 @@ export function reserveMover(f, candidates, opts = {}) {
     })
     .filter((row) => Number(row.piece[7]) === 0 || row.stalled >= stallRounds)
     .sort((a, b) => a.pathCost - b.pathCost);
-  const pick = priced[0];
+  // PB-653: the cheapest rung is the same rung every round, so the same hull is the paid walker for
+  // the whole leg and the tail never gets a turn. Rotate the priced list - the reserve bargain is
+  // unchanged, only who the reserve is spent on.
+  const pick = rotateList(priced, f.round)[0];
   if (!pick) return null;
   return budget.held >= pick.pathCost + budget.fixed ? pick : null;
 }
@@ -482,9 +550,9 @@ export function pickOrders(f, seenAt, opts = {}) {
   // unheld well when it covers that path plus a round of the fixed bill. Every other marchable piece
   // still parks. PM 13970 §1: the gate is the BILL (supply <= fixed), not fuelShort().
   if (bill && fields.length && capitals.length) {
-    let keep = orderable
+    let keep = rotateList(orderable
       .slice()
-      .sort((a, b) => a.near.d - b.near.d || (Number(b.piece[7]) > 0) - (Number(a.piece[7]) > 0))
+      .sort((a, b) => a.near.d - b.near.d || (Number(b.piece[7]) > 0) - (Number(a.piece[7]) > 0)), f.round)
       .slice(0, Math.max(0, Math.min(limit, affordableMovers(f))));
     let keepWhy = why;
     if (!keep.length) {
@@ -528,16 +596,21 @@ export function pickOrders(f, seenAt, opts = {}) {
   // the pool, so "nearest unseen" stays true for the row after it. A capital or an oil field is not
   // a cell to share out - several pieces converging on one objective is the point, and PB-631's own
   // node pins that two idle pieces both get an order at the same capital.
+  //
+  // PB-653 (PM 14205 §2): the ring is ROTATED and RATIONED. Rotation is what gives the tail a turn -
+  // on the pinned leg tank:19/tank:21 never walked because the same nearer hulls were re-ordered
+  // first every round, and the engine pays creation order, so "nearest first" is a starvation
+  // policy. Ration is what stops the policy deepening a queue the meter cannot pay.
   const taken = new Set();
   const chosen = [];
-  for (const row of orderable.slice().sort((a, b) => (Number(b.piece[7]) > 0) - (Number(a.piece[7]) > 0) || a.near.d - b.near.d)) {
+  const ranked = orderable.slice().sort((a, b) => (Number(b.piece[7]) > 0) - (Number(a.piece[7]) > 0) || a.near.d - b.near.d);
+  for (const row of rationRows(f, ranked, { ...opts, limit })) {
     const key = String(row.near.target.id);
     if (why === "explore") {
       if (taken.has(key)) continue;
       taken.add(key);
     }
     chosen.push({ ...row, again: Number(row.piece[7]) > 0, park: false, why });
-    if (chosen.length >= limit) break;
   }
   return chosen;
 }
