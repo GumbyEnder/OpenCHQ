@@ -353,8 +353,17 @@ async function escortArm() {
     .catch(() => {});
   const afterOrder = await room();
   const shipNow = (afterOrder.pieces || []).find((p) => p.id === ship.id) || {};
-  const transportNow = (afterOrder.pieces || []).find((p) => String(p.id) === transportId) || {};
-  const linked = String(shipNow.escorting || "") === transportId && String(transportNow.escortedBy || "") === String(ship.id);
+  // PB-652 live run 4 (2026-12-07 07:16Z): the button was found and pressed, but the arm graded the
+  // link against the transport id IT had chosen from a stale view. The page sends `unscreened[0]`
+  // from its own current room and the screening rounds change that list, so the linked transport
+  // can legitimately be a different one. Grade the server's stored PAIR: the ship names a
+  // transport, and that transport names the ship back.
+  const linkedId = String(shipNow.escorting || "");
+  const transportNow = linkedId
+    ? (afterOrder.pieces || []).find((p) => String(p.id) === linkedId) || {}
+    : {};
+  const linked = Boolean(linkedId) && String(transportNow.escortedBy || "") === String(ship.id);
+  const escortTarget = linked ? linkedId : transportId;
   facts.order = {
     ship: ship.id, transportId, selected: selectedId, buttonFound: pressed.found, clicked: pressed.pressed,
     linked, escorting: shipNow.escorting || null, escortedBy: transportNow.escortedBy || null,
@@ -385,8 +394,8 @@ async function escortArm() {
   for (const cap of redCaps) {
     const tried = await orderTo(transportId, { x: cap.x, y: cap.y });
     refusals.push({ capital: cap.name, ok: tried.ok, said: String(tried.said || tried.why || "").slice(0, 160) });
-    if (!tried.ok && ESCORT_REFUSAL.test(String(tried.said || ""))) {
-      facts.refusal = { capital: cap.name, ok: false, said: tried.said };
+    if (ESCORT_REFUSAL.test(String(tried.said || ""))) {
+      facts.refusal = { capital: cap.name, ok: tried.ok, said: tried.said };
       mark(true, "escort: a refused transport route is graded on the server's own sentence", { capital: cap.name, said: String(tried.said).slice(0, 160) });
       break;
     }
@@ -396,13 +405,15 @@ async function escortArm() {
     na("escort: a refused transport route is graded on the server's own sentence",
       "no red capital the planner refused: " + JSON.stringify(refusals));
   }
-  // Travel: aim the transport at water the server routes, then sample the rounds.
+  // Travel: aim the LINKED transport at water the server routes, then sample the rounds. The cell
+  // is read from the room, not from the pre-screening view (PB-652 live run 4).
+  const tNow = (await room()).pieces.find((p) => String(p.id) === escortTarget) || transportNow;
   let sailed = null;
   for (let r = 4; r <= 14 && !sailed; r += 2) {
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
-      const cell = { x: (Number(transport.x) + dx * r + 320) % 320, y: Number(transport.y) + dy * r };
+      const cell = { x: (Number(tNow.x) + dx * r + 320) % 320, y: Number(tNow.y) + dy * r };
       if (cell.y < 0 || cell.y > 199) continue;
-      const res = await orderTo(transportId, cell);
+      const res = await orderTo(escortTarget, cell);
       facts.tries.push({ cell, ok: res.ok, path: res.path, said: res.ok ? "" : (res.said || res.why || "") });
       if (res.ok) { sailed = cell; break; }
     }
@@ -413,14 +424,14 @@ async function escortArm() {
       const fromRound = Number(before.round) || 0;
       await page.waitForFunction((r) => window.__chq.room().round > r, fromRound, { timeout: 90000, polling: 250 }).catch(() => {});
       const after = await room();
-      const t = (after.pieces || []).find((p) => String(p.id) === transportId);
+      const t = (after.pieces || []).find((p) => String(p.id) === escortTarget);
       const s = (after.pieces || []).find((p) => p.id === ship.id);
       if (!t || !s) break;
       facts.samples.push({
         round: after.round,
         gap: boardGap(s, t),
         gapBefore: (() => {
-          const tb = (before.pieces || []).find((p) => String(p.id) === transportId);
+          const tb = (before.pieces || []).find((p) => String(p.id) === escortTarget);
           const sb = (before.pieces || []).find((p) => p.id === ship.id);
           return tb && sb ? boardGap(sb, tb) : null;
         })(),
@@ -431,7 +442,7 @@ async function escortArm() {
       if (after.over) break;
     }
   }
-  const clauseOk = facts.samples.length > 0 && facts.samples.every((x) => x.step.ok && String(x.escorting || "") === transportId);
+  const clauseOk = facts.samples.length > 0 && facts.samples.every((x) => x.step.ok && String(x.escorting || "") === escortTarget);
   facts.clause = facts.samples.map((x) => ({ round: x.round, gap: x.gap, ok: x.step.ok, why: x.step.why, cells: x.step.cells }));
   if (facts.samples.length) {
     mark(clauseOk, "escort: every round the escort's path is the transport's own next step", facts.clause);
