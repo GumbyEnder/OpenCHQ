@@ -34,6 +34,7 @@ import {
   oilFlow,
   produce,
   rateOf,
+  regionFlagsOf,
   resourceKinds,
   resourceSpec,
   upkeepResources,
@@ -148,13 +149,16 @@ export async function run(ctx) {
   const fuelMatch = openMatch("1986", []);
   upkeepResources(fuelMatch);
   const fuelSpec = resourceSpec("fuel");
-  // T-033: the budget settles In - Out. The board has no sites, so In is the 200 minimum and
-  // Out is the 200 base plus 2 per piece - the opening roster's pieces are real and are charged
-  // (FUN_15f4_0664 4723). Derive the expectation from the flow instead of assuming 200/200.
+  // T-033: the budget settles In - Out. The board has no sites, so In is the 200 minimum. PB-659:
+  // a freshly opened room is the OPENING frame (FUN_15f4_0e7a), which bills the base plus 20 x that
+  // seat's own region flags and NO per-piece term - the roster's pieces are only charged from round
+  // 1 on (FUN_15f4_0664). Derive every term from the flow, never from an assumed 200/200.
   const fuelFlow = oilFlow(fuelMatch, "blue");
+  const fuelFlags = regionFlagsOf("1986");
   eq(fuelFlow.in, Number(fuelSpec.inPerWell), "empty-board In is the minimum, not zero");
-  eq(fuelFlow.out, Number(fuelSpec.outBase) + Number(fuelSpec.perPiece) * fuelFlow.pieces,
-    "empty-board Out is the base plus 2 per piece");
+  eq(fuelFlow.roundFrame, false, "a freshly opened room is the opening frame");
+  eq(fuelFlow.out, Number(fuelSpec.outBase) + 20 * fuelFlags.blue,
+    "empty-board Out is the base plus 20 x own flags, with no per-piece term");
   eq(fuelMatch.sides.blue.fuel, Number(fuelSpec.reserve) + fuelFlow.in - fuelFlow.out,
     "fuel's old seat field");
   eq(fuelMatch.sides.blue.resources.fuel.held, fuelMatch.sides.blue.fuel, "the fuel meter and the old field disagree");
