@@ -66,12 +66,14 @@ export async function run(ctx) {
   // --- the stocks line is the real oil budget, not the fuel stand-in ---------
   must(model.oil, "the seat carries no oil budget");
   eq("the reserve is the seat's own", [model.oil.held, model.oil.cap], [3000, 10000]);
-  // PB-633: 1986 opens with the original's 31 blue pieces, so the piece term is 62, not 4:
-  // 1750 + 62 = 1812, the figure ECONOMY_RE.md §3 measured in DOSBox.
-  eq("In and Out are the seat's own", [model.oil.in, model.oil.out], [2200, 1812]);
+  // PB-633: 1986 opens with the original's 31 blue pieces, so the piece term is 62, not 4.
+  // PB-654: round 0 is SETUP's frame and bills the 100 Out base (FUN_20b1_01b6), so the opening is
+  // 1650 + 62 = 1712; the 1812 ECONOMY_RE.md §3 measured in DOSBox is a WAR round (the per-round
+  // recompute uses the 200 base). Both numbers are pinned in pb654_setup_out_base.
+  eq("In and Out are the seat's own", [model.oil.in, model.oil.out], [2200, 1712]);
   eq("the top bar's In is 200 per type-5 field", model.oil.in, model.oil.wells * 200);
   eq("the oil line reads as the player sees it", oilLine(model.oil),
-    "oil: 3000 of 10000 held · In 2200 / Out 1812 a round");
+    "oil: 3000 of 10000 held · In 2200 / Out 1712 a round");
   eq("no generic fuel meter is drawn beside the oil budget", model.reserves.map((meter) => meter.kind), []);
   eq("a scenario that never spends the reserve says so",
     oilLine({ uses: false }), "oil: no oil use in this scenario");

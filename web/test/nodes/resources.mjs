@@ -153,8 +153,9 @@ export async function run(ctx) {
   // (FUN_15f4_0664 4723). Derive the expectation from the flow instead of assuming 200/200.
   const fuelFlow = oilFlow(fuelMatch, "blue");
   eq(fuelFlow.in, Number(fuelSpec.inPerWell), "empty-board In is the minimum, not zero");
-  eq(fuelFlow.out, Number(fuelSpec.outBase) + Number(fuelSpec.perPiece) * fuelFlow.pieces,
-    "empty-board Out is the base plus 2 per piece");
+  // PB-654: openMatch is round 0, so the base is SETUP's 100, not the recompute's 200.
+  eq(fuelFlow.out, Number(fuelSpec.outBaseSetup) + Number(fuelSpec.perPiece) * fuelFlow.pieces,
+    "empty-board round-0 Out is the SETUP base plus 2 per piece");
   eq(fuelMatch.sides.blue.fuel, Number(fuelSpec.reserve) + fuelFlow.in - fuelFlow.out,
     "fuel's old seat field");
   eq(fuelMatch.sides.blue.resources.fuel.held, fuelMatch.sides.blue.fuel, "the fuel meter and the old field disagree");

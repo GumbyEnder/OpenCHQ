@@ -69,6 +69,14 @@ function mark(ok, label, detail = "") {
   console.log((ok ? "PASS " : "FAIL ") + label + (detail ? " — " + (typeof detail === "string" ? detail : JSON.stringify(detail)) : ""));
 }
 
+// PB-650/651 live row (PM 14211 §1(b)): an arm that CANNOT apply to this leg's era/gate is reported
+// N/A with its reason, not as a FAIL. A FAIL is a measured defect; N/A is an arm the leg does not run.
+// `summary.failed` and the exit code count only real rows, and skipped count is printed beside them.
+function na(label, reason) {
+  rows.push({ ok: true, na: true, label, detail: reason });
+  console.log("N/A " + label + " — " + reason);
+}
+
 const { chromium } = await loadPlaywright();
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({ viewport: { width: 1600, height: 900 } });
@@ -499,11 +507,17 @@ try {
     }
   }
   if (!opening && land.length) opening = land[0];
-  mark(ordered.ok,
-    coldWar
-      ? "the opening piece was given a starting destination in the cold war"
-      : "opening infantry ordered onto the enemy column's line of march",
-    { piece: opening && opening.id, to: intercept, coldWar, tried, note: ordered.note || ordered.why, destination: ordered.dest || null });
+  const openLabel = coldWar
+    ? "the opening piece was given a starting destination in the cold war"
+    : "opening infantry ordered onto the enemy column's line of march";
+  if (!opening && coldWar) {
+    // 2023 opens with no blue land piece at round 0 (PB-633), so there is no piece this arm can
+    // order; the era's opening is measured by the seat figures, not by a starting destination.
+    na(openLabel, "no land piece in the seat view: era " + ERA + " fields none at round 0 (PB-633)");
+  } else {
+    mark(ordered.ok, openLabel,
+      { piece: opening && opening.id, to: intercept, coldWar, tried, note: ordered.note || ordered.why, destination: ordered.dest || null });
+  }
 
   // One tank beside each enemy-held capital, bought now or as income allows later.
   const tanks = {};
@@ -555,7 +569,13 @@ try {
   }
   timeline.firstContact = (await room()).round;
   timeline.contactWallMs = Date.now() - timeline.playAt;
-  mark(contact, "first contact, driven by an order", { round: timeline.firstContact, wallMs: timeline.contactWallMs });
+  if (GATE === "none") {
+    // --gate none is the buys-only control leg: nothing is ordered into contact, so the contact arm
+    // is not run (PM 14211 §1(b)).
+    na("first contact, driven by an order", "--gate none runs no contact phase");
+  } else {
+    mark(contact, "first contact, driven by an order", { round: timeline.firstContact, wallMs: timeline.contactWallMs });
+  }
   await shot("02-first-contact.png");
 
   // ---- phase 2: take the capitals -----------------------------------------
@@ -753,11 +773,13 @@ try {
   summary.error = String(err && err.stack ? err.stack : err);
 } finally {
   summary.rows = rows;
-  summary.failed = rows.filter((x) => !x.ok).length;
+  summary.failed = rows.filter((x) => !x.ok && !x.na).length;
+  summary.skipped = rows.filter((x) => x.na).length;
   summary.endedAt = new Date().toISOString();
   writeFileSync(path.join(OUT, "summary.json"), JSON.stringify(summary, null, 2));
   console.log("summary " + path.join(OUT, "summary.json"));
-  console.log(summary.failed === 0 ? "FULL_MATCH_OK" : "FULL_MATCH_FAILED rows=" + summary.failed);
+  console.log((summary.failed === 0 ? "FULL_MATCH_OK" : "FULL_MATCH_FAILED rows=" + summary.failed) +
+    (summary.skipped ? " skipped=" + summary.skipped : ""));
   await browser.close();
   process.exit(summary.failed === 0 ? 0 : 1);
 }

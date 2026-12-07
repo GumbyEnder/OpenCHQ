@@ -89,7 +89,9 @@ export async function run(ctx) {
     eq(flow.cities, 2, "two owned paying cities", fail);
     eq(flow.pieces, 0, "a room with no pieces pays no per-piece term", fail);
     eq(flow.in, 2 * Number(fuel.inPerWell), "In must be fields * inPerWell", fail);
-    eq(flow.out, 2 * Number(fuel.outPerCity) + Number(fuel.outBase), "Out must be cities * outPerCity + outBase", fail);
+    // PB-654: these rooms are round 0, and SETUP bills the 100 base there (FUN_20b1_01b6), not the
+    // 200 the per-round recompute writes from round 1 on.
+    eq(flow.out, 2 * Number(fuel.outPerCity) + Number(fuel.outBaseSetup), "round-0 Out must be cities * outPerCity + the SETUP base 100", fail);
     // The per-piece term: every live piece costs 2 a round (FUN_15f4_0664 4850).
     const crewed = room([city(3, "blue")]);
     crewed.pieces = [
@@ -99,7 +101,7 @@ export async function run(ctx) {
     ];
     const flow2 = oilFlow(crewed, "blue");
     eq(flow2.pieces, 2, "only blue's pieces bill blue", fail);
-    eq(flow2.out, Number(fuel.outPerCity) + Number(fuel.outBase) + 2 * Number(fuel.perPiece),
+    eq(flow2.out, Number(fuel.outPerCity) + Number(fuel.outBaseSetup) + 2 * Number(fuel.perPiece),
       "Out must add perPiece for each of the side's pieces", fail);
     // An aircraft is its own Out term, 20 a round on top of the 2 per piece (7668 Out list:
     // "each air unit: 20"; FUN_15f4_0664 4704-4723). The mission charge (airMission) is separate.
@@ -111,7 +113,7 @@ export async function run(ctx) {
     ];
     const wingedFlow = oilFlow(winged, "blue");
     eq(wingedFlow.air, 1, "only blue's aircraft bill blue", fail);
-    eq(wingedFlow.out, Number(fuel.outPerCity) + Number(fuel.outBase) + 2 * Number(fuel.perPiece) + Number(fuel.outPerAirUnit),
+    eq(wingedFlow.out, Number(fuel.outPerCity) + Number(fuel.outBaseSetup) + 2 * Number(fuel.perPiece) + Number(fuel.outPerAirUnit),
       "Out must add 20 for each of the side's air units", fail);
     // ...and it comes out of the reserve at settlement, not only in the flow reading.
     const airSettle = room([city(3, "blue")]);
@@ -273,7 +275,7 @@ export async function run(ctx) {
     must(seat.oil && seat.oil.side === "blue", "the seat must carry its own oil row: " + JSON.stringify(seat.oil), fail);
     must(seat.foeOil && seat.foeOil.side === "red", "the seat must carry the opponent's oil row (p.27)", fail);
     eq(seat.foeOil.held, 120, "the opponent's reserve must be their own number", fail);
-    eq(seat.foeOil.out, 2 * Number(fuel.outPerCity) + Number(fuel.outBase), "the opponent's Out must be counted from their cities", fail);
+    eq(seat.foeOil.out, 2 * Number(fuel.outPerCity) + Number(fuel.outBaseSetup), "the opponent's round-0 Out must be counted from their cities and SETUP's base", fail);
     // The page draws both rows, and the warning is the server's flag, not a page-side guess.
     const ownText = oilText(seat.oil, false);
     const foeText = oilText(seat.foeOil, true);
@@ -295,6 +297,11 @@ export async function run(ctx) {
     const { seedOwners } = await import("../../server/economy.mjs");
     const opening = warMatch("1986", matchSites("1986"));
     seedOwners(opening);
+    // PB-654: the DOSBox panel this arm is written against is a WAR round, and the war round prices
+    // the Out base at 200 (FUN_15f4_0664). Round 0 is SETUP's frame and bills 100 (FUN_20b1_01b6),
+    // so the measured pair is read at round 1 and the opening row is pinned separately below.
+    const round0Flow = oilFlow(opening, "blue");
+    opening.round = 1;
     const flow = oilFlow(opening, "blue");
     const fields = opening.sites.filter((site) => site && site.owner === "blue" && Number(site.type) === 5).length;
     const type4 = opening.sites.filter((site) => site && site.owner === "blue" && Number(site.type) === 4).length;
@@ -314,7 +321,16 @@ export async function run(ctx) {
     eq(flow.pieces, pieces, "the flow must count the side's pieces", fail);
     eq(flow.out, flow.cityOut + pieces * Number(fuel.perPiece), "Out = city term + 2 per piece", fail);
     eq([flow.in, flow.cityOut, pieces, flow.out], [2200, 1750, 31, 1812],
-      "the hand-worked 1986 Blue opening (In, city term, pieces, Out)", fail);
+      "the hand-worked 1986 Blue war round (In, city term, pieces, Out)", fail);
+    // PB-654: the SAME board at round 0 is SETUP's frame - base 100, so the city term is 1650 and
+    // the bill is 100 lighter until the first per-round recompute.
+    const paying0 = round0Flow.cities;
+    eq(round0Flow.cityOut, paying0 * Number(fuel.outPerCity) + Number(fuel.outBaseSetup),
+      "round-0 city term: 50 x paying + 100 (SETUP)", fail);
+    eq(round0Flow.out, round0Flow.cityOut + pieces * Number(fuel.perPiece),
+      "round-0 Out = the SETUP city term + 2 per piece", fail);
+    eq(round0Flow.cityOut, 1650, "1986 Blue's round-0 city term is 31 x 50 + 100", fail);
+    eq(round0Flow.out, 1712, "1986 Blue's round-0 Out is 1712, then 1812 from round 1", fail);
   }
 
   console.log("t033_oil ok: rates, In/Out, stall, air, income, ships, eras, foe readout, opening");
