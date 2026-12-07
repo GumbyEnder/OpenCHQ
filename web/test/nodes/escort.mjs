@@ -188,13 +188,39 @@ export async function run() {
   }
 
   // --- the follower steps where the transport steps -----------------------------------------
+  // PB-663: "one cell" is only one cell when the step cell is ADJACENT to the ship. The old fixture
+  // put the ship ten cells away and expected the step cell as its path - which is exactly what let
+  // one advance() teleport a hull 54 cells. Two rows now: adjacent takes the step; anything further
+  // gets a contiguous walk (or, when the planner cannot reach the cell, it holds station - never a
+  // single non-adjacent cell, which the mover would walk as a step).
   {
     const transport = land("t", "blue", 30, 30, { transport: true, path: [{ x: 31, y: 30, pace: 1 }] });
-    const escort = ship("a", "blue", 20, 30);
+    const escort = ship("a", "blue", 32, 30);
     const m = match([escort, transport]);
     orderEscort(m, "blue", "a", "t");
     followEscorts(m);
     eq("the escort takes the transport's next step", escort.path, [{ x: 31, y: 30, pace: 1 }]);
+
+    // Far: a walk, contiguous cell by cell, ending on that same step cell - or no path at all.
+    escort.x = 20;
+    escort.y = 30;
+    escort.path = [];
+    followEscorts(m);
+    const walk = escort.path || [];
+    if (walk.length === 1) {
+      const only = walk[0];
+      const d = Math.max(Math.abs(Number(only.x) - 20), Math.abs(Number(only.y) - 30));
+      if (d > 1) fail("a distant escort was handed a one-point path " + JSON.stringify(only) + " from 20,30: that is the jump");
+    }
+    for (let i = 1; i < walk.length; i += 1) {
+      const dx = Math.abs(Number(walk[i].x) - Number(walk[i - 1].x));
+      const dy = Math.abs(Number(walk[i].y) - Number(walk[i - 1].y));
+      if (Math.max(dx, dy) !== 1) fail("the escort's walk is not contiguous at " + i + ": " + JSON.stringify(walk.slice(i - 1, i + 1)));
+    }
+    if (walk.length) {
+      const last = walk[walk.length - 1];
+      eq("the walk ends on the transport's next step", { x: Number(last.x), y: Number(last.y) }, { x: 31, y: 30 });
+    }
 
     // Alongside: nothing to chase.
     escort.x = 30;

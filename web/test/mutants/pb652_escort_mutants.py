@@ -36,8 +36,20 @@ RUNNER = "web/test/run-one-node.mjs"
 ESCORT = "web/server/escort.mjs"
 
 STEP = (
-    "    const step = Array.isArray(transport.path) && transport.path[0] ? transport.path[0] : { x: transport.x, y: transport.y };\n"
-    "    ship.path = [{ x: Number(step.x), y: Number(step.y), pace: 1 }];\n"
+    "    if (gap(ship, step) <= 1) {\n"
+    "      ship.path = [{ x: Number(step.x), y: Number(step.y), pace: Math.max(1, Number(step.pace) || 1) }];\n"
+    "      ship.pace = Math.max(1, Number(step.pace) || 1);\n"
+    "      continue;\n"
+    "    }\n"
+)
+# PB-663: the pre-fix branch, which handed the ship the transport's step cell whatever the distance
+# and made one advance() emit a single move event across the whole gap (284,96 -> 268,40, gap 59).
+PLAN = (
+    "    const plan = planOrder(match, ship.side, ship.id, Number(step.x), Number(step.y));\n"
+    "    if (plan && !plan.error && Array.isArray(plan.path) && plan.path.length) {\n"
+    "      ship.path = plan.path;\n"
+    "      ship.pace = Math.max(1, Number(plan.path[0].pace) || 1);\n"
+    "    } else {\n"
 )
 LINK = (
     "  ship.escorting = transport.id;\n"
@@ -48,13 +60,21 @@ MUTANTS = [
     ("M-1-escort-walks-the-route", ESCORT,
      STEP,
      "    // MUTANT M-1: the escort copies the transport's route instead of taking its next step\n"
-     "    ship.path = Array.isArray(transport.path) ? transport.path.map((cell) => ({ ...cell })) : [];\n",
+     "    ship.path = Array.isArray(transport.path) ? transport.path.map((cell) => ({ ...cell })) : [];\n"
+     "    continue;\n",
      "a route of its own"),
     ("M-2-link-not-written", ESCORT,
      LINK,
      "  // MUTANT M-2: only the ship's side of the link is written\n"
      "  ship.escorting = transport.id;\n",
      "does not carry the ship id"),
+    ("M-3-one-point-path-restored", ESCORT,
+     PLAN,
+     "    // MUTANT M-3 (PB-663): the pre-fix one-point path, whatever the distance\n"
+     "    ship.path = [{ x: Number(step.x), y: Number(step.y), pace: 1 }];\n"
+     "    ship.pace = 1;\n"
+     "    if (false) {\n",
+     "moved"),
 ]
 
 

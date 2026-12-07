@@ -10,6 +10,10 @@
 // see it or has been told to travel with it. The follower moves one cell a round like every other
 // piece: it takes the transport's own next step, so an escort never finds a route of its own.
 import { sightCells } from "./rules.mjs";
+// PB-663: the escort walks to the transport's step with the server's own planner when it is too far
+// to take that cell in one step. escort.mjs is imported by lobby/tick/view and move.mjs imports none
+// of them, so this is not a cycle.
+import { planOrder } from "./move.mjs";
 
 const SIDES = ["blue", "red"];
 
@@ -104,9 +108,32 @@ export function followEscorts(match) {
       ship.path = [];
       continue;
     }
-    const step = Array.isArray(transport.path) && transport.path[0] ? transport.path[0] : { x: transport.x, y: transport.y };
-    ship.path = [{ x: Number(step.x), y: Number(step.y), pace: 1 }];
-    ship.pace = 1;
+    // Where the ship is headed: the transport's next step while it is walking, its own cell once it
+    // has arrived. A stopped transport still gets its escort alongside - that is the whole point of
+    // the order - so the target is never "nowhere".
+    const step = Array.isArray(transport.path) && transport.path[0]
+      ? transport.path[0]
+      : { x: Number(transport.x), y: Number(transport.y), pace: 1 };
+    // PB-663: "one cell" is only one cell when the step cell is ADJACENT to where the ship stands.
+    // The old code handed the ship the transport's step whatever the distance, and advance() walks
+    // path[0] as a step - so a hull 54 cells behind emitted ONE move event from its own cell to the
+    // step cell (probe: 284,96 -> 268,40, gap 59). Anything further than a step is a walk: the
+    // server's planner gives the contiguous way, and advance() then spends at most the piece's own
+    // per-round budget on it, so the gap closes over ceil(distance / cellsPerRound) rounds.
+    if (gap(ship, step) <= 1) {
+      ship.path = [{ x: Number(step.x), y: Number(step.y), pace: Math.max(1, Number(step.pace) || 1) }];
+      ship.pace = Math.max(1, Number(step.pace) || 1);
+      continue;
+    }
+    const plan = planOrder(match, ship.side, ship.id, Number(step.x), Number(step.y));
+    if (plan && !plan.error && Array.isArray(plan.path) && plan.path.length) {
+      ship.path = plan.path;
+      ship.pace = Math.max(1, Number(plan.path[0].pace) || 1);
+    } else {
+      // No plan to that cell on this board (a lane the hull's class cannot take): hold station and
+      // retry next round instead of pretending the cell is one step away.
+      ship.path = [];
+    }
   }
   return events;
 }
