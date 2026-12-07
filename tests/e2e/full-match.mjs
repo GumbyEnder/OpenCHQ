@@ -488,6 +488,19 @@ async function escortArm() {
         step: stepClause(s, t),
         escorting: s.escorting || null,
         transportPath: Array.isArray(t.path) ? t.path.length : 0,
+        // PB-664 (PM 14333 §3 asks for the per-round trace): the station the hull was given at the
+        // START of the round, and the cell the cargo ends the round on - the two facts a reader needs
+        // to tell "the plan is opening the gap" from "the station was the wrong cell".
+        station: (() => {
+          const sb = (before.pieces || []).find((p) => p.id === ship.id);
+          return sb && Array.isArray(sb.path) && sb.path.length ? sb.path[sb.path.length - 1] : null;
+        })(),
+        cargoWalk: (() => {
+          const tb = (before.pieces || []).find((p) => String(p.id) === escortTarget);
+          if (!tb || !Array.isArray(tb.path) || !tb.path.length) return null;
+          const cells = tb.path.slice(0, cellsPerRound({ kind: tb.kind, domain: tb.domain, transport: tb.transport }));
+          return cells.length ? cells[cells.length - 1] : null;
+        })(),
       });
       if (after.over) break;
     }
@@ -499,7 +512,11 @@ async function escortArm() {
   const clauseOk = facts.samples.length > 0
     && facts.samples.every((x) => Number(x.escortStep) <= Number(x.budget)
       && Number(x.gap) <= Number(x.gapBefore));
-  facts.clause = facts.samples.map((x) => ({ round: x.round, gap: x.gap, gapBefore: x.gapBefore, step: x.escortStep, budget: x.budget }));
+  facts.clause = facts.samples.map((x) => ({
+    round: x.round, gap: x.gap, gapBefore: x.gapBefore, step: x.escortStep, budget: x.budget,
+    station: x.station ? (x.station.x + "," + x.station.y) : "none",
+    cargoWalk: x.cargoWalk ? (x.cargoWalk.x + "," + x.cargoWalk.y) : "none",
+  }));
   if (facts.samples.length) {
     mark(clauseOk, "escort: every round the escort keeps station with the cargo and never jumps its budget", facts.clause);
   } else {
