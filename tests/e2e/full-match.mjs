@@ -481,7 +481,13 @@ async function escortArm() {
       Math.abs(Number(p.y) - cell.y))), 999);
     if (cargo) {
       let blocked = false;
-      for (let r = 3; r <= 12 && !sailed && !blocked; r += 3) {
+      // PM 14369 §2 grades the MOVING half, so the order is aimed as far as the board allows
+      // (12 cells first, then shorter): a three-cell order stops in two rounds and leaves the rest of
+      // the samples parked beside a stationary cargo, which grades the letter and not the chase. The
+      // cells are still sorted furthest-from-the-nearest-enemy first, so the longer leg is the safer
+      // water, and a refused leg simply falls through to the next length.
+      for (const r of [12, 9, 6, 3]) {
+        if (sailed || blocked) break;
         const cells = [];
         for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
           const cell = { x: (Number(cargo.x) + dx * r + 320) % 320, y: Number(cargo.y) + dy * r };
@@ -506,6 +512,90 @@ async function escortArm() {
   }
   // Run the board again: the sampled rounds (and the rest of the leg) need a walking clock.
   await clockIs("running");
+
+  // Travel already happened (see the block right after the link): the samples below are those rounds.
+  // PM 14369 §2: a held round is EVIDENCE now, not inference. It counts only when the seat's own log
+  // carries the escort_hold row for it AND the cargo's landing cell has no free water in its ring.
+  // The row lands one tick after the hold is decided (tick.mjs drains pendingEvents before it calls
+  // followEscorts), so the loop reads one round past the last sample to see the row that describes
+  // the hold in force during that sample.
+  if (sailed) {
+    const HOLD_LINE = /an escort has no free cell beside its transport/i;
+    // Free water in the eight cells around the landing cell, on the cylinder. "Free" is the server's
+    // own occupancy rule: the hull and the transport are left out (the transport is landing there,
+    // the hull is the one looking), every other piece on the board is in.
+    const ringFreeWater = (landing, snap, shipId, cargoId) => {
+      if (!landing || !boardCells) return null;
+      const taken = new Set(((snap && snap.pieces) || [])
+        .filter((p) => p && String(p.id) !== String(shipId) && String(p.id) !== String(cargoId))
+        .map((p) => Number(p.x) + "," + Number(p.y)));
+      let free = 0;
+      for (const [dx, dy] of [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]]) {
+        const x = (Number(landing.x) + dx + 320) % 320;
+        const y = Number(landing.y) + dy;
+        if (y < 0 || y > 199) continue;
+        const ground = terrainAt({ x, y });
+        if (!ground || !ground.water) continue;
+        if (taken.has(x + "," + y)) continue;
+        free += 1;
+      }
+      return free;
+    };
+    const snaps = [await room()];
+    while (snaps.length < 6) {
+      const from = Number(snaps[snaps.length - 1].round) || 0;
+      await page.waitForFunction((r) => window.__chq.room().round > r, from, { timeout: 90000, polling: 250 }).catch(() => {});
+      const next = await room();
+      if (!next || Number(next.round) === from) break;
+      snaps.push(next);
+      if (next.over) break;
+    }
+    for (let i = 1; i < Math.min(snaps.length, 5); i += 1) {
+      const before = snaps[i - 1];
+      const after = snaps[i];
+      const t = (after.pieces || []).find((p) => String(p.id) === escortTarget);
+      const s = (after.pieces || []).find((p) => p.id === ship.id);
+      if (!t || !s) break;
+      const tb = (before.pieces || []).find((p) => String(p.id) === escortTarget);
+      const sb = (before.pieces || []).find((p) => p.id === ship.id);
+      const walk = tb && Array.isArray(tb.path) && tb.path.length
+        ? tb.path.slice(0, cellsPerRound({ kind: tb.kind, domain: tb.domain, transport: tb.transport }))
+        : [];
+      const landing = walk.length ? walk[walk.length - 1] : { x: Number(t.x), y: Number(t.y) };
+      // The escort_hold row for the hold in force during `after.round` is collected on the next tick
+      // (pendingEvents are drained at the top of the following tick), so it carries round + 1.
+      const rowSnap = snaps[i + 1] || after;
+      const holdLogged = ((rowSnap.log || [])).some((line) =>
+        Number(line && line.round) === Number(after.round) + 1 && HOLD_LINE.test(String((line && line.text) || "")));
+      facts.samples.push({
+        round: after.round,
+        gap: boardGap(s, t),
+        gapBefore: tb && sb ? boardGap(sb, tb) : null,
+        escortStep: sb ? boardGap(s, sb) : null,
+        budget: cellsPerRound({ kind: s.kind, domain: s.domain, transport: s.transport }),
+        step: stepClause(s, t),
+        escorting: s.escorting || null,
+        transportPath: Array.isArray(t.path) ? t.path.length : 0,
+        // PB-664 (PM 14333 §3 asks for the per-round trace): the station the hull was given at the
+        // START of the round, and the cell the cargo ends the round on - the two facts a reader needs
+        // to tell "the plan is opening the gap" from "the station was the wrong cell".
+        station: sb && Array.isArray(sb.path) && sb.path.length ? sb.path[sb.path.length - 1] : null,
+        cargoWalk: landing,
+        // PM 14369 §2: the two facts the clause is graded on. `holdLogged` is the round's own
+        // escort_hold row in the seat log (log.mjs prints "an escort has no free cell beside its
+        // transport and holds station"); `ringFree` is how many of the eight cells around the landing
+        // cell are free water. A hold is legitimate only when the ring is empty of free water.
+        holdLogged,
+        ringFree: ringFreeWater(landing, before, ship.id, escortTarget),
+        // Two holds in a row only fail while the cargo is still cargo; a landed piece is ashore by
+        // design and its escort's hold is the board, not the plan.
+        afloat: Boolean(t && t.transport === true),
+      });
+      // PM 14353: every sampled round, same four facts.
+      await escortDiag(after, "sample-" + i, ship.id);
+      if (after.over) break;
+    }
+  }
 
   // The refused-route clause, graded on the sentence the server prints (PB-640's refusal set) and
   // never on a literal: the transport is aimed at a red capital it cannot march at, and the arm
@@ -593,81 +683,30 @@ async function escortArm() {
   if (redCaps.length) {
     mark(Boolean(refusal), "escort: a refused transport route is graded on the server's own sentence", { target: facts.refusal.target, carrier: facts.refusal.carrier, said: facts.refusal.said.slice(0, 160) });
   }
-  // Travel already happened (see the block right after the link): the samples below are those rounds.
-  if (sailed) {
-    for (let k = 0; k < 4; k += 1) {
-      const before = await room();
-      const fromRound = Number(before.round) || 0;
-      await page.waitForFunction((r) => window.__chq.room().round > r, fromRound, { timeout: 90000, polling: 250 }).catch(() => {});
-      const after = await room();
-      const t = (after.pieces || []).find((p) => String(p.id) === escortTarget);
-      const s = (after.pieces || []).find((p) => p.id === ship.id);
-      if (!t || !s) break;
-      facts.samples.push({
-        round: after.round,
-        gap: boardGap(s, t),
-        gapBefore: (() => {
-          const tb = (before.pieces || []).find((p) => String(p.id) === escortTarget);
-          const sb = (before.pieces || []).find((p) => p.id === ship.id);
-          return tb && sb ? boardGap(sb, tb) : null;
-        })(),
-        escortStep: (() => {
-          const sb = (before.pieces || []).find((p) => p.id === ship.id);
-          return sb ? boardGap(s, sb) : null;
-        })(),
-        budget: cellsPerRound({ kind: s.kind, domain: s.domain, transport: s.transport }),
-        step: stepClause(s, t),
-        escorting: s.escorting || null,
-        transportPath: Array.isArray(t.path) ? t.path.length : 0,
-        // PB-664 (PM 14333 §3 asks for the per-round trace): the station the hull was given at the
-        // START of the round, and the cell the cargo ends the round on - the two facts a reader needs
-        // to tell "the plan is opening the gap" from "the station was the wrong cell".
-        station: (() => {
-          const sb = (before.pieces || []).find((p) => p.id === ship.id);
-          return sb && Array.isArray(sb.path) && sb.path.length ? sb.path[sb.path.length - 1] : null;
-        })(),
-        cargoWalk: (() => {
-          const tb = (before.pieces || []).find((p) => String(p.id) === escortTarget);
-          if (!tb || !Array.isArray(tb.path) || !tb.path.length) return null;
-          const cells = tb.path.slice(0, cellsPerRound({ kind: tb.kind, domain: tb.domain, transport: tb.transport }));
-          return cells.length ? cells[cells.length - 1] : null;
-        })(),
-        // PM 14325 (d) / 14333 §3: the close is "gap 1 within the horizon, or the logged hold reason
-        // appears". A cargo that walks ASHORE has a landing cell no warship may end on and no water in
-        // its ring: the escort holds (escort_hold, log.mjs) and the gap opens because the ground does,
-        // not because the plan did. This flag is that round, read from the seat's own room: the hull
-        // carried no path at the start of the round while the cargo was walking and the gap was > 1.
-        held: (() => {
-          const sb = (before.pieces || []).find((p) => p.id === ship.id);
-          const tb = (before.pieces || []).find((p) => String(p.id) === escortTarget);
-          const noPath = !sb || !Array.isArray(sb.path) || sb.path.length === 0;
-          const cargoWalking = Boolean(tb && Array.isArray(tb.path) && tb.path.length);
-          return Boolean(noPath && cargoWalking && sb && tb && boardGap(sb, tb) > 1);
-        })(),
-      });
-      // PM 14353: every sampled round, same four facts.
-      await escortDiag(after, "sample-" + (k + 1), ship.id);
-      if (after.over) break;
-    }
-  }
-  // PB-664 (moving half, PM 14305 §2): the row no longer asks whether the escort's path is the
-  // transport's NEXT cell - that aim IS the chase. It asks the property the seat can see each round:
-  // the escort steps inside its own budget, and the gap to the cargo never opens. The chase grew
-  // 1 -> 2 -> 3 while both pieces walked; the trail shrinks or holds.
-  // A round the hull held for want of a station (the ashore case: the cargo's landing cell is beach
-  // and its ring has no water) is allowed to open the gap - the plan is not what moved. Every other
-  // round must keep station: step inside the budget and a gap that never opens.
+  // PB-664 (moving half, PM 14305 §2) as widened by PM 14369 §2: a round passes only when the hull
+  // stepped inside its own budget AND either the gap to the cargo never opened, or the round is a
+  // LOGGED hold (the seat's own escort_hold row) whose landing-cell ring has no free water. The old
+  // `held` flag guessed at the hold from a missing path; that guess let a hull stand still with free
+  // water beside the cargo pass as "the ground did it". Two logged holds in a row while the cargo is
+  // still afloat are a FAIL outright - that is the hull parked, not the board refusing it.
   const clauseOk = facts.samples.length > 0
     && facts.samples.every((x) => Number(x.escortStep) <= Number(x.budget)
-      && (x.held || Number(x.gap) <= Number(x.gapBefore)));
+      && (Number(x.gap) <= Number(x.gapBefore) || (x.holdLogged && x.ringFree === 0)));
+  const holdRun = facts.samples.some((x, i) => i > 0
+    && x.holdLogged && x.afloat && facts.samples[i - 1].holdLogged && facts.samples[i - 1].afloat);
   facts.clause = facts.samples.map((x) => ({
     round: x.round, gap: x.gap, gapBefore: x.gapBefore, step: x.escortStep, budget: x.budget,
     station: x.station ? (x.station.x + "," + x.station.y) : "none",
     cargoWalk: x.cargoWalk ? (x.cargoWalk.x + "," + x.cargoWalk.y) : "none",
-    held: Boolean(x.held),
+    holdLogged: Boolean(x.holdLogged),
+    ringFree: x.ringFree,
+    afloat: Boolean(x.afloat),
   }));
+  facts.samples.forEach((x) => { x.holdLogged = Boolean(x.holdLogged); });
+  facts.holdRun = holdRun;
   if (facts.samples.length) {
-    mark(clauseOk, "escort: every round the escort keeps station with the cargo and never jumps its budget", facts.clause);
+    mark(clauseOk && !holdRun, "escort: every round the escort keeps station with the cargo and never jumps its budget",
+      { clauseOk, holdRun, samples: facts.clause });
   } else {
     na("escort: every round the escort keeps station with the cargo and never jumps its budget", sailed ? "no round was sampled inside the budget" : "the server routed the transport nowhere the arm could aim it");
   }
