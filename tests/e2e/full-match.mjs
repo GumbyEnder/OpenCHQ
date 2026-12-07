@@ -28,6 +28,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { registerLegAccount } from "./testaccount.mjs";
+import { orderFirstRouted as chooseRoutedCapital, ROUTE_REFUSAL } from "./lib/route-order.mjs";
 
 import { pinAtStartup } from "./pin.mjs";
 
@@ -160,7 +161,8 @@ async function armDestination(pieceId, cell) {
 }
 // PB-640: what the server says when it will not plan a march. The order preview is the server's
 // own answer (op:"route"), read BEFORE the click, so a refusal is a routing fact and not a stall.
-const ROUTE_REFUSAL = /No route|path cost|No sea lane|Wasteland is refused|already on that cell|Another piece holds|off the map/i;
+// The sentence set lives with the kernel (lib/route-order.mjs) so the node fixture grades the same
+// one this leg reads.
 
 async function orderTo(pieceId, cell) {
   let cur = await room();
@@ -222,22 +224,17 @@ async function orderTo(pieceId, cell) {
 // ordered at Tokyo, the preview refused the line (p.21 path cost 100), and the piece stood idle
 // again next round - the 638 leg's 981-round stall. Here the red capitals are tried in distance
 // order and the first one the server ROUTES is the order; every refusal it gives is kept as a
-// routing fact for the summary.
+// routing fact for the summary. The walk itself is lib/route-order.mjs, so web/test/nodes/
+// pb640_route.mjs grades this same kernel against the server's planner with no browser.
 async function orderFirstRouted(pieceId, caps) {
   const cur = await room();
   const me = (cur.pieces || []).find((p) => p.id === pieceId);
   if (!me) return { ok: false, why: "piece not in the view", tried: [] };
-  const tried = [];
-  for (const cap of [...caps].sort((a, b) => dist(me, a) - dist(me, b))) {
-    const res = await orderTo(pieceId, { x: cap.x, y: cap.y });
-    tried.push({ capital: cap.name, ok: res.ok, path: res.path, why: res.why, refused: res.refused });
-    console.log("route " + pieceId + " -> " + cap.name + ": " + (res.ok ? "ok path " + res.path : res.why));
-    if (res.ok) return { ok: true, capital: cap.name, tried };
-    // A piece that is not selected, or a click the page swallowed, is not a routing answer: stop
-    // instead of burning the other capitals on the same failure.
-    if (!res.refused) break;
-  }
-  return { ok: false, tried, why: tried.length ? tried[tried.length - 1].why : "no capital to try" };
+  return chooseRoutedCapital(caps, {
+    from: me,
+    ask: (cap) => orderTo(pieceId, { x: cap.x, y: cap.y }),
+    log: (cap, res) => console.log("route " + pieceId + " -> " + cap.name + ": " + (res.ok ? "ok path " + res.path : res.why)),
+  });
 }
 // Buy one unit as near as the server's own mask allows, but never on a cell the target could be
 // captured from at distance 0..3, and never on an enemy-held site: the point is a march, not a
@@ -755,7 +752,16 @@ try {
     ownersAt.set(e.name, e.to);
     countOwners(e.round);
   }
+  // PB-640 D re-cut (PM 14214): every row above is a CHANGE, so without a closing row the last row
+  // is the last change, not the end - a reader took r104 as the end of a leg that ended at r624 and
+  // dated the holders wrong. Close the series with the end round, re-counted from the same owner
+  // map, so the last row IS the end.
+  if (summary.endRound !== null && summary.endRound !== undefined &&
+      (!series.length || Number(series[series.length - 1].round) !== Number(summary.endRound))) {
+    countOwners(summary.endRound);
+  }
   summary.capitalHoldSeries = series;
+  summary.holderAtEnd = series.length ? series[series.length - 1] : null;
   summary.firstContactRound = timeline.firstContact;
   summary.capturesByRound = summary.captureRounds.map((e) => `${e.name}@r${e.round}`);
 
