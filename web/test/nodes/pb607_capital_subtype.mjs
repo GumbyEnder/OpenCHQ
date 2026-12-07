@@ -10,8 +10,9 @@
 //      called for 2023 at :17346), which stores `side + 1`: blue 1, red 2. With the write, each side
 //      owns exactly one capital, caps = 1 + 1 = 2 (pb154_readiness:85 pins that literal) and the
 //      drawn site stops paying: income 12/6, the max-price term floor(533/2) = 266. (PB-656 then
-//      dealt the 2023 opening - 9 cities a seat - so C's counts are 9/9 now; the arm's job, that the
-//      capital does not pay as a city, is what the 9 pins.)
+//      dealt the 2023 opening - 9 cities a seat, 5 subtype-4 and 4 subtype-3 under PM 14229 §2(i) -
+//      so C's counts are 5/5 now; the arm's job, that the capital does not pay as a city, is what
+//      the 5 pins.)
 //   2. rollCapitals' pool tested `kind`, not the subtype, so a base was drawable. `kind` calls site 0
 //      at 182,13 a city; its subtype is 3. Measured 500 seeds on the pre-fix tree: red drew site 0 at
 //      153 of them (30.6%) and red's income stayed 7, which is the flake frodo measured 9/30 on the
@@ -21,7 +22,8 @@
 //   A. source rolled; two drawn ids, distinct; blue's site subtype 1 and red's 2;
 //   B. each drawn site's PRE-write subtype, read from the era table, is 4 (the pool filter). At seed 1
 //      the unfiltered draw hands red site 0, subtype 3 — this is M-4's pinned trigger;
-//   C. caps 2/2 and pay 12/6 (600/300) at every seed;
+//   C. caps 2/2 and pay 5/5 (250/250) at every seed - 5 subtype-4 cities a seat, the 4 subtype-3
+//      inland cities of the deal paying nothing under PB-150 (PB-657 owns whether they should);
 //   D. controls at the same seeds: 1942 file, caps 4/4, pay 31/18; 9999 generated, caps 2/2, pay 0/0
 //      and its capitals already carry 1/2, so the rolled re-draw never runs over them;
 //   E. the owner swap keeps the subtype: seed 1's blue capital (id 38, cell 68,47) taken by red stays
@@ -94,13 +96,15 @@ export async function run() {
     eq(PRE.get(ids[1]), 4, "B seed " + seed + " red drew a subtype-4 site (a subtype-3 base is never drawn)", fail);
     eq([capitalDivisor(match, "blue"), capitalDivisor(match, "red")], [2, 2],
       "C seed " + seed + " caps 1 owned capital -> 2 per side", fail);
-    // PB-656: the 2023 deal hands each seat 9 cities, so the paying count is 9/9 and the cash is
-    // 9 x 50 = .450 a seat. The ARM is unchanged - the drawn capital is subtype 1/2 and must not pay,
-    // so a missing subtype write reads 10 on the drawn side and reds this line.
-    eq([payoutFor(match, "blue").cities, payoutFor(match, "red").cities], [9, 9],
-      "C seed " + seed + " income 9/9", fail);
-    eq([payoutFor(match, "blue").amount, payoutFor(match, "red").amount], [450, 450],
-      "C seed " + seed + " pays 450/450", fail);
+    // PB-656 + PM 14229 §2(i): the 2023 deal hands each seat 9 cities, 5 subtype-4 and 4 subtype-3.
+    // PB-150 pays subtype 4 only, so the paying count is 5/5 and the cash is 5 x 50 = .250 a seat.
+    // The ARM is unchanged - the drawn capital is subtype 1/2 and must not pay, so a missing subtype
+    // write reads 6 on the drawn side and reds this line. Which of the 9 dealt cities pay in the
+    // original (its round 0 reads 450 = 9 x 50) is PB-657, open RE; this line grades the port's rule.
+    eq([payoutFor(match, "blue").cities, payoutFor(match, "red").cities], [5, 5],
+      "C seed " + seed + " income 5/5 (5 subtype-4 cities a seat)", fail);
+    eq([payoutFor(match, "blue").amount, payoutFor(match, "red").amount], [250, 250],
+      "C seed " + seed + " pays 250/250", fail);
 
     const file = openMatch("1942", matchSites("1942"), { seed });
     seedOwners(file);
@@ -155,6 +159,6 @@ export async function run() {
   }
 
   console.log("pb607 criterion A-F ok: 30 pinned seeds 1..30, subtype 1/2 written from drawnBy, "
-    + "caps 2/2, income 9/9 (the 2023 deal's 9 cities), 1942 4/4 31/18 and 9999 generated 2/2 0/0 unchanged, "
+    + "caps 2/2, income 5/5 (5 subtype-4 of the 2023 deal's 9 cities), 1942 4/4 31/18 and 9999 generated 2/2 0/0 unchanged, "
     + "seed 1 id 38 survives the swap as 2/2 -> 1/3, one-row red fixture writes 2");
 }

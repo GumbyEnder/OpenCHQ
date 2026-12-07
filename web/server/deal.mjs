@@ -14,10 +14,14 @@
 //     seed; the two seats' sets do not overlap
 //   and the 52 sites left over are neutral: 84 typed sites - 2 capitals - 30 dealt = 52.
 //
-// A city's coast is the server's own artifact, not a new guess: a city is COASTAL when a dock
-// serves it (the terrain painter lays a dock on every water neighbour of a site, so "has a dock"
-// and "touches water" are the same set; the node test pins that equivalence). Washington and
-// Moscow are subtype-4 records like any other 2023 city, so they are in the pool and can be dealt.
+// A city's class comes from the ORIGINAL record's own kind code, not from the painted terrain
+// (PM 14229 §2(i), on frodo's census 14215 §2): in the 2023 era table subtype 3 = INLAND city and
+// subtype 4 = COASTAL city. So Washington and Moscow land in whichever pool their record kind
+// names - both are subtype 4 here, i.e. coastal cities, and neither has a painted dock, which is
+// exactly the pair the first cut got wrong. The painted dock is kept only as a REPORT row
+// (dockKindDisagreements): before the capital draw, dock and kind disagree on 39 of the 64 typed
+// city records - 10 of the 12 type-3 records carry a painted dock and 29 of the 52 type-4 records
+// have none - so it is not a key.
 //
 // Deterministic: one mulberry32 stream seeded from the match's own seed (PB-486), blue draws
 // first, and each class is drawn without replacement from a shared pool. Same seed, same deal;
@@ -53,7 +57,8 @@ export function openingDealSpec(era) {
   return quota;
 }
 
-// The dock ports of a site list: a city in this set is coastal.
+// The dock ports of a site list. NOT the deal's key any more (PM 14229 §2(i)): it is read only by
+// dockKindDisagreements, the report row the card asks for.
 export function dockPorts(sites) {
   const ports = new Set();
   for (const site of sites || []) {
@@ -64,25 +69,39 @@ export function dockPorts(sites) {
   return ports;
 }
 
-// The three pools the deal draws from, over the sites as they stand (capitals are subtype 1/2 by
-// the time this runs, so a drawn capital is never in a pool).
-export function dealPools(sites) {
+// REPORT ONLY, never a rule: the typed city records where the painted dock and the record kind
+// disagree. The node prints this list and does not fail on it (PM 14229 §2(i)).
+export function dockKindDisagreements(sites) {
   const ports = dockPorts(sites);
+  const rows = [];
+  for (const site of sites || []) {
+    if (!site) continue;
+    const type = siteTypeOf(site);
+    if (type !== 3 && type !== 4) continue;
+    const dock = ports.has(String(site.id));
+    if (dock !== (type === 4)) {
+      rows.push({ siteId: Number(site.id), name: site.name, class: type === 4 ? "coastal" : "inland", dock, x: Number(site.x), y: Number(site.y) });
+    }
+  }
+  return rows;
+}
+
+// The three pools the deal draws from, over the sites as they stand (capitals are subtype 1/2 by
+// the time this runs, so a drawn capital is never in a pool). The class IS the record's kind code:
+// 4 = coastal city, 3 = inland city, 5 = facility. Only applyOpeningDeal calls this, and it gates
+// on openingDealSpec, so a year that keeps file owners never reads 3 as a city (there it is a base).
+export function dealPools(sites) {
   const coastal = [];
   const inland = [];
   const facilities = [];
   for (const site of sites || []) {
     if (!site) continue;
     const type = siteTypeOf(site);
-    if (type === 5) {
-      facilities.push(site);
-      continue;
-    }
-    if (type !== 4) continue;
-    if (ports.has(String(site.id))) coastal.push(site);
-    else inland.push(site);
+    if (type === 5) facilities.push(site);
+    else if (type === 4) coastal.push(site);
+    else if (type === 3) inland.push(site);
   }
-  return { coastal, inland, facilities, ports };
+  return { coastal, inland, facilities };
 }
 
 function take(random, list, count) {

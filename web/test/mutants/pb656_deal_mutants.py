@@ -15,6 +15,10 @@ Rows (each mutant must red EXACTLY the arm its card clause names):
   M-3-deal-ignores-the-seed      rollOpeningDeal salts its stream with a constant, so every seed
                                  deals the same board: same seed still identical, different seeds
                                  no longer differ                                          -> (b)
+  M-4-class-from-the-painted-dock dealPools goes back to the first cut's key (a dock = coastal),
+                                 so a type-3 record with a dock is dealt as coastal and the class
+                                 pin / composition both move. This is PM 14229 §2(i) broken one
+                                 way: the kind code is the rule, the dock is terrain.   -> (a)
 
 M-1 is the mutant the card names (14220 §2(d): "a mutant that drops the facility quota reds (b) or
 (c)" - it reds (a) first, which is the composition claim (b) rests on).
@@ -58,6 +62,18 @@ MUTANTS = [
         '  const random = mulberry32(seedOf(DEAL_SALT + String(seed)));\n',
         '  const random = mulberry32(seedOf(DEAL_SALT)); // MUTANT M-3: the stream ignores the match seed\n',
         ["b"],
+    ),
+    (
+        "M-4-class-from-the-painted-dock", DEAL,
+        "    if (type === 5) facilities.push(site);\n"
+        "    else if (type === 4) coastal.push(site);\n"
+        "    else if (type === 3) inland.push(site);\n",
+        "    // MUTANT M-4: coastal/inland from the painted dock, not the record kind code\n"
+        "    if (type === 5) { facilities.push(site); continue; }\n"
+        "    if (type !== 3 && type !== 4) continue;\n"
+        "    if (dockPorts(sites).has(String(site.id))) coastal.push(site);\n"
+        "    else inland.push(site);\n",
+        ["a"],
     ),
 ]
 

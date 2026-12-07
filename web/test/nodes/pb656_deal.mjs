@@ -13,13 +13,17 @@
 //
 // Arms:
 //   (a) composition, over 20 seeds: 5 coastal / 4 inland / 6 facilities per seat, no overlap, 52
-//       neutral, and both capitals owned by the side that drew them. The coastal split is the
-//       server's own artifact - a city is coastal when a painted dock serves it - and this arm also
-//       pins that "has a dock" is the same set as "touches water", so the two tests cannot drift.
+//       neutral, and both capitals owned by the side that drew them. The class is the ORIGINAL
+//       record's kind code (PM 14229 §2(i)): in the 2023 era table subtype 4 = coastal city and
+//       subtype 3 = inland city, and this arm pins every dealt row's class against that code. The
+//       painted dock is a REPORT row only (dockKindDisagreements), listed and never failed on -
+//       on this board the two disagree on 41 records.
 //   (b) determinism: the same seed gives the same board, and different seeds change it.
 //   (c) round-0 In = 1200 on each seat (6 x 200), with Out and cash REPORTED for the 2023 and the
-//       concealed (9999) boards. Out is checked as the arithmetic the round uses (cities x 50 +
-//       base), so PB-654's setup base cannot make this arm lie either way.
+//       concealed (9999) boards. Out is checked as the arithmetic the round uses (paying cities x
+//       50 + base), so PB-654's setup base cannot make this arm lie either way. Which of the nine
+//       dealt cities pay the per-city term is OPEN RE (PB-657), so this arm reports the port's
+//       paying count rather than asserting the deal's nine all pay.
 //   (e) 1918/1942/1986/9999 round-0 owner tables are BYTE-IDENTICAL to the base commit's (pinned
 //       hashes measured on e178e8d), and the concealed year's In/Out did not move.
 //
@@ -27,17 +31,16 @@
 // one call in economy.seedOwners.
 
 import { createHash } from "node:crypto";
-import { bundledBoard, matchSites } from "../../server/board.mjs";
+import { matchSites } from "../../server/board.mjs";
 import { openMatch } from "../../server/match.mjs";
 import { seedOwners } from "../../server/economy.mjs";
 import { oilFlow } from "../../server/resources.mjs";
 import { siteTypeOf } from "../../server/sitetype.mjs";
-import { dockPorts, openingDealSpec } from "../../server/deal.mjs";
+import { dockKindDisagreements, openingDealSpec } from "../../server/deal.mjs";
 import { rules } from "../../server/rules.mjs";
 
 export const name = "pb656_deal";
 
-const W = 320;
 const SEEDS = Array.from({ length: 20 }, (_, i) => i + 1);
 const QUOTA = { coastal: 5, inland: 4, facilities: 6 };
 // Measured on origin/web e178e8d (the base this card rebases to): openMatch(era, matchSites(era),
@@ -78,13 +81,14 @@ function ownerHash(match) {
   return createHash("sha256").update(ownerRows(match).join("|")).digest("hex").slice(0, 16);
 }
 
-// The class a dealt site belongs to, computed the way the deal says it is:
-// subtype 5 -> facility, subtype 4 -> coastal when a painted dock serves it, else inland.
-function classOf(site, ports) {
+// The class a site belongs to, computed the way the deal says it is: the record's own kind code.
+// In the 2023 era table subtype 5 is a facility, 4 a coastal city and 3 an inland city.
+function classOf(site) {
   const type = siteTypeOf(site);
   if (type === 5) return "facilities";
-  if (type !== 4) return null;
-  return ports.has(String(site.id)) ? "coastal" : "inland";
+  if (type === 4) return "coastal";
+  if (type === 3) return "inland";
+  return null;
 }
 
 export async function run() {
@@ -98,12 +102,11 @@ export async function run() {
   const table = [];
   for (const seed of SEEDS) {
     const match = build("2023", seed);
-    const ports = dockPorts(match.sites);
     const counts = { blue: { coastal: 0, inland: 0, facilities: 0 }, red: { coastal: 0, inland: 0, facilities: 0 } };
     const owned = { blue: new Set(), red: new Set() };
     for (const site of match.sites) {
       if (!site || site.owner !== "blue" && site.owner !== "red") continue;
-      const cls = classOf(site, ports);
+      const cls = classOf(site);
       if (!cls) continue; // the capital: subtype 1/2, not a dealt class
       counts[site.owner][cls] += 1;
       owned[site.owner].add(Number(site.id));
@@ -127,31 +130,29 @@ export async function run() {
       if (site.owner !== row.drawnBy) fail("(a) seed " + seed + " capital " + row.name + " is held by " + site.owner + ", drawn by " + row.drawnBy);
       if (![1, 2].includes(siteTypeOf(site))) fail("(a) seed " + seed + " capital " + row.name + " is subtype " + siteTypeOf(site));
     }
+    // The deal ROW's own class, pinned against the record's kind code. This is the (i) rule at its
+    // source: a row may not be called inland because it has no dock, nor coastal because it does.
+    const deal = match.openingDeal;
+    if (!deal) fail("(a) seed " + seed + " seeded owners but left no match.openingDeal for the class pin");
+    for (const side of ["blue", "red"]) {
+      for (const row of deal[side]) {
+        const site = match.sites.find((place) => place && Number(place.id) === row.siteId);
+        if (!site) fail("(a) seed " + seed + " dealt a site that is not on the board: " + row.siteId);
+        const kindClass = classOf(site);
+        if (row.class !== kindClass) {
+          fail("(a) seed " + seed + " " + side + " deals " + row.name + " as " + row.class + ", its record kind says " + kindClass);
+        }
+      }
+    }
     table.push({ seed, counts, neutral, hash: ownerHash(match), capitals: capitals.map((row) => row.name).join("/") });
   }
 
-  // The coastal test is the server's own dock, and this pins that it is the same set as "touches
-  // water": the painter lays a dock on every water neighbour of a site, so the two cannot drift.
-  const board = bundledBoard();
-  if (!board || !Array.isArray(board.cells)) fail("(a) no terrain grid is available, so the dock/water equivalence cannot be read");
-  const water = (x, y) => {
-    const id = Number(board.cells[Number(y) * W + Number(x)]);
-    return Number.isFinite(id) && id <= 2;
-  };
+  // REPORT ONLY, from PM 14229 §2(i): every typed city record where the painted dock and the record
+  // kind disagree. Listed, never failed on - the kind is the rule, the dock is the terrain.
   const probe = build("2023", 1);
-  const probePorts = dockPorts(probe.sites);
-  for (const site of probe.sites) {
-    if (!site || siteTypeOf(site) !== 4) continue;
-    let touches = false;
-    for (let dy = -1; dy <= 1 && !touches; dy += 1) {
-      for (let dx = -1; dx <= 1; dx += 1) {
-        if (!dx && !dy) continue;
-        if (water((Number(site.x) + dx + W) % W, Number(site.y) + dy)) { touches = true; break; }
-      }
-    }
-    const docked = probePorts.has(String(site.id));
-    if (touches !== docked) fail("(a) " + site.name + " touches water=" + touches + " but has a dock=" + docked);
-  }
+  const disagreements = dockKindDisagreements(probe.sites);
+  const noDockCoastal = disagreements.filter((row) => row.class === "coastal").length;
+  const dockInland = disagreements.filter((row) => row.class === "inland").length;
 
   // --- (b) determinism ------------------------------------------------------------------------
   for (const seed of [1, 7, 20]) {
@@ -181,10 +182,16 @@ export async function run() {
       if (flow[side].in !== QUOTA.facilities * perWell) {
         fail("(c) " + side + " In is " + flow[side].in + ", the card says " + QUOTA.facilities * perWell + " (" + QUOTA.facilities + " x " + perWell + ")");
       }
-      const cities = QUOTA.coastal + QUOTA.inland;
-      if (flow[side].cities !== cities) fail("(c) " + side + " pays on " + flow[side].cities + " cities, the deal deals " + cities);
-      if (flow[side].out !== cities * outPerCity + outBase) {
-        fail("(c) " + side + " Out is " + flow[side].out + ", the round's arithmetic is " + (cities * outPerCity + outBase));
+      // Which of the nine dealt cities pay the per-city term at round 0 is OPEN RE (PB-657). So this
+      // arm does NOT assert that all nine pay: it grades the round's own arithmetic from the port's
+      // paying count and REPORTS that count beside the dealt composition (card clause (c)).
+      const dealtCities = QUOTA.coastal + QUOTA.inland;
+      const expectedOut = flow[side].cities * outPerCity + outBase;
+      if (flow[side].out !== expectedOut) {
+        fail("(c) " + side + " Out is " + flow[side].out + ", the round's arithmetic from " + flow[side].cities + " paying cities is " + expectedOut);
+      }
+      if (flow[side].cities > dealtCities) {
+        fail("(c) " + side + " pays on " + flow[side].cities + " cities but the deal only deals " + dealtCities);
       }
     }
   }
@@ -218,12 +225,28 @@ export async function run() {
   }
 
   // The report the card asks for: a round-0 owner table for two seeds, and the In/Out/cash rows.
+  for (const seed of [1, 7]) {
+    const match = build("2023", seed);
+    for (const side of ["blue", "red"]) {
+      const groups = { coastal: [], inland: [], facilities: [] };
+      for (const row of (match.openingDeal && match.openingDeal[side]) || []) groups[row.class].push(row.name);
+      const capital = ((match.capitalSet && match.capitalSet.list) || []).find((row) => row.drawnBy === side);
+      console.log("seed " + seed + " " + side + " capital " + (capital ? capital.name : "?") +
+        " | coastal(" + groups.coastal.length + ") " + groups.coastal.join(", ") +
+        " | inland(" + groups.inland.length + ") " + groups.inland.join(", ") +
+        " | facilities(" + groups.facilities.length + ") " + groups.facilities.join(", "));
+    }
+  }
   for (const row of table.slice(0, 2)) {
     console.log("seed " + row.seed + " " + JSON.stringify(row.counts.blue) + " / " + JSON.stringify(row.counts.red) + " neutral " + row.neutral + " capitals " + row.capitals);
   }
+  console.log("dock/kind REPORT (never a fail): " + disagreements.length + " typed records disagree" +
+    " | kind-4 without a dock (" + noDockCoastal + "): " + disagreements.filter((row) => row.class === "coastal").map((row) => row.name).join(", ") +
+    " | kind-3 with a dock (" + dockInland + "): " + disagreements.filter((row) => row.class === "inland").map((row) => row.name).join(", "));
   for (const era of ["2023", "9999"]) {
     console.log(era + " r0 In " + rows0[era].flow.blue.in + "/" + rows0[era].flow.red.in +
       " Out " + rows0[era].flow.blue.out + "/" + rows0[era].flow.red.out +
+      " paying cities " + rows0[era].flow.blue.cities + "/" + rows0[era].flow.red.cities + " of " + (QUOTA.coastal + QUOTA.inland) + " dealt" +
       " (setup base " + (Number(spec.outBaseSetup) || outBase) + " would read " +
       (rows0[era].flow.blue.cities * outPerCity + (Number(spec.outBaseSetup) || outBase)) + ")" +
       " cash " + rows0[era].cash.blue + "/" + rows0[era].cash.red);
