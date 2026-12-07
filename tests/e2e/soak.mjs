@@ -69,6 +69,9 @@ import { seedOwners } from "../../web/server/economy.mjs";
 // PB-631: the buy gate, the park rule and PB-632's exploration live in one pure module so a node
 // test (and its mutant) can feed them frames instead of playing a 600-round war.
 import { STALL_ROUNDS as POLICY_STALL, enemyCapitals, nearestOf, marchable, oilTargets, mayBuy, oilLine, pickOrders, affordableMovers, stallWatches, hopCells, stalledFor as policyStalledFor, waypoints, sightMap, markSighted, exploreTargets, seatFrameLeaksCapital, capitalDistanceSquared, CAPITAL_MIN_DIST2, CONCEALED_ERA, airRefused, buyGoal, fuelFirst } from "./soak-policy.mjs";
+// PB-648: the leg-level movement floor. Pure, so the node test feeds it the a935afb park instead of
+// playing 900 rounds, and the soak folds its verdict into the same invariant list.
+import { floorViolations } from "./soak-floor.mjs";
 
 await pinAtStartup(import.meta.url);
 
@@ -581,6 +584,9 @@ let roundsWithOrder = 0;
 // clock reds a run whose whole ground army has stopped moving with the target still unreached.
 const seenAt = new Map();
 const STALL_ROUNDS = Math.max(2, Number(arg("stall-rounds", "5")) || 5);
+// PB-648: how long the whole army may hold still, and how long a piece that has moved may stop, before
+// the leg is a park rather than a war. 20 rounds is the card's proposed N.
+const FLOOR_ROUNDS = Math.max(2, Number(arg("floor-rounds", "20")) || 20);
 let stallReported = false;
 // PB-632: the exploration state. `grid` is the map's waypoint lattice (one sight radius of
 // spacing), `seen` the per-cell sight map (one byte per cell: 1 = an own piece has been within
@@ -1148,9 +1154,18 @@ try {
   run.perRound = [...byRound.values()].sort((a, b) => a.round - b.round);
   run.actions = { roundsWithBuy, roundsWithOrder, buys: run.buys.length, ordersAccepted: run.orders.accepted, ordersRefused: run.orders.refused };
   run.explore.orders = run.orders.accepted;
+  // PB-648: leg identity and the movement floor, measured on the samples this leg kept. The floor
+  // runs here so it also grades a leg that ended at cap/dry/peace, and its violations land in the
+  // same list the report and the exit code read.
+  run.identity = { era: ERA, seed: SEED, capitalSeed: run.deal ? run.deal.capitalSeed : null };
+  run.floor = floorViolations(
+    run.perRound.map((row) => ({ round: row.round, war: row.war, ground: row.ground || [] })),
+    { rounds: FLOOR_ROUNDS },
+  );
+  for (const entry of run.floor.violations) violation(entry.round, entry.rule, entry.detail);
   run.invariants = {
     roundsChecked: run.perRound.length,
-    checks: ["cash-is-a-number-and-not-negative", "piece-cell-valid-and-not-wasteland", "transport-matches-terrain", "city-owner-valid", "round-monotonic"],
+    checks: ["cash-is-a-number-and-not-negative", "piece-cell-valid-and-not-wasteland", "transport-matches-terrain", "city-owner-valid", "round-monotonic", "movement-floor-" + FLOOR_ROUNDS + "-rounds"],
     violations: violations.length,
     ok: violations.length === 0,
   };
@@ -1181,6 +1196,7 @@ try {
     "  end: " + (run.endReason || "none") + " at r" + run.rounds.end + (run.winner ? " winner=" + run.winner : "") + (run.resigned ? " (resigned)" : ""),
     "  final: cash " + (run.final ? run.final.cash : "?") + ", cities " + JSON.stringify(run.final ? run.final.cities : null) + ", capitals " + JSON.stringify(run.final ? run.final.capitals : null),
     "  invariants: " + (run.invariants.ok ? "clean over " + run.invariants.roundsChecked + " rounds" : violations.length + " violation(s): " + JSON.stringify(violations.slice(0, 3))),
+    "  identity: " + JSON.stringify(run.identity) + " floor: " + JSON.stringify({ ok: run.floor.ok, rounds: run.floor.rounds, samples: run.floor.samples }),
     "  peace: " + (run.peace ? JSON.stringify(run.peace) : "none"),
     "  supply: " + JSON.stringify(run.supply),
     "  orders: " + JSON.stringify(run.orders) + " reorders " + run.reorders + (run.stall ? " STALL r" + run.stall.round : ""),
@@ -1249,6 +1265,12 @@ function snapshot(f) {
   }
   return {
     round: f.round,
+    // PB-648: the floor needs to know whether the war was actually running this sample, and where
+    // every ground piece stood. Air and sea are not the floor's business (a plane on station is not
+    // a parked army), so only `domain === "land"` rows are kept.
+    war: f.clock === "running" && !f.over,
+    ground: f.pieces.filter((piece) => piece[2] === "land")
+      .map((piece) => [piece[0], piece[1], Number(piece[4]), Number(piece[5])]),
     cash: f.cash,
     pieces: countPieces(f.pieces),
     cities,
