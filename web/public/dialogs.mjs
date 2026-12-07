@@ -9,7 +9,7 @@
 // rule is re-derived - the payday comes from the seat's own `income`, which the server counts with
 // the economy module's rule, and the prices come from the shop row the server priced.
 
-import { formatBillions, formatRate, formatWholeBillions, peaceIncomeOf, shopDisabled, shopLabel } from "./command.mjs";
+import { formatBillions, formatRate, formatWholeBillions, peaceIncomeOf, peacePausedText, shopDisabled, shopLabel } from "./command.mjs";
 
 export const NAV = [
   { id: "buy", label: "Buy", title: "Buy units", hint: "What each unit costs, how many you have, and how many you have seen." },
@@ -278,6 +278,13 @@ export function paydayRows(model) {
         value: "none — the peace pays no round, and this build carries no tick rate",
       }];
     }
+    // PB-655: at the cap the tick is not credited, so the row says so and quotes no rate.
+    if (income.paused === true) {
+      return [{
+        label: "Peace income",
+        value: peacePausedText(income) + " · no payday during the peace",
+      }];
+    }
     const detail = income.perTick !== null && income.ticksPerSecond !== null
       ? " (" + income.perTick + "M a tick, " + income.ticksPerSecond + " a second)"
       : "";
@@ -310,6 +317,8 @@ export function foeIncomeValue(model) {
   const peace = model && model.peace;
   if (peace && peace.active === true) {
     if (!peace.income) return "none — the peace pays no round, and this build carries no tick rate";
+    // PB-655: both seats are paid the same tick, and at the cap neither is paid — no rate here either.
+    if (peace.income.paused === true) return peacePausedText(peace.income) + " (the peace tick, both seats)";
     return formatRate(peace.income.perSecond) + " a second (the peace tick, both seats)";
   }
   const income = model && model.opponent && model.opponent.income;
