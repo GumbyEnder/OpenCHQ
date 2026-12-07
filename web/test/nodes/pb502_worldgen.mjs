@@ -254,12 +254,10 @@ export async function run() {
 
   // ---- (i) the oil readout at r0 and over 20 real ticks -----------------------------------------
   const oil = oilReadout(match, "blue");
-  // PB-654: r0 is SETUP's frame, so an empty board bills the 100 base; the per-round recompute
-  // (checked over the 20 ticks below) is the 200 one.
-  eq("i", [oil.held, oil.in, oil.out, oil.unmet, oil.dry], [10000, 200, 100, false, false]);
+  eq("i", [oil.held, oil.in, oil.out, oil.unmet, oil.dry], [10000, 200, 200, false, false]);
   eq("i", [oil.wells, oil.fields, oil.cities, oil.pieces, oil.air], [0, 0, 0, 0, 0]);
   const redOil = oilReadout(match, "red");
-  eq("i", [redOil.held, redOil.in, redOil.out, redOil.unmet, redOil.dry], [10000, 200, 100, false, false]);
+  eq("i", [redOil.held, redOil.in, redOil.out, redOil.unmet, redOil.dry], [10000, 200, 200, false, false]);
   must("i", Boolean(meterOf(match, "blue", "fuel")), "the seat carries no fuel meter");
   eq("i", meterOf(match, "blue", "fuel").held, 10000);
 

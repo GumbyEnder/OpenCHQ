@@ -375,18 +375,18 @@ export function oilFlow(match, side) {
   const minWells = Number.isFinite(Number(spec.inMinWells)) ? Number(spec.inMinWells) : 0;
   const inRate = Number(spec.inPerWell);
   const outRate = Number(spec.outPerCity);
+  // PB-658 (re-cut of PB-654, PM 14243 §3): ONE Out base for every round a player reads, 200
+  // (FUN_15f4_0664 @ 15f4:0664). The original's SETUP pass does write a 100 base
+  // (FUN_20b1_01b6 @ 20b1:0b46, decompiled.c 13140-13145), but that pass computes the subtype-3
+  // count and is overwritten by the first per-round recompute before any frame is drawn - the
+  // census and the Out column are read in the same instant (frodo 14242 §3, 4 reads, all 450 on
+  // 2023). config's outBaseSetup keeps the RE fact only; nothing here may read it.
   const base = Number.isFinite(Number(spec.outBase)) ? Number(spec.outBase) : 0;
-  // PB-654 (PM 14202 §2, gap 3): the original's SETUP writes the Out base as 100
-  // (FUN_20b1_01b6 @ 20b1:0b46) while the per-round recompute writes 200 (FUN_15f4_0664 @
-  // 15f4:0664). The opening frame is SETUP's, so round 0 reads outBaseSetup and every round after
-  // it reads outBase - in every era. Key absent = one base for both, which is the old behaviour.
-  const setupBase = Number.isFinite(Number(spec.outBaseSetup)) ? Number(spec.outBaseSetup) : base;
-  const billBase = Number(match && match.round) === 0 ? setupBase : base;
   const perPiece = Number.isFinite(Number(spec.perPiece)) ? Number(spec.perPiece) : 0;
   const perAir = Number.isFinite(Number(spec.outPerAirUnit)) ? Number(spec.outPerAirUnit) : 0;
   const countedWells = Math.max(minWells, fields);
   const inAmount = Number.isFinite(inRate) ? countedWells * inRate : null;
-  const cityOut = Number.isFinite(outRate) ? cities * outRate + billBase : null;
+  const cityOut = Number.isFinite(outRate) ? cities * outRate + base : null;
   const outAmount = Number.isFinite(cityOut) ? cityOut + perPiece * pieces + perAir * air : null;
   return { fields, cities, pieces, air, cityOut, in: inAmount, out: outAmount };
 }

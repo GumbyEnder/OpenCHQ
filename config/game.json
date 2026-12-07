@@ -360,6 +360,7 @@
       "outPerCity": 50,
       "outBase": 200,
       "outBaseSetup": 100,
+      "_outBaseSetupNote": "PB-658 (PM 14243 §3): SETUP-ONLY RE FACT, READ BY NOTHING. FUN_20b1_01b6 @ 20b1:0b46 (decompiled.c 13140-13145) writes Out = paying x 50 + 100 and counts subtype 3, but that pass is overwritten by the first per-round recompute (FUN_15f4_0664, 200) before a player reads a frame - frodo 14242 §3: census and Out are read in one instant, 4 reads, all 450 on 2023. No player-visible round uses 100. oilFlow() reads outBase alone; the key stays for the disassembly trail only.",
       "setupCountsBases": true,
       "perPiece": 2,
       "outPerAirUnit": 20,

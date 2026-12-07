@@ -106,10 +106,8 @@ export async function run() {
   const opened = openMatch("1986", matchSites("1986"));
   seedOwners(opened);
   const readOpened = oilReadout(opened, "blue");
-  // PB-633: 1986 opens on the original's 31 blue pieces. PB-654: this is the OPENING frame, so the
-  // Out base is SETUP's 100 -> 1650 + 62 = 1712; the war round's 1812 is pinned in
-  // pb654_setup_out_base (round 1) and stays the reference the flash state is measured against.
-  eq([readOpened.in, readOpened.out], [2200, 1712], "(d) the 1986 opening board's flow");
+  // PB-633: 1986 opens on the original's 31 blue pieces, so Out is the measured 1812.
+  eq([readOpened.in, readOpened.out], [2200, 1812], "(d) the 1986 opening board's flow");
   eq(readOpened.short, false, "(d) 1986 Blue opens quiet; the flash is a state the player can reach");
 
   // ---- (e) an era with no oil use never enters the state -------------------------------------
