@@ -273,6 +273,88 @@ export function affordableMovers(f) {
   return Math.max(0, Math.floor(left / price));
 }
 
+// ---- PB-653 (ii) (PM 14220 §1): the queue test, and rotation only when it is needed ------------
+//
+// WHY THE TAIL STARVES. advance() walks `for (const piece of match.pieces)` (move.mjs:1271) and
+// debits every entered cell against the seat's oil (move.mjs:1566); a side that cannot pay is held
+// where it stands and its order stays live. So a round's cells are spent in CREATION ORDER, not in
+// PORTS order: a hull later in the array cannot walk while the cells are already gone, however near
+// its target. On the pinned 52663281 leg that is the freeze PB-648's floor reds on - the policy kept
+// re-ordering the nearest hulls, the meter paid 1-2 cells to whoever stood first in the array, and
+// tank:19/tank:21 stood for the whole 20-round window.
+//
+// meterCells() is the round's walking budget in CELLS, priced from the reserve: floor(held / (perPiece
+// + the kind's move charge)), 29 a cell for a tank on that leg. It answers a different question from
+// affordableMovers(), which asks whether PRODUCTION pays a walker.
+export function meterCells(f) {
+  const budget = fuelBudget(f);
+  if (!budget) return Infinity;
+  const price = moverCost(f);
+  if (!(price > 0)) return Infinity;
+  return Math.max(0, Math.floor(Math.max(0, budget.held) / price));
+}
+
+// How many CELLS this side's pieces stand ahead of `row.piece` in the engine's own walking order.
+// Every earlier piece with a live path spends its remaining path out of the SAME per-round meter
+// before the row gets a turn, so the count that matters is cells, not hulls: a hull behind one
+// walker with 6 cells left is 6 cells back, not one. `p[7]` is the path length the seat frame ships
+// (tests/e2e/soak.mjs: pieces[7] = p.path.length).
+export function pathsAhead(f, row) {
+  const pieces = Array.isArray(f && f.pieces) ? f.pieces : [];
+  const index = new Map();
+  for (let i = 0; i < pieces.length; i += 1) index.set(String(pieces[i][0]), i);
+  const at = index.get(String(row && row.piece && row.piece[0]));
+  if (at === undefined) return 0;
+  let ahead = 0;
+  for (const p of pieces) {
+    const i = index.get(String(p[0]));
+    if (i === undefined || i >= at) continue;
+    if (String(p[1]) !== String(f.you)) continue;
+    const cells = Number(p[7]);
+    if (cells > 0) ahead += cells;
+  }
+  return ahead;
+}
+
+// The queue test. `cells` is meterCells() unless the caller has a better number.
+//   - a row whose paths-ahead already spend this round's meter cannot walk: it is skipped, because
+//     ordering it spends the policy's turn on a hull the engine will hold anyway;
+//   - a row with NOTHING in front of it is preferred over one that is merely reachable, so the round's
+//     first cell goes to a hull that will actually take it.
+// The caller's own ranking survives inside each group: this is a partition, not a re-sort.
+export function queueRank(f, rows, opts = {}) {
+  const cells = Number(opts.cells ?? meterCells(f));
+  const list = (rows || []).slice();
+  if (!Number.isFinite(cells)) return list;
+  const clear = [];
+  const reached = [];
+  for (const row of list) {
+    const ahead = opts.ahead ? Number(opts.ahead(row)) : pathsAhead(f, row);
+    if (ahead === 0) clear.push(row);
+    else if (ahead < cells) reached.push(row);
+  }
+  return clear.concat(reached);
+}
+
+// Rotation is a starvation lever, and it is only worth taking when the hull the CHEAPEST rung would
+// pick is itself stuck: a hull that has stood still for the whole window (`stalled` >= stallRounds)
+// is not going to be rescued by re-ordering it first, so the pick rotates to another rung. While the
+// cheapest rung is still walking, the old pick is kept - 0c27bf9 rotated unconditionally, which spent
+// the reserve's walker on a new hull every round and regressed the 651 row (PM 14220 §1).
+export function needsRotation(f, priced, opts = {}) {
+  const stallRounds = Number(opts.stallRounds ?? STALL_ROUNDS);
+  if (!Array.isArray(priced) || priced.length < 2) return false;
+  return Number(priced[0].stalled) >= stallRounds;
+}
+
+// The one list rotated so the rung at `round % n` goes first.
+export function rotateList(list, round) {
+  if (!Array.isArray(list) || list.length < 2) return (list || []).slice();
+  const n = list.length;
+  const start = ((Math.max(0, Number(round) || 0) % n) + n) % n;
+  return list.slice(start).concat(list.slice(0, start));
+}
+
 // PB-631 one-walker (PM 13923.1): production pays for no walker, but the RESERVE may still pay for
 // ONE piece's whole march toward the nearest unheld well. It is allowed only when the reserve covers
 // that piece's entire path cost (cells x the kind's move charge) plus one round of the fixed bill
@@ -291,9 +373,15 @@ export function reserveWalker(f, candidates, opts = {}) {
     .filter((row) => Number(row.piece[7]) === 0 || row.stalled >= stallRounds)
     .map((row) => ({ ...row, pathCost: row.near.d * MOVE_COST(row.piece[3]) }))
     .sort((a, b) => a.pathCost - b.pathCost);
-  const pick = priced[0];
+  // PB-653 (ii): the reserve's walker is chosen by the QUEUE, not only by price. A rung whose paths
+  // ahead already spend this round's cells cannot walk, so paying for it wastes the one walk the
+  // reserve buys; a rung with nothing in front of it takes its first cell this round. Rotation is
+  // taken only when the cheapest rung is itself stalled for the window.
+  const affordable = priced.filter((row) => budget.held >= row.pathCost + budget.fixed);
+  const ring = needsRotation(f, affordable, { stallRounds }) ? rotateList(affordable, f.round) : affordable;
+  const pick = queueRank(f, ring, { cells: meterCells(f) })[0] || null;
   if (!pick) return null;
-  return budget.held >= pick.pathCost + budget.fixed ? pick : null;
+  return { ...pick, queue: pathsAhead(f, pick) === 0 ? "clear" : "queued" };
 }
 
 // ---- PB-632: exploration under concealment ---------------------------------
@@ -467,13 +555,20 @@ export function pickOrders(f, seenAt, opts = {}) {
   // node pins that two idle pieces both get an order at the same capital.
   const taken = new Set();
   const chosen = [];
-  for (const row of orderable.slice().sort((a, b) => (Number(b.piece[7]) > 0) - (Number(a.piece[7]) > 0) || a.near.d - b.near.d)) {
+  // PB-653 (ii) (PM 14220 §1): the queue test, applied where the starvation is measured. The
+  // engine pays creation order, so a hull with live paths ahead of it cannot walk this round
+  // whatever the policy asks; ordering it spends the turn on a hold. Every round now reaches for a
+  // hull with nothing in front of it first, and skips one the meter cannot reach.
+  const ranked = orderable
+    .slice()
+    .sort((a, b) => (Number(b.piece[7]) > 0) - (Number(a.piece[7]) > 0) || a.near.d - b.near.d);
+  for (const row of queueRank(f, ranked, { cells: meterCells(f) })) {
     const key = String(row.near.target.id);
     if (why === "explore") {
       if (taken.has(key)) continue;
       taken.add(key);
     }
-    chosen.push({ ...row, again: Number(row.piece[7]) > 0, park: false, why });
+    chosen.push({ ...row, again: Number(row.piece[7]) > 0, park: false, why, queue: pathsAhead(f, row) === 0 ? "clear" : "queued" });
     if (chosen.length >= limit) break;
   }
   return chosen;
