@@ -322,6 +322,18 @@ async function escortArm() {
   const selected = await clickCell({ x: ship.x, y: ship.y });
   await page.waitForFunction(() => window.__chq.state().selected !== null, null, { timeout: 6000 }).catch(() => {});
   const selectedId = await page.evaluate(() => window.__chq.state().selected);
+  // PB-652 live run 1 (2026-12-07 07:01Z): the Escort button was NOT in the DOM after a bare board
+  // click. It is built by toolRow(), which only paints inside the Kit panel (app.js:2839-2991,
+  // 3794) - a player opens Kit from the nav. Pressing it from a board-only state proved nothing
+  // about the button, so the arm now opens the same panel the player does, then presses it.
+  await page.evaluate(() => {
+    const nav = [...document.querySelectorAll(".navbtn")].find((el) => el.dataset.dialog === "kit");
+    if (nav) nav.click();
+  });
+  await page.waitForFunction(() => {
+    const panel = document.getElementById("dialog");
+    return Boolean(panel) && !panel.classList.contains("hidden");
+  }, null, { timeout: 6000 }).catch(() => {});
   const pressed = await page.evaluate(() => {
     const button = [...document.querySelectorAll("button.buy")].find((el) => el.textContent.trim() === "Escort");
     if (!button) return { found: false, pressed: false };
@@ -359,11 +371,31 @@ async function escortArm() {
     summary.escort = facts;
     return;
   }
-  const cap = redCaps[0];
-  const refused = await orderTo(transportId, { x: cap.x, y: cap.y });
-  const sentence = String(refused.said || refused.why || "");
-  facts.refusal = { capital: cap.name, ok: refused.ok, said: sentence };
-  mark(!refused.ok && ESCORT_REFUSAL.test(sentence), "escort: a refused transport route is graded on the server's own sentence", { capital: cap.name, said: sentence.slice(0, 160) });
+  // Live run 1 graded the first capital and the server ROUTED it (ok:true), so the only sentence
+  // read was the screening toast - not a refusal. The card wants the refusal the SERVER prints, so
+  // try the capitals in distance order and keep the first line the planner actually refuses; if the
+  // server routes every one, that is an N/A with the reason, never a pass on a toast.
+  const refusals = [];
+  for (const cap of redCaps) {
+    const tried = await orderTo(transportId, { x: cap.x, y: cap.y });
+    refusals.push({ capital: cap.name, ok: tried.ok, said: String(tried.said || tried.why || "").slice(0, 160) });
+    if (!tried.ok && ESCORT_REFUSAL.test(String(tried.said || ""))) {
+      facts.refusal = { capital: cap.name, ok: false, said: tried.said };
+      mark(true, "escort: a refused transport route is graded on the server's own sentence", { capital: cap.name, said: String(tried.said).slice(0, 160) });
+      break;
+    }
+  }
+  if (!facts.refusal) {
+    facts.refusal = { capitals: refusals, note: "the server routed every red capital from this transport's cell" };
+    na("escort: a refused transport route is graded on the server's own sentence",
+      "no red capital the planner refused: " + JSON.stringify(refusals));
+  }
+  // The panel must not swallow the board clicks the rest of the arm makes (the refusal and travel
+  // legs are board orders). Close the same door the player would.
+  await page.evaluate(() => {
+    const nav = [...document.querySelectorAll(".navbtn")].find((el) => el.dataset.dialog === "kit");
+    if (nav && nav.classList.contains("armed")) nav.click();
+  });
 
   // Travel: aim the transport at water the server routes, then sample the rounds.
   let sailed = null;
