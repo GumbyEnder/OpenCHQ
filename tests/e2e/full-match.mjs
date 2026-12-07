@@ -29,6 +29,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { registerLegAccount } from "./testaccount.mjs";
 import { orderFirstRouted as chooseRoutedCapital, ROUTE_REFUSAL } from "./lib/route-order.mjs";
+import { escortChoices, gap as boardGap, stepClause, ROUTE_REFUSAL as ESCORT_REFUSAL } from "./lib/escort-order.mjs";
 
 import { pinAtStartup } from "./pin.mjs";
 import { peaceDeadlineMs, peaceDisplayMs, peaceRate } from "./peace-deadline.mjs";
@@ -50,6 +51,9 @@ const GATE = arg("gate", "contact");
 // --no-orders: the pure control leg. Buys happen, the opening infantry is sent at the midpoint,
 // and nothing is ever ordered at a capital - no phase-2 attack, no phase-3 re-order.
 const NO_ORDERS = process.argv.includes("--no-orders");
+// PB-652: --escort=on runs the escort arm (the page's Escort button on a real unscreened
+// transport, then the rounds). Off by default so every existing leg keeps its row set.
+const ESCORT_ARM = arg("escort", "off") === "on";
 const MAX_MS = Number(arg("budget", "900000")) || 900000;
 // --cap=<round>: stop the leg at this round even if nobody has won. T-015 AC4 compares two legs
 // over the same round cap, so "none by cap" is a data point, not a failure; the leg only fails if
@@ -256,9 +260,149 @@ async function orderFirstRouted(pieceId, caps) {
     log: (cap, res) => console.log("route " + pieceId + " -> " + cap.name + ": " + (res.ok ? "ok path " + res.path : res.why)),
   });
 }
-// Buy one unit as near as the server's own mask allows, but never on a cell the target could be
-// captured from at distance 0..3, and never on an enemy-held site: the point is a march, not a
-// purchase that flips a capital in one round (that is reported as a defect, not used).
+// PB-652 (tests only): the escort arm.
+//
+// PB-640's (ii) clause is op:"escort" travelling with the cargo. The live half is the PAGE's
+// gesture: select a warship, press the Escort button the seat is offered, and read what the server
+// stores. The arm orders nothing through the wire: the button, the selection and the board clicks
+// are the page's own. The node fixture (web/test/nodes/pb652_escort_arm.mjs) grades the same
+// clauses with no browser, so a red here is a fact about the page or the server, not about a click.
+async function escortArm() {
+  const facts = { tries: [], screen: [], samples: [], clause: null, refusal: null };
+  let view = await room();
+  let choices = escortChoices(view, you);
+
+  // A transport is only offered the button while it is UNSCREENED (a friendly warship within the
+  // sight radius screens it - escort.mjs). At open, 1942's own transport has three hulls inside
+  // that radius, so the seat's first job is to clear them: sail each screening warship away and
+  // let the rounds run. Every route the server refuses on the way is kept, with its sentence.
+  for (let attempt = 0; attempt < 3 && choices.canOrder === false; attempt += 1) {
+    const transports = choices.transports;
+    if (!transports.length) break;
+    const screens = [];
+    for (const t of transports) {
+      for (const ship of choices.ships) {
+        if (boardGap(ship, t) > 8) continue;
+        if (!screens.some((s) => s.id === ship.id)) screens.push(ship);
+      }
+    }
+    if (!screens.length) break;
+    for (const ship of screens) {
+      let moved = false;
+      for (let r = 12; r <= 20 && !moved; r += 4) {
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
+          const cell = { x: (Number(ship.x) + dx * r + 320) % 320, y: Number(ship.y) + dy * r };
+          if (cell.y < 0 || cell.y > 199) continue;
+          const res = await orderTo(ship.id, cell);
+          facts.screen.push({ ship: ship.id, cell, ok: res.ok, said: res.ok ? "" : (res.said || res.why || "") });
+          if (res.ok) { moved = true; break; }
+        }
+      }
+    }
+    const fromRound = Number(view.round) || 0;
+    await page
+      .waitForFunction((r) => window.__chq.room().round >= r, fromRound + 2, { timeout: 90000, polling: 250 })
+      .catch(() => {});
+    view = await room();
+    choices = escortChoices(view, you);
+  }
+
+  if (!choices.canOrder) {
+    na("escort: the page offers the Escort button", "no unscreened transport on this board while the arm ran: transports " + choices.transports.map((t) => t.id).join(",") + " screens " + facts.screen.length);
+    summary.escort = facts;
+    return;
+  }
+
+  // The button's payload is `transport: unscreened[0]` (app.js), so the arm reads the same one.
+  const transportId = String(choices.unscreened[0]);
+  const transport = choices.transports.find((t) => String(t.id) === transportId) || { id: transportId, x: null, y: null };
+  const ship = [...choices.ships].sort((a, b) => boardGap(a, transport) - boardGap(b, transport))[0];
+  const selected = await clickCell({ x: ship.x, y: ship.y });
+  await page.waitForFunction(() => window.__chq.state().selected !== null, null, { timeout: 6000 }).catch(() => {});
+  const selectedId = await page.evaluate(() => window.__chq.state().selected);
+  const pressed = await page.evaluate(() => {
+    const button = [...document.querySelectorAll("button.buy")].find((el) => el.textContent.trim() === "Escort");
+    if (!button) return { found: false, pressed: false };
+    button.click();
+    return { found: true, pressed: true };
+  });
+  await page
+    .waitForFunction(
+      (id) => {
+        const r = window.__chq.room();
+        const s = (r.pieces || []).find((p) => p.id === id);
+        return Boolean(s && s.escorting);
+      },
+      ship.id,
+      { timeout: 8000, polling: 100 }
+    )
+    .catch(() => {});
+  const afterOrder = await room();
+  const shipNow = (afterOrder.pieces || []).find((p) => p.id === ship.id) || {};
+  const transportNow = (afterOrder.pieces || []).find((p) => String(p.id) === transportId) || {};
+  const linked = String(shipNow.escorting || "") === transportId && String(transportNow.escortedBy || "") === String(ship.id);
+  facts.order = {
+    ship: ship.id, transportId, selected: selectedId, buttonFound: pressed.found, clicked: pressed.pressed,
+    linked, escorting: shipNow.escorting || null, escortedBy: transportNow.escortedBy || null,
+  };
+  mark(Boolean(selected && pressed.found && pressed.pressed), "escort: the page shows the Escort button and it is the order sent", { ship: ship.id, transport: transportId });
+  mark(linked, "escort: the server links the ship to the transport in the seat's view", { escorting: shipNow.escorting || null, escortedBy: transportNow.escortedBy || null });
+
+  // The refused-route clause, graded on the sentence the server prints (PB-640's refusal set) and
+  // never on a literal: the transport is aimed at a red capital it cannot march at, and the arm
+  // keeps whatever the page's own note carries.
+  const cap = foeCaps[0];
+  const refused = await orderTo(transportId, { x: cap.x, y: cap.y });
+  const sentence = String(refused.said || refused.why || "");
+  facts.refusal = { capital: cap.name, ok: refused.ok, said: sentence };
+  mark(!refused.ok && ESCORT_REFUSAL.test(sentence), "escort: a refused transport route is graded on the server's own sentence", { capital: cap.name, said: sentence.slice(0, 160) });
+
+  // Travel: aim the transport at water the server routes, then sample the rounds.
+  let sailed = null;
+  for (let r = 4; r <= 14 && !sailed; r += 2) {
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
+      const cell = { x: (Number(transport.x) + dx * r + 320) % 320, y: Number(transport.y) + dy * r };
+      if (cell.y < 0 || cell.y > 199) continue;
+      const res = await orderTo(transportId, cell);
+      facts.tries.push({ cell, ok: res.ok, path: res.path, said: res.ok ? "" : (res.said || res.why || "") });
+      if (res.ok) { sailed = cell; break; }
+    }
+  }
+  if (sailed) {
+    for (let k = 0; k < 4; k += 1) {
+      const before = await room();
+      const fromRound = Number(before.round) || 0;
+      await page.waitForFunction((r) => window.__chq.room().round > r, fromRound, { timeout: 90000, polling: 250 }).catch(() => {});
+      const after = await room();
+      const t = (after.pieces || []).find((p) => String(p.id) === transportId);
+      const s = (after.pieces || []).find((p) => p.id === ship.id);
+      if (!t || !s) break;
+      facts.samples.push({
+        round: after.round,
+        gap: boardGap(s, t),
+        gapBefore: (() => {
+          const tb = (before.pieces || []).find((p) => String(p.id) === transportId);
+          const sb = (before.pieces || []).find((p) => p.id === ship.id);
+          return tb && sb ? boardGap(sb, tb) : null;
+        })(),
+        step: stepClause(s, t),
+        escorting: s.escorting || null,
+        transportPath: Array.isArray(t.path) ? t.path.length : 0,
+      });
+      if (after.over) break;
+    }
+  }
+  const clauseOk = facts.samples.length > 0 && facts.samples.every((x) => x.step.ok && String(x.escorting || "") === transportId);
+  facts.clause = facts.samples.map((x) => ({ round: x.round, gap: x.gap, ok: x.step.ok, why: x.step.why, cells: x.step.cells }));
+  if (facts.samples.length) {
+    mark(clauseOk, "escort: every round the escort's path is the transport's own next step", facts.clause);
+  } else {
+    na("escort: every round the escort's path is the transport's own next step", sailed ? "no round was sampled inside the budget" : "the server routed the transport nowhere the arm could aim it");
+  }
+  await shot("07-escort.png");
+  summary.escort = facts;
+}
+
 async function buyNear(kind, target, standoff = 4) {
   await page.click('#nav button[data-dialog="buy"]').catch(() => {});
   await sleep(200);
@@ -646,6 +790,11 @@ try {
     mark(contact, "first contact, driven by an order", { round: timeline.firstContact, wallMs: timeline.contactWallMs });
   }
   await shot("02-first-contact.png");
+
+  // ---- PB-652: the escort arm, on the running clock before the attack phase ---------------
+  if (ESCORT_ARM && !capped && !stall && !NO_ORDERS && !(await room()).over) {
+    await escortArm();
+  }
 
   // ---- phase 2: take the capitals -----------------------------------------
   // Every red capital a piece cannot be ROUTED to is kept here with the server's own sentence.
