@@ -262,6 +262,12 @@ function viewPiece(unit, steps, round, side = null, source = null) {
     destination: unit.side === side && unit.startingDestination
       ? { x: Number(unit.startingDestination.x), y: Number(unit.startingDestination.y) }
       : null,
+    // PB-652: the escort pair, OWNER ONLY (the same rule as `destination` above). escort.mjs stores
+    // it, but without it on the wire the player who pressed Escort gets no confirmation at all and
+    // the page has nothing to draw. An enemy's link stays off the wire: sight has never granted it,
+    // and an id-versus-null difference would leak that an escort exists.
+    escorting: unit.side === side && unit.escorting ? String(unit.escorting) : null,
+    escortedBy: unit.side === side && unit.escortedBy ? String(unit.escortedBy) : null,
   };
   // PB-404: how an ENEMY piece got onto the wire - "sight" from one of this seat's own pieces,
   // "intel" from the running bar's column, "satellite" from a pass. The key is absent on a seat's
