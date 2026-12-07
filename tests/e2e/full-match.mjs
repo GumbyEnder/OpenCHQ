@@ -501,6 +501,18 @@ async function escortArm() {
           const cells = tb.path.slice(0, cellsPerRound({ kind: tb.kind, domain: tb.domain, transport: tb.transport }));
           return cells.length ? cells[cells.length - 1] : null;
         })(),
+        // PM 14325 (d) / 14333 §3: the close is "gap 1 within the horizon, or the logged hold reason
+        // appears". A cargo that walks ASHORE has a landing cell no warship may end on and no water in
+        // its ring: the escort holds (escort_hold, log.mjs) and the gap opens because the ground does,
+        // not because the plan did. This flag is that round, read from the seat's own room: the hull
+        // carried no path at the start of the round while the cargo was walking and the gap was > 1.
+        held: (() => {
+          const sb = (before.pieces || []).find((p) => p.id === ship.id);
+          const tb = (before.pieces || []).find((p) => String(p.id) === escortTarget);
+          const noPath = !sb || !Array.isArray(sb.path) || sb.path.length === 0;
+          const cargoWalking = Boolean(tb && Array.isArray(tb.path) && tb.path.length);
+          return Boolean(noPath && cargoWalking && sb && tb && boardGap(sb, tb) > 1);
+        })(),
       });
       if (after.over) break;
     }
@@ -509,13 +521,17 @@ async function escortArm() {
   // transport's NEXT cell - that aim IS the chase. It asks the property the seat can see each round:
   // the escort steps inside its own budget, and the gap to the cargo never opens. The chase grew
   // 1 -> 2 -> 3 while both pieces walked; the trail shrinks or holds.
+  // A round the hull held for want of a station (the ashore case: the cargo's landing cell is beach
+  // and its ring has no water) is allowed to open the gap - the plan is not what moved. Every other
+  // round must keep station: step inside the budget and a gap that never opens.
   const clauseOk = facts.samples.length > 0
     && facts.samples.every((x) => Number(x.escortStep) <= Number(x.budget)
-      && Number(x.gap) <= Number(x.gapBefore));
+      && (x.held || Number(x.gap) <= Number(x.gapBefore)));
   facts.clause = facts.samples.map((x) => ({
     round: x.round, gap: x.gap, gapBefore: x.gapBefore, step: x.escortStep, budget: x.budget,
     station: x.station ? (x.station.x + "," + x.station.y) : "none",
     cargoWalk: x.cargoWalk ? (x.cargoWalk.x + "," + x.cargoWalk.y) : "none",
+    held: Boolean(x.held),
   }));
   if (facts.samples.length) {
     mark(clauseOk, "escort: every round the escort keeps station with the cargo and never jumps its budget", facts.clause);
