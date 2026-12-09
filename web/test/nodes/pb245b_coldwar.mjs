@@ -334,6 +334,7 @@ export async function run() {
       ok(launch.events.some((event) => event.type === "destination_launched" && /set off/i.test(event.note || "")),
         "the launch carries its own line");
       // "starts to move the moment war begins": one tick walks it a step.
+      soldier.meter = 80; // PB-670: peace fills the meter, so the war's first pass can step
       const before = { x: soldier.x, y: soldier.y };
       tickMatch(match);
       ok(soldier.x !== before.x || soldier.y !== before.y,

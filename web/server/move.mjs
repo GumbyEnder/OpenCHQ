@@ -1358,7 +1358,10 @@ export function advance(match) {
       // either this round carries the walker off that cell again (PB-122), or the friend is itself
       // walking out of it this round (PB-197: crossing paths, A west through B while B east through
       // A, must not deadlock). Otherwise the step would end the round co-located with the friend.
-      const leaves = !atDestination &&
+      // PB-670: a land kind has ONE step a pass, so "it leaves the cell again this round" can only be
+      // true if it has not spent that step yet. Without this the walker stepped onto the friend's
+      // cell banking on a second step the land cap would never grant, and two friends stacked.
+      const leaves = !atDestination && !(landKind && spent + 1 >= maxSteps) &&
         canStepInto(piece, match, piece.path.slice(1), credit - pace, new Set([piece.id]));
       const friendLeaves = occupant && friendly && !atDestination && !leaves &&
         willVacate(match, occupant, new Set([piece.id]), walked);

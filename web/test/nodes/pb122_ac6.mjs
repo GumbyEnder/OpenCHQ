@@ -19,6 +19,7 @@
 
 import { boardPayload, CELL_W, CELL_H } from "../../server/board.mjs";
 import { openMatch } from "../../server/match.mjs";
+import { upkeepResources } from "../../server/resources.mjs";
 import { issueOrder, advance, wrapX } from "../../server/move.mjs";
 import { landPace, isRefused } from "../../server/rules.mjs";
 
@@ -45,6 +46,7 @@ function infantry(id, x, y) {
     entrenched: false,
     pinned: false,
     fighting: null,
+    meter: 80,
   };
 }
 
@@ -94,6 +96,7 @@ export async function run() {
         if (event.pieceId !== walker.id || event.type !== "blocked") continue;
         blockedLines += 1;
       }
+      upkeepResources(match); // PB-670: the pass bill, so a long line does not starve on one meter
       // AC1: no round ends with two friendly land units on one cell.
       const seen = new Map();
       for (const unit of match.pieces) {

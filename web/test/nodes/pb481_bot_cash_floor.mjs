@@ -158,6 +158,7 @@ export async function run() {
     const ordered = match.pieces.find((piece) => piece.side === "blue" && Array.isArray(piece.path) && piece.path.length > 0);
     must(Boolean(ordered), "(iv) the solvent pass left no blue piece on a path");
     const start = { x: ordered.x, y: ordered.y };
+    ordered.meter = 80; // PB-670: the piece's own meter, so a broke seat's order still walks
     const keptPath = JSON.stringify(ordered.path);
 
     match.sides.blue.cash = 0;

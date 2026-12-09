@@ -12,7 +12,7 @@
 import { openMatch } from "../../server/match.mjs";
 import { boardPayload, CELL_W, CELL_H } from "../../server/board.mjs";
 import { landPace } from "../../server/rules.mjs";
-import { issueOrder, planOrder } from "../../server/move.mjs";
+import { issueOrder, planOrder, walkRounds } from "../../server/move.mjs";
 import {
   PICK_HINT,
   REFUSED,
@@ -217,8 +217,9 @@ export async function run(ctx) {
   const plan = planOrder(match, "blue", blueId, blueStep.x, blueStep.y);
   if (!plan || plan.error) fail("the planner refused an adjacent open cell: " + JSON.stringify(plan));
   eq(fail, "the plan is the next cell", plan.path[0], { x: blueStep.x, y: blueStep.y, pace: plan.path[0].pace });
-  const cost = plan.path.reduce((sum, step) => sum + Math.max(1, step.pace), 0);
-  eq(fail, "the plan states its cost in rounds", plan.rounds, cost);
+  // PB-670: the quote is the meter's walk, not a sum of terrain paces (a 1-cell infant order is
+  // two passes: one fill, one step).
+  eq(fail, "the plan states its cost in rounds", plan.rounds, walkRounds(bluePick, plan.path));
   ok(fail, "the cost is at least one round per step", plan.rounds >= plan.path.length);
   eq(fail, "a preview does not move the piece", JSON.stringify(match.pieces), before);
 

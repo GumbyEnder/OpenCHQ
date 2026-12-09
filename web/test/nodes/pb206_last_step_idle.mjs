@@ -54,6 +54,7 @@ export async function run(ctx) {
   }
   if (!walker) fail("1986 has no blue land piece with a free open step: " + JSON.stringify(match.pieces.map((p) => p.id)));
   const walkerId = walker.id;
+  walker.meter = 80; // PB-670: a billed piece, so the one-step order can walk this pass
 
   // A one-step land order east of the picked piece; the aim cell is plain and free, and the pace
   // comes from the path the order cuts, never from a number here.
