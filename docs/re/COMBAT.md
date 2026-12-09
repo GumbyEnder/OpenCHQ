@@ -582,3 +582,106 @@ event cannot reach the damage call; the gate is upstream (`FUN_1ac5_1206`, enemy
 cells, then the random at `0x148a`). Next step: drive the real UI command (`FUN_1ac5_0390`) or stage
 an enemy aircraft record that survives the pass loop.
 
+
+
+## The dry side's facility pass (PB-671, 2026-12-09; PM 14615, game 14619, frodo 14621)
+
+**What the exe does.** `FUN_107e_0bd6`'s combat tail is two calls, not one (`decompiled.c` 1256-1265):
+
+```
+local_e = 4 - local_c;
+if (1 < local_e && *(int *)((0xdb02==0)*2 + 0x1446) == 0 && FUN_107e_3b5e() != 0) {
+  resolve_combat(1, 5);          // one mission slot, subtypes >= 5
+  local_e = 3 - local_c;
+}
+resolve_combat(local_e, 1);      // the normal pass, subtypes >= 1
+```
+
+`local_c` is the pass's shared action counter and `4 - local_c` is what is left of the four-slot
+tail. The first call therefore takes ONE slot and hands the rest to the second call as `3 - local_c`.
+
+**The three gate words are the acting side's own.** `(0xdb02==0)*2` indexes the per-side bank
+`0x1446` (reserve), `0x144a` (In) and `0x1452` (Out) — index 0 is owner `0x40` BLUE, index 1 is
+`0x80` RED (writer 5068-5075; setup loop 13138-13147). It lands on the side that is attacking:
+`0xe942` is the attacking side (resolve_combat pulls its attacker list from pieces whose side byte
+`& 0xc0 == 0xe942`, 2888-2896), `0xe942 = 0xc350 ^ 0xc0` (1147), and `0xc350` is written from
+`0xdb02` at 10425-10428. So `0xdb02` holds the OTHER side's index and `(0xdb02==0)` reads as "the
+enemy is BLUE, so I am RED". A port must key the gate on the acting side, and that is what the exe
+does rather than a reading of convenience.
+
+**In and Out are re-derived, never the seat's economy numbers** (`FUN_107e_3b5e`, 3208-3225):
+only when `1 < 0x19e` (era index > 1, i.e. 1986 and later); `In = 200 * max(owned subtype-5 sites, 1)`
+— the floor is 200 even for a side that owns none (4704-4710, 5068-5072) — plus 200 per claimed row
+`>= 0x40`; `Out = 50 * FUN_2dfc_1246 + 200` (4721-4723, 5073-5075), where the `-1` is inside
+`FUN_2dfc_1246` (25592) and must not be subtracted again, plus 50 per claimed row below `0x40`;
+returns 1 iff `In < Out`.
+
+**`0xe814` bit 1 is an order claim, not an ownership census, and it has two shapes** (frodo 14631).
+A *destination issued*: 2512 marks the destination of a started move (`param_4 == 0x200`), and 717
+marks the site an own piece standing on enemy or neutral ground is ordered at (`FUN_188b_06f6` picks
+it with no owner test when `param_4 == 0`, 6774-6780; the order word is `CONCAT11(2,site)` at 711).
+A *neutral mission that yielded no action*: `FUN_107e_2696` is called at 2281 with `param_2 = 1`
+after `select_next_mission`; for a neutral site it counts the pieces ordered there whose
+`FUN_107e_543a` returns `0xff` (2318-2328) and, when that count is zero and `e2bc == 0`, it sets
+`0x82` and returns 1 (2330-2331). The site is claimed precisely because NOTHING got to act on it —
+"tried, produced nothing", not "a piece is marching on it". The bit is cleared by `cancel_movement`
+(2652), by the site scan when the site is left with nothing (1381-1382), reset per round (`& 0xd` at
+698, `& 1` at 13859), and it matters twice: 2923/the filter stop the next pass re-targeting the site,
+and 3b5e reads it (3212-3218) for its +200/+50 claim terms. The ownership census is the *other*
+routine: `FUN_2dfc_1192` counts `0x1102` bytes by owner and subtype over rows 0..0x53 (25565-25572),
+and that is the census the stored In/Out are built from (5068-5075).
+
+**The site filter** (2919-2924): byte non-zero, `(byte & 0xc0) == 0` — NEUTRAL, so an owned facility
+is never taken by the first pass — the subtype `(byte & 7) >= param_2`, `(e814 & 2) == 0`, `e2bc`
+zero, and `(0x1478 == 0 || 0x3f < local_16)`. `param_2` is a lower bound, not a class test: 5 admits
+subtypes 5..7. In the single-player shape `0x1478` is 0, so the row-index clause is BYPASSED and the
+filter is restricted by SUBTYPE only, never by index — the correct statement is "only subtypes >= 5,
+and on the shipped tables only ids 64..83 CARRY subtype 5" (the 20 facilities, PB-153/T-033), not
+"only ids 64..83 can be taken". So on real data the first pass is facility-only and exists only at
+1986 and 2023. The 1918/1942 branch pins the reserve to 10000 every round (4699-4701), so a free-era
+side can never be dry and the pass never fires there.
+
+**The claim bit is in the filter, not only in the consumer** (frodo 14621 addition 2): `(e814 & 2)
+== 0` is a condition of the 2919-2924 filter itself, the same bit the `0xe814` paragraph above names
+as the order claim. That is the same refusal 2923 makes, so a site this side's orders already claim
+is excluded before the pass scores anything, not merely skipped at the take.
+
+**`1 < local_e` is a TWO-SLOT precondition** (frodo 14621 addition 3): `local_e` is `4 - local_c`.
+The facility pass needs two slots of headroom — one for itself and one for the normal pass it hands
+`3 - local_c`. At `local_c == 3`, with one slot of the four-slot tail left, the facility pass does
+NOT run; a dry side that has already spent three missions this turn gets only the normal pass.
+
+**1256's clock clause is READ-NOT-PORTED.** The tail is entered only when `0x157e < 2000`, and
+`0x157e` is the round clock in 1/64 s (STRUCTS.md:79; `-1` = stopped, and `-1 < 2000` is true as a
+signed compare), so the combat tail runs in the last ~31 s of a round or once the clock has stopped.
+The port has no sub-round clock: it resolves the tail once per round, which is the cadence the card
+asks for (AC2, 1 round = 1 pass). The clause is therefore recorded and not coded — the port must not
+invent a clock to satisfy it. The other half of 1256, `local_c < 4`, is the headroom above.
+
+**AI-only: read-not-proven.** `FUN_107e_0bd6`'s only caller is `FUN_1000_01da` at `1000:01da:122`,
+inside `(param_1 & 1) && 1 < *(int *)0x1a0` — the same guard that runs `ai_command_process` over the
+100 pieces (decompiled.c 110-122). That makes the whole tail an AI-only path. Marked READ-NOT-PROVEN:
+the lines above were read, the full call graph around `FUN_1000_01da` was not walked.
+
+**The gate's five literals (frodo 14631), each with the row that pins it.** The authorisation to ship
+this card is these five and nothing else:
+1. claim term = "a site this side has claimed this turn: a destination issued (2512, 717) or a neutral
+   mission that yielded no action (2330)" — `PB671-claim`, `PB671-claim-null`.
+2. `In = 200 * max(owned subtype-5 sites, 1)` — the floor holds at zero fields (4704-4710, 5068-5072),
+   `PB671-in-floor`.
+3. `Out = 50 * FUN_2dfc_1246 + 200` with the `-1` INSIDE 1246, applied once (4721-4723, 5073-5075), and
+   read as 3b5e's own `Out`, never the seat's billed `out` — `PB671-out-1246`.
+4. `0x157e < 2000` — READ-NOT-PORTED, modelled always-true, `PB671-clock`.
+5. `local_c < 3` / `1 < local_e` — the two-slot headroom, `PB671-headroom`.
+
+**Port.** `web/server/bot.mjs`: `aiEconomyWords()` is 3b5e's three words, `facilityPass()` issues at
+most one order at a neutral subtype-5 site and is called from `ordersFor()` before the march loop,
+out of the same pass allowance, with the exe's `1 < local_e` head applied to `budget - spent + 1`.
+The claim condition is `claimedSiteCells()`: the destination cell of one of this side's land orders
+(the port's mapping of 2512/717) plus `recordTurnClaim()`, the sites whose own facility mission was
+refused this turn (2330 — "tried, produced nothing"); the record is keyed on `match.round`, so it
+clears at the round boundary like 698/13859. If either mapping is wrong, the claim expression is the
+only thing that moves. Node `web/test/nodes/pb671_facility_pass.mjs`
+(eleven tokens, including `PB671-claim`, `PB671-claim-null`, `PB671-headroom`, `PB671-in-floor`,
+`PB671-out-1246` and `PB671-clock`); mutants
+`web/test/mutants/pb671_facility_pass_mutants.py` (9/9 red).

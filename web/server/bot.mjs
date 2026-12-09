@@ -28,6 +28,8 @@ import {
 } from "./rules.mjs";
 import { buy, seedOwners } from "./economy.mjs";
 import { placementMask } from "./placement.mjs";
+import { meterOf, oilFlow } from "./resources.mjs";
+import { siteTypeOf } from "./sitetype.mjs";
 // PB-481: the concealed-era floor is gated on the same predicate the page uses to hide a capital,
 // exported here so the bot and the view cannot disagree about what a seat has found.
 import { capitalVisible } from "./view.mjs";
@@ -801,6 +803,221 @@ export function botCashFloor(match, side) {
   return BOT_CASH_FLOOR;
 }
 
+// ---- PB-671: the dry side's facility pass (107e:1259) --------------------------------------
+//
+// THE RULE (PM 14615; game 14619; all cites are decompiled.c):
+//   0bd6's combat tail is
+//     local_e = 4 - local_c;
+//     if (1 < local_e && *(int *)((0xdb02==0)*2 + 0x1446) == 0 && FUN_107e_3b5e() != 0) {
+//       resolve_combat(1, 5);          // ONE mission queue slot, subtypes >= 5
+//       local_e = 3 - local_c;
+//     }
+//     resolve_combat(local_e, 1);      // the normal pass, subtypes >= 1
+//   (1256-1265). So the acting side, when its own reserve is 0 and its own In < Out, spends one
+//   slot of the pass on a NEUTRAL facility site before the normal pass.
+//   resolve_combat's site filter (2919-2924) keeps a site only when the 0x1102 byte is non-zero,
+//   `(byte & 0xc0) == 0` (NEUTRAL - the exe does not take the side's own sites), the subtype
+//   `(byte & 7)` is >= param_2, `(e814 & 2) == 0` and e2bc is 0, plus
+//   `(0x1478 == 0 || 0x3f < local_16)`. In the single-player shape 0x1478 is 0, so the row-index
+//   clause is BYPASSED: the filter is restricted by SUBTYPE only, never by row index. param_2 is a
+//   lower bound, not a class test: 5 admits subtypes 5..7, and on the shipped tables only ids 64..83
+//   CARRY subtype 5 (the 20 facilities, PB-153/T-033), so on real data the first pass is
+//   facility-only and exists only at 1986 and 2023.
+//   The bank words 0x1446/0x144a/0x1452 are per side (index 0 = owner 0x40 BLUE, index 1 = 0x80
+//   RED; 5068-5075, setup loop 13138-13147); the `(0xdb02==0)*2` selector lands on the ACTING
+//   side's record (14619 (a): 0xe942 is the attacking side at 2888-2896, 0xc350 = e942^0xc0, and
+//   0xc350 is written from 0xdb02 at 10425-10428).
+//   The `1 < local_e` head is a TWO-SLOT precondition (14621 addition 3): one slot for the facility
+//   pass and one for the normal pass it hands `3 - local_c`. At local_c == 3 - one slot of the
+//   four-slot tail left - the facility pass does not run at all.
+//   In/Out are re-derived, never the seat's economy numbers (FUN_107e_3b5e, 3208-3225):
+//     era index > 1 only; In = base + 200 per bit-1 row >= 0x40; Out = base + 50 per bit-1 row < 0x40;
+//     returns 1 iff In < Out.
+//   0xe814 bit 1 is an ORDER CLAIM on a site the side does not own, not an ownership census: it is
+//   written at the site an own piece stands on when that site is the enemy's (717), at a neutral
+//   site with no order aimed at it (2330), and at the destination of a started move (2512); it is
+//   cleared by cancel_movement (2652) and by the site scan when nothing is left (1381-1382). In the
+//   port the claim is therefore "a site one of this side's land pieces is already marching on".
+const ERA_INDEX = { 1918: 0, 1942: 1, 1986: 2, 2023: 3, 9999: 4 };
+const FACILITY_ROW_FIRST = 0x40; // ids 64..83: the 20 facility rows (sitetype.mjs header)
+const IN_PER_FACILITY = 200; // 0xc8, 3b5e 3217
+const OUT_PER_SITE = 50; // 0x32, 3b5e 3214
+const FACILITY_SUBTYPE = 5; // 1259: resolve_combat(1, 5)
+
+function eraIndexOf(match) {
+  const era = String((match && match.era) ?? "1986");
+  return Object.prototype.hasOwnProperty.call(ERA_INDEX, era) ? ERA_INDEX[era] : ERA_INDEX[1986];
+}
+
+function siteOnCell(match, x, y) {
+  for (const site of match.sites || []) {
+    if (!site) continue;
+    if (Number(site.x) === Number(x) && Number(site.y) === Number(y)) return site;
+  }
+  return null;
+}
+
+function isNeutralSite(site) {
+  const owner = site && site.owner;
+  return owner !== "blue" && owner !== "red";
+}
+
+// 0xe814 bit 1: the sites this side has claimed THIS TURN. Three writers, and the claim is the
+// pair of shapes frodo ruled at 14631:
+//   2512 / 717 - a destination issued: the destination of a started move (2512, param_4 == 0x200),
+//                and the site an own piece standing on enemy/neutral ground is ordered at
+//                (717 -> the order word CONCAT11(2,site) at 711). Both read as "a piece is marching
+//                on it", which the port models as the destination cell of one of its land orders.
+//   2330      - a neutral mission that yielded NO action: the executor counts pieces ordered at the
+//                site whose FUN_107e_543a returns 0xff, and when none acted (and e2bc == 0) it sets
+//                0x82 and returns 1. The site is claimed precisely because nothing got to act on it.
+//                The port records that when its own order attempt for a neutral facility fails.
+// The record is per turn: the exe clears the bit per round (`& 0xd` at 698, `& 1` at 13859).
+function claimRecord(match, side) {
+  if (!match.botTurnClaims || typeof match.botTurnClaims !== "object") match.botTurnClaims = {};
+  const round = Number(match.round) || 0;
+  const row = match.botTurnClaims[side];
+  if (!row || row.round !== round || !Array.isArray(row.siteIds)) {
+    match.botTurnClaims[side] = { round, siteIds: [] };
+  }
+  return match.botTurnClaims[side];
+}
+
+export function recordTurnClaim(match, side, site) {
+  const id = Number(site && site.id);
+  if (!Number.isFinite(id)) return;
+  const row = claimRecord(match, side);
+  if (!row.siteIds.includes(id)) row.siteIds.push(id);
+}
+
+function siteById(match, id) {
+  const wanted = Number(id);
+  for (const site of match.sites || []) {
+    if (site && Number(site.id) === wanted) return site;
+  }
+  return null;
+}
+
+function claimedSites(match, side) {
+  const out = [];
+  const seen = new Set();
+  for (const piece of match.pieces || []) {
+    if (!piece || piece.side !== side || piece.domain !== "land") continue;
+    if (!hasPath(piece)) continue;
+    const dest = piece.path[piece.path.length - 1];
+    if (!dest) continue;
+    const site = siteOnCell(match, dest.x, dest.y);
+    if (!site || site.owner === side) continue;
+    const key = cellKey(site);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(site);
+  }
+  for (const id of claimRecord(match, side).siteIds) {
+    const site = siteById(match, id);
+    if (!site || site.owner === side) continue;
+    const key = cellKey(site);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(site);
+  }
+  return out;
+}
+
+function claimedSiteCells(match, side, extra = []) {
+  const out = new Set();
+  for (const piece of match.pieces || []) {
+    if (!piece || piece.side !== side || piece.domain !== "land") continue;
+    if (!hasPath(piece)) continue;
+    const dest = piece.path[piece.path.length - 1];
+    if (dest) out.add(cellKey(dest));
+  }
+  for (const site of extra) out.add(cellKey(site));
+  return out;
+}
+
+// FUN_107e_3b5e reduced to its three words: the acting side's own reserve and In/Out.
+//   In  = 200 * max(owned subtype-5 sites, 1)   - the floor is 200 even at zero fields
+//                                                 (4704-4710, 5068-5072; oilFlow's inMinWells).
+//   Out = 50 * FUN_2dfc_1246 + 200              - 4721-4723, 5073-5075. The -1 lives INSIDE 1246,
+//                                                 which is what payingFromCounts already applies, so
+//                                                 the base is oilFlow's cityOut and NOT its `out`
+//                                                 (which also carries the PB-661 bill and flags).
+//   then 3b5e's claim terms: +200 per claimed row >= 0x40, +50 per claimed row < 0x40 (3212-3221).
+export function aiEconomyWords(match, side) {
+  const flow = oilFlow(match, side) || { in: 0, cityOut: 0 };
+  let inflow = Number(flow.in) || 0;
+  let outgo = Number(flow.cityOut);
+  if (!Number.isFinite(outgo)) outgo = 0;
+  for (const site of claimedSites(match, side)) {
+    if (Number(site.id) >= FACILITY_ROW_FIRST) inflow += IN_PER_FACILITY;
+    else outgo += OUT_PER_SITE;
+  }
+  const meter = meterOf(match, side, "fuel");
+  const held = meter ? Number(meter.held) : null;
+  return { inflow, outgo, reserve: held, dry: Number.isFinite(held) && held <= 0 };
+}
+
+// The first pass: one neutral facility target, issued before the normal pass takes its own orders.
+// Returns the actions spent (0 or 1) so the caller can hand the march `budget - spent`, which is
+// what `local_e = 3 - local_c` does at 1263. A closed gate adds NO event, so a funded room's event
+// stream is the one it had before this card.
+export function facilityPass(match, side, events, localE, claimed = null) {
+  // 1257: `1 < local_e`, and local_e is 4 - local_c. TWO slots of headroom are required - one for
+  // this pass and one for the normal pass it hands `3 - local_c`. At local_c == 3 (one slot of the
+  // four-slot tail left) the facility pass does not run at all.
+  if (!(Number(localE) > 1)) return 0;
+  if (!(eraIndexOf(match) > 1)) return 0; // 3208: only when 0x19e > 1
+  const words = aiEconomyWords(match, side);
+  if (!words.dry) return 0; // 1259: the reserve is 0
+  if (!(words.inflow < words.outgo)) return 0; // 3221: In < Out
+  // 2919-2924's `(e814 & 2) == 0` is inside the filter: a site the orders already claim is not a
+  // target for the first pass, so the pass cannot re-target it (the 2923 consumer says the same).
+  // Both claim shapes count: a destination already issued (2512/717) and a neutral mission that
+  // yielded no action earlier this turn (2330).
+  const turnClaims = claimRecord(match, side).siteIds
+    .map((id) => siteById(match, id))
+    .filter((site) => site && site.owner !== side);
+  const claimedCells = claimedSiteCells(match, side, turnClaims);
+  const targets = (match.sites || []).filter((site) =>
+    site && isNeutralSite(site) && siteTypeOf(site) >= FACILITY_SUBTYPE &&
+    !claimedCells.has(cellKey(site)));
+  if (targets.length === 0) return 0;
+  const available = (match.pieces || []).filter((piece) => piece && piece.side === side &&
+    piece.domain === "land" && !hasPath(piece) && !(claimed && claimed.has(piece.id)));
+  if (available.length === 0) return 0;
+  // Cheapest pair: the exe scores every attacker against every neutral site (2925-2949) and takes
+  // the lowest cost. The port's cost is the march's own grid distance.
+  let best = null;
+  for (const site of targets) {
+    for (const piece of available) {
+      const gap = Math.max(Math.abs(wrapDelta(piece.x, site.x)),
+        Math.abs(Number(piece.y) - Number(site.y)));
+      if (!best || gap < best.gap) best = { site, piece, gap };
+    }
+  }
+  if (!best) return 0;
+  let result = null;
+  try {
+    result = issueOrder(match, side, best.piece.id, best.site.x, best.site.y);
+  } catch (err) {
+    result = null;
+  }
+  if (!result || !result.ok || !Array.isArray(result.path) || result.path.length === 0) {
+    // 2330: the mission was aimed at a neutral site and no piece acted on it, so the site is
+    // claimed for the rest of the turn - the next pass does not re-select it, and 3b5e counts it.
+    recordTurnClaim(match, side, best.site);
+    events.push(note(side, best.piece.id, (result && result.error) || "no route to a facility"));
+    return 0;
+  }
+  events.push({
+    type: "bot_facility", side, pieceId: best.piece.id, siteId: best.site.id,
+    to: { x: best.site.x, y: best.site.y }, path: result.path,
+    inflow: words.inflow, outgo: words.outgo, reserve: words.reserve,
+  });
+  return 1;
+}
+
 // PB-611: `options.setup` is the COLD WAR's pass - a buying window, not a turn. 2023 places no
 // opening pieces (match.mjs's openingPieces), so the computer's only setup army is what it buys
 // here; the port skipped the whole pass at peace (T-035) and handed an empty seat to whoever took
@@ -898,6 +1115,14 @@ export function ordersFor(match, side, options = {}) {
   const defence = defendSites(match, side, events, threatened, budget - spent);
   const claimed = defence.claimed;
   spent += defence.actions;
+  // PB-671: the dry side's facility pass, before the normal pass and out of the same allowance.
+  // `local_c` is the shared action counter and the tail reads `local_e = 4 - local_c` (1256); this
+  // port's budget is the three-action cap, so local_e is `budget - spent + 1` and the exe's own
+  // `1 < local_e` test is applied inside facilityPass. The first pass takes one of those slots and
+  // hands the rest to the normal pass as `3 - local_c` (1263), which is the march loop's
+  // `budget - spent` below.
+  const facilityActions = facilityPass(match, side, events, budget - spent + 1, claimed);
+  if (facilityActions > 0) spent += facilityActions;
   // One focus for the whole army: a weak point of the enemy line once there is contact, the
   // capital until then.
   const focus = focusTarget(match, side, foe, capital);

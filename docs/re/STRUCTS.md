@@ -25,7 +25,7 @@
 
 | Offset | Size | Type | Name | Evidence |
 |--------|------|------|------|----------|
-| `0x19e` | 2 | `uint` | `player_count` | FUN_1000_0000 — read in startup; FUN_107e_3bd0 — checks `== 4` for 4-player |
+| `0x19e` | 2 | `uint` | `era_index` | The **0-based era**, not a player count: 1918=0, 1942=1, 1986=2, 2023=3, ????=4 (`ERA_SETUP.md`; a live 1986 session read 2 — §3 note of 2026-12-02, and `FUN_1c0d_08e4`'s sight sweep is gated on `3 < 0x19e`, i.e. era 4 only, decompiled.c 9146). The read sites that settle it: `FUN_107e_3b5e` gates In/Out on `1 < *(uint *)0x19e` (3208), the sight byte `0xe488 = 0x19e != 4` (516), the free-era reserve pin is `0x19e < 2` (4699), the 1986/2023-era tails test `== 2 || == 3` (1207, 3287, 4752). **Corrected 2026-12-09 under PB-671 (PM 14615 (2))** — the old `player_count` name had no read site behind it; the adjacent word `0x1a0` is the one the AI pass is gated on (`1 < 0x1a0`, FUN_1000_01da:105). |
 | `0x1a0` | 2 | `uint` | `player_flags` | FUN_1000_0000 — adjacent to player_count |
 | `0x1476` | 2 | `uint` | `current_year` | FUN_107e_3bd0 — checked against `0x1e` (30 turns = 1986→2023 era?) |
 | `0x1478` | 2 | `int` | `film_mode` | FUN_107e_4616 — if non-zero, blocks normal unit commands; set during film replay |
