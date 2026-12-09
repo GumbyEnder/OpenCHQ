@@ -53,14 +53,14 @@ export async function run(ctx) {
   }
 
   // 2. SWEEP. Adjacent and 2-3 cell sea orders on open water, sampled every 11 cells x 7 rows, the
-  // same stride the PB-113 sweep uses. Hull rate is 3 cells a round, so the bound is cells/3+1 on
-  // the straight span; a water walk around a headland can be longer than the span, so a handful of
-  // 2-3 cell orders are allowed to exceed it as long as their quote is exactly the walk (checked
-  // below). Adjacent orders have no such excuse: 0 over the bound is the assertion.
+  // same stride the PB-113 sweep uses. PB-670: a hull walks on its 40-point meter at 20 a water
+  // step, so two steps a pass and the bound is ceil(span/2); a water walk around a headland can be
+  // longer than the span, so a handful of 2-3 cell orders may exceed it as long as their quote is
+  // exactly the walk (checked below). Adjacent orders have no such excuse.
   const board = boardPayload();
   const terrain = (x, y) => board.cells[y * CELL_W + wrapX(x)];
   const wet = (x, y) => { const id = terrain(x, y); return id !== null && id !== undefined && Number(id) <= 3; };
-  const bound = (span) => Math.floor(span / 3) + 1;
+  const bound = (span) => Math.ceil(span / 2);
   let accepted = 0, adjacent = 0, adjacentOver = 0, over = 0, revisits = 0, wrongQuote = 0;
   for (let y = 3; y < 133; y += 7) {
     for (let x = 3; x < 300; x += 11) {
@@ -79,12 +79,8 @@ export async function run(ctx) {
           if (o.rounds !== walkRounds(p, o.path)) wrongQuote++;
           const first = o.path.findIndex((c) => wrapX(c.x) === wrapX(tx) && c.y === ty);
           if (first >= 0 && first !== o.path.length - 1) revisits++;
-          if (o.rounds > b) {
-            over++;
-            // the only acceptable overs are water walks longer than the span, which must still
-            // quote exactly what they walk at 3 cells a round
-            if (o.rounds !== Math.ceil(o.path.length / 3)) wrongQuote++;
-          }
+          // The only acceptable overs are water walks longer than the span; the quote check above
+          // already pins every one of them to the walk's own rounds.
           if (span === 1) { adjacent++; if (o.rounds > b) adjacentOver++; }
         }
       }

@@ -362,7 +362,9 @@ export function walkRounds(piece, path) {
     const landNow = metered && codeNow > 0 && codeNow < 5;
     const allowanceNow = metered ? kindAllowance(codeNow) : 0;
     const rate = landNow ? 1 : cellsPerRound({ kind, domain, transport });
-    const maxSteps = landNow ? 1 : rate;
+    // A metered sea kind is bound by its meter, not by the table rate (advance takes steps while the
+    // meter covers the ground), so the quote counts exactly the steps the walk can pay for.
+    const maxSteps = landNow ? 1 : (metered ? Number.POSITIVE_INFINITY : rate);
     let spent = 0;
     while (i < path.length && spent < maxSteps) {
       const here = i === 0
@@ -1278,8 +1280,13 @@ export function advance(match) {
   // PB-197: pieces already processed this round. The crossing prediction may only trust a friend
   // that has not had its turn yet; once its credit is settled, "it will vacate" is no longer true.
   const walked = new Set();
-  for (const piece of match.pieces) {
-    if (!Array.isArray(piece.path) || piece.path.length === 0) continue;
+  // PB-122 (PM 14589 cadence): with one land step a pass, a column can only move as a train. Walking
+  // the piece CLOSEST to its destination first means a follower sees its leader already stepped
+  // (walked), so it holds instead of predicting a vacate that never comes - no two friends stack.
+  const walkQueue = match.pieces
+    .filter((p) => Array.isArray(p.path) && p.path.length > 0)
+    .sort((a, b) => a.path.length - b.path.length);
+  for (const piece of walkQueue) {
     // An aircraft on a mission is not on the ground to be moved.
     if (inactiveRounds(piece, match.round) > 0) continue;
     // Pinned (p.22): a heavily engaged land unit stands until it is re-ordered, and issueOrder

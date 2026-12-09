@@ -3,8 +3,8 @@
 // What fails if this is removed:
 //   - advance() re-routes a piece whose next cell is held by a friend   -> the walker would be an
 //     A* again, and a land route would bend around terrain, which is the game T-004 removed
-//   - a friend on the line is passed through, with no `blocked`         -> it would become an
-//     obstacle again, which PB-097's ruling (Manual p.10) forbids
+//   - a friend on the line is stepped around (PB-122 AC6) and never finished on -> the runner
+//     would either stack with the friend or be walled by it
 //   - an ENEMY in the way is never a detour                             -> contact is combat's job
 //
 // T-004 replaced the A* the older version of this test pinned. The behaviour it asserted (a piece
@@ -18,6 +18,7 @@ import { boardPayload, CELL_W } from "../../server/board.mjs";
 import { openMatch } from "../../server/match.mjs";
 import { issueOrder, advance, wrapX, bresenham } from "../../server/move.mjs";
 import { landPace } from "../../server/rules.mjs";
+import { upkeepResources } from "../../server/resources.mjs";
 
 export const name = "detour";
 
@@ -135,6 +136,7 @@ export async function run(ctx) {
       if (event.type === "detour") detours += 1;
       if (event.type === "blocked") blocked += 1;
     }
+    upkeepResources(match); // PB-670: the pass bill, so the meter fills
     if (wrapX(runner.x) > wrapX(run.x + 1) && runner.y === run.y) crossedMidPath = true;
     if (wrapX(runner.x) === wrapX(run.x + 4) && runner.y === run.y) arrived = true;
     // A walk that has finished must not be sitting on the friend's cell.
@@ -144,9 +146,12 @@ export async function run(ctx) {
     must(!(wrapX(runner.x) === wrapX(run.x + 1) && runner.y === run.y),
       "round " + round + ": the runner ended on the friend's cell");
   }
-  must(arrived, "a friend on the line stopped the walker: p.10 lets it pass through");
+  // PM 14589 (5) / PB-122 AC6: with one land step a pass a friend mid-path cannot be passed
+  // THROUGH (that needed a second step in the same round), so the walk takes the one-cell sidestep
+  // around a STATIONARY friend. The planned line is still straight - this is not an A*.
+  must(arrived, "a friend on the line stopped the walker: neither the pass nor the sidestep carried it");
   must(crossedMidPath, "the runner never passed the friend's cell: the crossing was not exercised");
-  must(detours === 0, "a friend in the way was routed around: the walker is searching again");
+  must(detours >= 1, "a friend in the way was not stepped around: PB-122 AC6 regressed");
   must(blocked === 0, "a friend on the line was reported as blocked: " + blocked + " times");
   must(runner.path.length === 0, "the walker arrived with its path still on: " + JSON.stringify(runner.path));
 
@@ -174,9 +179,10 @@ export async function run(ctx) {
       if (event.type === "blocked") sawBlocked = true;
       if (event.type === "detour") sawDetour = true;
     }
+    upkeepResources(match); // PB-670: the pass bill, so the walker has a meter to attempt the step
   }
   must(sawBlocked, "an enemy in the way must stop the walker (blocked), not be routed around");
   must(!sawDetour, "an enemy must never be treated as an obstacle to walk around");
 
-  console.log("detour: straight line " + expected.length + " steps; a friend on the line is passed through and never routed around; an enemy is contact");
+  console.log("detour: straight line " + expected.length + " steps; a stationary friend mid-path is stepped around (PB-122 AC6) and never finished on; an enemy is contact");
 }
