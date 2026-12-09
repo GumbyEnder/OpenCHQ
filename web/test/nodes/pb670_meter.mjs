@@ -40,6 +40,7 @@ import {
 } from "../../server/resources.mjs";
 import { advance, repairStep, terrainNameAt } from "../../server/move.mjs";
 import { combatRules, kindAllowance, kindCodeOf, stepCostFor } from "../../server/rules.mjs";
+import { resolve, takeMoveDebtPoints } from "../../server/combat.mjs";
 import { CELL_W, CELL_H } from "../../server/board.mjs";
 import { warMatch } from "../wartime.mjs";
 
@@ -357,6 +358,58 @@ export async function run() {
     advance(match);
     eq(p.x, plain.x + 1, "PB670-dugin: an ordered dug-in infantry reads kind 1 and steps");
     eq(p.meter, 0, "PB670-dugin: the step costs 20 from its meter");
+  }
+
+
+  // ---- PB670-bill: the exchange bill lands in the SAME points, with no second conversion ------
+  // frodo 14592: three SEPARATE rows, because "the meter never goes negative" is not one rule.
+  {
+    // (a) movement: a step is taken only when its cost <= the meter. 19 cannot pay 20, and a
+    // piece that starts at 0 stays at 0 through a round rather than going negative.
+    const plain = findOne("plain");
+    const match = room();
+    const stuck = piece("b1", "blue", "tank", "land", plain.x, plain.y, 1);
+    stuck.meter = 19;
+    match.pieces = [stuck];
+    advance(match);
+    eq([stuck.x, stuck.meter], [plain.x, 19],
+      "PB670-bill: 19 cannot pay a 20 step, and movement never drives the meter negative");
+    stuck.meter = 0;
+    advance(match);
+    eq(stuck.meter, 0, "PB670-bill: a zero meter stays 0 after a pass (no negative from movement)");
+
+    // (b) the bill is already in 0x6FE points: 26 raw enters a cap-80 meter as 26, not 26/6.
+    const billedPiece = piece("b2", "blue", "tank", "land", plain.x, plain.y, 1);
+    billedPiece.moveDebt = 26;
+    billedPiece.moveDebtRound = 4;
+    eq(takeMoveDebtPoints(billedPiece, 5), 26, "PB670-bill: 26 raw points come back as 26, not 26/6");
+    eq(billedPiece.moveDebt, 0, "PB670-bill: the debt is spent once and cleared");
+
+    // (c) TARGET store: the exe floors it at -25 (15f4:7199 / 194c:7199), so a land target's
+    // accumulated bill caps at its allowance + 25 = 37 for kind 1, however many shots land.
+    const duel = {
+      round: 3,
+      pieces: [
+        piece("blue:a", "blue", "tank", "land", plain.x - 1, plain.y, 1),
+        piece("blue:b", "blue", "tank", "land", plain.x + 1, plain.y, 1),
+        piece("red:wall", "red", "infantry", "land", plain.x, plain.y, 1),
+      ],
+    };
+    duel.pieces.forEach((p) => { p.meter = 0; });
+    resolve(duel);
+    eq(duel.pieces[2].moveDebt, 37,
+      "PB670-bill: the TARGET store caps at 12 + 25 = 37 (the exe's -25 floor)");
+    eq(duel.pieces[0].moveDebt, 21, "PB670-bill: the ATTACKER pays its own shot plus the target's");
+
+    // (d) ATTACKER: no floor in the exe (:7099). The port clamps the debit at the meter's 0 and
+    // that clamp is LABELLED a deliberate deviation in combat.mjs/move.mjs; assert the port's
+    // actual behaviour so the deviation is visible in the suite rather than assumed.
+    const attacker = piece("b3", "blue", "tank", "land", plain.x, plain.y, 1);
+    attacker.meter = 5;            // smaller than the 13-point bill
+    attacker.moveDebt = 13;
+    attacker.moveDebtRound = 4;
+    advance({ ...match, round: 5, pieces: [attacker] });
+    must(attacker.meter >= 0, "PB670-bill: the port's attacker clamp keeps the meter at or above 0");
   }
 
   console.log("pb670_meter ok: per-piece meters, additive fill to 80, bit 0, terrain step costs, measured pacing");

@@ -207,14 +207,17 @@ per pass.
 :4593  if (99 < *0x147c) FUN_15f4_0664();          // pass complete -> refill 0x6fe
 ```
 
-One cell costs `byte[0x19a6+kind] >> 1`, so with the measured allowance bytes the cells per pass are:
+The FIRST step of a pass costs `byte[0x1976 + terrain of the cell the piece stands on]` (`4517-4519`,
+debited `4526-4529`) — plain 20, not `byte[0x19a6+kind] >> 1`. The `>> 1` price only applies to the
+EXTRA steps a sea kind takes inside the do-while (`4589`, `FUN_15f4_0dda`). Re-cut (PB-670, frodo
+14592); the old per-kind `points/cost/cells` table here said cargo was held at 1 and is superseded:
 
-| kinds | points | cost | cells/pass |
-|---|---|---|---|
-| 1 infantry, 2 tank | 12, 24 | 6, 12 | 1 |
-| 5/6 transport cargo | 36 | 18 | 1 (18 left < 20 gate) |
-| 7 sub, 8 cruiser, 9 carrier | 40 | 20 | **2** (4579-4585 loop, `FUN_15f4_0dda`) |
-| 3 entrenched infantry | 0 | — | 0 (a move reverts it to 1 first, `:4523`) |
+| kinds | fill a pass (`0x19a6`) | first step | extra step | steps/pass |
+|---|---|---|---|---|
+| 1 infantry, 2 tank | 12, 24 | `0x1976[terrain]` (plain 20) | — | 1 max — land leaves the loop at `4584` |
+| 5/6 transport cargo | 36 | 20 (plain) | 20 (`0x19a6 >> 1`) | 1-2, REMAINDER CARRIES: 36 buys 1.8 water steps a pass, alternating 1/2 |
+| 7 sub, 8 cruiser, 9 carrier | 40 | 20 (plain) | 20 | **2** while the meter covers it (`4579-4585`, `FUN_15f4_0dda`) |
+| 3 entrenched infantry | 0 | 20 | — | 0 until ordered (a move reads it as kind 1, `:4523`) |
 
 Arrival is a snap, not an interpolation: `FUN_16ee_0dfc` compares current (0x1b6/0x286) with
 destination (0x426/0x4f6) and `FUN_16ee_0dce` places the piece on the destination (`FUN_16ee_130e`
@@ -269,8 +272,10 @@ unmeasured: the per-kind tables below are full rounds with two runs per speed.
 
 ## Cells per pass: the move-point budget (S2, 2026-11-12)
 
-`DS:0x6fe + i*2` is a **4-byte int** per unit, and it is the only thing that paces a piece in
-`FUN_15f4_0002`. The three writes that matter, all in `decompiled.c`:
+`DS:0x6fe + i*2` is a **16-bit word** per unit at a 2-byte stride, and it is the only thing that
+paces a piece in `FUN_15f4_0002`. The fills fit one word (cap `0x50` = 80); the export's
+`*(int *)(i*2 + 0x6fe)` forms (`4526`, `4588`, `4813`) are 4-byte read-modify-writes of that same
+word, and the resets are written 2 bytes wide (`4791`, `9063`). The three writes that matter, all in `decompiled.c`:
 
 - `4520` — when the committed target differs from the current position, the piece gets
   `flags |= 0x40` (under orders). Nothing moves a piece that is not under orders.
@@ -379,7 +384,7 @@ visible rather than smoothed.
 Allowance byte in parentheses. Product and measured cell count agree to one cell at every row,
 which is the round-boundary quantisation. Two shapes to keep: **kind 2 is capped at 1.00** (one
 visit per pass cannot spend a 1.2-step surplus), and the 36-allowance kind is **not** 1.8 flat —
-it reads 1.64-1.81 across speeds because the budget is a 4-byte int refilled at the wrap, so a
+it reads 1.64-1.81 across speeds because the budget is a 16-bit word refilled at the wrap, so a
 step's remainder carries.
 
 Kinds 5, 7, 8 and 9 have no run and are **PREDICTED** rows, keyed on the static byte and printed
@@ -426,9 +431,11 @@ with them** — they are not obtainable in the eras checked, and no buy-menu dri
 (`DS:0x19a2`, `4811`). The remaining unchecked thing is era 4, tracked as its own open RE question
 (Q36), not as an AC1 row.
 
-`DS:0x6fe` write width is a confirmed trap: unit 37 read `2359296` (`0x240000`) after an
-earlier probe wrote 36 as a `u16` at `i*2` — the low half was zeroed and the high half kept
-the old value. Points must be read and written 4 bytes wide at `i*2`.
+`DS:0x6fe` is a 16-bit word at a 2-byte stride (`i*2`), and the width is a confirmed trap in the
+other direction: unit 37 read `2359296` (`0x240000`) after a probe wrote 36 through a 4-byte view
+at `i*2`, so the word landed in the wrong half. Read and write the WORD at `0x6fe + i*2`; the
+export's `*(int *)` forms are 4-byte read-modify-writes of that word and are only harmless because
+the value is capped at `0x50`.
 
 ### Measured, open land — kind 1 (infantry), harness-labelled
 
@@ -671,7 +678,7 @@ the port walks 11-64x fewer cells a round because it runs one pass. Never bill p
 fill per pass - the bill and the fill are one event at the end of the pass (`FUN_15f4_0664`,
 4369-4595; the call is at `:4593`, `99 < 0x147c`).
 
-**Meter.** `DS:0x6fe + i*2` is a 4-byte per-piece int, capped at `0x50` = 80. An ordered piece
+**Meter.** `DS:0x6fe + i*2` is a 16-bit per-piece word at 2-byte stride, capped at `0x50` = 80. An ordered piece
 below 80 pays 5 (`15f4:4798`) plus, for kinds < 5 only, its allowance (`15f4:4803`); the fill is
 ADDITIVE - `meter = min(80, meter + allowance)` - and only the kinds < 5 branch can flag (bit 0 of
 `0xCae`). An unordered piece resets for free: 0 for kind < 5, its allowance for kind >= 5

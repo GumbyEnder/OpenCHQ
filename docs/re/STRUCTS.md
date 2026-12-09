@@ -188,7 +188,7 @@ Per-unit fields, all indexed by the record number 0..99:
 | `0x286` + `i` | 1 | `byte` | `unit_y` | 4512 read as the current y and compared against `0xa3e` at 4520; 5082 compares it against `0x4f6`. **Was mislabelled `unit_type`; the y reading is what the code does.** |
 | `0x426` + `i*2` | 2 | `uint` | `unit_dest_x` | 5082 compared with `0x1b6`; **a plain 16-bit x**, not packed (same correction) |
 | `0x4f6` + `i` | 1 | `byte` | `unit_dest_y` | 5083 compared with `0x286` |
-| `0x6fe` + `i*2` | 2 | `int` | `unit_move_points` | 4526/4588 spend, 4791-4813 refill; capped at 0x50 (`if < 0x50` 4797) |
+| `0x6fe` + `i*2` | 2 | `word` | `unit_move_points` | 4526/4588 spend, 4791-4813 refill; capped at 0x50 (`if < 0x50` 4797) |
 | `0x836` + `i` | 1 | `byte` | `terrain_class` | TERRAIN CLASS of the cell the piece stands on (PB-670; written on placement, `FUN_16ee_1374` 5969-5970); indexes `0x1976`. Earlier docs called it `unit_side` |
 | `0x89e` + `i` | 1 | `byte` | `unit_strength` | 4513, 4566; compared to 0x50 and 0x3d elsewhere |
 | `0x906` + `i` | 1 | `byte` | `unit_status` | 4509-4524, 4589, 4794. **Measured 2026-11-12:** bits 7:6 = owner (`& 0xc0` == side*0x40 + 0x40, `FUN_15f4_0e7a` 5076-5086; written at creation `FUN_1ac5_008e` 8183 as `0x2e22[slot]`, whose slots 0-4 read `1 2 7 8 9`), bits 3:0 = kind (`& 0xf`, indexes `0x19a6`). Bit 7 is not an "active" bit. The old "bits 6:5" wording is wrong. |
