@@ -153,7 +153,9 @@ export function kindAllowance(kindCode) {
 // the board does not know is dropped rather than silently treated as open ground.
 //
 // Ids are board.TERRAIN: 0 ocean, 1 docks, 2 shallows, 3 lake, 4 capital, 5 base, 6 city,
-// 7 oilfield, 8 plain, 9 forest, 10 mountain, 11 desert, 12 jungle, 13 polar, 14 wasteland.
+// 7 oilfield, 8 plain, 9 forest, 10 mountain, 11 desert, 12 jungle, 13 polar, 14 wasteland,
+// 15 facility. The exe's own terrain map stops at 14: id 15 is the port's paint code for a
+// subtype-5 site (terrainRowId below maps it onto the code the exe would have written).
 let terrainCache = null;
 let terrainCacheOf = null;
 
@@ -295,7 +297,26 @@ export function walkCostLimit() {
   return terrainTables().costLimit;
 }
 
-// Terrains whose DS:0x1996 byte carries bit 0x20: infantry may dig in there (and only there).
+// PB-694: the exe's terrain map has no code 15. FUN_20b1_1a24 (file 0x15B52-0x15B7D) paints a site's
+// anchor from its subtype byte (`site[0x1102] & 7`), clamps subtypes 1/2 to 2, and writes subtype+2
+// through FUN_188b_0186 (`add WORD [bp-0x2],0x2` at 15b6d, `call 0x88b:0x186` at 15b71-15b7d), so a
+// subtype-5 site - the port's `facility` kind, and sitetype.mjs's type 5 - paints CODE 7 at its
+// cell. Every row the exe then reads for that cell is code 7's: DS:0x1996[7] = 0xE0, which carries
+// bit 0x20 (dig in allowed: 8084 `byte[piece[0x836]]`-indexed and 9288 `iVar2+0x1996`, both tested
+// `& 0x20`) and bit 0x80 (no 20-point floor and no militia pin: 1c0d:0197 `CMP [BX+0x1996],0x80`),
+// while the defence test compares the painted byte only against 10 and 4..6 (decompiled.c 7043,
+// 7048, 7056), where 7 and 15 both fall through to no cover. The port keeps id 15 for drawing and
+// for the site's kind, so ONE helper folds it onto the row the exe would have indexed; every reader
+// of a 0x1996 row indexes through this, never through the raw port id.
+export function terrainRowId(terrainId) {
+  const id = Number(terrainId);
+  if (terrainId === null || terrainId === undefined || !Number.isFinite(id)) return terrainId;
+  return id === TERRAIN.indexOf("facility") ? TERRAIN.indexOf("oilfield") : id;
+}
+
+// Terrains whose DS:0x1996 byte carries bit 0x20: infantry may dig in there (and only there). The
+// list stays the six recovered exe rows; a painted facility cell is a member through
+// terrainRowId(15) === 7, so both entrench paths test `digInIds().has(terrainRowId(cell))`.
 export function digInIds() {
   return terrainTables().digIn;
 }

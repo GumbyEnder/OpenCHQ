@@ -9,7 +9,7 @@
 // Sea lanes are lanes.mjs. A land order never becomes a sea route.
 
 import { CELL_W, CELL_H, TERRAIN, boardPayload, resolveDataRoot } from "./board.mjs";
-import { landPace, isRefused, combatRules, cellsPerRound, pathCostFor, walkCostLimit, digInIds, kindAllowance, kindCodeOf, stepCostFor } from "./rules.mjs";
+import { landPace, isRefused, combatRules, cellsPerRound, pathCostFor, walkCostLimit, digInIds, terrainRowId, kindAllowance, kindCodeOf, stepCostFor } from "./rules.mjs";
 import { seaRoute, waterStepRoute } from "./lanes.mjs";
 import { inactiveRounds, isAircraft, isAirStrip } from "./air.mjs";
 // NIT-2: the crossing predicate is the same layer test combat/economy use, so a piece shaped
@@ -892,8 +892,10 @@ export function entrench(match, side, pieceId) {
   if (inactiveRounds(piece, match.round) > 0) return { error: "That unit is inactive." };
   // T-016: the original's bit 0x20 terrains only (config terrain.digIn). A unit cannot dig in on a
   // city, base, capital, lake, polar or wasteland cell; tickEntrench applies the same list.
+  // PB-694: the test is on the DS:0x1996 ROW, so a painted facility cell (port id 15, exe code 7)
+  // digs in exactly where the exe's 0xE0 carries bit 0x20.
   const ground = terrainAt(piece.x, piece.y);
-  if (ground !== null && ground !== undefined && !digInIds().has(Number(ground))) {
+  if (ground !== null && ground !== undefined && !digInIds().has(Number(terrainRowId(ground)))) {
     return { error: "That ground cannot be dug in." };
   }
   piece.entrenched = true;
@@ -1075,7 +1077,9 @@ export function attritionStep(match, lookup = null) {
     // Wasteland has its own destroy branch at 9044-9051, so it has no floor either; every other
     // draining row (lake 3, polar 5, desert/jungle 0x23) floors at 20% of max. The bit is read off
     // the same 15 measured bytes the rates come from, not a second hard-coded terrain list.
-    const terrainId = TERRAIN.indexOf(name);
+    // PB-694: the row is indexed through the exe code, so the port's facility id 15 reads row 7
+    // (0xE0: bit 0x80 set) instead of dropping out of the table.
+    const terrainId = terrainRowId(TERRAIN.indexOf(name));
     const tableByte = terrainId >= 0 && combat.attritionTableBytes.length > terrainId
       ? Number(combat.attritionTableBytes[terrainId] || 0)
       : (isSite ? 0xf4 : 0); // no measured table: a site row is still the 0xf4 branch

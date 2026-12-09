@@ -157,7 +157,7 @@
         "jungle"
       ],
       "tag": "disassembly",
-      "source": "DS:0x1996 bit 0x20 marks a dig-in terrain: ids 7 oilfield (0xe0), 8 plain (0x60), 9 forest (0x60), 10 mountain (0x20), 11 desert (0x23), 12 jungle (0x23). decompiled.c 4523-4525 flips kind 1 to 3 on the first eligible pass (stationary, no target, bit 0x20); a move order reverts it. Not in a city or on any site terrain (their bytes carry 0x80, not 0x20).",
+      "source": "DS:0x1996 bit 0x20 marks a dig-in terrain: ids 7 oilfield (0xe0), 8 plain (0x60), 9 forest (0x60), 10 mountain (0x20), 11 desert (0x23), 12 jungle (0x23). decompiled.c 4523-4525 flips kind 1 to 3 on the first eligible pass (stationary, no target, bit 0x20); a move order reverts it. Not in a city or on any site terrain (their bytes carry 0x80, not 0x20). PB-694: a subtype-5 site's own cell is PAINTED code 7 by FUN_20b1_1a24 (file 0x15B6D `add WORD [bp-0x2],0x2`, call at 0x15B71-0x15B7D), so a unit standing on a real oil-field site DOES dig in - code 7's 0xE0 carries bit 0x20. The port paints that cell id 15 'facility'; rules.terrainRowId folds 15 onto row 7 for every DS:0x1996 read, so this list stays the recovered six rows and carries no `facility` entry.",
       "evidenceRef": "docs/re/t009b/entrench-2026-11-13.txt; config combat.measured.modifiers.entrench"
     },
     "attritionPerPass": {

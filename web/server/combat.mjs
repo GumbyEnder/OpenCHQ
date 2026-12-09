@@ -24,7 +24,7 @@
 
 import { CELL_W, boardPayload } from "./board.mjs";
 import { footprintCellIndex, layerOf } from "./placement.mjs";
-import { combatRules, seaRangeFor, digInIds, terrainTables, kindAllowance } from "./rules.mjs";
+import { combatRules, seaRangeFor, digInIds, terrainRowId, terrainTables, kindAllowance } from "./rules.mjs";
 
 // "Is this piece on the air layer?" is asked in four places below (reach, two target scans, the
 // mass-selection pass) and every one of them used to inline `kind === "aircraft" || domain ===
@@ -80,13 +80,22 @@ const pinnedByBeat = (piece) => Boolean(piece) && piece.domain !== "sea" && piec
 // `bVar1 < 7` block that writes the -10 pin at 9063. The port carries no move-point field, so the
 // faithful shape is "no store at all": an unowned site pins nobody, land included, and the 20
 // damage above still lands. PB-349 had read 9075 as the same pin; that read is retracted here.
-function pinTerrainByte(piece, combat) {
-  const id = terrainIdAt(piece.x, piece.y);
-  if (id === null || id === undefined) return null;
-  const bytes = combat.attritionTableBytes;
+// PB-694: the 0x1996 row for a painted cell is the EXE's row - the port's facility id 15 is the
+// exe's code 7 - so the militia pin's `CMP [BX+0x1996],0x80` gate (1c0d:0197) reads 0xE0 on a real
+// oil-field site instead of falling off the 15-byte table and being read as "pinnable". Exported
+// because the pin is graded by id: a node cannot reach a live militia beat without a match.
+export function pinRowByte(terrainId, combat) {
+  if (terrainId === null || terrainId === undefined) return null;
+  const id = Number(terrainRowId(terrainId));
+  if (!Number.isFinite(id)) return null;
+  const bytes = combat && combat.attritionTableBytes;
   if (!Array.isArray(bytes) || bytes.length !== 15) return null;
-  const byte = bytes[Number(id)];
+  const byte = bytes[id];
   return Number.isFinite(byte) ? byte : null;
+}
+
+function pinTerrainByte(piece, combat) {
+  return pinRowByte(terrainIdAt(piece.x, piece.y), combat);
 }
 
 function militiaPinWrite(piece, { firstBeatAtSite, neutral, combat }) {
@@ -956,7 +965,7 @@ export function tickEntrench(match) {
       continue;
     }
     const terrain = terrainIdAt(piece.x, piece.y);
-    if (terrain !== null && terrain !== undefined && !digInIds().has(Number(terrain))) {
+    if (terrain !== null && terrain !== undefined && !digInIds().has(Number(terrainRowId(terrain)))) {
       piece.stillRounds = 0;
       continue;
     }
