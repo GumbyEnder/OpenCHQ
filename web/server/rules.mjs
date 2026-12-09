@@ -287,7 +287,7 @@ export function kindCodeOf(piece, onOrder = null) {
   if (kind === "tank") return 2;
   if (kind === "submarine") return 7;
   if (kind === "carrier") return 9;
-  if (kind === "ship" || kind === "cruiser" || kind === "destroyer" || kind === "battleship") return 8;
+  if (kind === "cruiser" || kind === "destroyer" || kind === "battleship") return 8;
   return 0;
 }
 

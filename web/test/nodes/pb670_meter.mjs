@@ -184,7 +184,7 @@ export async function run() {
     const match = room();
     reserve(match, "blue", 3000);
     const land = piece("b1", "blue", "infantry", "land", 10, 10, 0);
-    const sea = piece("b2", "blue", "ship", "sea", 30, 30, 0);
+    const sea = piece("b2", "blue", "cruiser", "sea", 30, 30, 0);
     land.meter = 70;
     sea.meter = 5;
     match.pieces = [land, sea];
