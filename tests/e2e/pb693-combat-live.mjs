@@ -272,7 +272,18 @@ async function main() {
   } catch (err) {
     problems.push(String(err && err.message ? err.message : err));
   } finally {
-    if (child) { try { child.kill("SIGTERM"); } catch { /* already gone */ } }
+    if (child) {
+      // The server drains on SIGTERM instead of exiting at once, so a bare kill leaves the process
+      // (and its port) behind on the host for the next leg to measure against. Wait for the exit,
+      // then kill it hard. Measured: four orphan main.mjs processes from earlier runs were still
+      // holding CPU while a suite sample was taken.
+      try { child.kill("SIGTERM"); } catch { /* already gone */ }
+      const gone = await Promise.race([
+        new Promise((resolve) => child.once("exit", () => resolve(true))),
+        sleep(5000).then(() => false),
+      ]);
+      if (!gone) { try { child.kill("SIGKILL"); } catch { /* idem */ } }
+    }
   }
 
   writeFileSync(path.join(OUT, "pb693-combat-live.json"), JSON.stringify({ ...evidence, problems }, null, 2));
