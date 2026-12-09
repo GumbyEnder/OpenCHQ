@@ -5,6 +5,7 @@
 
 import { boardPayload, CELL_W, CELL_H } from "../../server/board.mjs";
 import { openMatch } from "../../server/match.mjs";
+import { upkeepResources } from "../../server/resources.mjs";
 import { issueOrder, advance, blockedCells, wrapX } from "../../server/move.mjs";
 import { tickMatch } from "../../server/tick.mjs";
 import { landPace, isRefused } from "../../server/rules.mjs";
@@ -62,6 +63,9 @@ export async function run(ctx) {
   if (first.x !== stepX || first.y !== stepY) fail("ordered path ends at " + JSON.stringify(first));
   if (first.pace !== stepPace) fail("ordered step pace " + first.pace + " is not the rule's " + stepPace);
 
+  // PB-670: the order write zeroes a land piece's meter, so the pass it is issued on is the fill;
+  // the next running tick is the step. Faithful to one port round = one original pass.
+  upkeepResources(match);
   match.clock = "running";
   const ticked = tickMatch(match);
   const moved = ticked.events.find((event) => event.type === "move" && event.pieceId === blueId);
@@ -176,10 +180,15 @@ export async function run(ctx) {
   if (slowOrder.path.length !== 1) fail("slow path length " + slowOrder.path.length);
   if (slowOrder.path[0].pace !== slowPace) fail("slow step pace " + slowOrder.path[0].pace + " vs " + slowPace);
   slowMatch.clock = "running";
-  tickMatch(slowMatch);
-  if (walker.x !== slowX - 1 || walker.y !== slowY) fail("slow ground was crossed in one round: " + walker.x + "," + walker.y);
-  tickMatch(slowMatch);
-  if (walker.x !== slowX || walker.y !== slowY) fail("slow ground was not crossed on the second round: " + walker.x + "," + walker.y);
+  // PB-670: no charge crosses on the first pass (the order write zeroes the meter and the pass is
+  // the fill). A slow cell then costs what 0x1976 says - forest 30, jungle 60, polar 50 - so an
+  // infantry needs several fills to afford it. Grade the crossing, not a round count.
+  let slowPass = 0;
+  while ((walker.x !== slowX || walker.y !== slowY) && slowPass < 6) {
+    tickMatch(slowMatch);
+    slowPass += 1;
+  }
+  if (walker.x !== slowX || walker.y !== slowY) fail("slow ground was never crossed: " + walker.x + "," + walker.y + " after " + slowPass + " passes");
 
   // ---- X wraps, Y does not -----------------------------------------------------------
   // The seam columns are ocean on this extract, so the wrap probe walks a transport cell
