@@ -410,7 +410,10 @@ export async function run(ctx) {
 
   // D12 end to end: a pinned squatter holding an order does not take its step this round, and a
   // twin with the same order and no pin does. Both stand on the same plain pair, so the arm grades
-  // the pin and not the ground.
+  // the pin and not the ground. PB-380 (PM 14603 (3)): the pin IS the 0x6FE store - the beat writes
+  // 0xfff6 = -10 (decompiled.c 9063) - so the arm applies that store, not a walk veto. The `pinned`
+  // flag stays as the p.23 status word (the state an order clears), which is what the reading below
+  // grades.
   let pair = null;
   for (let y = 1; y < 60 && !pair; y++) {
     for (let x = 0; x < CELL_W - 1 && !pair; x++) {
@@ -422,7 +425,10 @@ export async function run(ctx) {
     const walker = piece("blue:foot", "blue", "infantry", pair.x, pair.y);
     walker.path = [{ x: pair.x + 1, y: pair.y, pace: 1 }];
     walker.credit = 0;
-    if (pinned) walker.pinned = true;
+    if (pinned) {
+      walker.pinned = true;
+      walker.meter = -10; // 9063: the beat's 0xfff6 store into the occupant's move points
+    }
     const match = { round: 1, pieces: [walker], sites: [] };
     advance(match);
     return walker;
