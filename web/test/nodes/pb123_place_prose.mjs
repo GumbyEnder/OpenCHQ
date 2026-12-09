@@ -29,6 +29,7 @@ function piece(id, side, kind, x, y, extra = {}) {
   return {
     id, side, domain: "land", kind, x, y, path: [], pace: 1, strength: 100, maxStrength: 100,
     facing: null, fighting: null, shots: 0, transport: false, entrenched: false, pinned: false,
+    meter: 80,
     ...extra,
   };
 }

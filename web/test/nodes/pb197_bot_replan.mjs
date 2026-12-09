@@ -18,7 +18,7 @@ function must(ok, why) {
 
 function infantry(id, side, x, y) {
   return { id, side, kind: "infantry", domain: "land", x, y, path: [], credit: 0, pace: 1,
-    strength: 100, maxStrength: 100, transport: false, entrenched: false, pinned: false, fighting: null };
+    strength: 100, maxStrength: 100, transport: false, entrenched: false, pinned: false, fighting: null, meter: 80 };
 }
 
 function botRoom() {

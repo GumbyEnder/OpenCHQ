@@ -25,6 +25,7 @@ function unit(id, side, kind, x, y, extra = {}) {
     facing: null,
     fighting: null,
     shots: 0,
+    meter: 80,
     ...extra,
   };
 }
@@ -337,8 +338,10 @@ export async function run(ctx) {
     // through the overrun cell and on toward the destination. It must have entered the cell.
     if (!(tank.x >= 41 && tank.x <= 43)) fail("the tank did not enter the overrun cell: " + tank.x);
     if (!Array.isArray(tank.path) || tank.path.length === 0) fail("the tank dropped its path at the overrun");
+    // PB-670: a land kind takes ONE step a pass, so the three-cell order is three passes (the old
+    // "two cells a round" was the retired cellsPerRound stand-in).
     advance(match);
-    // Two cells a round: the second round finishes the three-cell order.
+    advance(match);
     if (tank.x !== 43) fail("the tank did not carry on past the cell: " + tank.x);
     if (tank.path.length !== 0) fail("the tank did not finish its order: " + JSON.stringify(tank.path));
   }

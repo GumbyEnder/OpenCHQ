@@ -34,6 +34,7 @@ function unit(id, side, kind, x, y, extra = {}) {
     id, side, domain: "land", kind, x, y, path: [], pace: 1, facing: null,
     fighting: null, shots: 0, strength: combatRules().maxStrength,
     maxStrength: combatRules().maxStrength,
+    meter: 80,
     ...extra,
   };
 }

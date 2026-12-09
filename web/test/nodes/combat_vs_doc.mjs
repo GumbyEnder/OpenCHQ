@@ -109,7 +109,7 @@ const DOC_ROWS = docTable(DOC_TEXT);
 const SEA = new Set(["submarine", "cruiser", "carrier"]);
 const piece = (id, side, kind, x, y, extra = {}) => ({
   id, side, domain: SEA.has(kind) ? "sea" : "land", kind, x, y,
-  path: [], pace: 1, facing: null, fighting: null, strength: 100, maxStrength: 100, ...extra,
+  path: [], pace: 1, facing: null, fighting: null, strength: 100, maxStrength: 100, meter: 80, ...extra,
 });
 
 export async function run(ctx) {
