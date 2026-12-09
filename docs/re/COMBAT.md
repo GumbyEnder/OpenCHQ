@@ -671,7 +671,9 @@ this card is these five and nothing else:
    `PB671-in-floor`.
 3. `Out = 50 * FUN_2dfc_1246 + 200` with the `-1` INSIDE 1246, applied once (4721-4723, 5073-5075), and
    read as 3b5e's own `Out`, never the seat's billed `out` — `PB671-out-1246`.
-4. `0x157e < 2000` — READ-NOT-PORTED, modelled always-true, `PB671-clock`.
+4. `0x157e < 2000` — READ-NOT-PORTED and NOT modelled, `PB671-clock`. The row is a tripwire, not a
+   proof: it can only fail if someone adds a sub-round clock argument, and a later reader must not
+   take it as evidence that the clause was coded.
 5. `local_c < 3` / `1 < local_e` — the two-slot headroom, `PB671-headroom`.
 
 **Port.** `web/server/bot.mjs`: `aiEconomyWords()` is 3b5e's three words, `facilityPass()` issues at
