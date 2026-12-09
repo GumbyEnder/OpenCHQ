@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""PB-687 mutant battery - one mutation per rule, each must red the named token.
+
+Subject: web/test/nodes/pb687_garrison_pin.mjs, driven through web/test/run-one-node.mjs.
+No HTTP.
+
+Rows:
+  clean                      untouched tree: green, ONE_CTX_OK
+  M-1-pin-gone               no candidate is ever marked (the pass is a no-op)
+                                                                    -> PB687-holds
+  M-2-free-pin               the pin does not spend its action (`local_c = local_c + 1`, 107e:1194)
+                                                                    -> PB687-verbs
+  M-3-march-not-skipped      the march ignores 3bd0's has-acted gate (107e:3710-3714)
+                                                                    -> PB687-holds
+  M-4-strength-off           the `0x4f <` strength test dropped (107e:1808)  -> PB687-control
+  M-5-ownsite-off            the site-owner test dropped (107e:1806)         -> PB687-neutralsite
+  M-6-order-on-file-off      the `0xc46 & 0x40` order-on-file test dropped (107e:1800)
+                                                                    -> PB687-notarrived
+  M-7-tank-off               the kind-2 refusal dropped (107e:1809-1810)     -> PB687-tank
+
+Usage:  python3 web/test/mutants/pb687_garrison_pin_mutants.py [--worktree PATH] [--log PATH]
+"""
+import pathlib
+import subprocess
+import sys
+
+from _harness import battery
+
+WT, LOG = battery("pb687_garrison_pin_mutants", env_prefix="PB687")
+ROOT_DIR = WT
+if not (ROOT_DIR / "web").is_dir():
+    print("not a worktree: " + str(ROOT_DIR))
+    sys.exit(64)
+
+NODE_FILE = "pb687_garrison_pin.mjs"
+RUNNER = "web/test/run-one-node.mjs"
+BOT = "web/server/bot.mjs"
+
+PIN_GONE_HEAD = "  let left = Math.floor(Number(allow)) || 0;\n"
+PIN_GONE_MUTANT = "  let left = 0; // MUTANT M-1: no candidate is ever marked\n"
+
+FREE_PIN_HEAD = ("    left -= 1;\n"
+                 "    actions.actions += 1;                                          "
+                 "// 1194: local_c = local_c + 1\n")
+FREE_PIN_MUTANT = ("    left -= 1;\n"
+                   "    // MUTANT M-2: the pin does not spend one of the three actions\n")
+
+MARCH_HEAD = "    if (garrison.pinned.has(piece.id)) continue;\n"
+MARCH_MUTANT = "    // MUTANT M-3: the march ignores the pin\n"
+
+STRENGTH_HEAD = "    if (!(Number(piece.strength) > GARRISON_STRENGTH)) continue;   // 1808\n"
+STRENGTH_MUTANT = "    // MUTANT M-4: the 0x4f strength test is dropped\n"
+
+OWNER_HEAD = "    if (!site || site.owner !== side) continue;                    // 1804-1806: an own site under it\n"
+OWNER_MUTANT = "    if (!site) continue; // MUTANT M-5: the site-owner test is dropped\n"
+
+ORDER_HEAD = ("    const order = piece.orderCell;\n"
+              "    if (!order || Number(order.x) !== Number(piece.x) || Number(order.y) !== Number(piece.y)) {\n"
+              "      continue;                                                    "
+              "// 1800 + 1802-1803: arrived where it was sent\n"
+              "    }\n")
+ORDER_MUTANT = "    // MUTANT M-6: the order-on-file / arrival test is dropped\n"
+
+TANK_HEAD = "    if (kindByteOf(piece) === GARRISON_TANK_KIND && piece.transport !== true) continue; // 1809-1810\n"
+TANK_MUTANT = "    // MUTANT M-7: the kind-2 refusal is dropped\n"
+
+MUTANTS = [
+    ("M-1-pin-gone", BOT, PIN_GONE_HEAD, PIN_GONE_MUTANT, "PB687-holds"),
+    ("M-2-free-pin", BOT, FREE_PIN_HEAD, FREE_PIN_MUTANT, "PB687-verbs"),
+    ("M-3-march-not-skipped", BOT, MARCH_HEAD, MARCH_MUTANT, "PB687-holds"),
+    ("M-4-strength-off", BOT, STRENGTH_HEAD, STRENGTH_MUTANT, "PB687-control"),
+    ("M-5-ownsite-off", BOT, OWNER_HEAD, OWNER_MUTANT, "PB687-neutralsite"),
+    ("M-6-order-on-file-off", BOT, ORDER_HEAD, ORDER_MUTANT, "PB687-notarrived"),
+    ("M-7-tank-off", BOT, TANK_HEAD, TANK_MUTANT, "PB687-tank"),
+]
+
+
+def run_node(worktree, node_file, log_path=None):
+    cmd = ["node", RUNNER, str(worktree), node_file]
+    proc = subprocess.run(cmd, cwd=str(worktree), text=True, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, timeout=300)
+    return proc.returncode, proc.stdout
+
+
+def main():
+    lines = []
+    lines.append("worktree=%s HEAD=%s" % (WT, subprocess.run(
+        ["git", "-C", str(WT), "rev-parse", "HEAD"], text=True,
+        stdout=subprocess.PIPE).stdout.strip()))
+    rc, out = run_node(WT, NODE_FILE)
+    clean_ok = rc == 0 and "ONE_CTX_OK" in out
+    lines.append("pb687_garrison_pin.mjs-clean         " + ("PASS" if clean_ok else "FAIL"))
+    if not clean_ok:
+        lines.append(out)
+        print("\n".join(lines))
+        print("\nPB687_MUTANTS FAIL - the clean tree is not green")
+        sys.exit(1)
+
+    passed = 0
+    for name, rel, head, mutant, token in MUTANTS:
+        path = WT / rel
+        original = path.read_text()
+        if head not in original:
+            lines.append("%-40s ANCHOR-MISSING" % name)
+            print("\n".join(lines))
+            print("\nPB687_MUTANTS FAIL - the mutant anchor was not found in " + rel)
+            sys.exit(1)
+        try:
+            path.write_text(original.replace(head, mutant, 1))
+            rc, out = run_node(WT, NODE_FILE)
+            red = rc != 0 and token in out
+            lines.append("%-40s %s" % (name, ("PASS(red " + token + ")") if red else
+                                       ("FAIL(no red on " + token + ", rc=%d)" % rc)))
+            if red:
+                passed += 1
+            else:
+                lines.append(out)
+        finally:
+            path.write_text(original)
+
+    print("\n".join(lines))
+    if passed == len(MUTANTS):
+        print("\nPB687_MUTANTS OK - %d/%d rows as required" % (passed, len(MUTANTS)))
+    else:
+        print("\nPB687_MUTANTS FAIL - %d/%d rows as required" % (passed, len(MUTANTS)))
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
