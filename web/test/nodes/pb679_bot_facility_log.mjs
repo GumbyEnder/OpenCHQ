@@ -1,0 +1,244 @@
+// pb679_bot_facility_log — PB-679: the dry side's facility pass (PB-671) is OBSERVABLE.
+//
+// THE GAP THIS GRADES
+//   PB-671 shipped the rule (decompiled.c 1256-1265): a side whose own reserve is 0 and whose own
+//   In < Out spends one slot of its pass on a NEUTRAL subtype-5 site before the normal pass. The
+//   pass then issued an order that NOTHING on the operator's side could see: lobby.mjs filed only
+//   `bot_buy` and `bot_order` into room.botActions and printed only those two to the server console,
+//   so a room whose bot was dry read exactly like a room whose bot was idle - the one state a
+//   playtest can never tell apart from a bug.
+//
+// THE OBSERVABLE (PM 14659, this card's scope)
+//   ONE console line and ONE botActions row of type `bot_facility` carrying the SIDE, the SITE ID,
+//   the site's own CELL and the ROUND. No change to selection. The order's PATH is in neither: the
+//   row is what crosses to the owner's frame, and the route a bot takes is not something the other
+//   seat is owed.
+//
+// WHAT THIS NODE GRADES (each failure names its token)
+//   PB679-entry    a live 1986 room, computer seat dry with In < Out, files a bot_facility row, and
+//                  no round files two of them
+//   PB679-fields   the row is exactly {round, type, side, siteId, cell}; the cell is the site's own
+//                  cell; there is no path, no piece id and no `to` on it
+//   PB679-console  the server console got `bot <room> r<N> facility <side> site <id> at <x>,<y>`
+//   PB679-fog      the seat's own log carries no facility sentence and no cell the row names: the
+//                  entry did not become a shared line, and its route is nowhere in it
+//   PB679-before   in a round that also marches, the facility row comes BEFORE the first order row
+//   PB679-closed   on the SHIPPED In scale the same 1986 room files no bot_facility row in 120
+//                  rounds - the entry only exists when the rule actually fired
+//
+// FIXTURES, AND WHY THEY ARE FIXTURES
+//   The gate needs a side that is BOTH dry and in deficit (In < Out). On the shipped 1986 numbers
+//   every side opens in surplus - resources.fuel.inPerWell 200 against 8-11 owned fields is In
+//   1600-2200 over Out ~1000-2050 - so a live 1986 room only reaches that state after a side loses
+//   fields, which is a war, not a test. These rooms scale In (fuel.inPerWell) so a side stands in
+//   deficit and its reserve drains out. The gate itself is PB-671's proven rule
+//   (web/test/nodes/pb671_facility_pass.mjs); this card is only its observable. The peace window is
+//   cleared the same way the suite's own config clears it (PB-507).
+//   PB679-before runs at 2023 because a 1986 land march is rare behind the oceans: the 1986 room's
+//   own window after the entry carries no order row at all, so the two-row order cannot be graded
+//   there. 2023 is the rule's other era (PB-671's comment: the pass exists only at 1986 and 2023)
+//   and its bot marches every round.
+//
+// Mutants that must red this file: web/test/mutants/pb679_bot_facility_mutants.py
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const name = "pb679_bot_facility_log";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here, "..", "..", "..");
+const FIRE_ROUNDS = 400; // the 1986 gate opens when the computer's reserve has drained (~r90-r220)
+const ORDER_ROUNDS = 20; // the 2023 arm's window for a round that both files the entry and marches
+const CONTROL_ROUNDS = 120; // the shipped-scale control: no row, and no time for one to appear
+
+function fail(message) {
+  throw new Error(message);
+}
+
+function eq(actual, expected, label) {
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+    fail(label + ": expected " + JSON.stringify(expected) + ", got " + JSON.stringify(actual));
+  }
+}
+
+function ok(value, label) {
+  if (!value) fail(label);
+}
+
+// One room, driven through the real lobby ticks.
+//   era/side      what the page would launch; `side` is what the HUMAN takes
+//   inScale       fixture In per field (null = the shipped value)
+//   zeroReserve   fixture: the era's opening reserve is 0, so the side is dry on round 1
+async function drive(options, tag, inspect) {
+  const cfgDir = mkdtempSync(path.join(tmpdir(), "openchq-pb679-cfg-" + tag + "-"));
+  const dataDir = mkdtempSync(path.join(tmpdir(), "openchq-pb679-data-" + tag + "-"));
+  const cfg = JSON.parse(readFileSync(path.join(root, "config", "game.json"), "utf8"));
+  cfg.peace = { ...(cfg.peace || {}), mandatoryUnits: {} };
+  if (options.inScale !== null) cfg.resources.fuel.inPerWell = options.inScale;
+  if (options.zeroReserve === true) {
+    cfg.resources.fuel.reserve = 0;
+    cfg.resources.fuel.reserveByEra = { ...(cfg.resources.fuel.reserveByEra || {}), [options.era]: 0 };
+  }
+  const cfgFile = path.join(cfgDir, "game.json");
+  writeFileSync(cfgFile, JSON.stringify(cfg, null, 2));
+
+  const savedConfig = process.env.OPENCHQ_CONFIG;
+  const savedData = process.env.OPENCHQ_WEB_DATA;
+  process.env.OPENCHQ_CONFIG = cfgFile;
+  process.env.OPENCHQ_WEB_DATA = dataDir;
+
+  const printed = [];
+  const native = console.log;
+  console.log = (...args) => {
+    printed.push(args.map((value) => String(value)).join(" "));
+    native.apply(console, args);
+  };
+  const { resetRules } = await import("../../server/rules.mjs");
+  resetRules();
+  try {
+    const { createLobby } = await import("../../server/lobby.mjs");
+    const gate = createLobby();
+    const user = "pb679_" + tag;
+    const frameBox = [];
+    const peer = { send(message) { frameBox.push(message); }, close() {}, onclose: null };
+    gate.join(user, peer);
+    const opened = gate.handle(user, { op: "bot", era: options.era, side: options.side });
+    if (!opened || opened.error) fail(tag + ": could not open a " + options.era + " bot room: " + JSON.stringify(opened));
+    gate.handle(user, { op: "fullframes", on: true });
+    const roomFrame = () => {
+      const frames = frameBox.filter((message) => message && message.op === "room" && message.room);
+      if (!frames.length) fail(tag + ": the seat received no room frame at all");
+      return frames[frames.length - 1].room;
+    };
+    const roomId = roomFrame().id;
+    const pressed = gate.handle(user, { op: "resume_war" });
+    if (!pressed || pressed.error) fail(tag + ": could not begin hostilities: " + JSON.stringify(pressed));
+    const speed = gate.handle(user, { op: "speed", speed: 6 });
+    if (!speed || speed.error) fail(tag + ": could not set the speed: " + JSON.stringify(speed));
+    gate.handle(user, { op: "run" });
+    const roundMs = Math.max(140, Math.round(Number(speed.roundSeconds || 0.5) * 1000));
+    let stamp = Date.now() + 1000;
+    const tick = () => { stamp += roundMs; gate.tickRooms(stamp); };
+    return await inspect({ gate, roomId, roomFrame, printed, tick });
+  } finally {
+    console.log = native;
+    if (savedConfig === undefined) delete process.env.OPENCHQ_CONFIG;
+    else process.env.OPENCHQ_CONFIG = savedConfig;
+    if (savedData === undefined) delete process.env.OPENCHQ_WEB_DATA;
+    else process.env.OPENCHQ_WEB_DATA = savedData;
+    resetRules();
+    try { rmSync(cfgDir, { recursive: true, force: true }); } catch { /* a leftover temp dir is not a failure */ }
+    try { rmSync(dataDir, { recursive: true, force: true }); } catch { /* idem */ }
+  }
+}
+
+const rowsOf = (actions) => (Array.isArray(actions) ? actions.filter((row) => row && row.type === "bot_facility") : []);
+
+export async function run() {
+  // ---- PB679-entry / fields / console / fog: the 1986 room ------------------------------------
+  // The computer holds BLUE: at In 130 its eleven fields do not cover its cities and its reserve
+  // drains out, so the PB-671 gate opens. The human holds RED, whose In 1040 over Out 1000 stays in
+  // surplus - if the entry ever names red, the human side ran a pass it must not run.
+  await drive({ era: "1986", side: "red", inScale: 130, zeroReserve: false }, "fire",
+    async ({ gate, roomId, roomFrame, printed, tick }) => {
+      let seen = null;
+      for (let round = 0; round < FIRE_ROUNDS && !seen; round += 1) {
+        tick();
+        const dbg = gate.debugRoom(roomId);
+        if (!dbg) fail("PB679-entry: the room vanished from the lobby");
+        if (dbg.over) break;
+        const rows = rowsOf(dbg.botActions);
+        if (rows.length) seen = { round: Number(dbg.round), rows, row: rows[rows.length - 1] };
+      }
+      ok(seen, "PB679-entry: " + FIRE_ROUNDS + " rounds of a dry 1986 room with In < Out filed no "
+        + "bot_facility row at all");
+
+      // PB679-entry: exactly one in its round, and it is the COMPUTER's side only.
+      eq(seen.rows.length, 1, "PB679-entry: the round filed " + seen.rows.length + " bot_facility rows");
+      eq(seen.row.side, "blue", "PB679-entry: the row names side " + JSON.stringify(seen.row.side)
+        + "; the human holds red and the computer holds blue");
+      eq(Number(seen.row.round), seen.round, "PB679-entry: the row's round does not match the room's: row "
+        + seen.row.round + " vs room " + seen.round);
+
+      // PB679-fields: the four fields the card names, and nothing that carries the route.
+      eq(Object.keys(seen.row).sort(), ["cell", "round", "side", "siteId", "type"],
+        "PB679-fields: the row is not exactly {round, type, side, siteId, cell}: " + JSON.stringify(seen.row));
+      ok(Number.isInteger(Number(seen.row.siteId)),
+        "PB679-fields: the row carries no site id: " + JSON.stringify(seen.row));
+      ok(seen.row.cell && Number.isInteger(Number(seen.row.cell.x)) && Number.isInteger(Number(seen.row.cell.y)),
+        "PB679-fields: the row carries no cell: " + JSON.stringify(seen.row));
+      ok(!/"(path|to|pieceId|piece)"/.test(JSON.stringify(seen.row)),
+        "PB679-fields: the row carries the order's route or its piece: " + JSON.stringify(seen.row));
+
+      // The cell is the SITE's own cell, read from the seat's own frame.
+      const frame = roomFrame();
+      const site = (frame.sites || []).find((row) => row && Number(row.id) === Number(seen.row.siteId));
+      ok(site, "PB679-fields: site " + seen.row.siteId + " is not on the seat's board");
+      eq([Number(seen.row.cell.x), Number(seen.row.cell.y)], [Number(site.x), Number(site.y)],
+        "PB679-fields: the row's cell is not the site's own cell");
+      ok(Number(seen.row.siteId) >= 0x40, "PB679-fields: site " + seen.row.siteId
+        + " is not a facility row (ids 64..83)");
+
+      // PB679-console: one operator line, in the console's own words for every other bot action.
+      const wanted = "bot " + roomId + " r" + Number(seen.row.round) + " facility " + seen.row.side
+        + " site " + Number(seen.row.siteId) + " at " + Number(seen.row.cell.x) + "," + Number(seen.row.cell.y);
+      const lines = printed.filter((line) => /^\s*bot /.test(line) && / facility /.test(line));
+      ok(lines.includes(wanted), "PB679-console: the console never printed " + JSON.stringify(wanted)
+        + "; facility lines seen: " + JSON.stringify(lines.slice(-4)));
+
+      // PB679-fog: the seat's own log is the channel the OTHER seat reads too. The entry must not
+      // have become a line there - neither the site, nor its name, nor the cell the row names.
+      const dbg = gate.debugRoom(roomId);
+      const seatLog = (dbg.log && Array.isArray(dbg.log.red)) ? dbg.log.red : [];
+      const text = seatLog.map((line) => String(line && line.text ? line.text : line)).join("\n");
+      ok(!/facility/i.test(text), "PB679-fog: the seat log carries a facility sentence: " + text.slice(0, 300));
+      const cellText = Number(seen.row.cell.x) + "," + Number(seen.row.cell.y);
+      ok(!text.includes(cellText), "PB679-fog: the seat log names the entry's cell " + cellText);
+      ok(!text.includes(String(site.name || "\u0000")), "PB679-fog: the seat log names site " + site.name);
+    });
+
+  // ---- PB679-before: the entry is filed at the head of the pass, before the march ---------------
+  // 2023, computer holds RED, the human blue, reserve 0. In is 10 per field - SIX fields = 60, and
+  // each claimed facility row adds 200 (3b5e 3212-3221) - so against Out 450 the gate stays open
+  // past the first claim, and a round that carries BOTH a facility row and a march is the norm.
+  // At In 50 per field the first claim (60 -> +200) closes the gate on its own: the entry then
+  // fires once, on a round whose only other work is the buy, and the row order is never graded.
+  // Measured at c4e1288: In 50 gives the facility at r1 and marches from r2 (no co-occurrence in
+  // 20 rounds); In 10 gives it at r2 beside the march.
+  await drive({ era: "2023", side: "blue", inScale: 10, zeroReserve: true }, "order",
+    async ({ gate, roomId, tick }) => {
+      let graded = null;
+      for (let round = 0; round < ORDER_ROUNDS && !graded; round += 1) {
+        tick();
+        const dbg = gate.debugRoom(roomId);
+        if (!dbg || dbg.over) break;
+        for (const stamp of [...new Set(rowsOf(dbg.botActions).map((row) => Number(row.round)))]) {
+          const inRound = (dbg.botActions || []).filter((row) => row && Number(row.round) === stamp);
+          const facilityAt = inRound.findIndex((row) => row.type === "bot_facility");
+          const orderAt = inRound.findIndex((row) => row.type === "order");
+          if (facilityAt < 0 || orderAt < 0) continue;
+          ok(facilityAt < orderAt, "PB679-before: the facility entry is filed after a march in round "
+            + stamp + ": " + JSON.stringify(inRound));
+          graded = { round: stamp, inRound };
+        }
+      }
+      ok(graded, "PB679-before: " + ORDER_ROUNDS + " rounds of a 2023 room filed no round with both a "
+        + "bot_facility entry and a march, so the order of the two was never graded");
+    });
+
+  // ---- PB679-closed: on the SHIPPED In scale nothing fires, so nothing is filed -----------------
+  await drive({ era: "1986", side: "red", inScale: null, zeroReserve: false }, "cold",
+    async ({ gate, roomId, tick }) => {
+      let rows = [];
+      for (let round = 0; round < CONTROL_ROUNDS && !rows.length; round += 1) {
+        tick();
+        const dbg = gate.debugRoom(roomId);
+        if (dbg.over) break;
+        rows = rowsOf(dbg.botActions);
+      }
+      eq(rows, [], "PB679-closed: the shipped In scale filed a bot_facility row - the control room is "
+        + "in surplus, so the rule never fires and the entry must not exist: " + JSON.stringify(rows));
+    });
+}
