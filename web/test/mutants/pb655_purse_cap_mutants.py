@@ -10,6 +10,14 @@ Rows (PB-655 AC(c)):
   M-1-drops-the-cap-check   peaceIncomeOf stops comparing cash with the payload's cap, so a seat
                             sitting at 600b - above the shipped 500b cap, where the original pays
                             nothing - advertises 500M/s again -> the PB655-cap arms red
+  M-2-cap-is-a-copied-number
+                            the cap is hardcoded to the shipped 500000 instead of read off the
+                            seat, so a retune (cap 700000) no longer un-pauses the same 600b seat
+                            -> the "higher cap un-pauses" arm reds
+  M-3-pause-flag-not-set     the paused shape is produced with `paused: true` replaced by a false
+                            flag, so the readers never take the pause branch and the chip quotes a
+                            rate-less "peace income  a second" instead of naming the cap -> the
+                            "chip title does not name the pause" arm reds
 
 The subject node's server arm needs the suite's own config shape (run.mjs main() clears
 peace.mandatoryUnits so a room opens at war instead of spending 129.6 s of real time). This battery
@@ -44,6 +52,18 @@ MUTANTS = [
         CAP_LINE,
         "  if (false) { // MUTANT M-1: the cap check is gone\n",
         "PB655-cap",
+    ),
+    (
+        "M-2-cap-is-a-copied-number", COMMAND,
+        "  const cap = Number(tick.cap);\n",
+        "  const cap = 500000; // MUTANT M-2: the cap is a copy of the shipped number, not the payload's\n",
+        "higher cap un-pauses",
+    ),
+    (
+        "M-3-pause-flag-not-set", COMMAND,
+        "    return { paused: true, cap };\n",
+        "    return { paused: false, cap }; // MUTANT M-3: the pause is produced but not flagged\n",
+        "does not name the pause",
     ),
 ]
 
