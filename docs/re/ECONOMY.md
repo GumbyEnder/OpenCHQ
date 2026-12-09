@@ -38,6 +38,21 @@ round**, before anything is charged. Together with the monitor's `local_4 < 2` b
   screen was taken in this pass. The `DS:0x19e` value and the branch are both read from the code;
   a live `Ctrl+Z`/`Ctrl+V` screenshot on 1918/1942 would close it.
 
+## The 2023 opening (PB-681 / PB-683)
+
+Measured, not inferred, on the shipped board at `c4e1288` and re-measured at the PB-676 literal
+`baaafdd` (probe `tools/pb683-probe.mjs`, `/mnt/nas/host-ops/openchq/pb683/probe2.json`): **both
+seats open 6 type-5 fields and 5 paying cities, so In = max(1,6)*200 = 1200 and Out = 50*5 + 200 +
+20*0 = 450** (4704-4710; `FUN_15f4_0e7a` 5055-5101), with the reserve at its 10000 cap and 600 000
+cash.
+
+**CORRECTION (PM 14685, room 13922):** the "2023 blue opens In 600 against a fixed bill of 800"
+sentence was the **PB-631 soak fixture's own inputs** (its `destitute` block: In 600 / fixed 800),
+not the live 2023 board. The live board opens In 1200 > Out 450. PB-636's "2023 opens unwinnable"
+premise is retired by that measurement; PB-683's 60-round run (3 seeds, both seats) measured 58 buys
+and 13/52/22 blue + 2/16/27 red orders per seat with 0 refusals, so the 2023 AI neither stalls nor
+under-buys the way the 1918 pass does.
+
 ## Per-round order of events (the shortage order)
 
 `FUN_15f4_0664 @ 15f4:0664` (4669-4896), in file order:
