@@ -46,7 +46,7 @@ const cfg = combatRules();
 const SEA = new Set(["submarine", "cruiser", "carrier"]);
 const piece = (id, side, kind, x, y, extra = {}) => ({
   id, side, domain: SEA.has(kind) ? "sea" : "land", kind, x, y,
-  path: [], pace: 1, facing: null, fighting: null, strength: 100, maxStrength: 100, ...extra,
+  path: [], pace: 1, facing: null, fighting: null, strength: 100, maxStrength: 100, meter: 80, ...extra,
 });
 
 export async function run() {
@@ -177,6 +177,7 @@ export async function run() {
     unit.y = run.y;
     unit.path = [{ x: run.x + 1, y: run.y, pace: 1 }, { x: run.x + 2, y: run.y, pace: 1 }];
     unit.credit = 0;
+    unit.meter = 80; // PB-670: a billed piece, so the walk is not gated on an empty meter
     return { match, unit };
   };
 
@@ -197,7 +198,9 @@ export async function run() {
   tankClean.match.round = 5;
   tankClean.unit.kind = "tank";
   advance(tankClean.match);
-  eq(tankClean.unit.x, run.x + 2, "without a debt a tank takes both open cells of its two-cell round");
+  // PB-670: a land kind takes ONE step a pass (the kind < 5 arm at 15f4:4581), so the tank's
+  // two-cell round is now two passes.
+  eq(tankClean.unit.x, run.x + 1, "without a debt a tank takes its one open cell this pass");
 
   const tankOwing = walk();
   tankOwing.match.round = 5;

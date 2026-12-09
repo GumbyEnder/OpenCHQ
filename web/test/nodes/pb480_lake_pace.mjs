@@ -32,7 +32,7 @@ const LAKE = { x: 78, y: 41 }; // the one-cell landlocked lake (PB-476)
 function piece(id, side, x, y, kind = "tank") {
   return {
     id, side, domain: "land", kind, x, y, path: [], pace: 1,
-    facing: null, fighting: null, shots: 0, strength: 100,
+    facing: null, fighting: null, shots: 0, strength: 100, meter: 80,
   };
 }
 
@@ -77,8 +77,10 @@ export async function run(ctx) {
   if (Number(lakeStep.pace) !== 1) fail(`pb480: (a) the lake step is pace ${lakeStep.pace}, not 1`);
 
   const rounds = roundsUntil(match, tank);
-  if (rounds !== 2) {
-    fail(`pb480: (a) a tank took ${rounds} rounds to cover 3 plain-pace cells (2 credit a round), not 2`);
+  // PB-670: a land kind takes one step per pass whatever its meter holds, so three cells are three
+  // passes. Before the meter this read 2 (the cellsPerRound stand-in).
+  if (rounds !== 3) {
+    fail(`pb480: (a) a tank took ${rounds} rounds to cover 3 plain-pace cells (one step a pass), not 3`);
   }
   if (tank.x !== LAKE.x + 2 || tank.y !== LAKE.y) {
     fail(`pb480: (a) the tank stopped at (${tank.x},${tank.y}), not (${LAKE.x + 2},${LAKE.y})`);

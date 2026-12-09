@@ -17,6 +17,7 @@ import { boardPayload, CELL_W } from "../../server/board.mjs";
 import { openMatch } from "../../server/match.mjs";
 import { issueOrder, advance, wrapX, walkRounds } from "../../server/move.mjs";
 import { landPace, cellsPerRound } from "../../server/rules.mjs";
+import { upkeepResources } from "../../server/resources.mjs";
 
 export const name = "move_eta";
 
@@ -40,6 +41,8 @@ function measureArrival(match, id, tx, ty) {
     match.round = round;
     advance(match);
     if (wrapX(walker.x) === wrapX(tx) && walker.y === ty) return round;
+    // PB-670: one pass = advance, then the round bill fills the piece's meter.
+    upkeepResources(match);
   }
   return 0;
 }
@@ -106,7 +109,11 @@ export async function run() {
     const { ordered, arrived } = leg(match, tank, run_.x + 7, run_.y, "tank over open land", {
       steps: 7, differsFromPaceSum: true,
     });
-    shouldEqual(arrived, Math.ceil(ordered.path.length / rate), "tank: arrival is the credit arithmetic");
+    // PB-670: the walk is the meter, not the 2-cells-a-round credit, so arrival no longer equals
+    // path length / rate. leg() already pins the quote to the arrival; this keeps the old formula
+    // from quietly coming back.
+    must(arrived !== Math.ceil(ordered.path.length / rate),
+      "tank: the retired 2-cells-a-round credit arithmetic is back");
   }
 
   // ---- infantry over the same run: 1 cell a round, the control -------------------------------

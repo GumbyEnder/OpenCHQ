@@ -18,6 +18,7 @@ import { boardPayload, CELL_W } from "../../server/board.mjs";
 import { openMatch } from "../../server/match.mjs";
 import { issueOrder, advance, wrapX } from "../../server/move.mjs";
 import { landPace, cellsPerRound } from "../../server/rules.mjs";
+import { upkeepResources } from "../../server/resources.mjs";
 
 export const name = "move_massed";
 
@@ -69,18 +70,20 @@ export async function run() {
         if (event.pieceId === "blue:t1" && event.type === "blocked") blocked.push(round);
       }
       if (wrapX(walker.x) === wrapX(run_.x + 5) && walker.y === run_.y) arrivedRound = round;
+      else upkeepResources(match); // PB-670: the round bill, at the end of the pass
     }
     must(arrivedRound > 0,
       "the walker did not arrive past a friendly piece standing on its line (PB-097a): " +
       JSON.stringify({ x: walker.x, y: walker.y, path: walker.path.length }));
     must(blocked.length === 0, "a friendly piece mid-route was reported as blocked: rounds " + JSON.stringify(blocked));
-    const rate = cellsPerRound(tank("blue:t1", run_.x, run_.y));
-    const expected = Math.ceil(steps / rate);
+    // PB-670: a land kind walks one cell a pass and needs one pass of fill first, so the arrival
+    // is steps + 1 passes (the old quote divided by the 2/round cell rate).
+    const expected = steps + 1;
     must(arrivedRound === expected,
-      "arrival round " + arrivedRound + " is not the credit arithmetic (" + steps + " steps at " + rate +
-      "/round = " + expected + ")");
-    console.log("move_massed: a friend mid-route is passed through; " + steps + " steps at " + rate +
-      "/round arrived on round " + arrivedRound);
+      "arrival round " + arrivedRound + " is not one step a pass plus one fill (" + steps +
+      " steps, expected " + expected + ")");
+    console.log("move_massed: a friend mid-route is passed through; " + steps +
+      " steps at one cell a pass arrived on round " + arrivedRound);
   }
 
   // ---- (b) three tanks onto one cell: all keep their orders, one occupies --------------------

@@ -64,6 +64,7 @@ export async function run() {
   unit.y = 41;
   unit.path = [];
   unit.credit = 0;
+  unit.meter = 80; // PB-670: one plain step a pass, so this is a billed piece
   match.round = 10;
 
   const ordered = issueOrder(match, "blue", unit.id, 79, 41);
@@ -90,11 +91,16 @@ export async function run() {
   tank.y = 41;
   tank.path = [];
   tank.credit = 0;
+  tank.meter = 80;
   const tankMatch = { round: 10, pieces: [tank], sides: {}, sites: [] };
   const tankOrder = issueOrder(tankMatch, "blue", tank.id, 79, 41);
   must(tankOrder.ok, "the tank's lake order must be accepted: " + JSON.stringify(tankOrder));
+  // PB-670: a land kind takes one step a pass, so a two-cell lake crossing is two passes for a
+  // tank too (the old "two cells a round" was the retired cellsPerRound stand-in).
   tankMatch.round = 11;
   advance(tankMatch);
-  eq([tank.x, tank.y], [79, 41], "a tank crosses the one-cell lake in its single round");
+  tankMatch.round = 12;
+  advance(tankMatch);
+  eq([tank.x, tank.y], [79, 41], "a tank crosses the two-cell lake in two passes");
   eq(tank.transport === true, false, "and is not cargo at the end of it");
 }
