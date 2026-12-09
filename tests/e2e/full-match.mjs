@@ -781,9 +781,18 @@ async function escortArm() {
   // release row for that round and both halves of the link are null in the view that round settled.
   // A run whose sampled window never contains the landing is N/A with the reason, never a silent pass.
   {
-    const releaseSample = facts.samples.find((x) => Number(x.releaseRows) > 0) || null;
     const ashoreAt = facts.samples.map((x, i) => (x.afloat === false ? i : -1)).filter((i) => i >= 0);
     const lastAshore = ashoreAt.length ? ashoreAt[ashoreAt.length - 1] : -1;
+    // PM 14579: grade the SETTLE round (the one after the landing), not the first sampled round
+    // that happens to carry a landed row. One landing per leg made those the same round; a leg
+    // that re-escorts and lands twice would otherwise grade the first landing.
+    const settleIndex = lastAshore >= 0 ? lastAshore + 1 : -1;
+    const settleRoundSample = settleIndex >= 0 && settleIndex < facts.samples.length
+      ? facts.samples[settleIndex]
+      : null;
+    const releaseSample = settleRoundSample && Number(settleRoundSample.releaseRows) > 0
+      ? settleRoundSample
+      : null;
     // The release is decided in the round AFTER the landing, so a window that ends on the landing
     // sample itself cannot have seen the row: N/A, not a fail.
     const settleSampled = lastAshore >= 0 && lastAshore < facts.samples.length - 1;

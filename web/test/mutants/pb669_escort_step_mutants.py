@@ -11,6 +11,10 @@ Rows (PM 14405 §2):
                                  escort_hold row is logged, so the parked afloat round (gap 7,
                                  step 0) passes again -> arm b reds ("a hull that stands still
                                  with gap 7 and no hold fails")
+  M-2-release-row-vacuous        releaseVerdict's `rows === 1` loosened to `rows >= 0`, so a
+                                 settle round with NO landed row passes -> arm g reds ("no landed
+                                 row fails: got true, want false"). frodo's 14576 / 14578 proof
+                                 request: the release row is not vacuous.
 
 Anchor is the shipped line in tests/e2e/lib/escort-order.mjs (the kernel the live leg in
 tests/e2e/full-match.mjs grades with). The restored file must be byte-identical and the worktree's
@@ -38,9 +42,15 @@ KERNEL = "tests/e2e/lib/escort-order.mjs"
 RULE = "  const mustStep = gapNow > 1 && !sample.holdLogged;\n"
 RULE_MUT = "  const mustStep = false; // MUTANT M-1 (PB-669): the 14388 rule is gone\n"
 
+RELEASE = "  const ok = Number.isFinite(rows) && rows === 1 && shipNull && cargoNull;\n"
+RELEASE_MUT = ("  const ok = Number.isFinite(rows) && rows >= 0 && shipNull && cargoNull;"
+               " // MUTANT M-2 (PB-669): an absent release row passes\n")
+
 MUTANTS = [
     ("M-1-14388-rule-gone", KERNEL, RULE, RULE_MUT,
      "a hull that stands still with gap 7 and no hold fails"),
+    ("M-2-release-row-vacuous", KERNEL, RELEASE, RELEASE_MUT,
+     "no landed row fails"),
 ]
 
 
