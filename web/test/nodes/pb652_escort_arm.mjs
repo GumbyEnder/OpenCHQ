@@ -25,9 +25,10 @@
 // driven end to end, and the live arm in tests/e2e/full-match.mjs is the page's half of it.
 import { bundledBoard, matchSites } from "../../server/board.mjs";
 import { openMatch } from "../../server/match.mjs";
-import { advance, issueOrder, planOrder } from "../../server/move.mjs";
+import { advance, issueOrder, planOrder, stepsThisPass } from "../../server/move.mjs";
 import { followEscorts, isWarship, orderEscort } from "../../server/escort.mjs";
-import { cellsPerRound } from "../../server/rules.mjs";
+import { kindAllowance, kindCodeOf } from "../../server/rules.mjs";
+import { settleMetersOnly } from "../../server/resources.mjs";
 import { gap, stepClause, ROUTE_REFUSAL } from "../../../tests/e2e/lib/escort-order.mjs";
 
 export const name = "pb652_escort_arm";
@@ -74,6 +75,13 @@ export async function run() {
   advance(match);
   if (transport.transport !== true) fail("the piece did not become cargo after stepping into water: transport=" + transport.transport);
 
+  // PB-670: from here the cargo walks on the exe's own meter, not the fixture's full 80. A pass is
+  // the fill plus the walk (tickMatch runs advance, then the bill), so the arms call the same two
+  // steps or a hull is dry after two passes and the station rows grade a stationary map.
+  for (const mate of match.pieces) if (mate.side === "blue") delete mate.meter;
+  transport.meter = kindAllowance(kindCodeOf(transport));
+  const pass = () => { advance(match); settleMetersOnly(match); };
+
   // --- arm a: the link, and the one-escort rule ------------------------------------------------
   const ships = match.pieces.filter((p) => p.side === "blue" && isWarship(p));
   if (ships.length < 2) fail("the 1942 blue opening has fewer than two warships, so the one-escort rule cannot be read");
@@ -113,11 +121,11 @@ export async function run() {
   if (sailed.error) fail("the transport's lane was refused: " + sailed.error);
 
   const same = (a, b) => Number(a.x) === Number(b.x) && Number(a.y) === Number(b.y);
-  // The cells a piece OCCUPIES this round: advance() never spends more than the piece's own rate, so
-  // the cargo ends on the last of them. A station inside this list is a cell the cargo needs.
+  // The cells a piece OCCUPIES this round, from the same meter arithmetic advance() spends (PB-670:
+  // `stepsThisPass`). A station inside this list is a cell the cargo needs.
   const walkOf = (unit) => {
     const path = Array.isArray(unit.path) ? unit.path : [];
-    const cells = path.slice(0, cellsPerRound(unit));
+    const cells = path.slice(0, stepsThisPass(unit, match.round));
     return cells.length ? cells : [{ x: Number(unit.x), y: Number(unit.y) }];
   };
   const landingCell = (unit) => {
@@ -154,6 +162,11 @@ export async function run() {
   escort.y = stand.y;
   escort.path = [];
   escort.credit = 0;
+  // PB-670: two steps for the cargo (40 = two 20-point water steps, and 40 > 20 so the landing cell
+  // is the SECOND cell - the case a next-cell quote aims past), and three for the hull (60), so the
+  // station beside that landing cell is inside its own pass.
+  transport.meter = 40;
+  escort.meter = 60;
   followEscorts(match);
   const planned = Array.isArray(escort.path) ? escort.path : [];
   if (!planned.length) fail("arm b: a moving transport gave its escort no station");
@@ -169,16 +182,25 @@ export async function run() {
     fail("arm b: the escort's station " + plannedTo.x + "," + plannedTo.y + " is not a cell BESIDE the cell the cargo lands on "
       + lands.x + "," + lands.y);
   }
-  const before = { escort: { x: escort.x, y: escort.y }, round: match.round };
-  advance(match);
+  const before = {
+    escort: { x: escort.x, y: escort.y },
+    round: match.round,
+    budget: Math.max(1, stepsThisPass(escort, match.round)),
+    gap: gap(escort, transport),
+  };
+  pass();
   const travelled = gap({ x: escort.x, y: escort.y }, before.escort);
-  if (travelled > cellsPerRound(escort)) {
-    fail("arm b: the escort moved " + travelled + " cells in one round; its budget is " + cellsPerRound(escort));
+  if (travelled > before.budget) {
+    fail("arm b: the escort moved " + travelled + " cells in one round; its budget is " + before.budget);
   }
-  // Keeping station: one cell from the cargo at the end of the round. The chase this card removes had
-  // no station at all and grew 1 -> 2 -> 3 while both pieces walked.
-  if (gap(escort, transport) !== 1) {
-    fail("arm b: the escort ended the round " + gap(escort, transport) + " cells from its transport, not alongside it");
+  // Keeping station: the gap may not open, and a station inside this round's reach must be reached.
+  if (gap(escort, transport) > before.gap) {
+    fail("arm b: the escort opened the gap from " + before.gap + " to " + gap(escort, transport)
+      + " cells - it is being left behind");
+  }
+  if (planned.length <= before.budget && gap(escort, transport) !== 1) {
+    fail("arm b: the escort ended the round " + gap(escort, transport) + " cells from its transport, not alongside it"
+      + " (station " + plannedTo.x + "," + plannedTo.y + ", walk " + planned.length + ", budget " + before.budget + ")");
   }
 
   // --- arm g (PB-664 moving half): a cargo that keeps walking is followed, never chased ------------
@@ -193,6 +215,10 @@ export async function run() {
   escort.credit = 0;
   const trail = [];
   keepTransportWet();
+  // PB-670: the same regime the retired cell table described (cargo 2 steps, hull 3), now bought
+  // from the meter so the sampled rounds are the two-step case a next-cell quote aims past.
+  transport.meter = 40;
+  escort.meter = 60;
   let previousGap = gap(escort, transport);
   for (let i = 0; i < 4; i += 1) {
     if (transport.transport !== true) fail("arm g: the transport landed at round " + i + " - the lane left the water");
@@ -214,20 +240,90 @@ export async function run() {
         + landsNow.x + "," + landsNow.y + ")");
     }
     const from = { x: escort.x, y: escort.y };
-    advance(match);
+    const budget = Math.max(1, stepsThisPass(escort, match.round));
+    pass();
     const step = gap({ x: escort.x, y: escort.y }, from);
     const now = gap(escort, transport);
     trail.push({ round: match.round, step, gap: now, was: previousGap });
-    if (step > cellsPerRound(escort)) fail("arm g: round " + i + " moved the escort " + step + " cells");
+    if (step > budget) fail("arm g: round " + i + " moved the escort " + step + " cells; its budget is " + budget);
     if (now > previousGap) fail("arm g: round " + i + " opened the gap from " + previousGap + " to " + now
       + " - the escort is being left behind (the chase PB-664 removes)");
     previousGap = now;
   }
 
+  // --- arm j (PB-670, PM 14598 (2), no tolerance): a hull and its cargo keep station over TEN
+  // passes on the meter's own arithmetic. The cargo's 36-point fill is one 20-point step with 16
+  // carried - 1.8 a pass over the fills - and a hull's 40 is two steps. The station is planned off
+  // the cargo's metered landing cell every pass, so the gap may never open and a pass the cargo
+  // spent walking must end with the hull alongside it.
+  {
+    // A long wet lane: ten passes of the cargo is about eighteen cells.
+    let longLane = null;
+    for (const [dx, dy] of STEPS) {
+      for (let d = 30; d >= 20 && !longLane; d -= 2) {
+        const x = (transport.x + dx * d + W) % W;
+        const y = transport.y + dy * d;
+        if (y < 0 || y > 199 || !waterAt(board, x, y)) continue;
+        const plan = planOrder(match, "blue", transport.id, x, y);
+        if (!plan || plan.error || plan.path.length < 20) continue;
+        if (!plan.path.slice(0, 20).every((c) => waterAt(board, c.x, c.y))) continue;
+        longLane = { x, y, path: plan.path };
+      }
+      if (longLane) break;
+    }
+    if (!longLane) fail("arm j: no wet lane of twenty cells leaves the cargo's cell, so ten passes cannot be read");
+    const longOrder = issueOrder(match, "blue", transport.id, longLane.x, longLane.y);
+    if (longOrder.error) fail("arm j: the long lane was refused: " + longOrder.error);
+
+    // The hull starts alongside - the regime this arm measures is "keeps station", not "closes".
+    const alongside = STEPS.map(([dx, dy]) => ({ x: (transport.x + dx + W) % W, y: transport.y + dy }))
+      .find((c) => c.y >= 0 && c.y < 200 && freeWater(c.x, c.y) && gap(c, transport) === 1);
+    if (!alongside) fail("arm j: no free water cell beside the cargo, so the station cannot start at gap 1");
+    escort.x = alongside.x;
+    escort.y = alongside.y;
+    escort.path = [];
+    escort.credit = 0;
+    transport.meter = kindAllowance(kindCodeOf(transport));
+    escort.meter = kindAllowance(kindCodeOf(escort));
+    const trail = [];
+    let previousGap = gap(escort, transport);
+    for (let i = 0; i < 10; i += 1) {
+      if (transport.transport !== true) fail("arm j: the cargo landed at pass " + i + " - the lane left the water");
+      escort.path = [];
+      followEscorts(match);
+      if (!Array.isArray(escort.path) || !escort.path.length) {
+        fail("arm j: pass " + i + " gave the escort no station (gap " + gap(escort, transport) + ")");
+      }
+      const budget = Math.max(1, stepsThisPass(escort, match.round));
+      const cargoBudget = stepsThisPass(transport, match.round);
+      const from = { x: escort.x, y: escort.y };
+      const cargoFrom = { x: transport.x, y: transport.y };
+      pass();
+      const step = gap({ x: escort.x, y: escort.y }, from);
+      const cargoStep = gap({ x: transport.x, y: transport.y }, cargoFrom);
+      const now = gap(escort, transport);
+      trail.push({ pass: i + 1, step, cargoStep, gap: now, budget, cargoBudget, meter: escort.meter, after: escort.meter, pathLen: (escort.path||[]).length, pinned: escort.pinned === true });
+      if (step > budget) fail("arm j: pass " + (i + 1) + " moved the escort " + step + " cells; its budget is " + budget);
+      if (cargoStep > cargoBudget) fail("arm j: pass " + (i + 1) + " moved the cargo " + cargoStep + " cells; its budget is " + cargoBudget);
+      if (now > previousGap) {
+        fail("arm j: pass " + (i + 1) + " opened the gap from " + previousGap + " to " + now
+          + " (trail " + JSON.stringify(trail) + ")");
+      }
+      if (now !== 1) {
+        fail("arm j: pass " + (i + 1) + " ended " + now + " cells from the cargo, not alongside it"
+          + " (trail " + JSON.stringify(trail) + ")");
+      }
+      previousGap = now;
+    }
+    console.log("pb652 arm j: ten passes, gaps " + JSON.stringify(trail.map((r) => r.gap))
+      + " cargo steps " + JSON.stringify(trail.map((r) => r.cargoStep))
+      + " hull steps " + JSON.stringify(trail.map((r) => r.step)));
+  }
+
   // --- arm e (PB-663): a hull many cells behind WALKS its way in, at its own per-round budget -----
   // The defect this card exists for: followEscorts handed a far ship the transport's step cell, and
   // the mover walks path[0] as a STEP, so one advance moved a hull from 284,96 to 268,40 (gap 59).
-  const rate = cellsPerRound(escort);
+  const rate = Math.max(1, stepsThisPass(escort, match.round));
   let farCell = null;
   for (let d = 60; d >= 12 && !farCell; d -= 1) {
     for (const [dx, dy] of STEPS) {
@@ -249,8 +345,9 @@ export async function run() {
   let rounds = 0;
   let closedAt = null;
   // The transport keeps walking at its own pace while the escort closes, so the closing rate is the
-  // difference, not the hull's budget (a transport at 2 and a ship at 3 close one cell a round).
-  const closeRate = Math.max(1, rate - cellsPerRound(transport));
+  // difference, not the hull's budget. PB-670: both rates are the meter's, not the retired cell table.
+  const cargoRate = Math.max(1, stepsThisPass(transport, match.round));
+  const closeRate = Math.max(1, rate - cargoRate);
   if (!Number.isFinite(closeRate) || closeRate < 1) fail("arm e: the escort cannot close on a transport that fast");
   for (let i = 0; i < 120; i += 1) {
     // Keep the transport walking, or the target stops moving and the close measures a statue. The
@@ -259,12 +356,14 @@ export async function run() {
     keepTransportWet();
     followEscorts(match);
     const from = { x: escort.x, y: escort.y };
-    advance(match);
-    maxStep = Math.max(maxStep, gap({ x: escort.x, y: escort.y }, from));
+    const budget = Math.max(1, stepsThisPass(escort, match.round));
+    pass();
+    const step = gap({ x: escort.x, y: escort.y }, from);
+    maxStep = Math.max(maxStep, step);
     rounds = i + 1;
+    if (step > budget) fail("arm e: the escort moved " + step + " cells in one round; its budget was " + budget);
     if (gap(escort, transport) <= 1) { closedAt = rounds; break; }
   }
-  if (maxStep > rate) fail("arm e: the escort moved " + maxStep + " cells in one round; its budget is " + rate);
   if (closedAt === null) fail("arm e: the escort never closed " + startGap + " cells in " + rounds + " rounds (gap " + gap(escort, transport) + ")");
   if (closedAt > Math.ceil(startGap / closeRate) + 6) {
     fail("arm e: the close took " + closedAt + " rounds for " + startGap + " cells at " + closeRate + "/round closing rate");
@@ -401,7 +500,7 @@ export async function run() {
     fail("arm h: the station " + closeStation.x + "," + closeStation.y + " is not beside the cargo's landing cell "
       + landNow.x + "," + landNow.y);
   }
-  advance(match);
+  pass();
   if (!same(transport, landNow)) {
     fail("arm h: the cargo did not reach its own landing cell " + landNow.x + "," + landNow.y + " - it stands at "
       + transport.x + "," + transport.y + ", blocked by its own escort");
@@ -428,7 +527,7 @@ export async function run() {
       if (!plan || plan.error) continue;
       // The ARM is about the cell the cargo LANDS on this round: it must be the beach, or the order
       // is a long walk with water still under it and there is no ashore case to read.
-      const walk = plan.path.slice(0, cellsPerRound(transport));
+      const walk = plan.path.slice(0, stepsThisPass(transport, match.round, plan.path));
       const end = walk[walk.length - 1];
       if (!end || waterAt(board, end.x, end.y)) continue;
       const ashore = issueOrder(match, "blue", transport.id, x, y);

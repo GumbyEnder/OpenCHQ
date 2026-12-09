@@ -18,7 +18,8 @@
 //                    charge fills in full; kinds 5-9 never flag
 //   PB670-reset      an unordered piece resets free (0 land, allowance sea)
 //   PB670-step       cost is the terrain under the piece; step only while cost <= meter; the debit
-//                    is exact and never negative (mountain 40, jungle 60, plain 20)
+//                    is exact (movement never charges a step it cannot pay, but the exchange bill is
+//                    unfloored on the attacker and can drive the store negative, PM 14598)
 //   PB670-landcap    a land kind takes exactly one step per round even with a full meter
 //   PB670-pacing     plain-terrain cells/pass by kind matches measured.cellsPerRoundByKind /
 //                    passes per round (infantry ~0.45-0.6, tank ~1); prints before/after
@@ -401,15 +402,30 @@ export async function run() {
       "PB670-bill: the TARGET store caps at 12 + 25 = 37 (the exe's -25 floor)");
     eq(duel.pieces[0].moveDebt, 21, "PB670-bill: the ATTACKER pays its own shot plus the target's");
 
-    // (d) ATTACKER: no floor in the exe (:7099). The port clamps the debit at the meter's 0 and
-    // that clamp is LABELLED a deliberate deviation in combat.mjs/move.mjs; assert the port's
-    // actual behaviour so the deviation is visible in the suite rather than assumed.
-    const attacker = piece("b3", "blue", "tank", "land", plain.x, plain.y, 1);
-    attacker.meter = 5;            // smaller than the 13-point bill
+    // (d) ATTACKER: no floor in the exe (:7099 / :7101, PM 14598 (1)). A bill larger than the meter
+    // drives the store NEGATIVE: 5 - 13 = -8, the piece takes no step, and only the ADDITIVE fill
+    // can bring it back above the 20-point step price.
+    const plainHere = findOne("plain");
+    const attacker = piece("b3", "blue", "tank", "land", plainHere.x, plainHere.y, 1);
+    attacker.meter = 5;
     attacker.moveDebt = 13;
     attacker.moveDebtRound = 4;
-    advance({ ...match, round: 5, pieces: [attacker] });
-    must(attacker.meter >= 0, "PB670-bill: the port's attacker clamp keeps the meter at or above 0");
+    const attackRoom = { ...room(), round: 5, pieces: [attacker] };
+    reserve(attackRoom, "blue", 3000);
+    advance(attackRoom);
+    eq([attacker.x, attacker.meter], [plainHere.x, -8],
+      "PB670-bill: the 13-point attacker bill takes a 5 meter to -8 and the piece does not step");
+    advance({ ...attackRoom, round: 6 });
+    eq([attacker.x, attacker.meter], [plainHere.x, -8],
+      "PB670-bill: a negative meter is not a step either - the piece stands through the pass");
+    settleMetersOnly({ ...attackRoom, round: 7 });
+    eq(attacker.meter, 16,
+      "PB670-bill: one fill of 24 leaves the attacker at -8 + 24 = 16, still short of the step");
+    settleMetersOnly({ ...attackRoom, round: 8 });
+    eq(attacker.meter, 40, "PB670-bill: the second fill brings the store back to 40");
+    advance({ ...attackRoom, round: 9 });
+    eq([attacker.x, attacker.meter], [plainHere.x + 1, 20],
+      "PB670-bill: with the meter back above the price the piece steps, 40 - 20 = 20");
   }
 
   console.log("pb670_meter ok: per-piece meters, additive fill to 80, bit 0, terrain step costs, measured pacing");

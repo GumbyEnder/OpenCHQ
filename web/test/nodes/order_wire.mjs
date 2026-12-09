@@ -324,9 +324,11 @@ export async function run(ctx) {
     sock.send({ op: "run" });
     await waitUntil(sock.box, mark, (m) => m.op === "room" && m.room && m.room.id === roomId &&
       m.room.round >= 1, "a round ran", roundMs + 4000, fail);
-    await sock.wait((m) => m.op === "room" && m.room && m.room.id === roomId &&
+    // PB-670: the order left the piece's meter at 0 for a land kind, so the first round is its fill
+    // and the step lands on the next pass. PM 14598 (3) allows the extra round; the cell is exact.
+    await waitUntil(sock.box, mark, (m) => m.op === "room" && m.room && m.room.id === roomId &&
       (m.room.pieces || []).some((p) => p.id === wire.id && p.x === wire.step.x && p.y === wire.step.y),
-      "the piece moved after a round", mark);
+      "the piece moved after its fill round", roundMs * 3 + 4000, fail);
     sock.send({ op: "hold" });
 
     // A refusal arrives as the server's sentence and reads as one on the page. The destination is

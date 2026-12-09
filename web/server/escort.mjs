@@ -9,11 +9,14 @@
 // sightCells, 8 cells Chebyshev with X wrap) — a transport is screened when a friendly warship can
 // see it or has been told to travel with it. The follower moves one cell a round like every other
 // piece: it takes the transport's own next step, so an escort never finds a route of its own.
-import { cellsPerRound, sightCells } from "./rules.mjs";
+import { sightCells } from "./rules.mjs";
 // PB-663: the escort walks to the transport's step with the server's own planner when it is too far
 // to take that cell in one step. escort.mjs is imported by lobby/tick/view and move.mjs imports none
 // of them, so this is not a cycle.
-import { planOrder } from "./move.mjs";
+// PB-670 / PM 14598 (2): a hull and its cargo are METERED (`stepsThisPass`), so the cells either
+// one covers in a pass is not `cellsPerRound`. The station has to be planned off the cargo's real
+// landing cell, or the hull aims a cell past it and the gap opens.
+import { planOrder, stepsThisPass } from "./move.mjs";
 
 const SIDES = ["blue", "red"];
 
@@ -220,13 +223,18 @@ export function followEscorts(match) {
     // the gap opens a cell a round (frodo's per-round trace, PM 14333 §3: gap 2 -> 3 -> 4 with steps
     // 3,3,3,2). A cell beside the LANDING cell is still beside the cargo once it lands, so the gap
     // falls to one and stays there - the row the local 1942 leg grades.
-    const rate = cellsPerRound(ship);
-    // The cell the cargo ENDS this round on, not the first cell it steps into: a transport walks more
-    // than one cell a round (cellsPerRound 2 in the shipped table), and a station beside the first
-    // step is behind the cargo by the second. advance() never spends more than the piece's own rate in
-    // one round, so the landing cell is that many cells along the stored path.
-    const transportRate = cellsPerRound(transport);
-    const walk = Array.isArray(transport.path) ? transport.path.slice(0, transportRate) : [];
+    const round = Number(match.round) || 0;
+    // The hull's own per-pass budget, from its meter: kinds 7-9 carry the 40-point allowance, and
+    // on open water (20 a step) that is 2 cells a pass. The floor of 1 keeps the classification
+    // below total (a route that "arrives" needs a positive budget to be graded against); whether a
+    // dry hull actually steps is advance()'s decision, from the same store.
+    const rate = Math.max(1, stepsThisPass(ship, round));
+    // The cell the cargo ENDS this round on, from the cargo's OWN walk: a metered hull spends its
+    // 0x6FE (PM 14598 (2)). `cellsPerRound` said 2 a pass for a kind 5/6 cargo, but 36 points at 20
+    // a step is one step and 16 carried - 1.8 a pass over the fills - so the old quote aimed the
+    // station a cell past the landing cell every other pass.
+    const cargoSteps = stepsThisPass(transport, round);
+    const walk = Array.isArray(transport.path) ? transport.path.slice(0, cargoSteps) : [];
     const landing = walk.length ? walk[walk.length - 1] : { x: Number(transport.x), y: Number(transport.y) };
     const stations = [];
     for (const spot of freeCellsAround(match, landing, ship, transport)) {

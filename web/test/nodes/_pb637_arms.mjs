@@ -9,9 +9,10 @@
 //        that changes without the round changing can only ship as a whole frame, and the page has
 //        no way to ask for one it did not notice it missed.
 // Arm (b) A PIECE THAT ENTERS VIEW ARRIVES BY DELTA.   After a round-0 frame, walk a blue piece one
-//        step toward a red objective so a red piece enters sight on round 1. It must arrive in the
-//        round-1 DELTA - not behind a whole frame - and it must be the one piece that came into
-//        sight.
+//        step toward a red objective so a red piece enters sight. It must arrive in the DELTA of the
+//        round the walker actually steps - not behind a whole frame - and it must be the one piece
+//        that came into sight. (PB-670: a metered land piece fills on the round it is ordered and
+//        steps on the next one, so the sample is that later round; the assertion is the same.)
 // Arm (c) NO FOG LEAK.   Every red piece on any frame or delta must be legitimately visible: sight
 //        (a blue piece within sightCells of it) or one of the two paid doors (intel / satellite).
 //        A red piece nobody can see must never be on the wire.
@@ -192,6 +193,8 @@ export async function runArms(ctx, report = {}) {
       sock.send({ op: "speed", speed: 6 });
       sock.send({ op: "run" });
 
+      const enteredBy = (message) => message.op === "delta" && message.delta &&
+        (message.delta.pieces || []).some((piece) => piece.side === "red" && !before.has(piece.id));
       const seen = [];
       const until = Date.now() + 25000;
       while (Date.now() < until) {
@@ -200,18 +203,24 @@ export async function runArms(ctx, report = {}) {
           if (message.op === "delta" && message.delta) seen.push({ op: "delta", round: Number(message.delta.round), delta: message.delta });
           else if (message.op === "room" && message.room) seen.push({ op: "room", round: Number(message.room.round), room: message.room });
         }
-        if (seen.some((m) => m.op === "delta" && m.round >= 1)) break;
+        if (seen.some(enteredBy)) break;
       }
 
-      const framesAtOne = seen.filter((m) => m.op === "room" && m.round >= 1);
-      const deltaOne = seen.find((m) => m.op === "delta" && m.round === 1);
+      // PB-670: a metered land piece takes NO step in the round it is ordered - that round is its
+      // fill - so the red piece enters view one round later than the pre-PB-670 trace. PM 14598 (3)
+      // allows the later sample; what must not move is the assertion: the entry rides a DELTA, not
+      // a whole frame, and it is a piece the round-0 view did not have.
+      const deltaOne = seen.find(enteredBy);
+      const entryRound = deltaOne ? deltaOne.round : null;
+      const framesAtOne = seen.filter((m) => m.op === "room" && entryRound !== null && m.round >= entryRound);
       if (!deltaOne) {
-        await fail("(b)", "round 1 produced no delta (saw " + JSON.stringify(seen.map((m) => m.op + ":" + m.round)) + ")");
+        await fail("(b)", "no round produced a delta carrying a red piece the round-0 view did not have"
+          + " (saw " + JSON.stringify(seen.map((m) => m.op + ":" + m.round)) + ")");
         sock.close();
         return;
       }
       if (framesAtOne.length) {
-        await fail("(b)", "round 1 also shipped whole frame(s) at " + JSON.stringify(framesAtOne.map((m) => m.round))
+        await fail("(b)", "round " + entryRound + " also shipped whole frame(s) at " + JSON.stringify(framesAtOne.map((m) => m.round))
           + ", so the delta was not the only path");
         sock.close();
         return;
@@ -226,11 +235,11 @@ export async function runArms(ctx, report = {}) {
       for (const piece of deltaOne.delta.pieces || []) byId.set(piece.id, piece);
       for (const id of deltaOne.delta.gone || []) byId.delete(id);
       merged.pieces = [...byId.values()];
-      leaks.push(...leakRows(merged, "1918 r1 merged", SIGHT));
+      leaks.push(...leakRows(merged, "1918 r" + entryRound + " merged", SIGHT));
 
       const entered = (deltaOne.delta.pieces || []).filter((piece) => piece.side === "red" && !before.has(piece.id));
       if (!entered.length) {
-        await fail("(b)", "the round-1 delta carried no red piece the round-0 view did not have"
+        await fail("(b)", "the round-" + entryRound + " delta carried no red piece the round-0 view did not have"
           + " (delta pieces " + JSON.stringify((deltaOne.delta.pieces || []).map((p) => p.id).slice(0, 12)) + ")");
         sock.close();
         return;
@@ -239,7 +248,7 @@ export async function runArms(ctx, report = {}) {
       // built. Checking it here as well would make one leak red two arms (measured: M-2-fog-leak
       // reddened (b) on a leaked delta before (c) could name the leak), so (b) grades the path -
       // a delta, no whole frame, a piece the round-0 view did not have - and nothing else.
-      await pass("(b)", "round 1 delta alone carried " + JSON.stringify(entered.map((p) => p.id))
+      await pass("(b)", "the round-" + entryRound + " delta alone carried " + JSON.stringify(entered.map((p) => p.id))
         + " into view after the round-0 frame (" + walker.piece.id + " walked " + walker.piece.x + "," + walker.piece.y + " -> " + step.x + "," + step.y + ")");
     } finally {
       sock.close();

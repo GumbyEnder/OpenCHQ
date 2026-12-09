@@ -202,31 +202,36 @@ export function moveDebtCredits(piece, round, combat = null) {
 //
 // Bookkeeping is unchanged: a bill that was not spent in the round it landed expires here (the
 // exe's next refill overwrites the store, 4589 / 4785-4813).
-// DELIBERATE DEVIATION, one line, in move.mjs: the port clamps the debit at the meter's floor of 0,
-// where :7099 leaves the attacker's store unfloored and :7199 floors the target at -25. A negative
-// meter is a multi-pass stall the port has not measured; when it is measured, the clamp goes.
-export function takeMoveDebtPoints(piece, round) {
+// PM 14598 (1): the attacker's store at :7099 has NO floor, so the port must not clamp the debit
+// at 0 either. A bill larger than the meter leaves the meter NEGATIVE; the next fills (which are
+// additive, FUN_15f4_0664 4781-4818) have to bring it back to a priceable value before the piece
+// can take another step. The clamp lived in move.mjs, not here: this routine only hands back what
+// the piece owes.
+export function moveDebtPointsPeek(piece, round) {
   if (!piece) return 0;
   const points = Number(piece.moveDebt) || 0;
-  const billed = Number(piece.moveDebtRound);
   if (!(points > 0)) return 0;
-  const live = Number.isFinite(billed) && billed === Number(round) - 1;
-  if (!live) {
-    piece.moveDebt = 0;
-    delete piece.moveDebtRound;
-    return 0;
-  }
-  delete piece.moveDebtRound;
-  piece.moveDebt = 0;
+  const billed = Number(piece.moveDebtRound);
+  if (!Number.isFinite(billed) || billed !== Number(round) - 1) return 0;
   return points;
 }
 
+export function takeMoveDebtPoints(piece, round) {
+  if (!piece) return 0;
+  const points = moveDebtPointsPeek(piece, round);
+  const billed = Number(piece.moveDebtRound);
+  const live = points > 0 && Number.isFinite(billed) && billed === Number(round) - 1;
+  delete piece.moveDebtRound;
+  piece.moveDebt = 0;
+  return live ? points : 0;
+}
+
+// The port keeps ONE accumulated store per piece, so the -25 floor the exe applies to the TARGET's
+// store (:7199) is the only bound put on the bill: allowance + 25. The ATTACKER's own write (:7099)
+// has no floor, and that is honored downstream - move.mjs subtracts the bill from the meter without
+// clamping, so the meter itself may go negative (PM 14598 (1)).
 function addMoveDebt(piece, points, round, combat) {
   if (!piece || !(points > 0)) return;
-  // The exe's target store is floored at -25 (7199) and the attacker's own write has no floor
-  // (7096-7102). The port applies the floor to the piece's ONE accumulated store: the tick is
-  // phase-major, so there is no per-shot order to replay, and the floor is the only bound the
-  // original ever puts on a land piece's budget. A full budget plus 25 is the most a piece can owe.
   const cap = kindAllowance(billKindCode(piece, combat)) + (combat.exchangeMoveLoss.floorPoints || 0);
   const before = Number(piece.moveDebt) || 0;
   piece.moveDebt = Math.min(before + points, cap);

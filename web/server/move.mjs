@@ -22,7 +22,7 @@ import { pieceMeterOf, pieceMeterCap } from "./resources.mjs";
 // (manual printed p.31). The state is peace.mjs, the territory question is territory.mjs.
 import { peaceActive } from "./peace.mjs";
 import { isFriendly } from "./territory.mjs";
-import { applyDamage, damageFor, engageRange2, ensureStrength, kindOf, pairDue, rangeOf, squaredDistance, stampPair, moveDebtCredits, takeMoveDebtPoints } from "./combat.mjs";
+import { applyDamage, damageFor, engageRange2, ensureStrength, kindOf, pairDue, rangeOf, squaredDistance, stampPair, moveDebtCredits, moveDebtPointsPeek, takeMoveDebtPoints } from "./combat.mjs";
 // PB-230: a nuke's wasteland lives on the match, so the plan-time refusal has to ask the match as
 // well as the board grid. Import direction is one-way (nukestrike imports board/rules/blast only).
 import { wastelandAt } from "./nukestrike.mjs";
@@ -319,6 +319,36 @@ function planLandPath(piece, toX, toY) {
   };
 }
 
+// How many cells a piece will ACTUALLY step this pass, from the same arithmetic advance() spends:
+// the 0x6FE meter minus any live exchange bill, priced by the ground under each step. PM 14598 (2):
+// the escort's station is the cell its cargo lands on, so the count has to be the cargo's own walk.
+// A hull's 40-point fill buys 2 open-water steps; a cargo's 36 buys 1 and carries 16, which is why
+// `cellsPerRound(transport)` = 2 aimed the station past the hull's real landing cell.
+export function stepsThisPass(piece, round = null, plan = null) {
+  if (!piece) return 0;
+  const code = kindCodeOf(piece);
+  if (!(code > 0)) return cellsPerRound(piece);
+  const path = Array.isArray(plan) ? plan : (Array.isArray(piece.path) ? piece.path : []);
+  const debt = moveDebtPointsPeek(piece, round) || 0;
+  let credit = pieceMeterOf(piece) - debt;
+  const maxSteps = code < 5 ? 1 : Number.POSITIVE_INFINITY;
+  // No route in hand (the planner's own call, before it has written one): the budget is what the
+  // ground under the piece sells this pass. 0 means the store cannot pay even one step.
+  if (!path.length) {
+    const cost = Math.max(1, stepCostFor(terrainAt(piece.x, piece.y)));
+    return Math.min(maxSteps, Math.max(0, Math.floor(credit / cost)));
+  }
+  let steps = 0;
+  while (steps < path.length && steps < maxSteps) {
+    const here = steps === 0 ? terrainAt(piece.x, piece.y) : terrainAt(path[steps - 1].x, path[steps - 1].y);
+    const cost = Math.max(1, stepCostFor(here));
+    if (credit < cost) break;
+    credit -= cost;
+    steps += 1;
+  }
+  return steps;
+}
+
 // The round an order lands on, computed the way the walk spends its credit (PB-096).
 //
 // `rounds` used to be a sum of the path's paces, with no cell rate in it at all, and the sea arm
@@ -348,9 +378,11 @@ export function walkRounds(piece, path) {
   const allowance = kindAllowance(code);
   const cap = pieceMeterCap();
   // The order-issue write (FUN_194c_0d90 7644-7652) leaves a land piece at 0 and gives a kind >= 5
-  // its allowance, so a fresh hull quotes its first pass and a fresh land piece does not.
+  // its allowance, so a fresh hull quotes its first pass and a fresh land piece does not. The store
+  // is read as-is, negative included (PM 14598): a piece still carrying an unfloored attacker bill
+  // spends the first fills paying it back, and the quote has to wait those rounds too.
   let credit = metered
-    ? Math.max(0, Number.isFinite(Number(piece.meter)) ? Number(piece.meter) : (land ? 0 : allowance))
+    ? (Number.isFinite(Number(piece.meter)) ? Number(piece.meter) : (land ? 0 : allowance))
     : 0;
   let rounds = 0;
   let i = 0;
@@ -1325,14 +1357,15 @@ export function advance(match) {
     const landKind = metered && kindCode < 5;
     const rate = cellsPerRound(piece);
     // PB-613: the previous round's exchange bill comes off the same budget, in exe points, once.
-    // DELIBERATE DEVIATION (PB-670, labelled at combat.mjs takeMoveDebtPoints): the clamp at the
-    // meter's floor of 0 is the port's; the exe leaves the attacker's 0x6FE unfloored (:7099) and
-    // floors the target at -25 (:7199). A negative meter is a multi-pass stall not yet measured.
+    // PB-670 / PM 14598 (1): the exe leaves the attacker's 0x6FE unfloored (:7099, :7101) and
+    // floors only the TARGET at -25 (:7199, applied in combat.addMoveDebt). So the debit is NOT
+    // clamped at the meter: an oversized bill drives the store negative, credit stays below every
+    // price, and the piece simply takes no step until the additive fills bring it back.
     const debt = metered
-      ? Math.min(takeMoveDebtPoints(piece, Number(match.round) || 0), pieceMeterOf(piece))
+      ? takeMoveDebtPoints(piece, Number(match.round) || 0)
       : Math.min(moveDebtCredits(piece, Number(match.round) || 0), Math.max(0, rate - 1));
     let credit = metered
-      ? Math.max(0, pieceMeterOf(piece) - debt)
+      ? pieceMeterOf(piece) - debt
       : (Number(piece.credit) || 0) + rate - debt;
     let spent = 0;
     let stopped = false;
@@ -1588,7 +1621,7 @@ export function advance(match) {
       // top-up overwrites it rather than being overwritten by it.
       credit -= pace;
       spent += 1;
-      if (metered) piece.meter = Math.max(0, credit);
+      if (metered) piece.meter = credit;
       // PB-670 (AC5): standing on or capturing an UNOWNED site top-ups a piece's 0x6FE to
       // byte[0x197a] = 20, after clamping it to byte[0x197c] = 20, and ONLY when bit 0 is clear
       // (FUN_1c0d_00b4 at 9072-9078, frodo 14573). Kinds >= 7 (hulls) are outside the block. This
@@ -1633,7 +1666,7 @@ export function advance(match) {
     // A piece the terrain could not carry keeps its meter: the exe simply attempts no step
     // (credit < 0x1976[terrain]) and charges nothing. Only an actual step debits.
     piece.credit = Math.max(0, credit);
-    if (metered) piece.meter = Math.max(0, credit);
+    if (metered) piece.meter = credit;
     // Nothing to clear here: the hold memory lives until a step is actually taken (above) or a new
     // order replaces it (issueOrder). A round with no step attempted is not an end of the hold.
   }
