@@ -3,10 +3,12 @@
 //  1. every rate the budget runs on is the recovered number, and each carries its source string
 //     (config/game.json resources.fuel) — ECONOMY.md is the derivation;
 //  2. In = wells * 200 (minimum one well), Out = cities * 50 + 200;
-//  3. a side with no oil stops: `advance` moves nothing and says so once (`oil_hold`);
+//  3. a dry side stops: `advance` moves nothing and says so once (`oil_hold`); PB-661: this is the
+//     SIDE-level stop, an APPROXIMATION of the original's per-piece meter (UNVERIFIED);
 //  4. a side with no oil cannot fly a mission (`sendMission` refuses, naming oil);
 //  5. a side with no oil loses the cities it cannot pay for at the payday (`oilIncome`);
-//  6. ships use no oil (Manual p.36) and cost nothing per cell;
+//  6. ships are charged the 5 moving-piece base ONCE per ordered piece per round (RE-E5 + PB-661),
+//     never per cell;
 //  7. 1918 and 1942 carry the budget but never run short (reserve rewritten to the cap);
 //  8. the seat payload carries the opponent's In/Out/reserve too (Alt Function, p.27), and the
 //     page draws it.
@@ -14,7 +16,7 @@
 // Every expectation is read through the module under test or through config; no literal repeats a
 // number that the config owns.
 
-import { resourceSpec, oilFlow, oilReadout, chargeOil, spendOil, movementBlocked, meterOf, upkeepResources } from "../../server/resources.mjs";
+import { resourceSpec, oilFlow, oilReadout, orderedPieces, spendOil, movementBlocked, meterOf, upkeepResources } from "../../server/resources.mjs";
 import { warMatch } from "../wartime.mjs";
 import { advance } from "../../server/move.mjs";
 import { sendMission } from "../../server/air.mjs";
@@ -162,32 +164,46 @@ export async function run(ctx) {
     eq(movementBlocked(match, "blue"), "fuel", "a dry side must be blocked on fuel", fail);
     const events = advance(match);
     eq(piece.x, 20, "a dry side's piece must not step", fail);
-    // A side that is not flagged dry but cannot afford the NEXT cell stops at that cell and says
-    // so once: this is the per-unit charge, not the round-level gate above.
-    const shortSide = room([own("city", 3, "blue")]);
-    shortSide.pieces = [{ ...piece, x: 20, y: 20, path: [{ x: 21, y: 20 }] }];
-    shortSide.sides.blue.resources = { fuel: { held: 3, dry: false } };
-    shortSide.sides.blue.fuel = 3;
-    shortSide.sides.blue.dry = false;
-    const shortEvents = advance(shortSide);
-    eq(shortSide.pieces[0].x, 20, "an unaffordable step must not land", fail);
-    must(shortEvents.some((event) => event.type === "oil_hold"), "an unaffordable step must be logged as oil_hold: " + JSON.stringify(shortEvents), fail);
-    void events;
+    must(events.some((event) => event.type === "oil_hold" && event.side === "blue" && event.kind === "fuel"),
+      "a dry side's stop must be logged as a side-level oil_hold: " + JSON.stringify(events), fail);
+    const again = advance(match);
+    must(!again.some((event) => event.type === "oil_hold"),
+      "the same dry episode must be said once, not every round: " + JSON.stringify(again), fail);
   }
 
-  // ---- 3b. the charge itself: enough oil moves one cell and bills the kind's rate ---------
+  // ---- 3b. the charge itself: ONE bill per ordered piece per round, not per cell ----------
+  // PB-661 (PM 14396 s2 / 14405 s3, frodo 14399): 15f4:0664 charges 5 (4798) + the piece's own
+  // allowance 0x19a6[type] (4803) once for every piece that still has an order. The old port
+  // charged that sum per cell entered, which is why this arm used to read `chargeOil`.
   {
     const match = room([]);
+    match.round = 1;
+    match.pieces = [
+      { id: "blue:1:infantry", side: "blue", kind: "infantry", domain: "land", x: 20, y: 20, path: [{ x: 21, y: 20 }] },
+      { id: "blue:2:tank", side: "blue", kind: "tank", domain: "land", x: 24, y: 20, path: [] },
+    ];
+    const ordered = orderedPieces(match, "blue");
+    eq(ordered.count, 1, "only the piece with a live path is an ordered piece", fail);
+    eq(ordered.cost, Number(fuel.moveCostByKind.infantry), "an ordered infantry piece bills 5 + 12 once", fail);
+    const flow = oilFlow(match, "blue");
+    eq(flow.orderOut, Number(fuel.moveCostByKind.infantry), "the round frame carries the ordered term", fail);
+    eq(flow.out, flow.cityOut + flow.pieceOut + flow.flagOut + flow.orderOut,
+      "Out is the city + per-piece + flag + ordered terms, once each", fail);
+    // The frequency is the ROUND, not the cell: a longer path bills the same single sum.
+    match.pieces[0].path.push({ x: 22, y: 20 }, { x: 23, y: 20 });
+    eq(oilFlow(match, "blue").orderOut, Number(fuel.moveCostByKind.infantry),
+      "a three-cell path bills one ordered piece, not three cells", fail);
+    // The opening frame has no orders (round 0), so the PB-659 opening pins cannot move.
+    match.round = 0;
+    eq(oilFlow(match, "blue").orderOut, 0, "an opening frame carries no ordered term", fail);
+    // The settlement pays it once: reserve = held + In - Out, no separate per-cell debit anywhere.
+    match.round = 1;
     match.sides.blue.resources = { fuel: { held: 1000, dry: false } };
-    const bill = chargeOil(match, "blue", "tank", 1);
-    must(bill.ok, "a funded tank step must be paid", fail);
-    eq(bill.cost, Number(fuel.moveCostByKind.tank), "a tank cell must cost its configured rate", fail);
-    eq(meterOf(match, "blue", "fuel").held, 1000 - Number(fuel.moveCostByKind.tank), "the reserve must drop by the rate", fail);
-    const empty = room([]);
-    empty.sides.blue.resources = { fuel: { held: 3, dry: false } };
-    const short = chargeOil(empty, "blue", "tank", 1);
-    eq(short.ok, false, "an unaffordable step must be refused", fail);
-    eq(meterOf(empty, "blue", "fuel").dry, true, "a refused step must leave the side dry", fail);
+    match.sides.blue.fuel = 1000;
+    const bill = oilFlow(match, "blue");
+    upkeepResources(match);
+    eq(meterOf(match, "blue", "fuel").held, 1000 + bill.in - bill.out,
+      "the round bill takes the ordered piece exactly once", fail);
   }
 
   // ---- 4. planes cannot fly without oil ---------------------------------------------------
@@ -252,17 +268,25 @@ export async function run(ctx) {
     eq(meterOf(short, "blue", "fuel").dry, true, "a shortage round must flag the side dry", fail);
   }
 
-  // ---- 6. ships are charged (RE-E5, DOSBox 1986 Blue) --------------------------------------
+  // ---- 6. ships are charged once per ordered piece (RE-E5, DOSBox 1986 Blue) ----------------
   {
     // The capture: one ordered submarine raised Out 1812 -> 1817 and cut the round's reserve
-    // delta by exactly 5. So a sea move costs the 5 moving-piece base and nothing per kind
-    // (kinds 7-9 sit above the DS:0x19a6 allowance table).
+    // delta by exactly 5. PB-661: that 5 is the per-ordered-piece base, billed once for the round
+    // however many cells the hull has in front of it - never per cell.
     eq(fuel.shipKinds, [], "the free-ship exemption must be empty (RE-E5 capture)", fail);
     const match = room([]);
+    match.round = 1;
     match.sides.blue.resources = { fuel: { held: 500, dry: false } };
-    const bill = chargeOil(match, "blue", "submarine", 1);
-    eq(bill.cost, Number(fuel.moveCostPerCell), "a submarine cell must cost the 5 moving-piece base", fail);
-    eq(meterOf(match, "blue", "fuel").held, 500 - Number(fuel.moveCostPerCell), "ships must move the reserve", fail);
+    match.sides.blue.fuel = 500;
+    match.pieces = [{ id: "blue:9:submarine", side: "blue", kind: "submarine", domain: "sea", x: 2, y: 2,
+      path: [{ x: 3, y: 2 }, { x: 4, y: 2 }, { x: 5, y: 2 }] }];
+    const ordered = orderedPieces(match, "blue");
+    eq(ordered.cost, Number(fuel.moveCostPerCell), "an ordered submarine bills the 5 moving-piece base", fail);
+    const flow = oilFlow(match, "blue");
+    eq(flow.orderOut, Number(fuel.moveCostPerCell), "the round frame bills the hull once", fail);
+    upkeepResources(match);
+    eq(meterOf(match, "blue", "fuel").held, 500 + flow.in - (flow.cityOut + flow.pieceOut + flow.flagOut + flow.orderOut),
+      "the hull moves the reserve by one round bill, not per cell", fail);
   }
 
   // ---- 7. 1918 and 1942 carry the budget but never run short ------------------------------
@@ -274,8 +298,9 @@ export async function run(ctx) {
       const readout = oilReadout(match, "blue");
       eq(readout.uses, false, `${era} must not use the reserve as a constraint`, fail);
       eq(readout.short, false, `${era} must never show the warning`, fail);
-      const charged = chargeOil(match, "blue", "tank", 1);
-      eq(charged.cost, 0, `${era} charges no oil`, fail);
+      match.round = 1;
+      match.pieces = [{ id: "blue:2:tank", side: "blue", kind: "tank", domain: "land", x: 5, y: 5, path: [{ x: 6, y: 5 }] }];
+      eq(oilFlow(match, "blue").orderOut, 0, `${era} bills no oil for an ordered piece`, fail);
     }
     const modern = room([own("city", 3, "blue")], "1986");
     eq(oilReadout(modern, "blue").uses, true, "1986 must use the budget", fail);

@@ -640,9 +640,10 @@ export function logLines(match, side, events, round) {
       case "retired":
         break;
       case "oil_hold":
-        // A unit that ran the budget dry stops where it stands (T-033). The order stays live, so
-        // this is a stall, not a refusal, and it is said once per episode by move.mjs.
-        if (mine) push("out of oil: that unit stopped");
+        // A side that ran the budget dry stops where it stands (T-033). PB-661: the stop is
+        // SIDE-level - the port holds one meter per side - so the sentence must not name a unit.
+        // The order stays live, so this is a stall, not a refusal, said once per episode.
+        if (mine) push("out of oil: your ordered units stop");
         break;
       case "dry": {
         // Name the resource that actually ran out, rather than a fixed one.

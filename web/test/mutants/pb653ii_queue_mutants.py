@@ -1,21 +1,20 @@
 #!/usr/bin/env python3
-"""PB-653 (ii) mutant battery - break the queue test and the conditional rotation.
+"""PB-653 (ii) mutant battery - break the queue test.
 
-Subject: web/test/nodes/pb653ii_queue_rotation.mjs, driven through web/test/run-one-node.mjs in the
-worktree under test. No HTTP.
+Subject: web/test/nodes/pb653ii_queue.mjs, driven through web/test/run-one-node.mjs in the worktree
+under test. No HTTP.
+
+PB-661 removed the rotation arm (and its M-2-rotate-every-round row) with the per-cell charge: with
+one bill per ordered piece per round there is nothing for a rotation to rescue. What is left is the
+queue test, which still matters because `advance` walks in piece-creation order.
 
 Rows (the declared red set is the arm letter the node's first failing line names):
 
   clean                        the untouched tree: green, ONE_CTX_OK
   M-1-queue-ignored            queueRank() returns its list untouched, i.e. 0c27bf9's old behaviour
                                (order the nearest hull whatever stands in front of it)      -> (a)
-  M-2-rotate-every-round       needsRotation() is always true when there are two rungs, i.e. the
-                               unconditional ring that regressed the 651 row (PM 14220 §1)  -> (b)
 
-M-1 is the card's own lever: with the queue ignored, the near hull behind a live path is ordered
-again and the clear hull is not preferred. M-2 is the re-cut's whole point.
-
-Usage:  python3 web/test/mutants/pb653ii_queue_rotation_mutants.py [--worktree PATH] [--log PATH]
+Usage:  python3 web/test/mutants/pb653ii_queue_mutants.py [--worktree PATH] [--log PATH]
 The tree must be clean before and after; every mutant is restored byte-for-byte.
 """
 import re
@@ -24,13 +23,13 @@ import sys
 
 from _harness import battery
 
-WT, LOG = battery("pb653ii_queue_rotation_mutants", env_prefix="PB653II")
+WT, LOG = battery("pb653ii_queue_mutants", env_prefix="PB653II")
 ROOT_DIR = WT
 if not (ROOT_DIR / "web").is_dir():
     print("not a worktree: " + str(ROOT_DIR))
     sys.exit(64)
 
-NODE_FILE = "pb653ii_queue_rotation.mjs"
+NODE_FILE = "pb653ii_queue.mjs"
 RUNNER = "web/test/run-one-node.mjs"
 POLICY = "tests/e2e/soak-policy.mjs"
 
@@ -44,17 +43,8 @@ QUEUE_MUTANT = """  const cells = Number(opts.cells ?? meterCells(f));
   return list; // MUTANT M-1: the queue is ignored, the old nearest-hull pick is back
 """
 
-ROTATE_HEAD = """  const stallRounds = Number(opts.stallRounds ?? STALL_ROUNDS);
-  if (!Array.isArray(priced) || priced.length < 2) return false;
-"""
-
-ROTATE_MUTANT = """  const stallRounds = Number(opts.stallRounds ?? STALL_ROUNDS);
-  return Array.isArray(priced) && priced.length >= 2; // MUTANT M-2: rotate every round
-"""
-
 MUTANTS = [
     ("M-1-queue-ignored", POLICY, QUEUE_HEAD, QUEUE_MUTANT, ["a"]),
-    ("M-2-rotate-every-round", POLICY, ROTATE_HEAD, ROTATE_MUTANT, ["b"]),
 ]
 
 

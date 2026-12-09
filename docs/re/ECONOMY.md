@@ -77,8 +77,9 @@ one submarine one leg raised the port's Out 1812 -> 1817 (the original's opening
 1870/820, PB-659) and cut that round's reserve delta by exactly 5
 (capture `docs/re/evidence/re5/`, numbers in `docs/re/ECONOMY_RE.md`). The running code contradicts
 the manual, so the code wins: **the remake charges ships the 5 base.** `moveCostByKind` has no ship
-entry, so `oilCostPerCell` (`web/server/resources.mjs`) falls through to `moveCostPerCell` = 5, and
-`web/test/nodes/t033_oil.mjs:240` pins it. `config/game.json` `resources.fuel.shipKinds` is `[]`
+entry, so `orderedPieceCost` (`web/server/resources.mjs`) falls through to `moveCostPerCell` = 5, and
+`web/test/nodes/t033_oil.mjs` pins it (PB-661 moved the charge to one bill per ordered piece per
+round — see the PB-661 note below). `config/game.json` `resources.fuel.shipKinds` is `[]`
 **on purpose** — it was the free-ship exemption list, so empty is the "no exemption" state; the
 `_shipNote` field carries the capture. Ships are free only in 1918/1942, where the reserve is
 rewritten every round (`oilUsesReserve` false), not by exemption. This is the doc's one
@@ -93,19 +94,37 @@ fallback (that fallback is what a ship pays — see §Ships), `airMission 20`, `
 on purpose, the free-ship exemption list), `freeEras [1918, 1942]`, `incomePenaltyEraScale {9999:
 1.5}` (scenario > 3 = 9999 only; decompiled :4737, room 12084).
 
-**DELIBERATE DEVIATION:** the original charges per *pass* (`DS:0x147c` cursor, 11 passes/round at
-speed 1). The remake has no pass cursor, so one cell entered costs one pass's charge. Per-round
-totals therefore scale with distance walked, not with the clock.
+**DELIBERATE DEVIATION — RETIRED by PB-661.** The original charges 5 + the type allowance once for
+each piece flagged 0x40 (dest != pos) in `FUN_15f4_0664` (4798/4803); the remake used to charge that
+sum per cell entered, because it has no pass cursor. PB-661 removed the per-cell debit and bills one
+ordered piece once per round (`oilFlow` -> `orderOut`), so the port's frequency now matches the
+original's and distance walked no longer multiplies the bill. PM 14396 s2 / 14405 s3, frodo 14399.
 
-Implementation: `web/server/resources.mjs` (`oilFlow`, `oilReadout`, `chargeOil`, `spendOil`,
-`settleOil`, `oilIncome`), `web/server/move.mjs` (per-cell charge and the `oil_hold` stall),
-`web/server/air.mjs` (20 before a mission leaves), `web/server/economy.mjs` (`oilIncome` applied to
-the payday), `web/server/view.mjs` (`oil` and `foeOil` on the seat), `web/public/command.mjs` +
-`app.js` + `app.css` (In/Out/reserve chip, red `oilshort` warning, Ctrl+V Alternate Function).
+Implementation: `web/server/resources.mjs` (`oilFlow` with `orderOut`, `orderedPieces`,
+`orderedPieceCost`, `oilReadout`, `spendOil`, `settleOil`, `oilIncome`), `web/server/move.mjs` (the
+side-level `oil_hold` stop, labelled an APPROXIMATION), `web/server/air.mjs` (20 before a mission
+leaves), `web/server/economy.mjs` (`oilIncome` applied to the payday), `web/server/view.mjs` (`oil`
+and `foeOil` on the seat), `web/public/command.mjs` + `app.js` + `app.css` (In/Out/reserve chip, red
+`oilshort` warning, Ctrl+V Alternate Function).
+
+## PB-661 — the charge is per ORDER, not per cell
+
+Static read of the 1986 build (frodo 14399) and the PM's ruling (14396 s2, 14405 s3): `FUN_15f4_0664`
+walks the units with flag 0x40 set — set at `15f4:4522` whenever dest != pos — and charges 5
+(`15f4:4798`) then the piece's own allowance `0x19a6[type]` (`15f4:4803`) for each of them, once per
+round. The movement path never reads the reserve; the `2 per unit` at `15f4:4850` is a standing line,
+a different term. The port now mirrors that: `oilFlow` carries `orderOut` = sum over pieces with a
+live path of `orderedPieceCost`, `oilAllocation` pays it after cities, flags and the 2/unit term, and
+`advance()` debits nothing. The PB-659 opening-frame pins do not move: round 0 has no orders.
+
+Still an APPROXIMATION, UNVERIFIED against the original: `movementBlocked` stops a whole side when
+its single meter is dry. The original has one meter per piece (an unpaid piece keeps stepping while
+its own meter covers its country's step cost, halts at the floor -25, keeps its orders, and Out keeps
+billing). PB-670 gives pieces their own meters and retires the side-level stop.
 
 ## Open
 
 - Live 1918/1942 monitor capture (DOSBox) — the only UNVERIFIED item in the era gating.
-- Live sea move-order oil charge — the code's 5-per-pass base against the manual's "none".
+- Per-piece meters and the dry floor -25 — PB-670; until then the dry stop is side-level (PB-661).
 - `DS:0x1446` was listed as Q29 "3000, unknown" before this task; it is the oil reserve, and the
   3000 is the setup value, not money.

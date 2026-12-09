@@ -260,8 +260,9 @@ export function movementBlocked(match, side) {
 // cities and bases consume ("Out"), and the reserve is what is left. The numbers and their
 // addresses are in docs/re/ECONOMY_RE.md (the old docs/re/ECONOMY.md has wrong addresses and is
 // superseded) and config/game.json's `resources.fuel`; this section only
-// applies them. `upkeepResources` below settles the budget once a round, `chargeOil` takes the
-// per-unit spend as pieces move, and `oilReadout` is what the page draws.
+// applies them. `upkeepResources` below settles the budget once a round, `oilFlow`'s `orderOut` is
+// the PB-661 charge for the pieces that still carry an order, and `oilReadout` is what the page
+// draws. Nothing on the movement path debits the reserve.
 //
 // Oil only bites from 1986 on: for scenario index < 2 the original rewrites the reserve to the
 // 10,000 cap at the top of every recompute (FUN_15f4_0664 4699-4701), which is why 1918 and 1942
@@ -381,6 +382,23 @@ export function buildOilSummary(match) {
   return summary;
 }
 
+// PB-661: the pieces that carry an order THIS round, and what the original charges for them.
+// Flag 0x40 is set at 15f4:4522 whenever dest != pos, and 15f4:0664 charges 5 + allowance for each
+// flagged piece once per round. The port's equivalent of "dest != pos" is a live path: a piece that
+// has arrived has no cells left to walk. (A pinned or mission piece keeps its path, and the
+// original keeps its flag too - the bill is for the order, not for the step.)
+export function orderedPieces(match, side) {
+  let count = 0;
+  let cost = 0;
+  for (const piece of Array.isArray(match && match.pieces) ? match.pieces : []) {
+    if (!piece || piece.side !== side) continue;
+    if (!Array.isArray(piece.path) || piece.path.length === 0) continue;
+    count += 1;
+    cost += orderedPieceCost(match, piece.kind);
+  }
+  return { count, cost };
+}
+
 // In and Out for one side, from what it owns. Counts are of owned sites, the same list the rest
 // of the economy uses; a well held by nobody produces for nobody.
 //
@@ -425,12 +443,18 @@ export function oilFlow(match, side) {
   const inAmount = Number.isFinite(inRate) ? countedWells * inRate : null;
   const cityOut = Number.isFinite(outRate) ? cities * outRate + base : null;
   const pieceOut = roundFrame ? perPiece * pieces : 0;
+  // PB-661: 5 + the piece's own type rate, once for every piece that still carries an order. This
+  // is the original's 15f4:4798/4803 charge, and it is ZERO at an opening frame (no orders exist
+  // before round 1), so the PB-659 r0 pins do not move.
+  const ordered = roundFrame ? orderedPieces(match, side) : { count: 0, cost: 0 };
+  const orderOut = ordered.cost;
   // Round frame: both seats' flags, all of them on red. Opening frame: that seat's own only.
   const flagOut = roundFrame ? (side === "red" ? 20 * allFlags : 0) : 20 * ownFlags;
-  const outAmount = Number.isFinite(cityOut) ? cityOut + pieceOut + flagOut : null;
+  const outAmount = Number.isFinite(cityOut) ? cityOut + pieceOut + flagOut + orderOut : null;
   return {
     fields, cities, pieces, air, cityOut,
     pieceOut, flagOut, flags: ownFlags, roundFrame,
+    ordered: ordered.count, orderOut,
     in: inAmount, out: outAmount,
   };
 }
@@ -452,7 +476,11 @@ function oilBills(spec, flow) {
   const city = Number(flow && flow.cityOut) || 0;
   const pieces = Number(flow && flow.pieceOut) || 0;
   const flags = Number(flow && flow.flagOut) || 0;
-  return { city, pieces, flags, demand: city + pieces + flags };
+  // PB-661: the ordered-piece charge is its own term, paid after the standing costs. It is the
+  // same bill the original settles in one pass (cities, flags, then each piece); splitting it out
+  // is what lets the page report demand without re-deriving the rule.
+  const orders = Number(flow && flow.orderOut) || 0;
+  return { city, pieces, flags, orders, demand: city + pieces + flags + orders };
 }
 
 function oilAllocation(available, bills) {
@@ -462,15 +490,19 @@ function oilAllocation(available, bills) {
   residual -= flagPaid;
   const piecePaid = Math.min(residual, bills.pieces);
   residual -= piecePaid;
+  const orderPaid = Math.min(residual, bills.orders);
+  residual -= orderPaid;
   // `short` is the settlement's own shortfall test: any term that could not be paid in full leaves
   // the reserve at 0 rather than draining it to the floor.
-  const short = paidCity < bills.city || flagPaid < bills.flags || piecePaid < bills.pieces;
+  const short = paidCity < bills.city || flagPaid < bills.flags || piecePaid < bills.pieces ||
+    orderPaid < bills.orders;
   return {
     paidCity,
     flagPaid,
     piecePaid,
+    orderPaid,
     demand: bills.demand,
-    supplied: paidCity + flagPaid + piecePaid,
+    supplied: paidCity + flagPaid + piecePaid + orderPaid,
     residual,
     short,
   };
@@ -555,17 +587,21 @@ export function oilReadout(match, side) {
   };
 }
 
-// The per-cell price for a kind, as a plain number: the moving-piece base (5, FUN_15f4_0d7e
-// at 4798) plus, for land kinds, the kind allowance already folded into moveCostByKind
-// (infantry 5+12=17, tank 5+24=29). A ship has no allowance (kinds 7-9 are >= 5 in DS:0x19a6),
-// so it costs the 5 base. RE-E5 MEASURED this in DOSBox 1986 Blue: ordering one submarine one
-// leg raised Out 1812 -> 1817 and cut that round's reserve delta by exactly 5, so ships are
-// charged; the capture is docs/re/evidence/re5/ and ECONOMY_RE.md carries the numbers. Free in
-// the two scenarios whose reserve is rewritten every round (1918/1942).
+// The per-ordered-piece price for a kind, as a plain number: the original's moving-piece base 5
+// (FUN_15f4_0d7e 4798) plus, for land kinds, the kind's own allowance 0x19a6[type] (4803) -
+// infantry 5+12=17, tank 5+24=29. A ship has no allowance (kinds 7-9 are >= 5 in DS:0x19a6), so it
+// costs the 5 base.
+//
+// PB-661 (PM 14396 s2, 14405 s3, from frodo 14399's static read): this sum is charged ONCE per
+// ordered piece per round, not per cell entered. `15f4:0664` walks the units with flag 0x40 set
+// (dest != pos, set at 15f4:4522) and charges 5 then the allowance for each of them; the movement
+// path itself never touches the reserve. The port's per-cell debit was the right price at the wrong
+// frequency, so this price list stays and the frequency lives at the round bill instead
+// (orderedPieces() below). Free-in-reserve eras (1918/1942) charge 0, exactly as before.
 const costCache = new Map();
 let costCacheSpec = null;
 
-export function oilCostPerCell(match, kind) {
+export function orderedPieceCost(match, kind) {
   const spec = oilSpec();
   if (!spec) return 0;
   if (spec !== costCacheSpec) { costCacheSpec = spec; costCache.clear(); }
@@ -585,8 +621,9 @@ export function oilCostPerCell(match, kind) {
   return value;
 }
 
-// The meter a walker debits, resolved once per piece per round. `syncOilSeat` writes the old
-// seat fields back after a piece's walk, so the view and the older tests still read one value.
+// The seat's oil meter. Since PB-661 no walker debits it: `oilMeterFor` and `syncOilSeat` remain
+// for callers that read or write the seat's own fields (the settlement uses `meterOf` directly),
+// and `syncOilSeat` is what pushes a meter back into `match.sides[side].fuel`.
 export function oilMeterFor(match, side) {
   return oilSpec() ? meterOf(match, side, OIL) : null;
 }
@@ -595,29 +632,11 @@ export function syncOilSeat(match, side, meter) {
   if (meter) syncFuel(match, side, meter);
 }
 
-// The per-unit charge as a call: one cell entered costs `moveCostPerCell` for the kind.
-// move.mjs uses the split form above (price once, arithmetic per step) for speed; tests and
-// one-off callers use this.
-export function chargeOil(match, side, kind, cells = 1) {
-  const perCell = oilCostPerCell(match, kind);
-  const count = Number.isFinite(Number(cells)) ? Math.max(0, Number(cells)) : 0;
-  const cost = perCell * count;
-  if (cost <= 0) return { ok: true, cost: 0 };
-  const meter = oilMeterFor(match, side);
-  if (!meter) return { ok: true, cost: 0 };
-  const held = Number(meter.held);
-  if (!Number.isFinite(held)) return { ok: true, cost: 0 };
-  if (held < cost) {
-    meter.held = 0;
-    meter.dry = true;
-    syncFuel(match, side, meter);
-    return { ok: false, cost, held: 0, dry: true };
-  }
-  meter.held = held - cost;
-  meter.dry = meter.held <= 0;
-  syncFuel(match, side, meter);
-  return { ok: true, cost, held: meter.held, dry: meter.dry };
-}
+// PB-661: the per-cell charge is GONE. `chargeOil(match, side, kind, cells)` used to debit the
+// seat's meter as each cell was entered; the original never reads the reserve on the movement path
+// (frodo 14399 (2)/(4)). The round bill now carries the ordered-piece charge (oilFlow -> orderOut,
+// settled by oilAllocation), so there is exactly one writer per round and a test that wants the
+// per-cell behaviour has to state the rule it is really grading.
 
 // A flat charge out of the budget (an air mission buys 20 oil before it leaves). Unlike
 // `consume`, a short reserve refuses rather than flagging the kind for the whole round: the
@@ -670,7 +689,7 @@ function settleOil(match, side, spec) {
     syncFuel(match, side, meter);
     return null;
   }
-  const flow = oilFlow(match, side) || { in: 0, cityOut: 0, out: 0, pieces: 0, pieceOut: 0, flagOut: 0 };
+  const flow = oilFlow(match, side) || { in: 0, cityOut: 0, out: 0, pieces: 0, pieceOut: 0, flagOut: 0, orderOut: 0 };
   const held = Number.isFinite(Number(meter.held)) ? Number(meter.held) : 0;
   // PB-157: oil taken by a bombing run last round is not available this round. One-shot: the
   // queue is cleared here, whether or not the loss empties the pool.
@@ -790,7 +809,7 @@ export function upkeepResources(match) {
       const meter = meterOf(match, side, kind);
       if (!meter) continue;
       // Oil is a budget, not a burn: it settles as production minus consumption once a round,
-      // and its per-unit spend was already charged as the pieces moved (chargeOil).
+      // ordered pieces included (PB-661: oilFlow's orderOut is part of `Out` below).
       if (kind === OIL && oilSpec()) {
         const settled = settleOil(match, side, spec);
         if (settled) events.push(settled);

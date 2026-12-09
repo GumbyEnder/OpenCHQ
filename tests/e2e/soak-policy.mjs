@@ -346,24 +346,11 @@ export function queueRank(f, rows, opts = {}) {
   return clear.concat(reached);
 }
 
-// Rotation is a starvation lever, and it is only worth taking when the hull the CHEAPEST rung would
-// pick is itself stuck: a hull that has stood still for the whole window (`stalled` >= stallRounds)
-// is not going to be rescued by re-ordering it first, so the pick rotates to another rung. While the
-// cheapest rung is still walking, the old pick is kept - 0c27bf9 rotated unconditionally, which spent
-// the reserve's walker on a new hull every round and regressed the 651 row (PM 14220 §1).
-export function needsRotation(f, priced, opts = {}) {
-  const stallRounds = Number(opts.stallRounds ?? STALL_ROUNDS);
-  if (!Array.isArray(priced) || priced.length < 2) return false;
-  return Number(priced[0].stalled) >= stallRounds;
-}
-
-// The one list rotated so the rung at `round % n` goes first.
-export function rotateList(list, round) {
-  if (!Array.isArray(list) || list.length < 2) return (list || []).slice();
-  const n = list.length;
-  const start = ((Math.max(0, Number(round) || 0) % n) + n) % n;
-  return list.slice(start).concat(list.slice(0, start));
-}
+// PB-661 (PM 14396 s2): the rotation is GONE. It existed because advance() debited the side meter
+// per cell, so a hull later in the piece array could starve whatever the policy ordered; with the
+// per-round ordered-piece bill (resources.orderOut) a round has nothing left to rotate - the price
+// is the same whichever hull the queue prefers. `needsRotation`/`rotateList` were removed with it,
+// and the reserve walker now takes the queue's pick straight.
 
 // PB-631 one-walker (PM 13923.1): production pays for no walker, but the RESERVE may still pay for
 // ONE piece's whole march toward the nearest unheld well. It is allowed only when the reserve covers
@@ -383,13 +370,11 @@ export function reserveWalker(f, candidates, opts = {}) {
     .filter((row) => Number(row.piece[7]) === 0 || row.stalled >= stallRounds)
     .map((row) => ({ ...row, pathCost: row.near.d * MOVE_COST(row.piece[3]) }))
     .sort((a, b) => a.pathCost - b.pathCost);
-  // PB-653 (ii): the reserve's walker is chosen by the QUEUE, not only by price. A rung whose paths
-  // ahead already spend this round's cells cannot walk, so paying for it wastes the one walk the
-  // reserve buys; a rung with nothing in front of it takes its first cell this round. Rotation is
-  // taken only when the cheapest rung is itself stalled for the window.
+  // PB-653 (ii) kept the queue test; PB-661 removed the rotation (a per-round bill has nothing to
+  // rotate). The reserve's walker is chosen by the QUEUE: a rung whose paths ahead already spend
+  // this round's cells cannot walk, so paying for it wastes the one walk the reserve buys.
   const affordable = priced.filter((row) => budget.held >= row.pathCost + budget.fixed);
-  const ring = needsRotation(f, affordable, { stallRounds }) ? rotateList(affordable, f.round) : affordable;
-  const pick = queueRank(f, ring, { cells: meterCells(f) })[0] || null;
+  const pick = queueRank(f, affordable, { cells: meterCells(f) })[0] || null;
   if (!pick) return null;
   return { ...pick, queue: pathsAhead(f, pick) === 0 ? "clear" : "queued" };
 }

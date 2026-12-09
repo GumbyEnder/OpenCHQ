@@ -41,8 +41,13 @@ Blue's 31 pieces by kind: `2 n=6`, `3 n=8`, `7 n=4`, `8 n=9`, `9 n=4`; Red's 35:
 
 Ordered Blue submarine (piece 12) from (82,50) to (82,45), all water: the 5-cell leg moved the
 sub and Out went 1812 -> 1817, while the round's reserve delta fell by exactly 5. **Ships are
-charged 5 per move, no kind allowance.** MANUAL p.27's "ships use none" is contradicted by the
-running code; the brief says code what is measured, so ships are charged.
+charged the 5 moving-piece base, no kind allowance.** MANUAL p.27's "ships use none" is
+contradicted by the running code; the brief says code what is measured, so ships are charged.
+
+> PB-661 (frodo 14399, static): the 5 is charged ONCE PER ORDERED PIECE PER ROUND, not per cell -
+> `FUN_15f4_0664` walks the units flagged 0x40 (dest != pos) and charges 5 (4798) + the piece's own
+> allowance 0x19a6[type] (4803) for each. The DOSBox leg above orders one hull once, so its single
+> +5 cannot tell the two frequencies apart; the disassembly can, and it does.
 
 ### 1.4 Shortage
 
@@ -64,9 +69,9 @@ two early scenarios carry no fuel meter, which is what `resources.fuel.freeEras`
 |---|---|---|---|
 | `50 x producing paying-cities + 200` | `cityOut` | `t033_oil` rates leg; `economy` opening | PINNED |
 | `2 per piece` per round | `perPiece x pieces` | `t033_oil`; `resources` empty-board leg | PINNED |
-| `+5 per moving piece` | `moveCostByKind` base 5 in `oilCostPerCell` | `t033_oil`; RE-E5 §1.3 | PINNED (MEASURED) |
-| `+ kind allowance for moving land` | infantry 17 = 5+12, tank 29 = 5+24 | `t033_oil` (5+12 / 5+24) | PINNED |
-| `20 per air unit` per round | `outPerAirUnit` x `flow.air`, paid after the city term | `t033_oil` flow + settlement legs | PINNED |
+| `+5 per ordered piece` per round | `orderOut`: the 5 base, once per piece with a live order | `t033_oil`; `pb661_order_bill` | PINNED (STATIC + RE-E5) |
+| `+ kind allowance for an ordered land piece` | infantry 17 = 5+12, tank 29 = 5+24 (`moveCostByKind`) | `t033_oil` (5+12 / 5+24); `pb661_order_bill` | PINNED (STATIC) |
+| ~~`20 per air unit` per round~~ | REMOVED by PB-659 - the 20 in `15f4:0664` is the region-flag term, and no pass charges a standing cost per aircraft | `pb659_frames` | RETIRED |
 | `In = 200 x owned type-5 fields, min 200` | `inPerWell`, `inMinWells` | `t033_oil`; §1.2 | PINNED |
 | reserve starts 3000, cap 10000 | `reserve`, `reserveCap` | `t033_oil`; §1.1 | PINNED |
 | floor 40 unless short; 0 on a shortage round | `reserveFloor` + `short` | `t033_oil`; §1.4 | PINNED |
