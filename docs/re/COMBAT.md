@@ -127,7 +127,10 @@ Three things about the table's shape matter when wiring it:
    integer arithmetic to the defender's cell, inside `damageFor()` before flank/rear; the id sets
    are `config/game.json` `terrain.cover.value` and the reading is pinned by
    `web/test/nodes/pb282_damage_cover.mjs` (PB-282, tests-only; 20 plain, 13 city, 13 capital,
-   15 mountain). The earlier "not wired" note described T-009b's state and is superseded.
+   15 mountain). PB-678 re-graded it against manual p.21: the page lists exactly these four
+   (Base/Capital/City/Mountain) and no other terrain, `pb678_terrain_defense` drives one attacker
+   over plain/mountain/city/capital/forest/jungle (20/15/13/13/20/20), and the config set names no
+   terrain the page denies. The earlier "not wired" note described T-009b's state and is superseded.
 2. **Flank / rear** (7064-7071): only when attacker kind < 7, target kind < 5, and the target's own
    link is a *third* piece (not `0xff`, not the attacker). Compare the **attacker's facing** with
    the defender's: same facing → **×2** (rear); otherwise, if the attacker's facing is not the
@@ -317,12 +320,45 @@ weakened unit trying to capture a city") and why the DOSBox unowned-site leg wen
 the slot cleared. The port's shipped D11 floor (PB-349) read 9089-9093 onto the `0xf4` row and is
 retracted in PB-356; the attrition floor itself is unchanged.
 
+**PB-676: the runtime now runs the doc, not the old two deltas.** Two product lines closed the gap
+between this section and `web/server/move.mjs`:
+
+1. **Oil field drains nothing (0xE0, amount 0).** The runtime carried `attritionPerRound.oilfield =
+   0.5`, which is nowhere in the exe: table `0x1996` terrain 7 is `224` = `0xE0` - bit `0x80` set
+   through the combat path with the low five bits **0** - and manual p.21's Terrain Effects table
+   lists no attrition on an oil field. Both sources agree, so the key is gone from
+   `config/game.json`; a terrain with no key exits at the `rate <= 0` guard.
+2. **The floor is the `0x80`-clear branch only, in code.** `attritionStep` reads the same dumped
+   bytes (`combat.attritionTableBytes`) and floors a row only when its bit `0x80` is clear and it is
+   not wasteland (which has its own destroy branch). The old `name !== "wasteland"` test clamped a
+   `0xF4` site row at 20 forever, which is the retracted D11 read of 9089-9093 - an enemy or
+   ownerless city/base/dock/capital could never kill a weakened unit. It can: the DOSBox leg went
+   25 -> 5 -> 0. Desert 22 -> 20 then flat is the row that still shows the floor holding.
+
+**Aircraft are exempt - UNVERIFIED (DOSBox).** `attritionStep` skips every aircraft, and no leg in
+the tree measures whether the original drains a plane parked on desert, jungle or polar. Manual p.21
+says "all units", the exe branch reads a piece record with no aircraft test recovered here, and the
+port has no reading either way, so the exemption stays and is labelled: node `pb676_attrition` grades
+the exemption and prints `PB676-aircraft UNVERIFIED`, and the open RE is a DOSBox capture - park a
+plane on desert/jungle/polar, read its strength over N passes.
+
+The per-round amount is still the labelled STAND-IN (D-017/D-024). This node pins the per-PASS table,
+the floor arithmetic and the destroy branch; it does not claim a pass-to-round rate.
+
 **Repair** — `FUN_1c0d_0656` at 9291-9297: `strength += 10` when all of: no destination, no fight
 this or the previous pass (`0xc46 & 0x58` clear both), `strength < 100`, the piece stands on its own
 site, and `0x1986[terrain] != 0` (docks 2, capital/base/city/oilfield 1, everything else 0). Clamp
 100 at 9303. Gated by the `0xcae` bit-3 toggle, which **flips on every call** of the routine
 (`0xcae ^= 8` at 9283) and repairs only when the bit comes up clear — so it is +10 on every *other*
 call, not once per round.
+
+**PB-677: the manual's asterisks are a MANUAL-EXE DIFFERENCE, and the exe governs (room 3544).**
+Manual p.21 asterisks Base, City and Dock and leaves Capital un-asterisked; the exe's
+`0x1986[terrain] != 0` table repairs on terrain 4 (capital) = 1 as well, and on terrain 7 (oil
+field) = 1, which the page does not list at all. The port already follows the exe
+(`LAND_REPAIR_KINDS` + `isOilField`, ships only in a dock/docks). Node `pb677_repair_sites` grades
+resting vs moving on city/base/capital/dock, the capital arm explicitly, the oil-field arm, and the
+enemy/full-strength negatives.
 
 Units, stated explicitly (gate 3557 item 3):
 

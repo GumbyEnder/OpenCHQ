@@ -1061,7 +1061,19 @@ export function attritionStep(match, lookup = null) {
       // no-row case, which is the one the doc's §5 table names explicitly.
       if (site && site.owner === piece.side) continue;
     }
-    const floor = name === "wasteland" ? 0 : combat.attritionFloor * max;
+    // PB-676 (PM 14682 B): the 20% floor is FUN_1c0d_00b4's `min(amount, strength - 20)` term at
+    // 9089-9093, and that term sits on the 0x80-CLEAR branch only (PB-356). The byte for a site row
+    // is 0xF4 - bit 0x80 set - so a site drains through the combat path and never reaches the floor:
+    // an enemy or ownerless city/base/dock/capital can kill a weakened unit (DOSBox 25 -> 5 -> 0).
+    // Wasteland has its own destroy branch at 9044-9051, so it has no floor either; every other
+    // draining row (lake 3, polar 5, desert/jungle 0x23) floors at 20% of max. The bit is read off
+    // the same 15 measured bytes the rates come from, not a second hard-coded terrain list.
+    const terrainId = TERRAIN.indexOf(name);
+    const tableByte = terrainId >= 0 && combat.attritionTableBytes.length > terrainId
+      ? Number(combat.attritionTableBytes[terrainId] || 0)
+      : (isSite ? 0xf4 : 0); // no measured table: a site row is still the 0xf4 branch
+    const floored = name !== "wasteland" && (tableByte & 0x80) === 0;
+    const floor = floored ? combat.attritionFloor * max : 0;
     const before = ensureStrength(piece, max);
     const after = Math.max(floor, before - rate);
     if (after >= before) continue;

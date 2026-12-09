@@ -130,9 +130,13 @@ the port.
 * **Radius.** `local_28` is the site's attention radius in cells:
   * `0x14` = 20 when the site is ours and its kind nibble is `< 3` (1352-1353);
   * `0xf` = 15 for every other site (1355-1356);
-  * `0x19` = 25 for the single flagged site `0xe47e` (1358-1359). **UNVERIFIED** what that site is
-    (the player's seat or the view's centre — the table at `0x146a` is written from a game-mode
-    flag at 1147).
+  * `0x19` = 25 for the single site in `0xe47e` (1358-1359). That site is the **acting seat's own
+    home**: the turn hook writes `0xe47e` at 1147 from `0x146a` (blue) / `0x146c` (red), the seat
+    table FUN_20b1_01b6 stores at 13164-13187, so the 25 belongs to Paris/Berlin at 1918
+    (0x146a = 17, 0x146c = 11) and to each seat's own capital later. PB-645 settled this and
+    `pb645_threat_seat` grades it; the earlier "player's seat or the view's centre — UNVERIFIED"
+    line here was wrong (the value is not the UI's `selected_site`, which is the same slot between
+    turns only by accident).
   The test is `distance² < local_28² + 1` (`uVar5 = local_28*local_28 + 1`, 1364 and 1501), and
   `calculate_distance @ 188b:0216` returns `dx² + dy²` with X wrapping at `0xa0` (COMBAT.md §1).
 * **Which units.** `(0x906 & 0xf) < 7` — every combat kind; transports and empty slots never count

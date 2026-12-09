@@ -345,8 +345,8 @@ export async function run(ctx) {
   // record. Only a site the piece OWNS is exempt, so the no-row case the doc's §5 table names pays.
   eq(drain("city", 100, []).unit.strength, 99.5,
     "s5 a city cell with NO site row drains at the site rate (doc: 20/PASS, D9 unit)");
-  eq(drain("capital", 20.1, []).unit.strength, 20,
-    "s5 the 20% floor holds on a site cell with no row, exactly as on lake/polar");
+  eq(drain("capital", 20.1, []).unit.strength, 19.6,
+    "s5 a site cell with NO row has no floor either (PM 14682 B: 9089-9093 is the 0x80-clear branch only, PB-356) - 20.1 drains to 19.6");
   const enemySite = [{ id: 1, name: "Testville", kind: "city", owner: "red", x: 10, y: 10 }];
   eq(drain("city", 100, enemySite).unit.strength, 99.5, "s5 an enemy site drains (port 0.5/round; doc 20/PASS)");
   const unownedSite = [{ id: 3, name: "Testville", kind: "city", owner: null, x: 10, y: 10 }];
