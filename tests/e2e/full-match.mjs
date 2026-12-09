@@ -29,7 +29,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { registerLegAccount } from "./testaccount.mjs";
 import { orderFirstRouted as chooseRoutedCapital, ROUTE_REFUSAL } from "./lib/route-order.mjs";
-import { escortChoices, gap as boardGap, stepClause, ROUTE_REFUSAL as ESCORT_REFUSAL } from "./lib/escort-order.mjs";
+import { escortChoices, gap as boardGap, stepClause, ROUTE_REFUSAL as ESCORT_REFUSAL,
+  stepRowVerdicts, releaseVerdict, LANDED_RELEASE } from "./lib/escort-order.mjs";
 
 import { pinAtStartup } from "./pin.mjs";
 import { cellsPerRound } from "../../web/server/rules.mjs";
@@ -542,15 +543,64 @@ async function escortArm() {
       return free;
     };
     const snaps = [await room()];
-    while (snaps.length < 6) {
-      const from = Number(snaps[snaps.length - 1].round) || 0;
-      await page.waitForFunction((r) => window.__chq.room().round > r, from, { timeout: 90000, polling: 250 }).catch(() => {});
-      const next = await room();
-      if (!next || Number(next.round) === from) break;
-      snaps.push(next);
-      if (next.over) break;
+    // PB-669 (b): the window follows the cargo until it lands, plus the round that settles the
+    // release (its escort_released {landed} row is built in that round's tick), so the landing is
+    // inside the samples rather than always after them.
+    const advanceSnaps = async (limit, ashoreStop) => {
+      let ashore = 0;
+      while (snaps.length < limit) {
+        const from = Number(snaps[snaps.length - 1].round) || 0;
+        await page.waitForFunction((r) => window.__chq.room().round > r, from, { timeout: 90000, polling: 250 }).catch(() => {});
+        const next = await room();
+        if (!next || Number(next.round) === from) break;
+        snaps.push(next);
+        if (next.over) break;
+        const justNow = (next.pieces || []).find((p) => String(p.id) === escortTarget);
+        if (justNow && justNow.transport !== true) ashore += 1;
+        if (ashore >= ashoreStop) break; // the landing round and the round that settles its release
+      }
+    };
+    await advanceSnaps(14, 2);
+    // The travel order is aimed at water, so the cargo can still be afloat when the six-round window
+    // closes (frodo's aad0290e leg caught the landing only by luck). One landing pass: order the
+    // cargo onto the nearest beach the page accepts and keep sampling until the release has settled.
+    // A board with no reachable beach leaves the row N/A, never a pass.
+    {
+      const last = (snaps[snaps.length - 1].pieces || []).find((p) => String(p.id) === escortTarget);
+      if (last && last.transport === true) {
+        const beach = [];
+        for (let r = 1; r <= 8; r += 1) {
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
+            const cell = { x: (Number(last.x) + dx * r + 320) % 320, y: Number(last.y) + dy * r };
+            if (cell.y < 0 || cell.y > 199) continue;
+            const ground = terrainAt(cell);
+            if (!ground || ground.water) continue;
+            beach.push({ ...cell, r });
+          }
+        }
+        beach.sort((a, b) => a.r - b.r);
+        for (const cell of beach.slice(0, 24)) {
+          const res = await orderTo(escortTarget, cell);
+          facts.landingTry = { cell: { x: cell.x, y: cell.y }, ok: Boolean(res.ok), said: res.ok ? "" : String(res.said || res.why || "") };
+          if (res.ok) break;
+        }
+        if (facts.landingTry && facts.landingTry.ok) await advanceSnaps(snaps.length + 9, 2);
+      }
     }
-    for (let i = 1; i < Math.min(snaps.length, 5); i += 1) {
+    // PB-566: a delta frame carries no `log`, so a multi-round leg reads the seat BUFFER
+    // (window.__chq.log()), never room().log. One read after the window is collected, then every
+    // row is filtered by its round.
+    const seatLines = await page.evaluate(() => {
+      try {
+        const api = window.__chq;
+        const lines = api && typeof api.log === "function" ? api.log() : null;
+        return Array.isArray(lines) ? lines.map((line) => ({ round: line && line.round, text: line && line.text })) : [];
+      } catch (err) {
+        return [];
+      }
+    });
+    const linesAt = (round) => seatLines.filter((line) => Number(line && line.round) === Number(round));
+    for (let i = 1; i < Math.min(snaps.length, 25); i += 1) {
       const before = snaps[i - 1];
       const after = snaps[i];
       const t = (after.pieces || []).find((p) => String(p.id) === escortTarget);
@@ -564,9 +614,8 @@ async function escortArm() {
       const landing = walk.length ? walk[walk.length - 1] : { x: Number(t.x), y: Number(t.y) };
       // The escort_hold row for the hold in force during `after.round` is collected on the next tick
       // (pendingEvents are drained at the top of the following tick), so it carries round + 1.
-      const rowSnap = snaps[i + 1] || after;
-      const holdLogged = ((rowSnap.log || [])).some((line) =>
-        Number(line && line.round) === Number(after.round) + 1 && HOLD_LINE.test(String((line && line.text) || "")));
+      const holdLogged = linesAt(Number(after.round) + 1)
+        .some((line) => HOLD_LINE.test(String((line && line.text) || "")));
       facts.samples.push({
         round: after.round,
         gap: boardGap(s, t),
@@ -590,6 +639,17 @@ async function escortArm() {
         // Two holds in a row only fail while the cargo is still cargo; a landed piece is ashore by
         // design and its escort's hold is the board, not the plan.
         afloat: Boolean(t && t.transport === true),
+        // PB-669 (a): the per-round planner-refusal reason, read from the seat's own log for the
+        // round. The 14388 rule lets a hull stand still if the planner refused and said why.
+        refusal: (linesAt(after.round)
+          .map((line) => String((line && line.text) || ""))
+          .find((text) => ESCORT_REFUSAL.test(text)) || ""),
+        // PB-669 (b): the landed release, as the seat reads it. `log.mjs` only builds this sentence
+        // for the owner (`if (!mine) break`), so a row here is owner-only by construction.
+        releaseRows: linesAt(after.round)
+          .filter((line) => LANDED_RELEASE.test(String((line && line.text) || ""))).length,
+        shipEscorting: s.escorting || null,
+        cargoEscortedBy: t.escortedBy || null,
       });
       // PM 14353: every sampled round, same four facts.
       await escortDiag(after, "sample-" + i, ship.id);
@@ -689,26 +749,60 @@ async function escortArm() {
   // `held` flag guessed at the hold from a missing path; that guess let a hull stand still with free
   // water beside the cargo pass as "the ground did it". Two logged holds in a row while the cargo is
   // still afloat are a FAIL outright - that is the hull parked, not the board refusing it.
-  const clauseOk = facts.samples.length > 0
-    && facts.samples.every((x) => Number(x.escortStep) <= Number(x.budget)
-      && (Number(x.gap) <= Number(x.gapBefore) || (x.holdLogged && x.ringFree === 0)));
+  //
+  // PB-669 (a), PM 14405 §2 and frodo 14388: the row grades AFLOAT rounds only, and adds the 14388
+  // condition to them - in a round with gap > 1 and no escort_hold row, the hull must have stepped, or
+  // the planner must have refused with a sentence the seat can read. A round whose cargo has landed
+  // prints "ashore" and is neither PASS nor FAIL (it is released then, PB-668). The arithmetic is the
+  // kernel in tests/e2e/lib/escort-order.mjs, so the node fixture grades the same rule.
+  const verdicts = stepRowVerdicts(facts.samples);
+  const clauseOk = facts.samples.length > 0 && verdicts.ok;
   const holdRun = facts.samples.some((x, i) => i > 0
     && x.holdLogged && x.afloat && facts.samples[i - 1].holdLogged && facts.samples[i - 1].afloat);
-  facts.clause = facts.samples.map((x) => ({
+  facts.clause = facts.samples.map((x, i) => ({
     round: x.round, gap: x.gap, gapBefore: x.gapBefore, step: x.escortStep, budget: x.budget,
     station: x.station ? (x.station.x + "," + x.station.y) : "none",
     cargoWalk: x.cargoWalk ? (x.cargoWalk.x + "," + x.cargoWalk.y) : "none",
     holdLogged: Boolean(x.holdLogged),
     ringFree: x.ringFree,
     afloat: Boolean(x.afloat),
+    status: verdicts.rows[i] ? verdicts.rows[i].status : null,
+    reason: verdicts.rows[i] ? verdicts.rows[i].reason : null,
   }));
   facts.samples.forEach((x) => { x.holdLogged = Boolean(x.holdLogged); });
   facts.holdRun = holdRun;
   if (facts.samples.length) {
     mark(clauseOk && !holdRun, "escort: every round the escort keeps station with the cargo and never jumps its budget",
-      { clauseOk, holdRun, samples: facts.clause });
+      { clauseOk, holdRun, rows: verdicts.rows, samples: facts.clause });
   } else {
     na("escort: every round the escort keeps station with the cargo and never jumps its budget", sailed ? "no round was sampled inside the budget" : "the server routed the transport nowhere the arm could aim it");
+  }
+  // PB-669 (b), PM 14405 §2: when the cargo lands, the owner's log carries exactly ONE landed
+  // release row for that round and both halves of the link are null in the view that round settled.
+  // A run whose sampled window never contains the landing is N/A with the reason, never a silent pass.
+  {
+    const releaseSample = facts.samples.find((x) => Number(x.releaseRows) > 0) || null;
+    const ashoreAt = facts.samples.map((x, i) => (x.afloat === false ? i : -1)).filter((i) => i >= 0);
+    const lastAshore = ashoreAt.length ? ashoreAt[ashoreAt.length - 1] : -1;
+    // The release is decided in the round AFTER the landing, so a window that ends on the landing
+    // sample itself cannot have seen the row: N/A, not a fail.
+    const settleSampled = lastAshore >= 0 && lastAshore < facts.samples.length - 1;
+    if (releaseSample) {
+      const verdict = releaseVerdict({
+        round: releaseSample.round,
+        rows: releaseSample.releaseRows,
+        shipEscorting: releaseSample.shipEscorting,
+        cargoEscortedBy: releaseSample.cargoEscortedBy,
+      });
+      facts.release = verdict;
+      mark(verdict.ok, "escort: a landed cargo releases the escort once, in the owner's log, with both halves null", verdict);
+    } else if (settleSampled) {
+      facts.release = { round: facts.samples[lastAshore + 1].round, ok: false, rows: 0, reason: "the cargo landed at r" + facts.samples[lastAshore].round + " and the settle round carried no landed release row" };
+      mark(false, "escort: a landed cargo releases the escort once, in the owner's log, with both halves null", facts.release);
+    } else {
+      facts.release = { round: null, ok: null, reason: lastAshore >= 0 ? "the cargo landed on the last sampled round; the settle round is outside the window" : "no landing inside the sampled window" };
+      na("escort: a landed cargo releases the escort once, in the owner's log, with both halves null", facts.release.reason);
+    }
   }
   await shot("07-escort.png");
   summary.escort = facts;

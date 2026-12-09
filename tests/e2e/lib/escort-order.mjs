@@ -79,3 +79,65 @@ export function escortChoices(view, side) {
 
 // The escort line the seat reads. log.mjs case "escort" is the only place that sentence is made.
 export const ESCORT_LINE = /a warship is escorting a transport/;
+
+// PB-669 (b): the line log.mjs's case "escort_released" prints for a cargo that LANDED. The owner's
+// log is the only place it can appear - the case breaks on `!mine` before it builds any text - so a
+// row read in the seat's own log is owner-only by construction.
+export const LANDED_RELEASE = /a warship stopped escorting a transport - it landed/;
+
+// PB-669 (a): one step-row verdict per sampled round, from the facts the live leg already collects.
+//
+// The 14388 rule applies to rounds where the cargo is still AFLOAT: in a round with gap > 1 and no
+// escort_hold row, the hull must have stepped (step > 0), or the planner must have refused with a
+// reason the caller can read. A round whose cargo has landed prints "ashore" and is neither PASS nor
+// FAIL - the hull is released at that point (PB-668), so its step is not the escort's business.
+export function stepRowVerdict(sample = {}) {
+  const round = sample.round == null ? null : Number(sample.round);
+  if (sample.afloat !== true) {
+    return { round, status: "ashore", ok: true, graded: false, reason: "ashore: the cargo is not afloat, so the round is not graded" };
+  }
+  const gapNow = Number(sample.gap);
+  const gapBefore = sample.gapBefore == null ? null : Number(sample.gapBefore);
+  const step = Number(sample.escortStep);
+  const budget = Number(sample.budget);
+  const held = Boolean(sample.holdLogged) && Number(sample.ringFree) === 0;
+  const inside = Number.isFinite(step) && Number.isFinite(budget) && step <= budget;
+  const station = inside && (gapBefore == null || gapNow <= gapBefore || held);
+  const mustStep = gapNow > 1 && !sample.holdLogged;
+  const refusal = String(sample.refusal || "").trim();
+  const stepped = step > 0;
+  const moving = !mustStep || stepped || Boolean(refusal);
+  const ok = station && moving;
+  let reason;
+  if (!inside) reason = "step " + step + " over budget " + budget;
+  else if (!station) reason = "gap " + gapBefore + " -> " + gapNow + " with no logged hold";
+  else if (!moving) reason = "gap " + gapNow + " and no escort_hold, but the hull stepped 0 and no planner refused";
+  else if (refusal) reason = "planner refused: " + refusal.slice(0, 120);
+  else if (stepped) reason = "step " + step + "/" + budget + ", gap " + (gapBefore == null ? "?" : gapBefore) + " -> " + gapNow;
+  else if (sample.holdLogged) reason = "held: gap " + gapNow + " with the hold logged and no free water in the ring";
+  else reason = "no step: gap " + gapNow + " is already inside the station";
+  return { round, status: ok ? "PASS" : "FAIL", ok, graded: true, reason };
+}
+
+export function stepRowVerdicts(samples = []) {
+  const rows = samples.map((s) => stepRowVerdict(s));
+  return { ok: rows.every((r) => r.ok), rows };
+}
+
+// PB-669 (b): the landing transition, graded on the round it was decided. Exactly one landed
+// release row, and both halves of the link null in the view that round settled.
+export function releaseVerdict(landing = {}) {
+  const round = landing.round == null ? null : Number(landing.round);
+  const rows = Number(landing.rows);
+  const shipNull = landing.shipEscorting == null || landing.shipEscorting === "";
+  const cargoNull = landing.cargoEscortedBy == null || landing.cargoEscortedBy === "";
+  const ok = Number.isFinite(rows) && rows === 1 && shipNull && cargoNull;
+  let reason;
+  if (!Number.isFinite(rows)) reason = "no landing round was sampled";
+  else if (rows === 0) reason = "round " + round + ": no escort_released landed row in the seat's log";
+  else if (rows > 1) reason = "round " + round + ": " + rows + " release rows, want exactly 1";
+  else if (!shipNull) reason = "round " + round + ": the ship still carries escorting " + landing.shipEscorting;
+  else if (!cargoNull) reason = "round " + round + ": the cargo still carries escortedBy " + landing.cargoEscortedBy;
+  else reason = "round " + round + ": one landed release row, both halves null";
+  return { round, ok, rows, shipNull, cargoNull, reason };
+}
