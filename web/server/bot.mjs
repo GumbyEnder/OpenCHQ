@@ -17,6 +17,7 @@ import { issueOrder, wrapDelta, wrapX, HOLD_STALL_ROUNDS } from "./move.mjs";
 import {
   botAttackRangeCells,
   botThreatRadii,
+  combatRules,
   defaultOpponentLevel,
   dispatchRepeatPool,
   forceAdvantageUnits,
@@ -1018,6 +1019,87 @@ export function facilityPass(match, side, events, localE, claimed = null) {
   return 1;
 }
 
+// PB-687: FUN_107e_1ace's garrison hold (decompiled.c 1785-1818), wired where 0bd6 calls it:
+// `if ((local_c < 3) && (iVar4 = FUN_107e_1ace(), iVar4 != 0)) local_c = local_c + 1;` (1194), i.e.
+// after the buy (1185) and the site-defence dispatch (1190) and before `ai_turn_process(3 -
+// local_c)` (1216-1218). The call site SPENDS one of the three actions - the pin is a verb, not a
+// free marker - and 1253 repeats the call in the tail while `local_c < 3`, so one pass can pin more
+// than one piece until the counter is full.
+//
+// The exe's predicate, clause by clause (1785-1818):
+//   * own piece: `(0x906 & 0xc0) == 0xe942` (1800), the same owner pair the move pass reads;
+//   * the piece has an order on file: `(0xc46 & 0x40) != 0` (1800). 4519-4522 clears that bit and
+//     re-sets it only while the piece is away from its destination, so it is the pending-order bit;
+//   * not moving: `(*(uint *)(i*2 - 0x3650) & 0x400) == 0` (1801);
+//   * its destination is the cell it is standing on: `0x96e == 0x55e && 0xa3e == 0x62e` (1802-1803);
+//   * the record looked up at that cell is ours and idle: `lookup_terrain_type(...) != 0xff`,
+//     `(record[0x906] & 0xc0) == 0xe942`, `(record[0xc46] & 0x58) == 0` (1804-1807);
+//   * `0x4f < record[0x89e]` or `record[0xc46] & 0x80` (1808) - 0x89e is the strength byte (the move
+//     pass reads the same offset at 4514), so the holder is over 79 of 100;
+//   * kind != 2 unless riding: `(0x906 & 0xf) != 2 || (3 < 0x836 < 7)` (1809-1810), kind 2 being
+//     "tank" in measured.combat.damageMatrix.kinds and 0x836 the terrain class of the cell;
+//   * `render_sprite(2, slot, ...) == 0` (1811-1813): the command the piece accepts;
+//   * the FIRST match only, then `0xcae |= 4` and return 1 (1816-1817). 3bd0 reads that bit as
+//     `local_4 = ((0xc46 & 0x40) == 0) && ((0xcae & 4) == 0)` (3710-3714) and skips the new-destination,
+//     re-path, combat-path and site-search arms (3739-3755, 3757, 3765, 3785-3812) while still
+//     falling through to the merge/reinforce arm at 3760+.
+//
+// PREMISE NOT RE-VERIFIED FROM THE BYTES: 0x906/0x1b6/0x286/0x89e are unit-record fields (STRUCTS.md
+// unit table), so the record 1ace looks up at the destination cell is the piece's own slot in that
+// table, while PM 14707 rules the port reads the same clause as "stands on an own site". The port
+// keeps the ruled reading: own site under the piece. The site-side bit 0x80 disjunct and the site's
+// 0x58 flags have no field in the port's site record and are therefore not modelled; the
+// player-visible residue of the marker stays UNVERIFIED (DOSBox), as 14707 records.
+const GARRISON_STRENGTH = 0x4f; // 1808: `0x4f < *(byte *)(record + 0x89e)`
+const GARRISON_TANK_KIND = 2;   // 1809: `(bVar1 & 0xf) != 2`, kind 2 in the damage matrix
+
+export function garrisonPin(match, side, events, allow = 0, claimed = null) {
+  const pinned = new Set();
+  const actions = { pinned, actions: 0 };
+  if (!(Number(allow) > 0)) return actions;
+  const sites = match.sites || [];
+  const mine = match.pieces || [];
+  // 0xcae is rebuilt every pass, so last turn's mark is gone before the scan.
+  for (const piece of mine) {
+    if (piece) piece.garrisonPin = false;
+  }
+  let left = Math.floor(Number(allow)) || 0;
+  // 1795-1815: slots in order, and the first match is the one that is marked.
+  for (const piece of mine) {
+    if (left <= 0) break;
+    if (!piece || piece.side !== side || piece.domain !== "land") continue;
+    if (hasPath(piece)) continue;                                  // 1801: not moving
+    if (claimed && claimed.has(piece.id)) continue;                // already acted this pass
+    if (!(Number(piece.strength) > GARRISON_STRENGTH)) continue;   // 1808
+    const order = piece.orderCell;
+    if (!order || Number(order.x) !== Number(piece.x) || Number(order.y) !== Number(piece.y)) {
+      continue;                                                    // 1800 + 1802-1803: arrived where it was sent
+    }
+    const site = sites.find((row) => row && Number(row.x) === Number(piece.x) &&
+      Number(row.y) === Number(piece.y));
+    if (!site || site.owner !== side) continue;                    // 1804-1806: an own site under it
+    if (kindByteOf(piece) === GARRISON_TANK_KIND && piece.transport !== true) continue; // 1809-1810
+    piece.garrisonPin = true;                                      // 1816: 0xcae |= 4
+    pinned.add(piece.id);
+    left -= 1;
+    actions.actions += 1;                                          // 1194: local_c = local_c + 1
+    events.push({
+      type: "bot_garrison", side, pieceId: piece.id, siteId: site.id,
+      to: { x: Number(piece.x), y: Number(piece.y) }, strength: Number(piece.strength) || 0,
+      round: Number(match.round) || 0,
+      note: "the garrison holds: no new destination, no re-path, no site search this pass",
+    });
+  }
+  return actions;
+}
+
+// The original kind byte for a piece, off the same 9-kind matrix the combat code indexes.
+function kindByteOf(piece) {
+  const name = piece && piece.transport === true ? "transport" : piece && piece.kind;
+  const code = Number(combatRules().damageKind[String(name)]);
+  return Number.isInteger(code) ? code : 0;
+}
+
 // PB-611: `options.setup` is the COLD WAR's pass - a buying window, not a turn. 2023 places no
 // opening pieces (match.mjs's openingPieces), so the computer's only setup army is what it buys
 // here; the port skipped the whole pass at peace (T-035) and handed an empty seat to whoever took
@@ -1123,6 +1205,10 @@ export function ordersFor(match, side, options = {}) {
   // `budget - spent` below.
   const facilityActions = facilityPass(match, side, events, budget - spent + 1, claimed);
   if (facilityActions > 0) spent += facilityActions;
+  // PB-687: the garrison hold, on 1194's beat - after the buy, the site-defence dispatch and the
+  // facility pass, before the army pass - and out of the same three-action counter.
+  const garrison = garrisonPin(match, side, events, budget - spent, claimed);
+  if (garrison.actions > 0) spent += garrison.actions;
   // One focus for the whole army: a weak point of the enemy line once there is contact, the
   // capital until then.
   const focus = focusTarget(match, side, foe, capital);
@@ -1155,6 +1241,9 @@ export function ordersFor(match, side, options = {}) {
     if (armyBudget <= 0) break;
     if (piece.domain !== "land") continue;
     if (claimed.has(piece.id)) continue;
+    // 3bd0's has-acted gate: a pinned piece takes no new destination, no re-path, no combat paths
+    // and no site search this pass (3710-3714, 3739-3755, 3757, 3765, 3785-3812).
+    if (garrison.pinned.has(piece.id)) continue;
     if (hasPath(piece)) {
       if (Number(piece.holdRounds || 0) <= HOLD_STALL_ROUNDS) continue;
       piece.holdRounds = 0;

@@ -607,6 +607,12 @@ export function issueOrder(match, side, pieceId, toX, toY) {
   const announce = discarded
     ? [{ type: "previous_command_discarded", side, pieceId: piece.id, round: Number(match.round) || 0 }]
     : [];
+  // PB-687: the cell the order named, kept after the path is walked down. The exe carries the same
+  // memory as the `0x40` pending-order bit of `0xc46` (set by the order, cleared at 4519 and re-set
+  // at 4522 only while the piece is away from its destination), which is the bit FUN_107e_1ace tests
+  // together with `0x96e/0xa3e == 0x55e/0x62e`. The port clears `path` on arrival, so the
+  // destination has to be remembered for the garrison pin to find an arrived, ordered piece.
+  piece.orderCell = { x: Number(toX), y: Number(toY) };
   if (!plan.path.length) {
     piece.path = [];
     piece.pace = 1;
@@ -712,6 +718,7 @@ export function transferPiece(match, side, pieceId, toX, toY) {
   piece.entrenched = false;
   piece.repairing = false;
   piece.pinned = false;
+  delete piece.orderCell; // PB-687: a transfer ends the order, so the pin no longer sees an arrival
   piece.stillRounds = 0;
   piece.fightRounds = 0;
   piece.heldBy = null;

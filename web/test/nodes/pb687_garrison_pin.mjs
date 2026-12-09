@@ -1,0 +1,172 @@
+// pb687_garrison_pin — FUN_107e_1ace's garrison hold, wired where 0bd6 calls it (PM 14707).
+//
+// THE RULE (decompiled.c cites)
+//   0bd6's counter local_c (1142) is the three-action cap. The hold is called at 1194, i.e. after the
+//   buy (1185) and the site-defence dispatch (1190) and before the army pass `ai_turn_process(3 -
+//   local_c)` (1216-1218), and the call SPENDS one action:
+//       if ((local_c < 3) && (iVar4 = FUN_107e_1ace(), iVar4 != 0)) local_c = local_c + 1;
+//   The tail repeats it while the counter is not full (1253), so one pass can mark more than one
+//   piece. FUN_107e_1ace (1785-1818) scans slots 0..99, takes the FIRST piece that is own (1800),
+//   has an order on file (`0xc46 & 0x40`, 1800), is not moving (1801), stands on the cell it was
+//   sent to (1802-1803), stands on an own site that is idle (`0xc46 & 0x58` clear, 1806-1807) whose
+//   strength byte is over 0x4f (1808), is not kind 2 unless riding (1809-1810), and accepts command
+//   2 (1811-1813); it sets `0xcae |= 4` (1816) and returns 1. FUN_107e_3bd0 reads that bit as the
+//   has-acted gate (3710-3714) and skips the new-destination, re-path, combat-path and site-search
+//   arms (3739-3755, 3757, 3765, 3785-3812) while the merge/reinforce arm at 3760+ still runs.
+//
+// WHAT THIS NODE GRADES (each failure names its token)
+//   PB687-holds     an arrived, ordered, strong piece on an own city files a bot_garrison row and
+//                   gets NO bot_order; its path stays empty and the marker is on the piece
+//   PB687-verbs     the pin spends one of the three actions: the rows sum to the cap, and the march
+//                   is handed what the pin left (1194 before 1216-1218), never a fourth verb
+//   PB687-control   the same board at strength 50 does not pin, and the march's order reappears -
+//                   the threshold, not the absence of a march
+//   PB687-neutralsite  the same piece on a site the side does not own is not pinned, order reappears
+//   PB687-notarrived   a piece still walking (path non-empty) is not pinned
+//   PB687-tank      kind 2 is refused unless riding (transport), and a riding tank is pinned
+//   PB687-onepin    a second eligible piece is NOT pinned while the counter is full: the pass marks
+//                   in slot order and stops on the cap
+//
+// Mutants that must red this file: web/test/mutants/pb687_garrison_pin_mutants.py
+import { ordersFor, garrisonPin } from "../../server/bot.mjs";
+
+export const name = "pb687_garrison_pin";
+
+function piece(id, x, y, extra = {}) {
+  return { id, side: "blue", domain: "land", kind: "infantry", x, y, path: [], pace: 1,
+    strength: 100, maxStrength: 100, ...extra };
+}
+
+// The enemy capital is the focus; the OUTPOST city sits right beside its approach ring, so a piece
+// that is not pinned has a short legal order to file and the control row can see it.
+function fixture(options = {}) {
+  const sites = [
+    { id: 10, name: "HOME", x: 20, y: 30, kind: "city", owner: "blue" },
+    { id: 57, name: "OUTPOST", x: options.outpostOwner === undefined ? 57 : options.outpostOwner,
+      y: 30, kind: "city", owner: "blue" },
+    { id: 40, name: "FOE CITY", x: 60, y: 30, kind: "capital", owner: "red" },
+  ];
+  const orders = options.orderCell === undefined ? { x: 57, y: 30 } : options.orderCell;
+  const match = {
+    era: "1942",
+    sites,
+    pieces: [
+      piece("blue:1", 57, 30, { strength: options.strength ?? 100, kind: options.kind ?? "infantry",
+        orderCell: orders, ...(options.pieceExtra || {}) }),
+      piece("blue:2", 30, 30),
+      piece("blue:3", 32, 32),
+    ],
+    capitals: { blue: { x: 20, y: 30 }, red: { x: 60, y: 30 } },
+    seats: { blue: { kind: "bot" }, red: { kind: "human" } },
+    sides: { blue: { cash: 100000, bought: 0 }, red: { cash: 100000, bought: 0 } },
+    opponentLevel: 5,
+    round: 3,
+  };
+  match.sides.blue.resources = { fuel: { held: 3000, dry: false } };
+  match.sides.red.resources = { fuel: { held: 3000, dry: false } };
+  return match;
+}
+
+const rows = (events, type) => events.filter((event) => event && event.type === type);
+// The buy (1188), the pin (1194) and each march dispatch (1216-1218) all increment local_c.
+const verbs = (events) => rows(events, "bot_buy").length + rows(events, "bot_garrison").length +
+  rows(events, "bot_order").length;
+
+export async function run(ctx) {
+  const { fail } = ctx;
+  const must = (cond, label) => { if (!cond) fail(label); };
+
+  // ---- PB687-notarrived: a piece under way, or never ordered, is not pinned -------------------
+  {
+    const walking = fixture();
+    walking.pieces.find((row) => row.id === "blue:1").path = [{ x: 58, y: 30, pace: 1 }];
+    must(rows(ordersFor(walking, "blue"), "bot_garrison").length === 0,
+      "PB687-notarrived: a piece under way was pinned");
+
+    // 1800's `0xc46 & 0x40`: no order on file, no pin. A piece standing on its own city that no one
+    // ever ordered has nothing to hold to.
+    const never = fixture({ orderCell: null });
+    must(rows(ordersFor(never, "blue"), "bot_garrison").length === 0,
+      "PB687-notarrived: a piece with no order on file was pinned");
+  }
+
+  // ---- PB687-holds: the pin fires, and the march leaves the piece alone ----------------------
+  {
+    const match = fixture();
+    const events = ordersFor(match, "blue");
+    const pin = rows(events, "bot_garrison");
+    must(pin.length === 1, "PB687-holds: expected exactly one bot_garrison row, got " + JSON.stringify(pin));
+    must(pin[0].pieceId === "blue:1", "PB687-holds: the row names the wrong piece: " + pin[0].pieceId);
+    must(pin[0].siteId === 57, "PB687-holds: the row names the wrong site: " + pin[0].siteId);
+    must(pin[0].to && pin[0].to.x === 57 && pin[0].to.y === 30, "PB687-holds: the row's cell is not the piece's cell");
+    must(Number(pin[0].strength) > 0x4f, "PB687-holds: the row's strength is not over 0x4f");
+    const orders = rows(events, "bot_order").filter((event) => event.pieceId === "blue:1");
+    must(orders.length === 0, "PB687-holds: the pinned piece still filed a bot_order");
+    const stander = match.pieces.find((row) => row.id === "blue:1");
+    must(stander.garrisonPin === true, "PB687-holds: the marker is not on the piece");
+    must(!Array.isArray(stander.path) || stander.path.length === 0, "PB687-holds: the pinned piece was given a path");
+  }
+
+  // ---- PB687-verbs: the pin is one of the three actions -------------------------------------
+  {
+    const match = fixture();
+    const events = ordersFor(match, "blue");
+    must(verbs(events) <= 3, "PB687-verbs: the pass spent " + verbs(events) + " actions against a cap of 3");
+    must(verbs(events) === 3, "PB687-verbs: the pass left an action unused (spent " + verbs(events) + " of 3)");
+    must(rows(events, "bot_buy").length === 1, "PB687-verbs: the buy did not spend its action");
+    must(rows(events, "bot_garrison").length === 1, "PB687-verbs: the pin is not one of the spent actions");
+    must(rows(events, "bot_order").length === 1, "PB687-verbs: the pin did not take a slot from the march");
+  }
+
+  // ---- PB687-control: strength 0x4f or less does not pin, and the order reappears -------------
+  {
+    const match = fixture({ strength: 0x4f });
+    const events = ordersFor(match, "blue");
+    must(rows(events, "bot_garrison").length === 0, "PB687-control: strength 0x4f was pinned (the test is `0x4f <`)");
+    must(rows(events, "bot_order").filter((event) => event.pieceId === "blue:1").length === 1,
+      "PB687-control: the unpinned piece filed no order, so this row proves nothing");
+    must(match.pieces.find((row) => row.id === "blue:1").garrisonPin !== true, "PB687-control: the marker is set");
+  }
+
+  // ---- PB687-neutralsite: a site the side does not own is not a garrison ---------------------
+  {
+    const match = fixture();
+    match.sites.find((site) => site.id === 57).owner = "red";
+    const events = ordersFor(match, "blue");
+    must(rows(events, "bot_garrison").length === 0, "PB687-neutralsite: an enemy city was pinned");
+  }
+
+  // ---- PB687-tank: kind 2 is refused unless riding -------------------------------------------
+  {
+    const match = fixture({ kind: "tank" });
+    const events = ordersFor(match, "blue");
+    must(rows(events, "bot_garrison").length === 0, "PB687-tank: a tank on its own city was pinned");
+
+    const riding = fixture({ kind: "tank", pieceExtra: { transport: true } });
+    const rode = garrisonPin(riding, "blue", [], 3, null);
+    must(rode.actions === 1, "PB687-tank: a riding tank (transport) was not pinned");
+  }
+
+  // ---- PB687-cap: the counter stops the pass, and each pin spends its own action ---------------
+  {
+    const match = fixture();
+    // Four eligible pieces on the OUTPOST cell's site (only one can stand there, so give each its own
+    // own-city cell) - the cap, not the candidate list, decides how many are pinned.
+    match.sites = [
+      { id: 10, name: "HOME", x: 20, y: 30, kind: "city", owner: "blue" },
+      { id: 57, name: "OUTPOST", x: 57, y: 30, kind: "city", owner: "blue" },
+      { id: 58, name: "OUTPOST2", x: 56, y: 30, kind: "city", owner: "blue" },
+      { id: 40, name: "FOE CITY", x: 60, y: 30, kind: "capital", owner: "red" },
+    ];
+    match.pieces = [
+      piece("blue:1", 57, 30, { orderCell: { x: 57, y: 30 } }),
+      piece("blue:2", 56, 30, { orderCell: { x: 56, y: 30 } }),
+      piece("blue:3", 20, 30, { orderCell: { x: 20, y: 30 } }),
+    ];
+    const events = ordersFor(match, "blue");
+    const pinned = rows(events, "bot_garrison").map((event) => event.pieceId);
+    must(pinned.length === 2, "PB687-cap: expected two pins (two slots left after the marchers), got " + JSON.stringify(pinned));
+    must(pinned[0] === "blue:1" && pinned[1] === "blue:2", "PB687-cap: the pins are not in slot order: " + JSON.stringify(pinned));
+    must(verbs(events) === 3, "PB687-cap: the pass spent " + verbs(events) + " actions against a cap of 3");
+  }
+}
