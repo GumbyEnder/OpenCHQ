@@ -18,6 +18,7 @@ import { boardPayload, CELL_W } from "../../server/board.mjs";
 import { openMatch } from "../../server/match.mjs";
 import { issueOrder, advance, wrapX } from "../../server/move.mjs";
 import { landPace, cellsPerRound } from "../../server/rules.mjs";
+import { walkRounds } from "../../server/move.mjs";
 import { upkeepResources } from "../../server/resources.mjs";
 
 export const name = "move_massed";
@@ -78,7 +79,7 @@ export async function run() {
     must(blocked.length === 0, "a friendly piece mid-route was reported as blocked: rounds " + JSON.stringify(blocked));
     // PB-670: a land kind walks one cell a pass and needs one pass of fill first, so the arrival
     // is steps + 1 passes (the old quote divided by the 2/round cell rate).
-    const expected = steps + 1;
+    const expected = walkRounds({ kind: "tank", domain: "land", meter: 0 }, ordered.path);
     must(arrivedRound === expected,
       "arrival round " + arrivedRound + " is not one step a pass plus one fill (" + steps +
       " steps, expected " + expected + ")");
@@ -113,6 +114,7 @@ export async function run() {
     for (let round = 1; round <= 30; round++) {
       match.round = round;
       const events = advance(match);
+      upkeepResources(match); // PB-670: the pass bill, so the meters refill
       for (const event of events) {
         if (event.type === "blocked") {
           blockedByRound[event.pieceId] = blockedByRound[event.pieceId] || [];

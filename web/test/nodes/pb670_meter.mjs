@@ -36,6 +36,7 @@ import {
   pieceMeterOf,
   pieceMeterCap,
   orderedPieceCostFor,
+  settleMetersOnly,
 } from "../../server/resources.mjs";
 import { advance, repairStep, terrainNameAt } from "../../server/move.mjs";
 import { combatRules, kindAllowance, kindCodeOf, stepCostFor } from "../../server/rules.mjs";
@@ -324,6 +325,38 @@ export async function run() {
     const denied = repairStep(city);
     eq(wounded.strength, 50, "PB670-bit0: bit 0 suppresses the own-site repair (FUN_1c0d_0656 9284)");
     must(!denied.some((event) => event.type === "repair_tick"), "PB670-bit0: a dry piece still reported a repair");
+  }
+
+
+  // ---- PB670-peace: a cold-war room fills but charges nothing (PM 14589 item 2) --------------
+  {
+    const match = room();
+    reserve(match, "blue", 3000);
+    match.peace = { active: true };
+    const plain = findOne("plain");
+    const p = piece("b1", "blue", "infantry", "land", plain.x, plain.y, 1);
+    p.meter = 20;
+    match.pieces = [p];
+    settleMetersOnly(match);
+    eq(p.meter, 20 + infantryAllow, "PB670-peace: peace still fills the piece's meter");
+    eq(meterOf(match, "blue", "fuel").held, 3000, "PB670-peace: peace charges nothing (wallet unchanged)");
+    const before = meterOf(match, "blue", "fuel").held;
+    advance(match);
+    eq(p.x, plain.x + 1, "PB670-peace: an ordered infantry steps in the cold war");
+    eq(meterOf(match, "blue", "fuel").held, before, "PB670-peace: the step does not touch the wallet");
+  }
+
+  // ---- PB670-dugin: kind 3 is a dig-in state; an ORDER reads it as kind 1 (15f4:4523-4525) --
+  {
+    const plain = findOne("plain");
+    const match = room();
+    const p = piece("b1", "blue", "infantry", "land", plain.x, plain.y, 1);
+    p.entrenched = true;
+    p.meter = 20;
+    match.pieces = [p];
+    advance(match);
+    eq(p.x, plain.x + 1, "PB670-dugin: an ordered dug-in infantry reads kind 1 and steps");
+    eq(p.meter, 0, "PB670-dugin: the step costs 20 from its meter");
   }
 
   console.log("pb670_meter ok: per-piece meters, additive fill to 80, bit 0, terrain step costs, measured pacing");

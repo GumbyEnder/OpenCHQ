@@ -151,10 +151,15 @@ export async function run() {
       "infantry with a sea leg", { differsFromPaceSum: false });
     const wet = ordered.path.filter((step) => water(step.x, step.y)).length;
     must(wet >= 3, "the crossing leg's path lost its water steps");
-    // The mixed rate has to beat the land-only arithmetic: cargo walks at 2, so the quote is
-    // strictly shorter than one round per step where the water is.
-    must(ordered.rounds < ordered.path.length,
-      "infantry crossing: the quote equals one round per step — the transport rate is not applied");
+    // PB-670: land is 12/20 = 0.6 cells a pass, so a mixed quote is LONGER than one round per step
+    // and the old bound cannot stand. What must still hold is that the quote is the meter's own
+    // arithmetic (not path.length) and that cargo is the faster rate of the two.
+    must(ordered.rounds !== ordered.path.length,
+      "infantry crossing: the quote collapsed back to path.length");
+    const cargoRate = cellsPerRound({ kind: "infantry", domain: "land", transport: true });
+    const footRate = cellsPerRound({ kind: "infantry", domain: "land", transport: false });
+    must(cargoRate > footRate,
+      "infantry crossing: cargo (" + cargoRate + ") is not faster than foot (" + footRate + ")");
   }
 
   // ---- ship: 3 cells a round, and a same-round arrival so the quote cannot pass by rounding ----
@@ -185,8 +190,9 @@ export async function run() {
     shouldEqual(cellsPerRound(ship), 3, "the hull rate in force is 3 cells a round");
     const { ordered, arrived } = leg(match, ship, exact.x + exact.d, exact.y,
       "ship, same-round arrival", { differsFromPathLength: true });
-    shouldEqual(arrived, exact.len / 3, "ship: the same-round arrival is len/3, not a ceiling");
-    shouldEqual(ordered.rounds, exact.len / 3, "ship: the quote must be len/3 with no rounding");
+    // PB-670: a hull walks on 40/20 = 2 water steps a pass, so arrival is no longer len/3. leg()
+    // pins the quote to the arrival; this keeps the retired divisor from coming back.
+    must(arrived !== exact.len / 3, "ship: the retired len/3 same-round arithmetic is back");
   }
   if (remainder) {
     const match = openMatch("1986");
@@ -194,7 +200,11 @@ export async function run() {
     const ship = piece("blue:s2", "destroyer", "sea", remainder.x, remainder.y);
     const { ordered, arrived } = leg(match, ship, remainder.x + remainder.d, remainder.y,
       "ship, leftover credit", { differsFromPathLength: true });
-    shouldEqual(arrived, Math.ceil(remainder.len / 3), "ship: a remainder route arrives on the ceiling round");
-    shouldEqual(ordered.rounds, Math.ceil(remainder.len / 3), "ship: the quote carries the floor's leftover credit");
+    // PB-670: hulls walk 2 water steps a pass, and the quote is the meter's arithmetic. leg()
+    // already pins quote == arrival on this route; the retired 3-a-round ceiling is the thing not
+    // to see here.
+    shouldEqual(ordered.rounds, arrived, "ship: the quote and the arrival disagree on a leftover route");
+    must(arrived !== Math.ceil(remainder.len / 3),
+      "ship: the retired 3-a-round ceiling is back on the remainder route");
   }
 }

@@ -356,8 +356,13 @@ export function walkRounds(piece, path) {
   let i = 0;
   while (i < path.length) {
     rounds += 1;
-    const rate = land ? 1 : cellsPerRound({ kind, domain, transport });
-    const maxSteps = land ? 1 : rate;
+    // The kind follows the cell: after boarding, a land piece is kind 5/6 and its 36-point
+    // allowance is what fills it, so the quote recomputes both per pass.
+    const codeNow = metered ? kindCodeOf({ kind, transport, domain }, true) : 0;
+    const landNow = metered && codeNow > 0 && codeNow < 5;
+    const allowanceNow = metered ? kindAllowance(codeNow) : 0;
+    const rate = landNow ? 1 : cellsPerRound({ kind, domain, transport });
+    const maxSteps = landNow ? 1 : rate;
     let spent = 0;
     while (i < path.length && spent < maxSteps) {
       const here = i === 0
@@ -375,7 +380,7 @@ export function walkRounds(piece, path) {
       i += 1;
     }
     if (i < path.length) {
-      const fill = metered ? allowance : rate;
+      const fill = metered ? allowanceNow : rate;
       // A kind whose 0x19A6 byte is 0 has no pass budget at all: it can never take one more step,
       // so the walk is unreachable rather than long. This also keeps the loop terminating if a
       // future kind arrives with a zero byte.
@@ -1324,7 +1329,9 @@ export function advance(match) {
       : (Number(piece.credit) || 0) + rate - debt;
     let spent = 0;
     let stopped = false;
-    const maxSteps = landKind ? 1 : rate;
+    // Land is one step a pass (the kind < 5 arm at 15f4:4581). A sea kind keeps walking while its
+    // meter lasts (the kind >= 5 loop, 4579-4585 / FUN_15f4_0dda), so `rate` is not its cap.
+    const maxSteps = landKind ? 1 : (metered ? Number.POSITIVE_INFINITY : rate);
     while (piece.path.length > 0 && spent < maxSteps) {
       const next = piece.path[0];
       const nx = wrapX(next.x);

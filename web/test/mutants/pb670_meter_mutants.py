@@ -38,17 +38,26 @@ RUNNER = "web/test/run-one-node.mjs"
 RESOURCES = "web/server/resources.mjs"
 MOVE = "web/server/move.mjs"
 
-FILL_HEAD = "    piece.meter = Math.min(cap, meter + allow);\n"
-FILL_MUTANT = "    piece.meter = allow; // MUTANT M-1: assignment, not an additive fill\n"
+FILL_HEAD = ("    }\n    piece.meter = Math.min(cap, meter + allow);\n")
+FILL_ANCHOR = FILL_HEAD
+FILL_MUTANT = "    }\n    piece.meter = allow; // MUTANT M-1: assignment, not an additive fill\n"
 
-DRY_HEAD = "      if (wallet <= 0 && dryAllowed) {\n"
-DRY_MUTANT = "      if (false && wallet <= 0 && dryAllowed) { // MUTANT M-2: a dry piece fills\n"
+DRY_HEAD = "      if (wallet <= 0) {\n        piece.meterDry = true;\n"
+DRY_MUTANT = "      if (false && wallet <= 0) { // MUTANT M-2: a dry piece fills\n        piece.meterDry = true;\n"
 
-STEP_HEAD = "      const pace = stepCost;\n      if (credit < pace) break;\n"
-STEP_MUTANT = "      const pace = stepCost;\n      if (credit < 1) break; // MUTANT M-3: the terrain cost is ignored\n"
+STEP_HEAD = ("      const stepCost = metered\n"
+             "        ? Math.max(1, stepCostFor(terrainAt(piece.x, piece.y)))\n"
+             "        : Math.max(1, Number(next.pace) || 1);\n"
+             "      const pace = stepCost;\n"
+             "      if (credit < pace) break;\n")
+STEP_MUTANT = ("      const stepCost = metered\n"
+               "        ? Math.max(1, stepCostFor(terrainAt(piece.x, piece.y)))\n"
+               "        : Math.max(1, Number(next.pace) || 1);\n"
+               "      const pace = stepCost;\n"
+               "      if (credit < 1) break; // MUTANT M-3: the terrain cost is ignored\n")
 
-LANDCAP_HEAD = "    const maxSteps = landKind ? 1 : rate;\n"
-LANDCAP_MUTANT = "    const maxSteps = rate; // MUTANT M-4: a land kind walks the old multi-step round\n"
+LANDCAP_HEAD = "    const maxSteps = landKind ? 1 : (metered ? Number.POSITIVE_INFINITY : rate);\n"
+LANDCAP_MUTANT = "    const maxSteps = Number.POSITIVE_INFINITY; // MUTANT M-4: land loses its one-step cap\n"
 
 RESET_HEAD = "      piece.meter = code < 5 ? 0 : allow;\n"
 RESET_MUTANT = "      piece.meter = 0; // MUTANT M-5: the reset forgets the kind >= 5 allowance\n"

@@ -724,7 +724,7 @@ function syncFuel(match, side, meter) {
 // piece sets bit 0 and gets NO fill; a reserve of 1..n-1 pays what it has and the fill still lands
 // in full. Kinds 5-9 pay only the 5 and never flag the piece. An unordered piece resets for free
 // (0 for kind < 5, the allowance for kind >= 5; 15f4:4791-4795).
-function billPieceMeters(match, side, wallet, dryAllowed) {
+function billPieceMeters(match, side, wallet, atWar) {
   const cap = pieceMeterCap();
   let paid = 0;
   let short = false;
@@ -741,6 +741,14 @@ function billPieceMeters(match, side, wallet, dryAllowed) {
       continue;
     }
     if (meter >= cap) continue;
+    // PM 14589 (2): peace charges NOTHING and still fills - FUN_15f4_0664 4781-4818 runs the fill
+    // in every era, and 0x1478 only decides whether a short charge sets the flag. So the wallet is
+    // not read at all outside war.
+    if (!atWar) {
+      piece.meter = Math.min(cap, meter + allow);
+      piece.meterDry = false;
+      continue;
+    }
     // 15f4:4798. Out first, then the reserve - a 5 the side cannot cover still empties it.
     paid += 5;
     wallet -= 5;
@@ -752,7 +760,7 @@ function billPieceMeters(match, side, wallet, dryAllowed) {
       // 15f4:4803-4809: the allowance charge's return value is "reserve == 0 at the call", and in
       // war only (0x1478 == 0). A dry piece sets bit 0 and skips the fill; a partly paid one fills
       // in full.
-      if (wallet <= 0 && dryAllowed) {
+      if (wallet <= 0) {
         piece.meterDry = true;
         continue;
       }
@@ -797,8 +805,9 @@ function settleOil(match, side, spec) {
   const cap = Number.isFinite(Number(spec.reserveCap)) ? Number(spec.reserveCap) : Number(spec.reserve);
   if (!oilUsesReserve(oilEra(match))) {
     // PB-670: the charge primitive runs in every era (frodo 14573), so the piece meters still fill
-    // here even though the stock is pinned to the cap; the era is not at war, so nothing flags.
-    billPieceMeters(match, side, Number.MAX_SAFE_INTEGER, false);
+    // here even though the stock is pinned to the cap. A free era is NOT peace: it bills its order
+    // (PB-661), the pin just means the bill can never run the stock short.
+    billPieceMeters(match, side, Number.MAX_SAFE_INTEGER, true);
     if (Number.isFinite(cap)) meter.held = cap;
     meter.dry = false;
     syncFuel(match, side, meter);
