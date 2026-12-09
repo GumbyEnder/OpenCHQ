@@ -57,7 +57,12 @@ async function main() {
   const token = liveTestToken();
   mark("PB679-b-no-fixture: the leg names no config and starts no server",
     process.env.OPENCHQ_CONFIG === undefined && process.env.OPENCHQ_DATA === undefined,
-    JSON.stringify({ OPENCHQ_CONFIG: process.env.OPENCHQ_CONFIG ?? null, cwd: here }));
+    JSON.stringify({
+      OPENCHQ_CONFIG: process.env.OPENCHQ_CONFIG ?? null,
+      OPENCHQ_DATA: process.env.OPENCHQ_DATA ?? null,
+      OPENCHQ_WEB_DATA: process.env.OPENCHQ_WEB_DATA ?? null,
+      cwd: here,
+    }));
   if (!token) {
     mark("PB679-b-token: the host's test token is present", false, "no OPENCHQ_TEST_TOKEN (run through live-with-token.sh)");
     return;
