@@ -68,6 +68,7 @@ export async function run() {
   if (!boarded) fail("no blue land piece on the 1942 board can be ordered into the water beside it");
   const transport = boarded.piece;
   transport.meter = 80; // PB-670: a billed piece, so the boarding step is not gated on an empty meter
+  for (const mate of match.pieces) if (mate.id !== transport.id && mate.side === "blue") mate.meter = 80;
   const issued = issueOrder(match, "blue", transport.id, boarded.to.x, boarded.to.y);
   if (issued.error) fail("the boarding order was refused: " + issued.error);
   advance(match);

@@ -9,6 +9,7 @@
 import { openMatch } from "../../server/match.mjs";
 import { ordersFor } from "../../server/bot.mjs";
 import { issueOrder, advance, wrapX, HOLD_STALL_ROUNDS } from "../../server/move.mjs";
+import { upkeepResources } from "../../server/resources.mjs";
 
 export const name = "pb197_bot_replan";
 
@@ -42,6 +43,7 @@ export async function run(ctx) {
     for (const step of match.pieces[0].path) step.pace = 1;
     for (let round = 1; round <= 3; round++) {
       advance(match);
+      upkeepResources(match);
       must(Number(match.pieces[0].holdRounds || 0) === round,
         "PB-197: the blocked counter is " + match.pieces[0].holdRounds + " after " + round + " blocked rounds");
     }
@@ -86,7 +88,7 @@ export async function run(ctx) {
 
   // ---- and the re-planned unit actually walks ----------------------------------------------
   const start = { x: wrapX(bot.x), y: Number(bot.y) };
-  for (let round = 0; round < 3; round++) advance(match);
+  for (let round = 0; round < 3; round++) { advance(match); upkeepResources(match); }
   const moved = wrapX(bot.x) !== start.x || Number(bot.y) !== start.y;
   must(moved, "PB-197: the re-planned bot unit did not move from " + start.x + "," + start.y +
     " (holdRounds " + bot.holdRounds + ", path " + bot.path.length + ")");

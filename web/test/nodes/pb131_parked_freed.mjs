@@ -15,16 +15,16 @@
 //   - move.mjs friendly-hold branch: noteHold(...) then `stopped = true; break;`, `piece.path` kept;
 //   - move.mjs:1045 `piece.credit = stopped ? 0 : Math.max(0, credit)` — no accumulation while held;
 //   - noteHold's own dedupe (`piece.heldBy`/`piece.heldCell`) — one blocked line per hold, no repeats;
-//   - AC2's rate: infantry one cell, tank two per walking round, and exactly the remaining cell on the
+//   - AC2's rate: one land cell a pass for both kinds (15f4:4581); the tank's extra allowance buys
 //     first free round (no batched completion of the kept path).
 import { CELL_H, CELL_W, boardPayload } from "../../server/board.mjs";
 import { advance, issueOrder } from "../../server/move.mjs";
-import { cellsPerRound, landPace } from "../../server/rules.mjs";
+import { cellsPerRound, landPace, kindAllowance, kindCodeOf } from "../../server/rules.mjs";
 
 export const name = "pb131_parked_freed";
 
 function unit(id, side, kind, x, y, extra = {}) {
-  return { id, side, kind, domain: "land", x, y, strength: 10, ...extra };
+  return { id, side, kind, domain: "land", x, y, strength: 10, meter: 80, ...extra };
 }
 
 // A horizontal run of pace-1 land on the board's own terrain, so "one cell per round" is the
@@ -57,6 +57,13 @@ export async function run(ctx) {
     const trace = [];
     for (let i = 0; i < rounds; i++) {
       match.round = (Number(match.round) || 0) + 1;
+      // PB-670: the pass bill without a wallet - an ordered piece fills to the cap (5 + allowance,
+      // additive), an unordered one resets. This node's subject is the hold, not the reserve.
+      for (const p of match.pieces) {
+        if (!Array.isArray(p.path) || p.path.length === 0) { p.meter = 0; continue; }
+        const code = kindCodeOf(p);
+        p.meter = Math.min(80, (Number(p.meter) || 0) + (code > 0 ? kindAllowance(code) : 0));
+      }
       const events = advance(match);
       const a = match.pieces.find((p) => p.id === "a");
       trace.push({
@@ -93,7 +100,8 @@ export async function run(ctx) {
   }
   if (blockedEvents !== 1) fail("expected exactly one blocked line per hold, got " + blockedEvents + ": " + fmt(infHeld));
   if (!infHeld.every((r) => r.detour === 0)) fail("a detour was invented for a held destination: " + fmt(infHeld));
-  if ((Number(parkedInf.credit) || 0) !== 0) fail("credit accumulated while held: " + parkedInf.credit + ": " + fmt(infHeld));
+  // PB-670: a held but ORDERED piece is still billed, so its meter banks - up to the cap, never past it.
+  if ((Number(parkedInf.meter) || 0) > 80) fail("the meter banked past the cap while held: " + parkedInf.meter + ": " + fmt(infHeld));
 
   const f = inf.pieces.find((p) => p.id === "f");
   f.x = X0 + 10;
@@ -108,14 +116,14 @@ export async function run(ctx) {
   const tankOrder = issueOrder(tank, "blue", "a", X0 + 6, Y0);
   tank.pieces.push(unit("f", "blue", "infantry", X0 + 6, Y0, { pinned: true }));
   if (!tankOrder || tankOrder.error) fail("the tank order was refused at plan time: " + JSON.stringify(tankOrder));
-  const tankHeld = walk(tank, 5);
+  const tankHeld = walk(tank, 8); // PB-670: five cells take five passes, then the hold
   const parkedTank = tank.pieces.find((p) => p.id === "a");
   const tankBlocked = tankHeld.reduce((n, r) => n + r.blocked, 0);
-  if (tankHeld[0].x - X0 !== 2) fail("the tank did not cover its rate on the first walking round (x" + tankHeld[0].x + "): " + fmt(tankHeld));
+  if (tankHeld[0].x - X0 !== 1) fail("the tank did not take its one land step on the first walking round (x" + tankHeld[0].x + "): " + fmt(tankHeld));
   if (!tankHeld.every((r) => r.detour === 0)) fail("the tank invented a detour for a held destination: " + fmt(tankHeld));
   if (tankBlocked !== 1) fail("tank: expected one blocked line across the held rounds, got " + tankBlocked + ": " + fmt(tankHeld));
   if (parkedTank.x !== X0 + 5) fail("the tank parked at x" + parkedTank.x + ", not 1 short (x" + (X0 + 5) + "): " + fmt(tankHeld));
-  if ((Number(parkedTank.credit) || 0) !== 0) fail("tank credit accumulated while held: " + parkedTank.credit + ": " + fmt(tankHeld));
+  if ((Number(parkedTank.meter) || 0) > 80) fail("the tank meter banked past the cap while held: " + parkedTank.meter + ": " + fmt(tankHeld));
 
   const tf = tank.pieces.find((p) => p.id === "f");
   tf.x = X0 + 10;
@@ -128,6 +136,6 @@ export async function run(ctx) {
     "pb131_parked_freed: board run x" + X0 + " y" + Y0 + " (terrain " + JSON.stringify(runCells.ids) + ")\n" +
       "  infantry path " + plannedInf + ": " + fmt(infHeld) + " -> freed " + fmt([freed]) + "\n" +
       "  tank: " + fmt(tankHeld) + " -> freed " + fmt([tankFreed]) + "\n" +
-      "  parks adjacent, order live, one blocked line per hold, credit 0 while held, rate on the free round"
+      "  parks adjacent, order live, one blocked line per hold, meter under the cap while held, one step on the free round"
   );
 }

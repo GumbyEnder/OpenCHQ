@@ -205,7 +205,12 @@ export async function run() {
   if (!earlyOrder || earlyOrder.ok !== true) {
     fail("pb366: the 1942 order was refused (" + JSON.stringify(earlyOrder) + ")");
   }
-  advance(early);
+  // PB-670: the order write zeroes a land piece's meter, so its first pass is the fill and the
+  // second carries the step. Faithful, not a workaround: one port round is one original pass.
+  for (let pass = 0; pass < 4 && earlyWalker.x === earlyFrom.x && earlyWalker.y === earlyFrom.y; pass += 1) {
+    advance(early);
+    upkeepResources(early);
+  }
   if (earlyWalker.x === earlyFrom.x && earlyWalker.y === earlyFrom.y) {
     fail("pb366: a 1942 piece did not walk");
   }

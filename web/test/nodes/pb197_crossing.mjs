@@ -13,6 +13,7 @@
 import { boardPayload, CELL_W } from "../../server/board.mjs";
 import { openMatch } from "../../server/match.mjs";
 import { issueOrder, advance, wrapX, pieceState } from "../../server/move.mjs";
+import { upkeepResources } from "../../server/resources.mjs";
 import { landPace } from "../../server/rules.mjs";
 
 export const name = "pb197_crossing";
@@ -66,6 +67,7 @@ export async function run(ctx) {
     const arrived = new Map();
     for (let round = 1; round <= limit + 6; round++) {
       advance(match);
+      upkeepResources(match);
       const cellA = cellOf(a);
       const cellB = cellOf(b);
       must(cellA !== cellB, "AC1: round " + round + " ended with both units on " + cellA +
@@ -98,6 +100,7 @@ export async function run(ctx) {
     let arrivedRound = 0;
     for (let round = 1; round <= 16; round++) {
       advance(match);
+      upkeepResources(match);
       const here = cellOf(mover);
       must(here !== cellOf(friend), "AC2a: round " + round + " ended the mover on the stationary friend's cell " + here);
       if (mover.path.length === 0) { arrivedRound = round; break; }
@@ -122,6 +125,7 @@ export async function run(ctx) {
     match.pieces.push(friend);
     for (let round = 1; round <= 12; round++) {
       advance(match);
+      upkeepResources(match);
       must(cellOf(mover) !== cellOf(friend), "AC2b: round " + round + " ended the mover on the held destination");
     }
     must(wrapX(mover.x) !== wrapX(run.x + 4), "AC2b: the mover stopped on the held destination");
