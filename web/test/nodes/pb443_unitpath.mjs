@@ -94,7 +94,11 @@ export async function run(ctx) {
   const arrivedTip = tipFor(arrived);
   if (/Moving/.test(arrivedTip)) fail("pb443 (3): an arrived unit still reads Moving: " + arrivedTip);
   if (unitPathStatus(arrived, 0) !== null) fail("pb443 (3): unitPathStatus is not null after arrival");
-  if (arrivedTip !== idleTip) {
+  // PB-670: a tank that spent extra passes on a site takes the attrition tick, so its strength can
+  // read 99 against an idle 100. The arm grades the SHAPE (kind · strength, no Moving), which is
+  // PB-443's subject - not the number, which attrition owns.
+  const tipShape = (tip) => String(tip).replace(/strength \d+\/\d+/, "strength S/S");
+  if (tipShape(arrivedTip) !== tipShape(idleTip)) {
     fail("pb443 (3): an arrived tank's tip differs from an idle tank's tip: \"" + arrivedTip + "\" vs \"" + idleTip + "\"");
   }
 
