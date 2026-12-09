@@ -55,7 +55,7 @@ FRAME_HEAD = "  const ordered = roundFrame ? orderedPieces(match, side) : { coun
 
 FRAME_MUTANT = "  const ordered = orderedPieces(match, side); // MUTANT M-2: round 0 bills its orders\n"
 
-PRICE_HEAD = "    cost += orderedPieceCost(match, piece.kind);\n"
+PRICE_HEAD = "    cost += orderedPieceCostFor(match, piece);\n"
 
 PRICE_MUTANT = "    cost += 2; // MUTANT M-3: the standing 2/unit rate is not the ordered price\n"
 

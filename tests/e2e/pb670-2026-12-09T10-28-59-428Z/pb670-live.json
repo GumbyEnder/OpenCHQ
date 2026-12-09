@@ -1,0 +1,210 @@
+{
+  "verdict": "PB670_LIVE_FAIL",
+  "problems": [
+    "1986 never left peace",
+    "the control piece never took its one plain step: [{\"x\":157,\"y\":28,\"path\":1},{\"x\":157,\"y\":28,\"path\":1},{\"x\":157,\"y\":28,\"path\":1},{\"x\":157,\"y\":28,\"path\":1},{\"x\":157,\"y\":28,\"path\":1},{\"x\":157,\"y\":28,\"path\":1},{\"x\":157,\"y\":28,\"path\":1},{\"x\":157,\"y\":28,\"path\":1},{\"x\":157,\"y\":28,\"path\":1},{\"x\":157,\"y\":28,\"path\":1},{\"x\":157,\"y\":28,\"path\":1},{\"x\":157,\"y\":28,\"path\":1}]",
+    "no blue infantry beside forest or mountain ground to order at"
+  ],
+  "evidence": {
+    "base": "http://127.0.0.1:34579",
+    "rounds": [],
+    "orders": 13,
+    "refusals": [
+      "The speed must be a whole number from 0 to 6.",
+      "The mandatory peace has not elapsed: 2:00.0 left.",
+      "The mandatory peace has not elapsed: 1:58.9 left.",
+      "The mandatory peace has not elapsed: 1:57.8 left.",
+      "The mandatory peace has not elapsed: 1:56.7 left.",
+      "The mandatory peace has not elapsed: 1:55.6 left.",
+      "The mandatory peace has not elapsed: 1:54.5 left.",
+      "The mandatory peace has not elapsed: 1:53.3 left.",
+      "The mandatory peace has not elapsed: 1:52.2 left.",
+      "The mandatory peace has not elapsed: 1:51.1 left.",
+      "The mandatory peace has not elapsed: 1:50.0 left.",
+      "The mandatory peace has not elapsed: 1:48.9 left.",
+      "The mandatory peace has not elapsed: 1:47.8 left.",
+      "The mandatory peace has not elapsed: 1:46.6 left.",
+      "The mandatory peace has not elapsed: 1:45.6 left.",
+      "The mandatory peace has not elapsed: 1:44.4 left.",
+      "The mandatory peace has not elapsed: 1:43.3 left.",
+      "The mandatory peace has not elapsed: 1:42.2 left.",
+      "The mandatory peace has not elapsed: 1:41.1 left.",
+      "The mandatory peace has not elapsed: 1:40.0 left.",
+      "The mandatory peace has not elapsed: 1:38.8 left.",
+      "The mandatory peace has not elapsed: 1:37.7 left.",
+      "The mandatory peace has not elapsed: 1:36.6 left.",
+      "The mandatory peace has not elapsed: 1:35.5 left.",
+      "The mandatory peace has not elapsed: 1:34.4 left.",
+      "The mandatory peace has not elapsed: 1:33.3 left.",
+      "The mandatory peace has not elapsed: 1:32.1 left.",
+      "The mandatory peace has not elapsed: 1:31.1 left.",
+      "The mandatory peace has not elapsed: 1:29.9 left.",
+      "The mandatory peace has not elapsed: 1:28.8 left.",
+      "The mandatory peace has not elapsed: 1:27.7 left.",
+      "The mandatory peace has not elapsed: 1:26.6 left.",
+      "The mandatory peace has not elapsed: 1:25.5 left.",
+      "The mandatory peace has not elapsed: 1:24.4 left.",
+      "The mandatory peace has not elapsed: 1:23.2 left.",
+      "The mandatory peace has not elapsed: 1:22.1 left.",
+      "The mandatory peace has not elapsed: 1:21.0 left.",
+      "The mandatory peace has not elapsed: 1:19.9 left.",
+      "The mandatory peace has not elapsed: 1:18.8 left.",
+      "The mandatory peace has not elapsed: 1:17.6 left.",
+      "The mandatory peace has not elapsed: 1:16.5 left.",
+      "The mandatory peace has not elapsed: 1:15.4 left.",
+      "The mandatory peace has not elapsed: 1:14.3 left.",
+      "The mandatory peace has not elapsed: 1:13.2 left.",
+      "The mandatory peace has not elapsed: 1:12.1 left.",
+      "The mandatory peace has not elapsed: 1:11.0 left.",
+      "The mandatory peace has not elapsed: 1:09.9 left.",
+      "The mandatory peace has not elapsed: 1:08.8 left.",
+      "The mandatory peace has not elapsed: 1:07.6 left.",
+      "The mandatory peace has not elapsed: 1:06.5 left.",
+      "The mandatory peace has not elapsed: 1:05.4 left.",
+      "The mandatory peace has not elapsed: 1:04.3 left.",
+      "The mandatory peace has not elapsed: 1:03.2 left.",
+      "The mandatory peace has not elapsed: 1:02.1 left.",
+      "The mandatory peace has not elapsed: 1:00.9 left.",
+      "The mandatory peace has not elapsed: 0:59.8 left.",
+      "The mandatory peace has not elapsed: 0:58.7 left.",
+      "The mandatory peace has not elapsed: 0:57.6 left.",
+      "The mandatory peace has not elapsed: 0:56.5 left.",
+      "The mandatory peace has not elapsed: 0:55.3 left.",
+      "The mandatory peace has not elapsed: 0:54.2 left.",
+      "The mandatory peace has not elapsed: 0:53.2 left.",
+      "The mandatory peace has not elapsed: 0:52.0 left.",
+      "The mandatory peace has not elapsed: 0:50.9 left.",
+      "The mandatory peace has not elapsed: 0:49.8 left.",
+      "The mandatory peace has not elapsed: 0:48.7 left.",
+      "The mandatory peace has not elapsed: 0:47.6 left.",
+      "The mandatory peace has not elapsed: 0:46.4 left.",
+      "The mandatory peace has not elapsed: 0:45.3 left.",
+      "The mandatory peace has not elapsed: 0:44.2 left.",
+      "The mandatory peace has not elapsed: 0:43.1 left.",
+      "The mandatory peace has not elapsed: 0:42.0 left.",
+      "The mandatory peace has not elapsed: 0:40.9 left.",
+      "The mandatory peace has not elapsed: 0:39.7 left.",
+      "The mandatory peace has not elapsed: 0:38.6 left.",
+      "The mandatory peace has not elapsed: 0:37.5 left."
+    ],
+    "halted": null,
+    "control": {
+      "from": {
+        "x": 157,
+        "y": 28
+      },
+      "seen": [
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1
+        },
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1
+        },
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1
+        },
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1
+        },
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1
+        },
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1
+        },
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1
+        },
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1
+        },
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1
+        },
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1
+        },
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1
+        },
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1
+        }
+      ],
+      "moved": false
+    },
+    "roomKeys": [
+      "id",
+      "mode",
+      "era",
+      "clock",
+      "hold",
+      "you",
+      "blue",
+      "red",
+      "round",
+      "chat",
+      "chatOpen",
+      "bot",
+      "speed",
+      "roundSeconds",
+      "unscreened",
+      "wasteland",
+      "end",
+      "pieces",
+      "satellites",
+      "routes",
+      "sites",
+      "countries",
+      "capitals",
+      "capitalList",
+      "shop",
+      "tools",
+      "seat",
+      "opponent",
+      "ownership",
+      "log",
+      "over",
+      "winner",
+      "peace",
+      "result",
+      "note"
+    ],
+    "peace0": {
+      "active": true,
+      "since": 0,
+      "units": 7646,
+      "seconds": 119.99937222405323,
+      "label": "2:00.0",
+      "canResume": false,
+      "coldWar": true,
+      "by": null,
+      "brokenBy": null
+    },
+    "reserve": 3000
+  }
+}

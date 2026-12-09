@@ -1,0 +1,132 @@
+{
+  "verdict": "PB670_LIVE_FAIL",
+  "problems": [
+    "the control piece never took its one plain step: [{\"x\":157,\"y\":28,\"path\":1},{\"x\":157,\"y\":28,\"path\":1},{\"x\":157,\"y\":28,\"path\":1},{\"x\":157,\"y\":28,\"path\":1},{\"x\":157,\"y\":28,\"path\":1},{\"x\":157,\"y\":28,\"path\":1},{\"x\":157,\"y\":28,\"path\":1},{\"x\":157,\"y\":28,\"path\":1},{\"x\":157,\"y\":28,\"path\":1},{\"x\":157,\"y\":28,\"path\":1},{\"x\":157,\"y\":28,\"path\":1},{\"x\":157,\"y\":28,\"path\":1}]",
+    "no blue infantry beside forest or mountain ground to order at"
+  ],
+  "evidence": {
+    "base": "http://127.0.0.1:46201",
+    "rounds": [],
+    "orders": 128,
+    "refusals": [],
+    "halted": null,
+    "control": {
+      "from": {
+        "x": 157,
+        "y": 28
+      },
+      "seen": [
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1
+        },
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1
+        },
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1
+        },
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1
+        },
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1
+        },
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1
+        },
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1
+        },
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1
+        },
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1
+        },
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1
+        },
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1
+        },
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1
+        }
+      ],
+      "moved": false
+    },
+    "roomKeys": [
+      "id",
+      "mode",
+      "era",
+      "clock",
+      "hold",
+      "you",
+      "blue",
+      "red",
+      "round",
+      "chat",
+      "chatOpen",
+      "bot",
+      "speed",
+      "roundSeconds",
+      "unscreened",
+      "wasteland",
+      "end",
+      "pieces",
+      "satellites",
+      "routes",
+      "sites",
+      "countries",
+      "capitals",
+      "capitalList",
+      "shop",
+      "tools",
+      "seat",
+      "opponent",
+      "ownership",
+      "log",
+      "over",
+      "winner",
+      "peace",
+      "result",
+      "note"
+    ],
+    "peace0": {
+      "active": true,
+      "since": 0,
+      "units": 7646,
+      "seconds": 119.99937222405323,
+      "label": "2:00.0",
+      "canResume": false,
+      "coldWar": true,
+      "by": null,
+      "brokenBy": null
+    },
+    "reserve": 9650
+  }
+}

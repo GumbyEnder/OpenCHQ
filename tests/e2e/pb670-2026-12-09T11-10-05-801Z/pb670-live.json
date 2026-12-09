@@ -1,0 +1,227 @@
+{
+  "verdict": "PB670_LIVE_OK (dry arm not exercised: fuel pinned at 10000)",
+  "problems": [],
+  "evidence": {
+    "base": "http://127.0.0.1:38841",
+    "rounds": [],
+    "orders": 280,
+    "refusals": [],
+    "halted": {
+      "from": {
+        "x": 157,
+        "y": 35
+      },
+      "to": {
+        "x": 158,
+        "y": 35
+      },
+      "terrain": "mountain",
+      "reserveAtOrder": 10000,
+      "seen": [
+        {
+          "x": 157,
+          "y": 35,
+          "path": 1
+        },
+        {
+          "x": 157,
+          "y": 35,
+          "path": 1
+        },
+        {
+          "x": 157,
+          "y": 35,
+          "path": 1
+        },
+        {
+          "x": 157,
+          "y": 35,
+          "path": 1
+        },
+        {
+          "x": 158,
+          "y": 35,
+          "path": 0
+        },
+        {
+          "x": 158,
+          "y": 35,
+          "path": 0
+        },
+        {
+          "x": 158,
+          "y": 35,
+          "path": 0
+        },
+        {
+          "x": 158,
+          "y": 35,
+          "path": 0
+        },
+        {
+          "x": 158,
+          "y": 35,
+          "path": 0
+        },
+        {
+          "x": 158,
+          "y": 35,
+          "path": 0
+        },
+        {
+          "x": 158,
+          "y": 35,
+          "path": 0
+        },
+        {
+          "x": 158,
+          "y": 35,
+          "path": 0
+        }
+      ],
+      "entered": true,
+      "kept": true
+    },
+    "control": {
+      "from": {
+        "x": 157,
+        "y": 28
+      },
+      "seen": [
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1,
+          "round": 2,
+          "clock": "running"
+        },
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1,
+          "round": 2,
+          "clock": "running"
+        },
+        {
+          "x": 157,
+          "y": 28,
+          "path": 1,
+          "round": 2,
+          "clock": "running"
+        },
+        {
+          "x": 158,
+          "y": 28,
+          "path": 0,
+          "round": 4,
+          "clock": "running"
+        }
+      ],
+      "moved": true,
+      "dump": "{\"id\":\"blue:open:tank:0\",\"side\":\"blue\",\"domain\":\"land\",\"kind\":\"tank\",\"x\":158,\"y\":28,\"path\":[],\"pace\":1,\"facing\":\"e\",\"fighting\":\"red:open:infantry:18\",\"shots\":1,\"strength\":84,\"maxStrength\":100,\"transport\":false,\"entrenched\":false,\"pinned\":false,\"inactive\":0,\"moving\":true,\"state\":\"moving\",\"destination\":null,\"escorting\":null,\"escortedBy\":null}"
+    },
+    "roomKeys": [
+      "id",
+      "mode",
+      "era",
+      "clock",
+      "hold",
+      "you",
+      "blue",
+      "red",
+      "round",
+      "chat",
+      "chatOpen",
+      "bot",
+      "speed",
+      "roundSeconds",
+      "unscreened",
+      "wasteland",
+      "end",
+      "pieces",
+      "satellites",
+      "routes",
+      "sites",
+      "countries",
+      "capitals",
+      "capitalList",
+      "shop",
+      "tools",
+      "seat",
+      "opponent",
+      "ownership",
+      "log",
+      "over",
+      "winner",
+      "peace",
+      "result",
+      "note"
+    ],
+    "peace0": {
+      "active": true,
+      "since": 0,
+      "units": 7646,
+      "seconds": 119.99937222405323,
+      "label": "2:00.0",
+      "canResume": false,
+      "coldWar": true,
+      "by": null,
+      "brokenBy": null
+    },
+    "staged": {
+      "staged": true,
+      "to": {
+        "x": 157,
+        "y": 35
+      },
+      "cell": {
+        "x": 158,
+        "y": 35
+      }
+    },
+    "drain": [
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000,
+      10000
+    ],
+    "reserveRows": [
+      {
+        "kind": "fuel",
+        "held": 10000,
+        "dry": false,
+        "reserve": 3000
+      }
+    ],
+    "reserve": 10000,
+    "dryExercised": false,
+    "enteredWhileBanked": true,
+    "keptOrder": true
+  }
+}
