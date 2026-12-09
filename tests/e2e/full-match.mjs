@@ -782,11 +782,14 @@ async function escortArm() {
   // A run whose sampled window never contains the landing is N/A with the reason, never a silent pass.
   {
     const ashoreAt = facts.samples.map((x, i) => (x.afloat === false ? i : -1)).filter((i) => i >= 0);
-    const lastAshore = ashoreAt.length ? ashoreAt[ashoreAt.length - 1] : -1;
+    // frodo 14592: grade the settle round after the FIRST landing, not the last ashore sample.
+    // A cargo that stays ashore to the window edge pushed lastAshore to the edge and the settle
+    // round out of range, so the release row graded N/A on every leg.
+    const landedAt = ashoreAt.length ? ashoreAt[0] : -1;
     // PM 14579: grade the SETTLE round (the one after the landing), not the first sampled round
     // that happens to carry a landed row. One landing per leg made those the same round; a leg
     // that re-escorts and lands twice would otherwise grade the first landing.
-    const settleIndex = lastAshore >= 0 ? lastAshore + 1 : -1;
+    const settleIndex = landedAt >= 0 ? landedAt + 1 : -1;
     const settleRoundSample = settleIndex >= 0 && settleIndex < facts.samples.length
       ? facts.samples[settleIndex]
       : null;
@@ -795,7 +798,7 @@ async function escortArm() {
       : null;
     // The release is decided in the round AFTER the landing, so a window that ends on the landing
     // sample itself cannot have seen the row: N/A, not a fail.
-    const settleSampled = lastAshore >= 0 && lastAshore < facts.samples.length - 1;
+    const settleSampled = landedAt >= 0 && landedAt < facts.samples.length - 1;
     if (releaseSample) {
       const verdict = releaseVerdict({
         round: releaseSample.round,
@@ -806,10 +809,10 @@ async function escortArm() {
       facts.release = verdict;
       mark(verdict.ok, "escort: a landed cargo releases the escort once, in the owner's log, with both halves null", verdict);
     } else if (settleSampled) {
-      facts.release = { round: facts.samples[lastAshore + 1].round, ok: false, rows: 0, reason: "the cargo landed at r" + facts.samples[lastAshore].round + " and the settle round carried no landed release row" };
+      facts.release = { round: facts.samples[landedAt + 1].round, ok: false, rows: 0, reason: "the cargo landed at r" + facts.samples[landedAt].round + " and the settle round carried no landed release row" };
       mark(false, "escort: a landed cargo releases the escort once, in the owner's log, with both halves null", facts.release);
     } else {
-      facts.release = { round: null, ok: null, reason: lastAshore >= 0 ? "the cargo landed on the last sampled round; the settle round is outside the window" : "no landing inside the sampled window" };
+      facts.release = { round: null, ok: null, reason: landedAt >= 0 ? "the cargo landed on the last sampled round; the settle round is outside the window" : "no landing inside the sampled window" };
       na("escort: a landed cargo releases the escort once, in the owner's log, with both halves null", facts.release.reason);
     }
   }
