@@ -2677,6 +2677,23 @@ export function createLobby() {
             if (event.type === "bot_buy") {
               console.log(`bot ${room.id} r${Number(room.match.round) + 1} buy ${event.kind} at ${event.at ? event.at.x + "," + event.at.y : "?"}`);
               room.botActions.push({ round: Number(room.match.round) + 1, type: "buy", kind: event.kind, at: event.at || null });
+            } else if (event.type === "bot_facility") {
+              // PB-679: the dry side's facility pass (PB-671) was invisible - it issued an order the
+              // operator's debug view and the server console could not see, so a room whose bot was
+              // dry read exactly like a room whose bot was idle. One console line and one row, and
+              // the row carries the SIDE, the site id, the site's own cell and the round. The
+              // order's PATH stays out of both: botActions ships with the owner's frame, and the
+              // other seat must not learn the route a bot is taking to a site it can already see.
+              const cell = event.cell || event.to || null;
+              const at = cell ? Number(cell.x) + "," + Number(cell.y) : "?";
+              console.log(`bot ${room.id} r${Number(room.match.round) + 1} facility ${event.side} site ${event.siteId} at ${at}`);
+              room.botActions.push({
+                round: Number(room.match.round) + 1,
+                type: "bot_facility",
+                side: event.side,
+                siteId: Number(event.siteId),
+                cell: cell ? { x: Number(cell.x), y: Number(cell.y) } : null,
+              });
             } else if (event.type === "bot_order") {
               console.log(`bot ${room.id} r${Number(room.match.round) + 1} order ${event.pieceId} -> ${event.to ? event.to.x + "," + event.to.y : "?"}`);
               room.botActions.push({ round: Number(room.match.round) + 1, type: "order", piece: event.pieceId, to: event.to || null });

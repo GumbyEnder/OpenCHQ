@@ -201,6 +201,12 @@ export function debugRows(state = {}) {
     } else if (action.type === "order") {
       rows.push(["bot " + round, "order " + String(action.piece || "piece") + " -> " +
         (action.to ? action.to.x + "," + action.to.y : "?")]);
+    } else if (action.type === "bot_facility") {
+      // PB-679: the dry side's facility pass, on the owner's own bot pane. Side, site and cell
+      // only - the row it is drawn from carries no path, so nothing about the route is on the page.
+      rows.push(["bot " + round, "facility " + String(action.side || "?") + " site " +
+        String(action.siteId ?? "?") + " @ " +
+        (action.cell ? action.cell.x + "," + action.cell.y : "?")]);
     }
   }
   return rows;
