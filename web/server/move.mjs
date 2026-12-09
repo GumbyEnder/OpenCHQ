@@ -347,7 +347,11 @@ export function walkRounds(piece, path) {
   const land = metered && code < 5;
   const allowance = kindAllowance(code);
   const cap = pieceMeterCap();
-  let credit = 0;
+  // The order-issue write (FUN_194c_0d90 7644-7652) leaves a land piece at 0 and gives a kind >= 5
+  // its allowance, so a fresh hull quotes its first pass and a fresh land piece does not.
+  let credit = metered
+    ? Math.max(0, Number.isFinite(Number(piece.meter)) ? Number(piece.meter) : (land ? 0 : allowance))
+    : 0;
   let rounds = 0;
   let i = 0;
   while (i < path.length) {
