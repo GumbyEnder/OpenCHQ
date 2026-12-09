@@ -575,7 +575,22 @@ function lanePlan(dataRoot, from, to) {
     for (const cell of leg) push(cell);
   }
   if (steps.length < 2) return null;
-  return { steps, waypoints: wet.slice() };
+
+  // PB-674: a route ends at the FIRST arrival at its own end cell. The end is appended as the last
+  // anchor, but a leg toward an intermediate waypoint can cross it on the way: 176,52 -> 173,43
+  // stood on 173,43 at step 17, sailed on to 175,39 and came back to it at step 25, so a land
+  // order's sea leg carried the hull eight cells past its dock and back. The trim lives on the
+  // route itself, so every caller - a ship's own plan and a crossing's sea leg - sees the same
+  // cells, and no land-planner or order-cell rule has to know about it.
+  const arrived = steps.findIndex((cell) => cell.x === end.x && cell.y === end.y);
+  const walked = arrived > 0 && arrived < steps.length - 1 ? steps.slice(0, arrived + 1) : steps;
+  // A waypoint the walk never reaches is not on the route: the tail past the arrival is gone.
+  const onRoute = new Set(walked.map((cell) => cell.x + "," + cell.y));
+  const visited = wet.filter((index) => {
+    const wp = graph.waypoints[index];
+    return onRoute.has(wp.x + "," + wp.y);
+  });
+  return { steps: walked, waypoints: visited };
 }
 
 // The water cells of a sea route, for a hull to follow step by step.

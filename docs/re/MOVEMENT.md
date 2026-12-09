@@ -599,6 +599,32 @@ reads stale/zero coords and no order moves. The `GAME PAUSED (ALT-P TO RESUME)` 
 separate stop. Resume with `alt+p`, zero **both** `0x1478` and `0xc8cc`, verify the pass cursor
 `0x147c` is advancing, and only then trust a coordinate read.
 
+## PB-674: a sea leg ends at its first arrival at its own end cell (port fix, UNVERIFIED in DOSBox)
+
+`lanePlan` (`web/server/lanes.mjs`) appends the requested end as the **last** anchor of the lane
+chain, so a route whose leg toward an intermediate waypoint crossed the end cell first sailed on and
+came back to it. Measured at d9116ff (origin/web, PB-670 landed, `openchq/pb674/REPORT.md`):
+
+- `seaRoute(176,52 -> 173,43)` returned 25 cells and stood on **173,43 twice**: step 17 on the way
+  out to waypoint `175,39`, step 25 as the appended anchor (`173,43 174,42 174,41 175,40 175,39
+  175,40 174,41 174,42 173,43` is the tail).
+- A tank ordered 176,53 -> 173,42 (Istanbul, the live order in PM 14634) stored a 26-cell crossing
+  plan on that route and walked the tail above, arriving five steps and three rounds late (r16).
+
+The fix is the route's own rule, not a planner rule: a sea leg ends at the **first** arrival at the
+end cell it was asked for, and the waypoint list reports only waypoints the walk actually reaches.
+After it the same calls return 17 cells / 173,43 once and last, and the tank's stored plan is 18
+cells with no miss past the dock. A ship's own order is unchanged - it was already cut at the order
+cell by `stopAtDestination`, and 214 sampled ship orders in 1942/1986 plan byte-identical paths
+before and after.
+
+**This is a port fix for a waypoint artifact, and the original's behaviour is UNVERIFIED.** The
+DOSBox question is whether the original's lane route ever overshoots a destination dock and returns;
+until that is measured, the trim is labelled a port decision, not a port of measured behaviour
+(PM 14643 ruling 3). A lane route that doubles back **between** waypoints is *not* trimmed: the
+lanes are "standard paths, and are not always the most efficient" (Manual p.22), and 4 of the 34
+crossing plans in the 1942 opening still repeat cells inside such spurs (PM 14643 ruling 2).
+
 ## Q32: when does the win fire (disassembly, 2026-11-13)
 
 The win check is `FUN_1c0d_000c` (`1c0d:000c`, file `0xF6DC`, 71 bytes). It walks the 84 site
