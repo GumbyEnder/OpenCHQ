@@ -133,6 +133,22 @@ It is built by `FUN_15f4_0608` (`decompiled.c:4637-4663`): fill `0xd7e[i] = i` a
 `0xde2[i] = i`, shove `0x1e4` random transpositions through `FUN_15f4_0598`, then copy `0xd7e`
 into `0xde2`. `0x0d7e` is the shuffle buffer, not the pass table.
 
+**Ordering: the exe walks slot order, the port walks path length (PB-686, PORT DECISION).** The pass
+takes its pieces out of that permutation in walk-slot order — `0x147c` 0..99 → `0x0de2[slot]` →
+`0x147a` (4506, 4592-4593) — and nothing in the build or the walk tests an owner: the table starts as
+`0x0d7e[i] = 0xde2[i] = i`, takes 100 transpositions through `FUN_15f4_0598`, and is copied back
+(`:4637-4663`), so the two sides interleave wherever the shuffle puts them. The exchange is keyed to
+the attacker, not to side order: `FUN_194c_000e(param_1)` reads the partner record from
+`piece[0xbde]` and the kind matrix at `0x18f0` from `param_1`'s own kind (`:7020-7060`). The port
+does not reproduce that shuffle: `web/server/move.mjs:1340` sorts the walk queue by remaining path
+length (PB-122), so the piece closest to its destination steps first and a follower cannot hold on a
+predicted vacate that never comes. We differ on purpose — the slot order is a per-pass PRNG
+permutation the port does not share, so a rebuilt one would be a different draw and not the
+original's, while PB-122's contract (no two friends stack, a mid-path friend is stepped around) is
+pinned by its own arms. What is preserved is what the exe's order produces: both sides step in one
+pass, and every exchange is charged to the attacker. This is a documented port decision, not a
+recovery claim; the visible difference is which of two adjacent pieces moves first inside a round.
+
 **There is no 16-byte unit record.** Every field the pass reads is a *parallel array* indexed by
 the same 0..99 record number, stride 1 or 2:
 
