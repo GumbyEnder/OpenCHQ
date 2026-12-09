@@ -10,6 +10,9 @@ and the pin names that arm. A mutant that stays green means the arm does not exi
   M-4 (n1-seeded-run) the loss line stops carrying its piece id
   M-5 (n2-payday)     a line is pushed but the piece is never marked told
   M-6 (n4-two-deaths) the dedupe is keyed on the CELL, so two real deaths on one cell collapse
+  M-7 (n1-contact-attempt) the p.23 PINNED word is a movement gate again (PM 14608 mutant)
+  M-8 (n6-contact-win) the same pin gate, run on the contact arm alone - PM 14608 says the gate reds (c) too
+  M-9 (n6-contact-win) the overrun kill no longer steps the tank into the cell it cleared
 
 Usage: python3 pb380_one_loss_mutants.py [--worktree <path>] [--log <path>]
 The tree must be clean before and after; every mutant is restored byte-for-byte.
@@ -35,8 +38,23 @@ MARK = '      if (!earlier(id)) seatTold[id] = lineTurn;'
 OVERRUN_TOLD = ('          if (lostTold.has(String(side) + ":" + roundCellOf(event))) break;\n'
                 '          pushLoss((count === 1 ? "lost " + unitPhrase(event.kind) : "lost " + count + " units") + where, ids, cell);')
 OVERRUN_DIRECT = ('          push((count === 1 ? "lost " + unitPhrase(event.kind) : "lost " + count + " units") + where, null, null, cell); // MUTANT M-2')
+MOVE = WT / "web/server/move.mjs"
+PIN_GATE = """    if (inactiveRounds(piece, match.round) > 0) continue;
+    if (piece.pinned === true) continue; // MUTANT M-7: the p.23 status word is a movement gate again
+    // Manual p.22 pinning is a METER fact"""
+NO_STEP = """            piece.overrunBy = null;
+            piece.overrunCell = null;
+            piece.path = []; // MUTANT M-9: the kill no longer steps the tank in
+            stopped = true;
+            break;
+          } else if (hullHit.dead) {"""
+NO_STEP_OLD = """            piece.overrunBy = null;
+            piece.overrunCell = null;
+          } else if (hullHit.dead) {"""
+INACTIVE = """    if (inactiveRounds(piece, match.round) > 0) continue;
+    // Manual p.22 pinning is a METER fact"""
 
-# (name, arm, [(file, old, new), ...])
+# (name, arm, [(file, old, new), ...], env=None)
 MUTANTS = [
     ("M-1-told-gate-removed", "n2-payday", [(LOG_MJS, GATE, "    // MUTANT M-1: the per-piece gate is gone")]),
     ("M-2-overrun-ignores-the-told-loss", "n1-seeded-run", [(LOG_MJS, OVERRUN_TOLD, OVERRUN_DIRECT)]),
@@ -46,13 +64,19 @@ MUTANTS = [
     ("M-6-dedupe-keyed-on-the-cell", "n4-two-deaths", [(LOG_MJS,
                                                         '        } else if (mine) pushLoss("lost " + (event.kind ? unitPhrase(event.kind) : "a unit") + where + why, event.pieceId, cell);',
                                                         '        } else if (mine) pushLoss("lost " + (event.kind ? unitPhrase(event.kind) : "a unit") + where + why, "at:" + event.x + "," + event.y, cell); // MUTANT M-6: cells, not pieces')]),
+    # PM 14608 mutants. One product edit (the p.23 word becomes a movement gate) must red BOTH the
+    # soak's contact census (b) and the scripted contact win (c); the arm split is how each is shown.
+    ("M-7-pinned-is-a-movement-gate", "n1-contact-attempt", [(MOVE, INACTIVE, PIN_GATE)]),
+    ("M-8-pinned-gate-reds-the-contact-win", "n6-contact-win", [(MOVE, INACTIVE, PIN_GATE)], {"PB380_ARMS": "contact"}),
+    ("M-9-overrun-kill-does-not-step", "n6-contact-win", [(MOVE, NO_STEP_OLD, NO_STEP)], {"PB380_ARMS": "contact"}),
 ]
 
 
-def run_node(node):
+def run_node(node, env=None):
     proc = subprocess.run(
         ["node", PIN, str(WT), node], cwd=str(WT),
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        env={**os.environ, **(env or {})},
     )
     return proc.returncode, proc.stdout
 
@@ -64,7 +88,8 @@ def main():
     if rc != 0:
         print("the clean tree is already red - mutants prove nothing")
     for entry in MUTANTS:
-        name, arm, edits = entry
+        name, arm, edits = entry[:3]
+        env = entry[3] if len(entry) > 3 else None
         originals = {}
         applied = []
         ok_apply = True
@@ -83,11 +108,12 @@ def main():
                 path.write_bytes(originals[path])
             continue
         try:
-            rc, out = run_node(NODE)
+            rc, out = run_node(NODE, env)
         finally:
             for path, original in originals.items():
                 path.write_bytes(original)
-        hit = re.search(r"Error: \(([a-z0-9-]+)\)", out)
+        hit = (re.search(r"ONE_CTX_FAIL [^:]+: \(([a-z0-9-]+)\)", out)
+               or re.search(r"Error: \(([a-z0-9-]+)\)", out))
         ok = bool(hit) and hit.group(1) == arm
         verdict = "PASS(red %s)" % arm if (rc != 0 and ok) else "FAIL(%s)" % (
             "green" if rc == 0 else "red without the %s arm (saw %s)" % (arm, hit.group(1) if hit else "no arm tag"))
@@ -99,7 +125,7 @@ def main():
     for name, verdict, rc, out in rows:
         tail = ""
         if rc not in (0, None):
-            hit = re.search(r"Error: .*", out)
+            hit = re.search(r"ONE_CTX_FAIL .*|Error: .*", out)
             tail = "  <- " + hit.group(0)[:160] if hit else ""
         print("%-44s %s%s" % (name, verdict, tail))
     bad = [row for row in rows if not row[1].startswith("PASS")]
