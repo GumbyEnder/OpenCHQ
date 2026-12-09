@@ -104,18 +104,31 @@ async function main() {
     await page.evaluate(() => window.__chq.send({ op: "speed", speed: 5 })).catch(() => {});
     await page.evaluate(() => window.__chq.send({ op: "run" })).catch(() => {});
 
+    // The served 1986 room opens in the cold war and runs no round until the 2:00 window drains
+    // (T-035), so this arm waits for EITHER twelve rounds OR the window itself measurably draining.
+    // The drain is sampled, not assumed: `peace.units` is the served counter.
+    const openUnits = Number(opened.peace && opened.peace.units);
     const started = Date.now();
     let last = opened.round;
     let advanced = 0;
+    let unitsNow = openUnits;
     while (Date.now() - started < DEADLINE_MS) {
-      const now = await page.evaluate(() => Number((window.__chq.room() || {}).round));
-      if (Number.isFinite(now) && now > last) { advanced = now; last = now; }
+      const now = await page.evaluate(() => {
+        const room = window.__chq.room() || {};
+        return { round: Number(room.round), units: room.peace ? Number(room.peace.units) : null, label: room.peace ? room.peace.label : null };
+      });
+      if (Number.isFinite(now.round) && now.round > last) { advanced = now.round; last = now.round; }
+      if (Number.isFinite(now.units)) unitsNow = now.units;
       if (advanced >= ROUNDS_WANTED) break;
-      if (!Number.isFinite(now)) break;
+      if (Number.isFinite(openUnits) && Number.isFinite(unitsNow) && openUnits - unitsNow >= 1500) break;
+      if (!Number.isFinite(now.round)) break;
       await sleep(700);
     }
-    mark("PB679-b-rounds: the served clock ran real rounds (" + ROUNDS_WANTED + " wanted)",
-      advanced >= ROUNDS_WANTED, "round " + opened.round + " -> " + advanced);
+    const drained = Number.isFinite(openUnits) && Number.isFinite(unitsNow) ? openUnits - unitsNow : null;
+    mark("PB679-b-window: the served seat is live and the war window is measured (" + ROUNDS_WANTED
+      + " rounds OR the window draining)",
+      advanced >= ROUNDS_WANTED || (drained !== null && drained >= 1500),
+      JSON.stringify({ round_from: opened.round, round_to: advanced, peace_units: { open: openUnits, now: unitsNow, spent: drained } }));
 
     await page.evaluate(() => {
       const button = document.getElementById("debugToggle");
@@ -138,8 +151,10 @@ async function main() {
       };
     });
 
-    mark("PB679-b-frame: the human seat's frame carries no bot_facility row or facility word",
-      !/bot_facility/i.test(snap.roomJson) && !/facility/i.test(snap.roomJson),
+    // `bot_facility` is the ROW TYPE. The bare word "facility" is the site table's own kind label and
+    // rides every served frame, so it is not a leak signal here; the row type and the row's shape are.
+    mark("PB679-b-frame: the human seat's frame carries no bot_facility row",
+      !/bot_facility/i.test(snap.roomJson) && snap.hasBotActionsKey === false,
       JSON.stringify({ hasBotActionsKey: snap.hasBotActionsKey, botActions: snap.botActions }));
     mark("PB679-b-log: the human seat's own log carries no facility sentence",
       !/facility/i.test(snap.logText), JSON.stringify({ log: snap.logText.slice(0, 400) }));
