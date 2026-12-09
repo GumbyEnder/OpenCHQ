@@ -19,7 +19,8 @@ import { openMatch } from "../../server/match.mjs";
 import { advance, issueOrder } from "../../server/move.mjs";
 import { tickMatch } from "../../server/tick.mjs";
 import {
-  cellsPerRound, moveSource, moveValue, rules, speedDue, speedSeconds, speedTable, SPEED_MAX,
+  cellsPerRound, kindAllowance, kindCodeOf, moveSource, moveValue, rules, speedDue, speedSeconds,
+  speedTable, SPEED_MAX,
 } from "../../server/rules.mjs";
 
 export const name = "speeds";
@@ -88,7 +89,11 @@ export async function run(ctx) {
   if (hullOrder.error) fail("a cruiser order along open water was refused: " + hullOrder.error);
   if (!Array.isArray(cruiser.path) || cruiser.path.length === 0) fail("a cruiser order stored no path");
   const wrapGap = (a, b) => Math.min(Math.abs(b - a), 320 - Math.abs(b - a));
+  // PB-670: the walk spends the piece's 0x6FE meter, and the fill is the round's bill. These
+  // drives call advance() alone, so each pass is given one bill's allowance here.
+  const perPass = Math.floor(kindAllowance(8) / 20); // hull 40 / a water step 20 = 2
   for (let round = 1; round <= 3; round++) {
+    cruiser.meter = kindAllowance(kindCodeOf(cruiser));
     const x0 = cruiser.x;
     advance(hullMatch);
     const moved = wrapGap(x0, cruiser.x);
@@ -100,7 +105,7 @@ export async function run(ctx) {
         " (round " + round + ")");
     }
     // Settled rounds are the measurement: round 1 spends the order's opening credit.
-    if (round >= 2 && moved !== B) fail("a cruiser moved " + moved + " cells in settled round " + round + ", not " + B);
+    if (round >= 2 && moved !== perPass) fail("a cruiser moved " + moved + " cells in settled round " + round + ", not the meter's " + perPass);
   }
 
   // A submarine is the second hull kind the same bug hit, and the PM's gate item names both.
@@ -116,6 +121,7 @@ export async function run(ctx) {
   if (subOrder.error) fail("a submarine order along open water was refused: " + subOrder.error);
   if (!Array.isArray(diesel.path) || diesel.path.length === 0) fail("a submarine order stored no path");
   for (let round = 1; round <= 3; round++) {
+    diesel.meter = kindAllowance(kindCodeOf(diesel));
     const x0 = diesel.x;
     advance(subMatch);
     const moved = wrapGap(x0, diesel.x);
@@ -126,7 +132,7 @@ export async function run(ctx) {
       fail("a submarine on water moves at " + cellsPerRound(diesel) + " cells/round, not the warship rate " + B +
         " (round " + round + ")");
     }
-    if (round >= 2 && moved !== B) fail("a submarine moved " + moved + " cells in settled round " + round + ", not " + B);
+    if (round >= 2 && moved !== perPass) fail("a submarine moved " + moved + " cells in settled round " + round + ", not the meter's " + perPass);
   }
 
   // The other half of AC5, on a served piece: a land unit on the same water is cargo, sails at
@@ -143,6 +149,9 @@ export async function run(ctx) {
   if (cargoOrder.error) fail("a land unit ordered across open water was refused: " + cargoOrder.error);
   const cargoMoved = [];
   for (let round = 1; round <= 3; round++) {
+    // Before it boards, a land unit is kind 1 and one land step a pass; once it is cargo it is
+    // kind 6 and its 36-point allowance buys 1-2 water steps. Neither may outrun the hull.
+    footAtSea.meter = Math.max(20, kindAllowance(kindCodeOf(footAtSea)));
     const x0 = footAtSea.x;
     advance(cargoMatch);
     const moved = wrapGap(x0, footAtSea.x);
@@ -153,10 +162,10 @@ export async function run(ctx) {
     if (cellsPerRound(footAtSea) !== C) {
       fail("a transported land unit moves at " + cellsPerRound(footAtSea) + " cells/round, not the transport rate " + C);
     }
-    if (round >= 2 && moved !== C) fail("a transported land unit moved " + moved + " cells in settled round " + round + ", not " + C);
+    if (round >= 2 && (moved < 1 || moved > 2)) fail("a transported land unit moved " + moved + " cells in settled round " + round + ", not 1-2 under the meter");
   }
-  if (!(cargoMoved[1] < B)) {
-    fail("a transported land unit (" + cargoMoved[1] + " cells) does not trail a hull (" + B + ") on the same water");
+  if (!(cargoMoved[1] < perPass)) {
+    fail("a transported land unit (" + cargoMoved[1] + " cells) does not trail a hull (" + perPass + ") on the same water");
   }
 
   // ---- AC6: speeds 0-6, and speed 0 lets no time pass --------------------------------------

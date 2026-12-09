@@ -3,8 +3,8 @@
 //  1. every rate the budget runs on is the recovered number, and each carries its source string
 //     (config/game.json resources.fuel) — ECONOMY.md is the derivation;
 //  2. In = wells * 200 (minimum one well), Out = cities * 50 + 200;
-//  3. a dry side stops: `advance` moves nothing and says so once (`oil_hold`); PB-661: this is the
-//     SIDE-level stop, an APPROXIMATION of the original's per-piece meter (UNVERIFIED);
+//  3. PB-670: there is no side-level stop. A dry SIDE still walks a piece whose own 0x6FE meter
+//     covers its ground; a piece that cannot pay halts with its order kept, and no `oil_hold`;
 //  4. a side with no oil cannot fly a mission (`sendMission` refuses, naming oil);
 //  5. a side with no oil loses the cities it cannot pay for at the payday (`oilIncome`);
 //  6. ships are charged the 5 moving-piece base ONCE per ordered piece per round (RE-E5 + PB-661),
@@ -153,22 +153,24 @@ export async function run(ctx) {
     eq(oilFlow(barren, "blue").in, Number(fuel.inMinWells) * Number(fuel.inPerWell), "the minimum In must hold at zero fields", fail);
   }
 
-  // ---- 3. a dry side stops, and says so once ---------------------------------------------
+  // ---- 3. PB-670: the side-level stop is retired; the piece's own meter decides -------------
   {
     const match = room([own("city", 3, "blue"), own("city", 4, "red")]);
-    const piece = { id: "blue:1:infantry", side: "blue", kind: "infantry", domain: "land", x: 20, y: 20, path: [{ x: 21, y: 20 }], pace: 1 };
-    match.pieces = [piece];
+    const dry = { id: "blue:1:infantry", side: "blue", kind: "infantry", domain: "land", x: 20, y: 20, path: [{ x: 21, y: 20 }], pace: 1, meter: 0 };
+    // A second piece on the same dry side with a meter that covers its ground: it MUST walk. In the
+    // original no side flag bans movement (frodo 14573); PB-661's side stop was the approximation.
+    const wet = { id: "blue:2:tank", side: "blue", kind: "tank", domain: "land", x: 40, y: 40, path: [{ x: 41, y: 40 }], pace: 1, meter: 80 };
+    match.pieces = [dry, wet];
     match.sides.blue.fuel = 0;
     match.sides.blue.dry = true;
     match.sides.blue.resources = { fuel: { held: 0, dry: true } };
-    eq(movementBlocked(match, "blue"), "fuel", "a dry side must be blocked on fuel", fail);
+    eq(movementBlocked(match, "blue"), "fuel", "the budget still reports the side as dry", fail);
     const events = advance(match);
-    eq(piece.x, 20, "a dry side's piece must not step", fail);
-    must(events.some((event) => event.type === "oil_hold" && event.side === "blue" && event.kind === "fuel"),
-      "a dry side's stop must be logged as a side-level oil_hold: " + JSON.stringify(events), fail);
-    const again = advance(match);
-    must(!again.some((event) => event.type === "oil_hold"),
-      "the same dry episode must be said once, not every round: " + JSON.stringify(again), fail);
+    eq(dry.x, 20, "a piece whose own meter cannot pay its ground does not step", fail);
+    eq(dry.path.length, 1, "the halted piece keeps its order (PB-670 AC6)", fail);
+    eq(wet.x, 41, "a dry SIDE must not stop a piece whose own meter can pay: " + JSON.stringify(events), fail);
+    must(!events.some((event) => event.type === "oil_hold"),
+      "PB-670 retired the side-level oil_hold: " + JSON.stringify(events), fail);
   }
 
   // ---- 3b. the charge itself: ONE bill per ordered piece per round, not per cell ----------
