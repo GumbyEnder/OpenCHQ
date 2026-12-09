@@ -13,9 +13,11 @@
 //   2. after the war begins, a blue land piece ordered at a PLAIN cell advances exactly one cell a
 //      round (never two), and its order is on the payload while it walks;
 //   3. every land piece ordered at once drains the blue reserve to 0, so the pieces go dry;
-//   4. a dry infantry ordered at ground that costs more than its allowance (forest 30 / mountain 40
-//      against infantry 12) HALTS on its own side of the cell, keeps its order on the payload, and
-//      never enters it over the sample;
+//   4. an infantry ordered at ground that costs more than ONE fill (mountain 40 against infantry 12)
+//      HALTS on its own side of the cell and keeps its order on the payload while it banks the
+//      price; measured at 2867cd3 it stood at 157,35 for four samples and entered 158,35 on the
+//      fourth fill (4 x 12 >= 40). A DRAINED side's halt (wallet dry) is NOT reachable in 1986 -
+//      see the note below the sample loop;
 //   5. no page/server error during the run.
 //
 // The halt is the mechanic: the original has no side movement flag, so the order survives and the
