@@ -732,3 +732,33 @@ the whole cold war and no unit could take a step.
 (measured 0.45-0.62 and 1.00). The node `web/test/nodes/pb670_meter.mjs` (arm PB670-pacing) prints
 the before/after: infantry 1.00 -> 0.50-0.60 cells/pass, tank 2.00 -> 1.00. At the port's 5 s round
 an infantry cell now takes about 8-10 s; that is the faithful result and the PM has taken it.
+
+## PB-675 - the fill reads the kind the piece CARRIES at the end of the pass
+
+The pass order is move, then fire, then fill: `15f4:4527` walks the piece, `194c:7096-7102` (via
+`FUN_194c_000e`) lands the exchange bill, and `FUN_15f4_0664`'s fill loop at `4781-4818` recomputes
+`0x6fe`. Because the fill runs at the BOTTOM, the `byte[0x19A6 + kind]` it reads is the kind the
+piece holds when the pass ends - not the one it opened with. A land piece that boards a transport
+during the pass therefore fills at the CARGO allowance (36 for kind 6), not at its foot allowance
+(24 for kind 2); the same holds in reverse when a hull puts it ashore.
+
+The port's `walkRounds` (the quote behind `planOrder`) had been recomputing the allowance from the
+opening code, so the boarding pass was charged 12 points light and every later pass inherited the
+shortfall - the quote drifted BELOW the walk. It now recomputes `kindCodeOf` after the steps and
+fills with `kindAllowance(codeEnd)` (`web/server/move.mjs`, the `i < path.length` arm).
+
+**The literal the card was filed on is retired.** PB-675 was filed on d9116ff, where the card order
+`blue:open:tank:2` 176,53 -> 173,42 was quoted 17 rounds for a walk that lands on r16. PB-674
+(37bbef4) trims that lane route from 26 cells to 18, and on the trimmed route both readings of the
+fill give 12 == 12, so the card's own order no longer separates them. The reproducers that do are
+two ordinary 1942 infantry orders of one kind: `blue:open:infantry:0` 267,39 -> 79,44 quotes 129 for
+a 129-round walk (pre-fix 127) and 267,39 -> 38,43 quotes 59 for a 59-round walk (pre-fix 60) - one
+short, one long, the direction set by which way the kind changes. `web/test/nodes/pb675_fill_after_pass.mjs`
+pins both, the card order at 12 == arrival, the boarding pass's 24 -> 40 fill (= the cargo
+allowance, over a 20-cost step), a land-only walk unmoved (tank 16, infantry 22) and the recorded sea
+quotes unmoved (carrier 68, submarine 88). The ~30 order-vs-walk mismatches that `combat.resolve`
+touches are a separate cause and stay out of this card.
+
+**PB671-clock is a tripwire, not proof the clause is modelled.** It pins the port's always-true
+stand-in for the sub-round tail clause, so a green row says only that the stand-in did not move
+(PM 14651).

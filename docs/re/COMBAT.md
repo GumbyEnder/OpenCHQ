@@ -657,6 +657,8 @@ signed compare), so the combat tail runs in the last ~31 s of a round or once th
 The port has no sub-round clock: it resolves the tail once per round, which is the cadence the card
 asks for (AC2, 1 round = 1 pass). The clause is therefore recorded and not coded — the port must not
 invent a clock to satisfy it. The other half of 1256, `local_c < 4`, is the headroom above.
+`PB671-clock` is a tripwire, not proof the clause is modelled: it pins the port's always-true
+stand-in, so a green row says only that the stand-in did not move (PM 14651).
 
 **AI-only: read-not-proven.** `FUN_107e_0bd6`'s only caller is `FUN_1000_01da` at `1000:01da:122`,
 inside `(param_1 & 1) && 1 < *(int *)0x1a0` — the same guard that runs `ai_command_process` over the

@@ -394,7 +394,6 @@ export function walkRounds(piece, path) {
     // allowance is what fills it, so the quote recomputes both per pass.
     const codeNow = metered ? kindCodeOf({ kind, transport, domain }, true) : 0;
     const landNow = metered && codeNow > 0 && codeNow < 5;
-    const allowanceNow = metered ? kindAllowance(codeNow) : 0;
     const rate = landNow ? 1 : cellsPerRound({ kind, domain, transport });
     // A metered sea kind is bound by its meter, not by the table rate (advance takes steps while the
     // meter covers the ground), so the quote counts exactly the steps the walk can pay for.
@@ -416,7 +415,14 @@ export function walkRounds(piece, path) {
       i += 1;
     }
     if (i < path.length) {
-      const fill = metered ? allowanceNow : rate;
+      // PB-675: the fill lands at the BOTTOM of the pass (exe: move 15f4:4527, fire 194c:7096-7102,
+      // fill 4781-4818), so the 0x19A6 byte it reads is the kind the piece CARRIES when the pass
+      // ends - not the one it opened with. A land piece that boards this pass therefore fills at the
+      // cargo rate (36), not at its foot rate (24); reading the opening kind here charged the
+      // boarding pass 12 points light, and the tank order 176,53 -> 173,42 was quoted 17 rounds for
+      // a walk that lands on r16 (PB-675, PM 14643).
+      const codeEnd = metered ? kindCodeOf({ kind, transport, domain }, true) : 0;
+      const fill = metered ? kindAllowance(codeEnd) : rate;
       // A kind whose 0x19A6 byte is 0 has no pass budget at all: it can never take one more step,
       // so the walk is unreachable rather than long. This also keeps the loop terminating if a
       // future kind arrives with a zero byte.
