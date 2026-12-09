@@ -50,8 +50,8 @@ export const name = "pb679_bot_facility_log";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..", "..");
 const FIRE_ROUNDS = 400; // the 1986 gate opens when the computer's reserve has drained (~r90-r220)
-const ORDER_ROUNDS = 20; // the 2023 arm's window for a round that both files the entry and marches
 const CONTROL_ROUNDS = 120; // the shipped-scale control: no row, and no time for one to appear
+const PIN = 403252527; // PB-650's seed door: the deal PB-679's arms are constant on (PM 14693)
 
 function fail(message) {
   throw new Error(message);
@@ -71,6 +71,9 @@ function ok(value, label) {
 //   era/side      what the page would launch; `side` is what the HUMAN takes
 //   inScale       fixture In per field (null = the shipped value)
 //   zeroReserve   fixture: the era's opening reserve is 0, so the side is dry on round 1
+//   seed          PIN through PB-650's test door (marked account + OPENCHQ_DEBUG=1), so the deal and
+//                 the bot's own draws are the same every run. PB-679 flake ruling (PM 14693, shape 2):
+//                 the room is a constant, not a draw.
 async function drive(options, tag, inspect) {
   const cfgDir = mkdtempSync(path.join(tmpdir(), "openchq-pb679-cfg-" + tag + "-"));
   const dataDir = mkdtempSync(path.join(tmpdir(), "openchq-pb679-data-" + tag + "-"));
@@ -86,8 +89,11 @@ async function drive(options, tag, inspect) {
 
   const savedConfig = process.env.OPENCHQ_CONFIG;
   const savedData = process.env.OPENCHQ_WEB_DATA;
+  const savedDebug = process.env.OPENCHQ_DEBUG;
   process.env.OPENCHQ_CONFIG = cfgFile;
   process.env.OPENCHQ_WEB_DATA = dataDir;
+  // PB-650's door needs BOTH facts: the host flag and a marked test account.
+  if (options.seed !== undefined) process.env.OPENCHQ_DEBUG = "1";
 
   const printed = [];
   const native = console.log;
@@ -103,8 +109,8 @@ async function drive(options, tag, inspect) {
     const user = "pb679_" + tag;
     const frameBox = [];
     const peer = { send(message) { frameBox.push(message); }, close() {}, onclose: null };
-    gate.join(user, peer);
-    const opened = gate.handle(user, { op: "bot", era: options.era, side: options.side });
+    gate.join(user, peer, options.seed === undefined ? {} : { test: true });
+    const opened = gate.handle(user, { op: "bot", era: options.era, side: options.side, seed: options.seed });
     if (!opened || opened.error) fail(tag + ": could not open a " + options.era + " bot room: " + JSON.stringify(opened));
     gate.handle(user, { op: "fullframes", on: true });
     const roomFrame = () => {
@@ -128,6 +134,8 @@ async function drive(options, tag, inspect) {
     else process.env.OPENCHQ_CONFIG = savedConfig;
     if (savedData === undefined) delete process.env.OPENCHQ_WEB_DATA;
     else process.env.OPENCHQ_WEB_DATA = savedData;
+    if (savedDebug === undefined) delete process.env.OPENCHQ_DEBUG;
+    else process.env.OPENCHQ_DEBUG = savedDebug;
     resetRules();
     try { rmSync(cfgDir, { recursive: true, force: true }); } catch { /* a leftover temp dir is not a failure */ }
     try { rmSync(dataDir, { recursive: true, force: true }); } catch { /* idem */ }
@@ -141,7 +149,7 @@ export async function run() {
   // The computer holds BLUE: at In 130 its eleven fields do not cover its cities and its reserve
   // drains out, so the PB-671 gate opens. The human holds RED, whose In 1040 over Out 1000 stays in
   // surplus - if the entry ever names red, the human side ran a pass it must not run.
-  await drive({ era: "1986", side: "red", inScale: 130, zeroReserve: false }, "fire",
+  await drive({ era: "1986", side: "red", inScale: 130, zeroReserve: false, seed: PIN }, "fire",
     async ({ gate, roomId, roomFrame, printed, tick }) => {
       let seen = null;
       for (let round = 0; round < FIRE_ROUNDS && !seen; round += 1) {
@@ -200,36 +208,32 @@ export async function run() {
     });
 
   // ---- PB679-before: the entry is filed at the head of the pass, before the march ---------------
-  // 2023, computer holds RED, the human blue, reserve 0. In is 10 per field - SIX fields = 60, and
-  // each claimed facility row adds 200 (3b5e 3212-3221) - so against Out 450 the gate stays open
-  // past the first claim, and a round that carries BOTH a facility row and a march is the norm.
-  // At In 50 per field the first claim (60 -> +200) closes the gate on its own: the entry then
-  // fires once, on a round whose only other work is the buy, and the row order is never graded.
-  // Measured at c4e1288: In 50 gives the facility at r1 and marches from r2 (no co-occurrence in
-  // 20 rounds); In 10 gives it at r2 beside the march.
-  await drive({ era: "2023", side: "blue", inScale: 10, zeroReserve: true }, "order",
+  // 2023, computer holds RED, the human blue, reserve 0, In 10 per field: SIX fields = 60, and each
+  // claimed facility row adds 200 (3b5e 3212-3221), so against Out 450 the gate stays open past the
+  // first claim. PB-679 flake ruling (PM 14693, shape 2): the deal is PINNED through PB-650's test
+  // door, so the round is a constant instead of a draw. Measured at seed 403252527: round 1 carries
+  // buy, bot_facility, order - so ONE tick grades both rows and their order, and the arm asserts the
+  // round is 1. (At In 50 the first claim closes the gate on its own and the co-occurrence never
+  // happens; the door reaches the shape, so the shape-1 retry is not used.)
+  await drive({ era: "2023", side: "blue", inScale: 10, zeroReserve: true, seed: PIN }, "order",
     async ({ gate, roomId, tick }) => {
-      let graded = null;
-      for (let round = 0; round < ORDER_ROUNDS && !graded; round += 1) {
-        tick();
-        const dbg = gate.debugRoom(roomId);
-        if (!dbg || dbg.over) break;
-        for (const stamp of [...new Set(rowsOf(dbg.botActions).map((row) => Number(row.round)))]) {
-          const inRound = (dbg.botActions || []).filter((row) => row && Number(row.round) === stamp);
-          const facilityAt = inRound.findIndex((row) => row.type === "bot_facility");
-          const orderAt = inRound.findIndex((row) => row.type === "order");
-          if (facilityAt < 0 || orderAt < 0) continue;
-          ok(facilityAt < orderAt, "PB679-before: the facility entry is filed after a march in round "
-            + stamp + ": " + JSON.stringify(inRound));
-          graded = { round: stamp, inRound };
-        }
-      }
-      ok(graded, "PB679-before: " + ORDER_ROUNDS + " rounds of a 2023 room filed no round with both a "
-        + "bot_facility entry and a march, so the order of the two was never graded");
+      tick();
+      const dbg = gate.debugRoom(roomId);
+      if (!dbg) fail("PB679-before: the room vanished from the lobby");
+      if (dbg.over) fail("PB679-before: the pinned room ended at round " + dbg.round + " before the pass could be read");
+      eq(Number(dbg.round), 1, "PB679-before: the pinned room is not at round 1 after one tick");
+      const inRound = (dbg.botActions || []).filter((row) => row && Number(row.round) === 1);
+      const facilityAt = inRound.findIndex((row) => row.type === "bot_facility");
+      const orderAt = inRound.findIndex((row) => row.type === "order");
+      ok(facilityAt >= 0, "PB679-before: the pinned round 1 filed no bot_facility entry: " + JSON.stringify(inRound));
+      ok(orderAt >= 0, "PB679-before: the pinned round 1 filed no march, so the facility's position cannot be graded: "
+        + JSON.stringify(inRound));
+      ok(facilityAt < orderAt, "PB679-before: the facility entry is filed after a march in round 1: "
+        + JSON.stringify(inRound));
     });
 
   // ---- PB679-closed: on the SHIPPED In scale nothing fires, so nothing is filed -----------------
-  await drive({ era: "1986", side: "red", inScale: null, zeroReserve: false }, "cold",
+  await drive({ era: "1986", side: "red", inScale: null, zeroReserve: false, seed: PIN }, "cold",
     async ({ gate, roomId, tick }) => {
       let rows = [];
       for (let round = 0; round < CONTROL_ROUNDS && !rows.length; round += 1) {
