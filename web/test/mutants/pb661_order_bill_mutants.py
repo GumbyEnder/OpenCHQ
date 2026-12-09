@@ -59,12 +59,15 @@ PRICE_HEAD = "    cost += orderedPieceCostFor(match, piece);\n"
 
 PRICE_MUTANT = "    cost += 2; // MUTANT M-3: the standing 2/unit rate is not the ordered price\n"
 
-FREE_ERA_HEAD = "  costCache.set(key, value);\n  return value;\n}\n"
+# PB-670 re-cut: the bill is orderedPieceCostFor (5 + allowance), not the cached per-cell
+# orderedPieceCost the old anchor sat in. oilFlow reads orderOut through the former, so the
+# mutation has to land THERE or it is a no-op (measured green at 52d7fb8).
+FREE_ERA_HEAD = "  return base + (code < 5 ? kindAllowance(code) : 0);\n}\n"
 
 FREE_ERA_MUTANT = (
     "  if (!oilUsesReserve(oilEra(match))) return 0;"
     " // MUTANT M-4: the free era zeroes the price again\n"
-    "  costCache.set(key, value);\n  return value;\n}\n"
+    "  return base + (code < 5 ? kindAllowance(code) : 0);\n}\n"
 )
 
 MUTANTS = [
