@@ -22,7 +22,7 @@ import { pieceMeterOf, pieceMeterCap } from "./resources.mjs";
 // (manual printed p.31). The state is peace.mjs, the territory question is territory.mjs.
 import { peaceActive } from "./peace.mjs";
 import { isFriendly } from "./territory.mjs";
-import { applyDamage, damageFor, engageRange2, ensureStrength, kindOf, pairDue, rangeOf, squaredDistance, stampPair, moveDebtCredits, moveDebtPointsPeek, takeMoveDebtPoints } from "./combat.mjs";
+import { applyDamage, damageFor, engageRange2, ensureStrength, kindOf, pairDue, rangeOf, squaredDistance, stampPair, moveDebtCredits, takeMoveDebtPoints } from "./combat.mjs";
 // PB-230: a nuke's wasteland lives on the match, so the plan-time refusal has to ask the match as
 // well as the board grid. Import direction is one-way (nukestrike imports board/rules/blast only).
 import { wastelandAt } from "./nukestrike.mjs";
@@ -329,8 +329,10 @@ export function stepsThisPass(piece, round = null, plan = null) {
   const code = kindCodeOf(piece);
   if (!(code > 0)) return cellsPerRound(piece);
   const path = Array.isArray(plan) ? plan : (Array.isArray(piece.path) ? piece.path : []);
-  const debt = moveDebtPointsPeek(piece, round) || 0;
-  let credit = pieceMeterOf(piece) - debt;
+  // PB-380 pass order: the walk spends the meter it HOLDS and the exchange bill lands after the
+  // move (FUN_15f4_0002 moves at :4527, FUN_194c_000e bills at :7096-7102 afterwards), so the
+  // quote is the raw store, not the store minus last round's bill.
+  let credit = pieceMeterOf(piece);
   const maxSteps = code < 5 ? 1 : Number.POSITIVE_INFINITY;
   // No route in hand (the planner's own call, before it has written one): the budget is what the
   // ground under the piece sells this pass. 0 means the store cannot pay even one step.
@@ -1158,7 +1160,7 @@ function canStepInto(piece, match, path, credit, seen = new Set([piece.id])) {
 // held by a third piece or by an enemy, is not predicted to move: its credit has been settled and
 // its chance to step has passed (`walked` carries the ids advance() has already processed).
 function willVacate(match, unit, seen, walked) {
-  if (!unit || unit.pinned === true) return false;
+  if (!unit) return false;
   if (walked && walked.has(unit.id)) return false;
   if (!Array.isArray(unit.path) || unit.path.length === 0) return false;
   if (inactiveRounds(unit, match.round) > 0) return false;
@@ -1204,8 +1206,10 @@ const DETOUR_MAX_STEPS = 96;
 
 function isStationary(unit) {
   if (!unit) return false;
-  if (unit.pinned === true) return true;
-  return !Array.isArray(unit.path) || unit.path.length === 0;
+  if (!Array.isArray(unit.path) || unit.path.length === 0) return true;
+  // PB-380: the pin flag no longer freezes a walk, so "stationary" has to come from the meter: a
+  // piece whose 0x6FE cannot pay the ground under it this pass stands, pinned or not.
+  return kindCodeOf(unit) > 0 && pieceMeterOf(unit) < Math.max(1, stepCostFor(terrainAt(unit.x, unit.y)));
 }
 
 function heapPush(heap, item) {
@@ -1321,9 +1325,17 @@ export function advance(match) {
   for (const piece of walkQueue) {
     // An aircraft on a mission is not on the ground to be moved.
     if (inactiveRounds(piece, match.round) > 0) continue;
-    // Pinned (p.22): a heavily engaged land unit stands until it is re-ordered, and issueOrder
-    // is what clears the flag.
-    if (piece.pinned === true) continue;
+    // Manual p.22 pinning is a METER fact, not a veto: "When a unit attacks or is attacked, some of
+    // its movement ability is lost. Units that are heavily engaged can become 'pinned' and lose the
+    // ability to move until enough time has passed, or until you re-order them." The exe implements
+    // it as the 0x6FE word only: the step gate is `terrain price <= meter` (FUN_15f4_0002 4517-4519,
+    // debit 4526-4529), and the militia's 0xfff6 store (1c0d:9063) is a value in that same word.
+    // There is no pin test anywhere in the move loop - 4509's `0x906 == 0` skip is an EMPTY SLOT
+    // (0x906 bits 3:0 are the kind, STRUCTS.md:194), and 4584 is the one-step arm for land kinds.
+    // PB-380: the port's extra `piece.pinned` veto froze a tank at meter 80 that was ordered onto
+    // the infantry beside it, so the seeded 1942 run stopped overrunning at all - Manual p.9 says
+    // the opposite ("As the tank closes with the enemy infantry, they begin to fight - but the tank
+    // keeps moving!"). The flag stays as the p.23 PINNED status word; the meter is the rule.
     walked.add(piece.id);
 
     // PB-097b: the ordered destination is HELD by an enemy and the walker is already inside its
@@ -1357,15 +1369,15 @@ export function advance(match) {
     const landKind = metered && kindCode < 5;
     const rate = cellsPerRound(piece);
     // PB-613: the previous round's exchange bill comes off the same budget, in exe points, once.
-    // PB-670 / PM 14598 (1): the exe leaves the attacker's 0x6FE unfloored (:7099, :7101) and
-    // floors only the TARGET at -25 (:7199, applied in combat.addMoveDebt). So the debit is NOT
-    // clamped at the meter: an oversized bill drives the store negative, credit stays below every
-    // price, and the piece simply takes no step until the additive fills bring it back.
-    const debt = metered
-      ? takeMoveDebtPoints(piece, Number(match.round) || 0)
-      : Math.min(moveDebtCredits(piece, Number(match.round) || 0), Math.max(0, rate - 1));
+    // PB-380 PASS ORDER (PM 14603 (3)): the bill is charged AFTER the walk, not before it. In the
+    // exe one pass is move (FUN_15f4_0002 :4527) THEN fire (FUN_194c_000e :7096-7102), and the
+    // refill (4781-4818) is the last thing in the pass; deducting last round's bill at the top of
+    // this one put the bill between the fill and the step, so a tank whose fill covered a step
+    // still could not take it and never reached the infantry it was ordered onto. That inversion is
+    // what killed the seeded overrun; the bill lands at the bottom of this walk instead.
+    const debt = metered ? 0 : Math.min(moveDebtCredits(piece, Number(match.round) || 0), Math.max(0, rate - 1));
     let credit = metered
-      ? pieceMeterOf(piece) - debt
+      ? pieceMeterOf(piece)
       : (Number(piece.credit) || 0) + rate - debt;
     let spent = 0;
     let stopped = false;
@@ -1666,7 +1678,14 @@ export function advance(match) {
     // A piece the terrain could not carry keeps its meter: the exe simply attempts no step
     // (credit < 0x1976[terrain]) and charges nothing. Only an actual step debits.
     piece.credit = Math.max(0, credit);
-    if (metered) piece.meter = credit;
+    if (metered) {
+      // PB-380 pass order: the exchange bill lands at the BOTTOM of the pass, after the walk and
+      // before the refill (exe: move :4527, fire :7096-7102, fill 4781-4818). It is taken once and
+      // unfloored: an oversized bill drives the store negative (PM 14598 (1)) and the additive
+      // fill has to bring it back over the terrain price.
+      credit -= takeMoveDebtPoints(piece, Number(match.round) || 0);
+      piece.meter = credit;
+    }
     // Nothing to clear here: the hold memory lives until a step is actually taken (above) or a new
     // order replaces it (issueOrder). A round with no step attempted is not an end of the hold.
   }

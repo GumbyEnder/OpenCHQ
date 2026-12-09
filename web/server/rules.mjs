@@ -676,6 +676,11 @@ export function combatRules() {
     // PB-355 (b2): the 0x1996 bytes, for the pin store's terrain guard (1c0d:0197).
     attritionTableBytes,
     pinRounds: Math.max(0, Math.floor(finiteNumber(combatValue("pinRounds"), 0))),
+    // PB-380 (PM 14603 (3)): the militia pin is a METER store, not a flag. FUN_1c0d_00b4 writes
+    // 0xfff6 (-10) into the occupant's 0x6FE word (decompiled.c 9061-9063); the walk then stands
+    // only while the additive refill has not carried the store back over the terrain price. The
+    // PINNED flag the port still sets is the manual's p.23 status word, never a movement veto.
+    pinMovePoints: Math.floor(finiteNumber(combatValue("pinMovePoints"), -10)),
   };
   combatCache.set(config, built);
   return built;

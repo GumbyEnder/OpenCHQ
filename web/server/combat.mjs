@@ -831,6 +831,12 @@ export function resolve(match) {
         const pinWrite = militiaPinWrite(piece, { firstBeatAtSite, neutral, combat });
         if (pinWrite === "set") {
           piece.pinned = true;
+          // PB-380 (PM 14603 (3)): the store at 9063 IS the pin - `*(u16*)(i*2+0x6fe) = 0xfff6`,
+          // -10 move points. Write the meter, not just the status word, or removing the walk's
+          // pin veto would have deleted the militia rule with it. The piece then stands exactly
+          // while the additive refill (15f4:4797-4813) has not yet carried -10 back over the
+          // terrain price, which is Manual p.22's "until enough time has passed".
+          piece.meter = Number(combat.pinMovePoints);
         } else if (pinWrite === "cleared" && piece.pinned === true) {
           // A room saved before PB-355 can hold a sea piece the militia had pinned: the original
           // never pins one, so the stale flag is dropped at the same beat that would have set it.

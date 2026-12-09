@@ -23,6 +23,8 @@
 // (/mnt/nas/host-ops/openchq/pb380/probe-loss2.mjs).
 
 import { boardPayload } from "../../server/board.mjs";
+import { advance } from "../../server/move.mjs";
+import { landPace } from "../../server/rules.mjs";
 import { openMatch } from "../../server/match.mjs";
 import { peaceActive, resumeWar } from "../../server/peace.mjs";
 import { ordersFor } from "../../server/bot.mjs";
@@ -155,6 +157,55 @@ export async function run() {
   must(blind.length === 0, "(n5-fog) a kill out of sight was reported: " + JSON.stringify(blind.map((line) => line.text)));
   must(!fogMatch.lossTold.blue || !Object.prototype.hasOwnProperty.call(fogMatch.lossTold.blue, "red:infantry:903"),
     "(n5-fog) a kill out of sight was marked told, so a later sighting could never read");
+
+  // ---- n6: the p.9 contact rule, scripted (PM 14603 (3) allows this as an EXTRA row) ----------
+  // The soak arm above is the regression; this row pins the rule itself, seed-free. A TANK in
+  // contact with the infantry it is ordered onto walks and overruns even while its PINNED status is
+  // set (the flag is p.23's status word, not a veto), and an INFANTRY in the same shape with a
+  // drained meter (-10, the militia's 9063 store) stands where it is.
+  {
+    const grid = boardPayload().cells;
+    let flat = null;
+    for (let y = 1; y < 199 && !flat; y++) {
+      for (let x = 0; x < 319; x++) {
+        const here = grid[y * 320 + x];
+        const next = grid[y * 320 + x + 1];
+        if (here >= 3 && next >= 3 && here !== 14 && next !== 14 && landPace(here) === 1 && landPace(next) === 1) {
+          flat = { x, y };
+          break;
+        }
+      }
+    }
+    must(flat, "(n6-contact) the board has no two pace-1 land cells in a row");
+    const mk = (id, side, kind, x, y, extra = {}) =>
+      ({ id, side, kind, domain: "land", x, y, strength: 100, meter: 80, path: [], ...extra });
+
+    const tank = mk("blue:tank:1", "blue", "tank", flat.x, flat.y, {
+      pinned: true,
+      path: [{ x: flat.x + 1, y: flat.y, pace: 1 }],
+    });
+    const foot = mk("red:infantry:1", "red", "infantry", flat.x + 1, flat.y, { strength: 10 });
+    const atkTank = { era: "1942", sites: [], round: 1, clock: "running", pieces: [tank, foot] };
+    const evTank = advance(atkTank);
+    must([tank.x, tank.y].join(",") === [flat.x + 1, flat.y].join(","),
+      "(n6-contact) a pinned tank in contact with the infantry it was ordered onto did not walk into the cell");
+    const tankKill = evTank.find((e) => e.type === "destroyed" && e.note === "Overrun.");
+    const tankOvr = evTank.find((e) => e.type === "overrun" && e.note === "Overrun.");
+    must(tankKill, "(n6-contact) the tank's overrun emitted no destroyed event with the note \"Overrun.\"");
+    must(tankOvr, "(n6-contact) the tank's overrun emitted no overrun event - the two-event line is gone");
+
+    const walker = mk("red:infantry:2", "red", "infantry", flat.x, flat.y, {
+      meter: -10,   // the militia's 0xfff6 store (decompiled.c 9063)
+      path: [{ x: flat.x + 1, y: flat.y, pace: 1 }],
+    });
+    const wall = mk("blue:tank:2", "blue", "tank", flat.x + 1, flat.y);
+    const defFoot = { era: "1942", sites: [], round: 1, clock: "running", pieces: [walker, wall] };
+    const evFoot = advance(defFoot);
+    must([walker.x, walker.y].join(",") === [flat.x, flat.y].join(","),
+      "(n6-contact) an infantry at -10 meter stepped: the pin is no longer the meter's");
+    must(!evFoot.some((e) => e.type === "overrun" || e.type === "overrun_hold"),
+      "(n6-contact) a starved infantry still attempted an overrun");
+  }
 
   console.log("pb380_one_loss: " + lossLines.length + " loss lines over " + frames.length +
     " seeded rounds, one per piece id; the overrun pair at r" + overrun.frame.round +

@@ -251,11 +251,34 @@ export async function run() {
     previousGap = now;
   }
 
-  // --- arm j (PB-670, PM 14598 (2), no tolerance): a hull and its cargo keep station over TEN
-  // passes on the meter's own arithmetic. The cargo's 36-point fill is one 20-point step with 16
-  // carried - 1.8 a pass over the fills - and a hull's 40 is two steps. The station is planned off
-  // the cargo's metered landing cell every pass, so the gap may never open and a pass the cargo
-  // spent walking must end with the hull alongside it.
+  // --- arm j (PB-670, PM 14598 (2), frodo's literal at 14601 (2), no tolerance): a hull and its
+  // cargo keep station over TEN passes on the meter's own arithmetic.
+  //
+  // THE CARGO'S ARITHMETIC, derived not asserted (frodo 14601 (2): "the 10-pass row must reconcile
+  // with the bill, not with a label"). The 5 is a WALLET charge (resources.billPieceMeters,
+  // 15f4:4798) and never leaves the 0x6FE meter, so the meter gains the FULL allowance; kind 6 is
+  // 36 (0x19a6) and one open-water step is 20 (DS:0x1976 water = 0x14), so the pass is:
+  //   steps_n = floor(bank_n / 20);  bank_n -= 20 * steps_n;  bank_{n+1} = min(80, bank_n + 36)
+  // from the order-issue write's bank_0 = 36 (15f4:4791-4795 gives kind >= 5 its allowance):
+  //   36 -> 1 step, 16 carried, 52    52 -> 2, 12, 48    48 -> 2, 8, 44    44 -> 2, 4, 40
+  //   40 -> 2, 0, 36                  36 -> 1, 16, 52   (the cycle closes at five passes)
+  // = 1,2,2,2,2 then 1,2,2,2,2: 9 steps / 5 passes = 1.8 a pass, 18 in ten passes. The stale
+  // "1,2,2,2,0,1,2,2,2,2 = 16" quote summed to 1.6 and reconciled with nothing; frodo's 18 is the
+  // figure the meter produces, and this arm now asserts the sequence so the label cannot drift.
+  //
+  // THE GAP BOUND, from the same math (not a fixed-gap wish). The station is the cargo's METERED
+  // landing cell (stepsThisPass on the cargo), so the hull holds to the cargo's step and never
+  // spends its own 2. Two facts bound the gap:
+  //   1. the hull starts BESIDE the cargo (Chebyshev 1), so keeping station across a k-cell advance
+  //      along the lane costs ceil(k/2) steps - a 2-cell advance is one diagonal step - and the
+  //      cargo's k is never above 2 (36 fill / 20 price, per the sequence above), so the hull never
+  //      needs more than 1 step in a pass;
+  //   2. the hull's bank can always pay that 1: it fills 40 against the cargo's 36 at the same
+  //      20-point water price, so its bank never falls below one step (40 - 20 = 20) while the
+  //      cargo's can reach 0.
+  // Hence gap_{n+1} <= gap_n, and a gap-1 station stays at 1. The arm asserts the two properties
+  // that make it true (the hull never steps more than the cargo did, and never more than its own
+  // budget) beside the gap row, so a change to either meter reds it.
   {
     // A long wet lane: ten passes of the cargo is about eighteen cells.
     let longLane = null;
@@ -298,13 +321,20 @@ export async function run() {
       const cargoBudget = stepsThisPass(transport, match.round);
       const from = { x: escort.x, y: escort.y };
       const cargoFrom = { x: transport.x, y: transport.y };
+      const meterBefore = Number(transport.meter);
       pass();
       const step = gap({ x: escort.x, y: escort.y }, from);
       const cargoStep = gap({ x: transport.x, y: transport.y }, cargoFrom);
       const now = gap(escort, transport);
-      trail.push({ pass: i + 1, step, cargoStep, gap: now, budget, cargoBudget, meter: escort.meter, after: escort.meter, pathLen: (escort.path||[]).length, pinned: escort.pinned === true });
+      trail.push({ pass: i + 1, step, cargoStep, gap: now, budget, cargoBudget, cargoMeterBefore: meterBefore, meter: escort.meter, pathLen: (escort.path||[]).length, pinned: escort.pinned === true });
       if (step > budget) fail("arm j: pass " + (i + 1) + " moved the escort " + step + " cells; its budget is " + budget);
       if (cargoStep > cargoBudget) fail("arm j: pass " + (i + 1) + " moved the cargo " + cargoStep + " cells; its budget is " + cargoBudget);
+      // The bound itself: the hull holds to the cargo's step (it never outruns it) and never
+      // spends more than its own meter's budget.
+      if (step > cargoStep) {
+        fail("arm j: pass " + (i + 1) + " moved the hull " + step + " cells past a cargo that stepped "
+          + cargoStep + " - the station spends the hull's own rate (trail " + JSON.stringify(trail) + ")");
+      }
       if (now > previousGap) {
         fail("arm j: pass " + (i + 1) + " opened the gap from " + previousGap + " to " + now
           + " (trail " + JSON.stringify(trail) + ")");
@@ -315,6 +345,15 @@ export async function run() {
       }
       previousGap = now;
     }
+    // The meter's own sequence, asserted: 1,2,2,2,2 then 1,2,2,2,2 = 18 cells in ten passes.
+    const cargoSeq = trail.map((r) => r.cargoStep);
+    const wantSeq = [1, 2, 2, 2, 2, 1, 2, 2, 2, 2];
+    if (JSON.stringify(cargoSeq) !== JSON.stringify(wantSeq)) {
+      fail("arm j: the cargo stepped " + JSON.stringify(cargoSeq) + ", not the meter's "
+        + JSON.stringify(wantSeq) + " (fill 36 / water 20; trail " + JSON.stringify(trail) + ")");
+    }
+    const total = cargoSeq.reduce((a, b) => a + b, 0);
+    if (total !== 18) fail("arm j: ten passes summed to " + total + " cargo cells, not 18 (1.8 a pass)");
     console.log("pb652 arm j: ten passes, gaps " + JSON.stringify(trail.map((r) => r.gap))
       + " cargo steps " + JSON.stringify(trail.map((r) => r.cargoStep))
       + " hull steps " + JSON.stringify(trail.map((r) => r.step)));

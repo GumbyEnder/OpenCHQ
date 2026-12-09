@@ -204,10 +204,13 @@ export async function run() {
     match.sides.blue.resources = { fuel: { held: 1000, dry: false } };
     match.sides.blue.fuel = 1000;
     const held = piece("b1", "blue", "tank", "land", 10, 10, 2);
-    held.pinned = true;
+    // PB-380: the pin FLAG no longer stops a walk (the exe's move loop has no pin test; the pin is
+    // the 0x6FE store). What stops a step is the meter: a tank on plain (price 20) with 0 points
+    // stands, and that is the shape this arm needs.
+    held.meter = 0;
     match.pieces = [held];
     advance(match);
-    eq(match.pieces[0].x, 10, "PB661-pinned: a pinned piece moved, so the arm proves nothing");
+    eq(match.pieces[0].x, 10, "PB661-pinned: a piece with no meter moved, so the arm proves nothing");
     eq(oilFlow(match, "blue").orderOut, tank,
       "PB661-pinned: an order that could not execute this round still bills");
   }

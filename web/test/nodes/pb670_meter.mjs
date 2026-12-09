@@ -386,8 +386,13 @@ export async function run() {
     eq(takeMoveDebtPoints(billedPiece, 5), 26, "PB670-bill: 26 raw points come back as 26, not 26/6");
     eq(billedPiece.moveDebt, 0, "PB670-bill: the debt is spent once and cleared");
 
-    // (c) TARGET store: the exe floors it at -25 (15f4:7199 / 194c:7199), so a land target's
-    // accumulated bill caps at its allowance + 25 = 37 for kind 1, however many shots land.
+    // (c) TARGET store: this is frodo's 14584 row, from the exe's OWN third-argument floor at
+    // FUN_194c_03ba 7197-7202 (decompiled.c 7198-7199, written for kind < 5 at 7201): the target's
+    // accumulated bill stops at -25, so a land target's total is its allowance + 25 (kind 1: 12 + 25
+    // = 37) however many shots land. Name it for what it is - an ACCUMULATED-BILL CAP on the target
+    // side that bounds ONE round's backlog before the next pass spends and refills the meter. It is
+    // not an attacker floor and it does not floor the meter (PM 14603 (1); the attacker's own drain
+    // is unfloored and is graded in (d)).
     const duel = {
       round: 3,
       pieces: [
