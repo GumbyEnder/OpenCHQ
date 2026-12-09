@@ -300,7 +300,15 @@ export async function run(ctx) {
       eq(readout.short, false, `${era} must never show the warning`, fail);
       match.round = 1;
       match.pieces = [{ id: "blue:2:tank", side: "blue", kind: "tank", domain: "land", x: 5, y: 5, path: [{ x: 6, y: 5 }] }];
-      eq(oilFlow(match, "blue").orderOut, 0, `${era} bills no oil for an ordered piece`, fail);
+      // PB-661 r2 (game's cut on frodo 14552): the rewrite pins the STOCK, not the BILL.
+      // FUN_15f4_0d7e (4989-4993) adds every charge to DS:0x1452 (Out) before it reads 0x1446, so
+      // 4699-4701 means "cannot run short", not "an order is free". Out keeps the ordered term.
+      eq(oilFlow(match, "blue").orderOut, Number(fuel.moveCostByKind.tank),
+        `${era} still bills an ordered piece: the rewrite pins the reserve, not Out`, fail);
+      upkeepResources(match);
+      eq(meterOf(match, "blue", "fuel").held, Number(fuel.reserveCap),
+        `${era} must still pin the reserve to the cap after a round that carried an order`, fail);
+      eq(meterOf(match, "blue", "fuel").dry, false, `${era} must never flag dry`, fail);
     }
     const modern = room([own("city", 3, "blue")], "1986");
     eq(oilReadout(modern, "blue").uses, true, "1986 must use the budget", fail);

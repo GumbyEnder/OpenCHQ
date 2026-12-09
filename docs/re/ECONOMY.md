@@ -81,8 +81,9 @@ entry, so `orderedPieceCost` (`web/server/resources.mjs`) falls through to `move
 `web/test/nodes/t033_oil.mjs` pins it (PB-661 moved the charge to one bill per ordered piece per
 round — see the PB-661 note below). `config/game.json` `resources.fuel.shipKinds` is `[]`
 **on purpose** — it was the free-ship exemption list, so empty is the "no exemption" state; the
-`_shipNote` field carries the capture. Ships are free only in 1918/1942, where the reserve is
-rewritten every round (`oilUsesReserve` false), not by exemption. This is the doc's one
+`_shipNote` field carries the capture. Ships bill the 5 in every era: 1918/1942 pin the reserve every
+round (`oilUsesReserve` false) so the 5 can never shorten them, but the charge still lands on Out
+(PB-661 r2, §"the charge is per ORDER"). This is the doc's one
 code-vs-manual conflict, and the code side is the remake's behaviour.
 
 ## What the remake runs
@@ -121,6 +122,36 @@ Still an APPROXIMATION, UNVERIFIED against the original: `movementBlocked` stops
 its single meter is dry. The original has one meter per piece (an unpaid piece keeps stepping while
 its own meter covers its country's step cost, halts at the floor -25, keeps its orders, and Out keeps
 billing). PB-670 gives pieces their own meters and retires the side-level stop.
+
+### PB-661 r2 — the free-era test belongs on the STOCK, not the PRICE
+
+Re-cut after frodo's gate at `9b66007` (room 14552) measured 1942 Blue: an ordered infantry billed
+`+0` where `5 + 12 = 17` was required, and a tank `+0` where 29 was required, while 1986 Blue read
++17/+29 at both one and three cells. Cause: `orderedPieceCost` returned 0 whenever
+`oilUsesReserve(era)` was false, so the ordered term never reached Out in 1918/1942.
+
+The disassembly settles it. `FUN_15f4_0d7e` (decompiled.c 4989-5014) is the charge routine every
+term goes through:
+
+```
+piVar1 = &0x1452[side];  *piVar1 += amount;      /* Out, unconditional */
+if (*(int *)0x1478 == 0) {                        /* only the STOCK move is gated */
+  ... reserve 0x1446 -= amount; 0x144e += amount;
+}
+```
+
+It writes Out **before** it reads the reserve, in every era. The 4699-4701 write
+(`if (0x19e < 2) 0x1446[side] = 10000`) is one line earlier in the same per-side loop, at the top of
+the recompute: it guarantees the side cannot run short, and it does not remove the Out terms charged
+later in that pass. So `orderedPieceCost` is now era-blind, `settleOil`'s free-era early return
+(`held = cap`) is untouched, and the 1942 reserve stays pinned at 10000 while Out bills 5 + rate.
+Round 0 still bills 0 (no orders), so no PB-659 pin moves.
+
+What the original's **page** shows in a free era is not a question the binary answers: the monitor
+`FUN_3711_031a` takes the `local_4 < 2` text-only branch (30855-30861) and draws no In/Out columns
+at all for 1918/1942. The port's free-era readout is therefore a port choice laid over the original's
+own flow; grading it goes to the flow (`oilFlow`), not to the page. Pins: `pb661_order_bill.mjs`
+arm `PB661-free-era`, `t033_oil.mjs` §7, mutant `M-4-free-era-zeroes-price`.
 
 ## Open
 

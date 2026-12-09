@@ -13,10 +13,15 @@ Rows (the declared red set is the token the node's first failing line names):
                                                                                     -> PB661-opening
   M-3-per-piece-rate             the 2-per-unit standing rate used as the ordered price, i.e. the
                                  15f4:4850 line mistaken for 15f4:4798/4803          -> PB661-price
+  M-4-free-era-zeroes-price      the 1918/1942 test put back on the PRICE (the defect frodo
+                                 measured at 9b66007, room 14552): a free-era order bills 0
+                                                                                    -> PB661-free-era
 
-Why these three: the card's two levers are FREQUENCY (M-1: cells instead of orders) and PRICE
+Why these four: the card's two levers are FREQUENCY (M-1: cells instead of orders) and PRICE
 (M-3: the 2 instead of 5 + allowance). M-2 guards the boundary the PB-659 opening pins depend on -
-no ordered term exists before round 1.
+no ordered term exists before round 1. M-4 guards the PLACE the free-era test lives: 4699-4701
+rewrites the reserve (0x1446) at the top of the round, it does not delete the Out write that
+FUN_15f4_0d7e makes at 0x1452 (4989-4993).
 
 Usage:  python3 web/test/mutants/pb661_order_bill_mutants.py [--worktree PATH] [--log PATH]
 The tree must be clean before and after; every mutant is restored byte-for-byte.
@@ -54,10 +59,19 @@ PRICE_HEAD = "    cost += orderedPieceCost(match, piece.kind);\n"
 
 PRICE_MUTANT = "    cost += 2; // MUTANT M-3: the standing 2/unit rate is not the ordered price\n"
 
+FREE_ERA_HEAD = "  costCache.set(key, value);\n  return value;\n}\n"
+
+FREE_ERA_MUTANT = (
+    "  if (!oilUsesReserve(oilEra(match))) return 0;"
+    " // MUTANT M-4: the free era zeroes the price again\n"
+    "  costCache.set(key, value);\n  return value;\n}\n"
+)
+
 MUTANTS = [
     ("M-1-bills-every-cell", RESOURCES, ORDER_HEAD, ORDER_MUTANT, "PB661-frequency"),
     ("M-2-opening-frame-bills", RESOURCES, FRAME_HEAD, FRAME_MUTANT, "PB661-opening"),
     ("M-3-per-piece-rate", RESOURCES, PRICE_HEAD, PRICE_MUTANT, "PB661-price"),
+    ("M-4-free-era-zeroes-price", RESOURCES, FREE_ERA_HEAD, FREE_ERA_MUTANT, "PB661-free-era"),
 ]
 
 

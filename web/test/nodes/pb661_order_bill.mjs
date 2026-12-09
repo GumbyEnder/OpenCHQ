@@ -12,7 +12,10 @@
 //
 // WHAT THIS NODE GRADES (each failure names its token):
 //   PB661-price      the ordered-piece price is 5 + the kind's allowance (17 infantry, 29 tank, 5
-//                    ship) and zero in the eras whose reserve is rewritten (1918/1942);
+//                    ship) in EVERY era: a free era rewrites the STOCK, not the bill;
+//   PB661-free-era   1942 bills its ordered pieces - 5 + rate per piece per round, identical for a
+//                    1-cell and a 3-cell path, 0 at r0 - while the settlement still pins the
+//                    reserve to the cap (PB-661 r2, game's cut on frodo 14552);
 //   PB661-frequency  one bill per ordered piece per round: a three-cell path bills once, two
 //                    ordered pieces bill twice, an arrived piece bills nothing;
 //   PB661-opening    the opening frame (round 0) carries no ordered term, so PB-659's r0 pins hold;
@@ -32,6 +35,7 @@
 //   M-1-bills-every-cell          orderOut multiplied by the path length -> PB661-frequency
 //   M-2-opening-frame-bills       the round-frame gate dropped -> PB661-opening
 //   M-3-per-piece-rate            the 2/unit standing rate used as the ordered price -> PB661-price
+//   M-4-free-era-zeroes-price     the 1918/1942 test put back on the price -> PB661-free-era
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -88,15 +92,13 @@ export async function run() {
   const tank = Number(fuel.moveCostByKind.tank);
   const ship = Number(fuel.moveCostPerCell);
 
-  // ---- PB661-price: 5 + the piece's own allowance, and 0 in the rewritten eras -----------------
+  // ---- PB661-price: 5 + the piece's own allowance, in every era --------------------------------
   eq(infantry, 5 + 12, "PB661-price: infantry 5 + allowance 12 (15f4:4798/4803)");
   eq(tank, 5 + 24, "PB661-price: tank 5 + allowance 24 (15f4:4798/4803)");
   eq(ship, 5, "PB661-price: a ship has no allowance, so the 5 base (kinds 7-9 >= 5 in 0x19a6)");
   {
     const match = room();
     eq(orderedPieceCost(match, "infantry"), infantry, "PB661-price: the callable price is the config's");
-    const free = room("1942");
-    eq(orderedPieceCost(free, "tank"), 0, "PB661-price: 1942 rewrites its reserve, so an order bills 0");
     // The bill itself must use that price - not a copied 5, not the 2-per-unit standing line.
     match.pieces = [piece("b1", "blue", "infantry", "land", 10, 10, 2), piece("b2", "blue", "tank", "land", 20, 20, 2)];
     eq(orderedPieces(match, "blue").cost, infantry + tank,
@@ -137,6 +139,38 @@ export async function run() {
       "PB661-opening: the opening Out is cities + own flags, as PB-659 pinned it");
     match.round = 1;
     eq(oilFlow(match, "blue").orderOut, infantry, "PB661-opening: the same order bills from round 1");
+  }
+
+  // ---- PB661-free-era: 1942 pins the stock, not the bill (PB-661 r2, room 14552) ---------------
+  // Accepted criterion: on 1942 Blue, one ordered land piece bills 5 + rate every round, the same
+  // for a 1-cell and a 3-cell path, and 0 at r0. FUN_15f4_0d7e (4989-4993) adds every charge to
+  // DS:0x1452 (Out) BEFORE it reads the reserve, so the 4699-4701 rewrite only means the round
+  // cannot run short - the bill still lands. Graded on the flow, not on the page: the era<2 monitor
+  // (30855-30861) draws no In/Out columns, so the port's free-era readout is our own choice.
+  {
+    const free = room("1942");
+    free.sides.blue.resources = { fuel: { held: 0, dry: true } };
+    free.sides.blue.fuel = 0;
+    free.pieces = [piece("b1", "blue", "infantry", "land", 10, 10, 1)];
+    const one = oilFlow(free, "blue");
+    eq(one.orderOut, infantry, "PB661-free-era: 1942 bills an ordered infantry 17 once per round");
+    eq(one.out, one.cityOut + one.pieceOut + one.flagOut + one.orderOut,
+      "PB661-free-era: the free-era Out carries the ordered term");
+    free.pieces[0] = piece("b1", "blue", "infantry", "land", 10, 10, 3);
+    const many = oilFlow(free, "blue");
+    eq(many.orderOut, infantry, "PB661-free-era: a three-cell order bills what a one-cell order bills");
+    eq(many.out, one.out, "PB661-free-era: Out in a free era does not depend on the path length");
+    free.pieces.push(piece("b2", "blue", "tank", "land", 20, 20, 2));
+    eq(oilFlow(free, "blue").orderOut, infantry + tank,
+      "PB661-free-era: each ordered kind bills its own 5 + rate in 1942 too (tank 29)");
+    free.pieces = [piece("b1", "blue", "infantry", "land", 10, 10, 3)];
+    free.round = 0;
+    eq(oilFlow(free, "blue").orderOut, 0, "PB661-free-era: round 0 bills no order in a free era either");
+    free.round = 1;
+    upkeepResources(free);
+    eq(meterOf(free, "blue", "fuel").held, Number(fuel.reserveCap),
+      "PB661-free-era: the settlement still pins the 1942 reserve to the cap");
+    eq(meterOf(free, "blue", "fuel").dry, false, "PB661-free-era: a free era never flags the side dry");
   }
 
   // ---- PB661-advance: the walk debits nothing -------------------------------------------------

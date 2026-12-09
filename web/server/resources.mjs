@@ -597,7 +597,17 @@ export function oilReadout(match, side) {
 // (dest != pos, set at 15f4:4522) and charges 5 then the allowance for each of them; the movement
 // path itself never touches the reserve. The port's per-cell debit was the right price at the wrong
 // frequency, so this price list stays and the frequency lives at the round bill instead
-// (orderedPieces() below). Free-in-reserve eras (1918/1942) charge 0, exactly as before.
+// (orderedPieces() below).
+//
+// PB-661 r2 (game's cut on frodo's 14552 gate @ 9b66007): the free-era test is GONE from this
+// function. FUN_15f4_0d7e (4989-5014) adds its argument to DS:0x1452[side] - the Out slot - BEFORE
+// it looks at the reserve at all, and only then debits 0x1446 if there is anything left to debit.
+// So the 4699-4701 rewrite (reserve = 10000 for scenario < 2) changes what a free era can PAY; it
+// does not change what Out BILLS. Zeroing the price here instead under-reported Out by 5 + rate in
+// 1918 and 1942 whenever a piece carried an order (measured at 9b66007: 1942 Blue read +0 instead
+// of +17/+29 per round). What the original's PAGE shows in a free era is moot: the era<2 monitor
+// takes the text-only branch (FUN_3711_031a, 30855-30861) and draws no In/Out columns at all, so
+// the port's free-era readout is a port choice over the original's own flow.
 const costCache = new Map();
 let costCacheSpec = null;
 
@@ -609,14 +619,10 @@ export function orderedPieceCost(match, kind) {
   const hit = costCache.get(key);
   if (hit !== undefined) return hit;
   const name = String(kind || "");
-  let value;
-  if (!oilUsesReserve(oilEra(match))) value = 0;
-  else {
-    const table = spec.moveCostByKind && typeof spec.moveCostByKind === "object" ? spec.moveCostByKind : {};
-    value = Number.isFinite(Number(table[name]))
-      ? Number(table[name])
-      : Number.isFinite(Number(spec.moveCostPerCell)) ? Number(spec.moveCostPerCell) : 0;
-  }
+  const table = spec.moveCostByKind && typeof spec.moveCostByKind === "object" ? spec.moveCostByKind : {};
+  const value = Number.isFinite(Number(table[name]))
+    ? Number(table[name])
+    : Number.isFinite(Number(spec.moveCostPerCell)) ? Number(spec.moveCostPerCell) : 0;
   costCache.set(key, value);
   return value;
 }
@@ -679,6 +685,11 @@ function syncFuel(match, side, meter) {
 // The return is an event only when the side crosses into or out of "dry", so a quiet round adds
 // no log line. For 1918/1942 the original rewrites the reserve to the cap every round, so the
 // budget is listed but never runs short (FUN_15f4_0664 4699-4701).
+//
+// PB-661 r2: this early return is a STOCK write, not a bill write. Out (DS:0x1452) is written by
+// FUN_15f4_0d7e for every charge in every era (4989-4993), so a free era still carries its ordered
+// term in oilFlow(); only `held` is pinned to the cap here. Do not push this test back up into
+// orderedPieceCost - that is the defect frodo measured at 9b66007 (room 14552).
 function settleOil(match, side, spec) {
   const meter = meterOf(match, side, OIL);
   if (!meter) return null;
