@@ -189,7 +189,7 @@ Per-unit fields, all indexed by the record number 0..99:
 | `0x426` + `i*2` | 2 | `uint` | `unit_dest_x` | 5082 compared with `0x1b6`; **a plain 16-bit x**, not packed (same correction) |
 | `0x4f6` + `i` | 1 | `byte` | `unit_dest_y` | 5083 compared with `0x286` |
 | `0x6fe` + `i*2` | 2 | `int` | `unit_move_points` | 4526/4588 spend, 4791-4813 refill; capped at 0x50 (`if < 0x50` 4797) |
-| `0x836` + `i` | 1 | `byte` | `unit_side` | 4517 `bVar4` used to index `0x1976`; 5082 area uses status bits instead |
+| `0x836` + `i` | 1 | `byte` | `terrain_class` | TERRAIN CLASS of the cell the piece stands on (PB-670; written on placement, `FUN_16ee_1374` 5969-5970); indexes `0x1976`. Earlier docs called it `unit_side` |
 | `0x89e` + `i` | 1 | `byte` | `unit_strength` | 4513, 4566; compared to 0x50 and 0x3d elsewhere |
 | `0x906` + `i` | 1 | `byte` | `unit_status` | 4509-4524, 4589, 4794. **Measured 2026-11-12:** bits 7:6 = owner (`& 0xc0` == side*0x40 + 0x40, `FUN_15f4_0e7a` 5076-5086; written at creation `FUN_1ac5_008e` 8183 as `0x2e22[slot]`, whose slots 0-4 read `1 2 7 8 9`), bits 3:0 = kind (`& 0xf`, indexes `0x19a6`). Bit 7 is not an "active" bit. The old "bits 6:5" wording is wrong. |
 | `0x96e` + `i*2` | 2 | `uint` | `unit_target_x` | 4520 compared against `0x1b6`, stride 2. **Was listed as a 1-byte target_y; that is wrong.** A plain 16-bit x, not a packed word. |
@@ -235,7 +235,7 @@ Per-kind and per-side tables the pass reads:
 |--------|------|------|-------------------------------|----------|
 | `0x19a6` + kind | 10 | `unit_kind_allowance` | `0 12 24 0 0 36 36 40 40 40` for kinds 0-9 | 4589 spends `byte[kind + 0x19a6] >> 1`; 4788/4794 refills from it; 5081 requests it per unit. Extent bounded by the string at `0x19b0`. |
 | `0x19a2` + kind | 8 | `unit_kind_allowance_ai` | `35 5 31 0 0 12 24 0` | 4811, used instead for AI-owned kinds 5-6 |
-| `0x1976` + side | 4 | `unit_side_allowance` | `20 20 20 20` | 4518 `byte[side + 0x1976]` compared against `0x6fe` |
+| `0x1976` + terrain | 16 | `terrain_step_cost` | `20 20 20 20 20 20 20 20 20 30 40 20 60 50 50 00` | 4518 `0x1976[0x836]` compared against and debited from the piece's `0x6fe` (PB-670). Earlier docs read the first four bytes as four sides |
 | `0x2e16` + slot | 11 | `unit_price_div40` | `10 20 10 10 20 20 10 5 10 10 10` | Price reads at 8172/8229/8234 (`byte*0x28` = 40 x price) |
 | `0x2e22` + slot | 5 | `unit_slot_kind` | `1 2 7 8 9` (slots 0-4) | 8183 writes `kind | side*0x40 + 0x40` at purchase; slots >= 5 take the air/satellite paths |
 

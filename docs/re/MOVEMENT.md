@@ -119,7 +119,7 @@ task. Logged as an open RE question in `docs/re/TODO.md` §2 rather than "fixed"
 4513    cVar3 = *(char *)(iVar7 + 0x89e);               // strength
 4515    bVar6 = *(byte *)(iVar7 + 0xc46);               // flags
 4516    uVar9 = uVar8 & 0xc0;                           // owner bits
-4517    bVar4 = *(byte *)(iVar7 + 0x836);               // side index
+4517    bVar4 = *(byte *)(iVar7 + 0x836);               // TERRAIN CLASS of the cell (PB-670)
 ...
 4589    *piVar1 = *piVar1 - (byte[(status & 0xf) + 0x19a6] >> 1);   // spend
 4592    *(int *)0x147c = *(int *)0x147c + 1;            // next walk slot
@@ -146,7 +146,7 @@ the same 0..99 record number, stride 1 or 2:
 | `0x426` | 2 | destination **x**, plain 16-bit | 5082 |
 | `0x4f6` | 1 | destination y | 5083 |
 | `0x6fe` | 2 | per-unit movement points (word, refilled each pass, max 0x50) | 4526, 4588, 4791-4813 |
-| `0x836` | 1 | side index 0..3 (`byte[side + 0x1976]`) | 4517-4518 |
+| `0x836` | 1 | TERRAIN CLASS of the cell the piece stands on, written on placement (`FUN_16ee_1374` 5969-5970); index into `0x1976` (PB-670) | 4517-4518 |
 | `0x89e` | 1 | strength | 4513, 4566 |
 | `0x906` | 1 | status: bits 7:6 owner, bits 3:0 kind | 4509-4524, 4589 |
 | `0x96e` | 2 | target **x**, plain 16-bit (compared against `0x1b6`) | 4520 |
@@ -187,8 +187,8 @@ is the carrier); the long water run that produced the 1.64-1.81 band read nibble
 2, 3, 5, 7, 8 and 9 (`unit_table.py`), which is consistent with the ten-entry extent and rules
 out a shorter table.
 
-Neighbouring live values, for the next pass: `DS:0x1976` = `20 20 20 20` (per-side movement
-allowance, `4518`), `DS:0x19a2` = `35 5 31 0 0 12 24 0` (the alternate kind table used at
+Neighbouring live values: `DS:0x1976` = `20 20 20 20 20 20 20 20 20 30 40 20 60 50 50 00` - a
+**terrain-class step-cost table** indexed by `0x836`, not a per-side allowance (PB-670; `4518`). `DS:0x19a2` = `35 5 31 0 0 12 24 0` (the alternate kind table used at
 `4811` for AI-owned kinds 5-6), and `DS:0x2e22` = `1 2 7 8 9` (kind written at purchase for
 unit slots 0-4, `8183`) with `DS:0x2e16` as the matching price/40 row.
 
@@ -275,9 +275,11 @@ unmeasured: the per-kind tables below are full rounds with two runs per speed.
 - `4520` — when the committed target differs from the current position, the piece gets
   `flags |= 0x40` (under orders). Nothing moves a piece that is not under orders.
 - `4526-4530` — one step is taken only if
-  `byte[side + 0x1976] <= points[i]` **and** `FUN_16ee_0008(i, 0)` returns odd; the cost is
-  `byte[side + 0x1976]`. The price of a step is therefore the **per-side** allowance
-  (`DS:0x1976` = `20 20 20 20`), not the per-kind byte.
+  `byte[0x836 + i] -> 0x1976 <= points[i]` **and** `FUN_16ee_0008(i, 0)` returns odd; the cost is
+  `0x1976[terrain of the cell the piece stands on]`. The price of a step is therefore the
+  **terrain step cost** (plain 20, forest 30, mountain 40, desert 20, jungle 60, polar 50,
+  wasteland 50), not a per-side allowance: earlier reads took the first four water entries as
+  four sides (PB-670, from `5969` and `COMBAT.md:45`).
 - `4785-4813` — at the end of a 100-piece pass every piece is topped up: with `flags & 0x40`
   clear the word is set to `kind < 5 ? 0 : byte[0x19a6 + kind]`; with `flags & 0x40` set it
   gains `byte[0x19a6 + kind] >> 1` per pass while it is below `0x50`.
@@ -285,7 +287,8 @@ unmeasured: the per-kind tables below are full rounds with two runs per speed.
   logic in `FUN_15f4_0002`, and the same branch skips `kind < 5` outright.
 
 So the pass is the movement clock, `byte[0x19a6+kind]` is the per-pass budget and a step costs
-20, which predicts `byte[0x19a6+kind] / 20` steps per pass. Measured (see below) that prediction
+20 on plain ground (30/40/60/50 on forest/mountain/jungle/polar+desert), which predicts
+`byte[0x19a6+kind] / 20` steps per pass on plain. Measured (see below) that prediction
 holds for every kind we could drive — kind 6 predicted 1.8, measured 1.64 / 1.81 / 1.77 at
 speeds 1 / 3 / 6; kind 2 predicted 1.2, measured 1.00 / 0.80 / 0.90 (a piece is visited once per
 pass, so a land piece cannot spend a two-step surplus).
@@ -656,3 +659,43 @@ recipe.
 
 So AC5 is closed on both halves: the disassembly names the two call sites, and the live capture
 fires the win mid-round on the arrival.
+
+## PB-670 - one port round is one pass, and the meter is per piece
+
+**Clock (D-017, PB-673 / PM 14579 item 11).** A port round is ONE original pass, not one original
+round. `tickMatch` runs `advance()` once (`web/server/tick.mjs:1-4`, `:169-172`), and `advance()`
+walks each piece at most once on land (`web/server/move.mjs`, the `kind < 5` arm). The original's
+round is 11/16/63-64 of these passes at speeds 1/3/6 (`MOVEMENT.md:242-256`), so the port's speed
+knob SHORTENS the round instead of packing more passes into it: `roundSeconds` is the knob, and
+the port walks 11-64x fewer cells a round because it runs one pass. Never bill per round with a
+fill per pass - the bill and the fill are one event at the end of the pass (`FUN_15f4_0664`,
+4369-4595; the call is at `:4593`, `99 < 0x147c`).
+
+**Meter.** `DS:0x6fe + i*2` is a 4-byte per-piece int, capped at `0x50` = 80. An ordered piece
+below 80 pays 5 (`15f4:4798`) plus, for kinds < 5 only, its allowance (`15f4:4803`); the fill is
+ADDITIVE - `meter = min(80, meter + allowance)` - and only the kinds < 5 branch can flag (bit 0 of
+`0xCae`). An unordered piece resets for free: 0 for kind < 5, its allowance for kind >= 5
+(`4791-4795`). A step costs `0x1976[terrain]` and is taken only while the meter covers it, so the
+meter never goes negative. There is no fuel drain to -25: the -25 floor belongs to the combat
+penalty (`FUN_194c_03ba` 7197-7202), not to movement.
+
+**Bill unit.** The exchange bill PB-613 stores on a piece is already denominated in 0x6FE points
+(`FUN_194c_000e` :7096-7102 attacker, unfloored; :7113 -> `FUN_194c_03ba` :7197-7202 target,
+floored at -25, land kinds only), so a metered piece pays it straight out of the meter
+(`combat.takeMoveDebtPoints`) instead of through PB-613's points -> cells ratio, which existed only
+because the port's budget was a cell count. The port clamps that debit at the meter's floor of 0;
+that clamp is the port's, not the exe's, and is labelled DELIBERATE DEVIATION in `move.mjs` and
+`combat.mjs`.
+
+**Peacetime still fills.** The fill loop is part of the pass, not of the oil ledger: 0x1478 only
+decides whether a short charge flags the piece. So a peace room runs the fill alone
+(`resources.settleMetersOnly`, called from `economy.upkeep`'s peace branch) and charges nothing.
+Without that, 1986 - which opens in a Cold War ceasefire - would sit every land piece at meter 0 for
+the whole cold war and no unit could take a step.
+
+**Pacing consequence (PM 14579 item 10).** Once the meter gate binds it replaces the port's
+`move.cellsPerRound` stand-in for land kinds. Plain-terrain cells per pass by kind must match
+`measured.cellsPerRoundByKind / passes per round`: infantry 12/20 = 0.45-0.6, tank 24/20 = 1.0
+(measured 0.45-0.62 and 1.00). The node `web/test/nodes/pb670_meter.mjs` (arm PB670-pacing) prints
+the before/after: infantry 1.00 -> 0.50-0.60 cells/pass, tank 2.00 -> 1.00. At the port's 5 s round
+an infantry cell now takes about 8-10 s; that is the faithful result and the PM has taken it.

@@ -19,8 +19,9 @@
 // means. Fuel keeps its old top-level seat fields so the view and the older tests still read
 // exactly one thing.
 
-import { rules } from "./rules.mjs";
+import { rules, kindAllowance, kindCodeOf } from "./rules.mjs";
 import { eraOf } from "./match.mjs";
+import { peaceActive } from "./peace.mjs";
 import { cellKeyOf, cellsOfKinds } from "./siteindex.mjs";
 import { isOilField, payingBucket, payingCount, payingFromCounts, siteTypeOf } from "./sitetype.mjs";
 // The air predicate is placement's (T-029), the same one combat and capture call: an aircraft is
@@ -394,9 +395,44 @@ export function orderedPieces(match, side) {
     if (!piece || piece.side !== side) continue;
     if (!Array.isArray(piece.path) || piece.path.length === 0) continue;
     count += 1;
-    cost += orderedPieceCost(match, piece.kind);
+    cost += orderedPieceCostFor(match, piece);
   }
   return { count, cost };
+}
+
+// PB-670: the price by the piece's EXE kind code, because the 5 base and the allowance charge do
+// not both apply to every kind (15f4:4798 charges 5 to any ordered piece below 0x50, 15f4:4803 the
+// allowance to kinds < 5 only). Cargo (5/6) and hulls (7/8/9) pay the 5 base; the allowance is
+// their FILL, not a second charge. Aircraft (code 0) are outside the meter system.
+export function orderedPieceCostFor(match, piece) {
+  const spec = oilSpec();
+  if (!spec) return 0;
+  const code = kindCodeOf(piece);
+  if (code === 0) return 0;
+  const base = Number.isFinite(Number(spec.moveCostPerCell))
+    ? Number(spec.moveCostPerCell)
+    : 5;
+  return base + (code < 5 ? kindAllowance(code) : 0);
+}
+
+// The per-piece meter (0x6FE). PB-670 gives every non-aircraft piece its own bank: the round bill
+// fills it additively to 0x50 = 80, a step debits DS:0x1976[terrain], and a piece that cannot pay
+// its allowance charge sets bit 0 (unit_misc_flags 0xCae) and gets no fill. The field is created
+// lazily because a saved room predates it; `meterDry` is bit 0.
+export function pieceMeterCap() {
+  const spec = resourceSpec(OIL);
+  const cap = Number(spec && spec.meterCap);
+  return Number.isFinite(cap) && cap > 0 ? cap : 80;
+}
+
+export function pieceMeterOf(piece) {
+  if (!piece || typeof piece !== "object") return 0;
+  if (Number.isFinite(Number(piece.meter))) return Number(piece.meter);
+  const code = kindCodeOf(piece);
+  const allow = kindAllowance(code);
+  piece.meter = code > 0 && code < 5 ? 0 : allow;
+  piece.meterDry = false;
+  return piece.meter;
 }
 
 // In and Out for one side, from what it owns. Counts are of owned sites, the same list the rest
@@ -681,6 +717,71 @@ function syncFuel(match, side, meter) {
   seat.dry = meter.dry;
 }
 
+// PB-670: the ordered-piece bill, charged piece by piece against a LIVE wallet rather than through
+// oilAllocation's aggregate. Each call is the exe's charge primitive (FUN_15f4_0d7e 4989-5016):
+// Out is written first, then the reserve loses min(reserve, n). For a land piece the second call
+// (the allowance at 15f4:4803) "returns 1" exactly when the reserve is 0 when it arrives - the
+// piece sets bit 0 and gets NO fill; a reserve of 1..n-1 pays what it has and the fill still lands
+// in full. Kinds 5-9 pay only the 5 and never flag the piece. An unordered piece resets for free
+// (0 for kind < 5, the allowance for kind >= 5; 15f4:4791-4795).
+function billPieceMeters(match, side, wallet, dryAllowed) {
+  const cap = pieceMeterCap();
+  let paid = 0;
+  let short = false;
+  for (const piece of Array.isArray(match && match.pieces) ? match.pieces : []) {
+    if (!piece || piece.side !== side) continue;
+    const code = kindCodeOf(piece);
+    if (code === 0) continue; // aircraft are not in the 0x6FE meter system
+    const allow = kindAllowance(code);
+    const meter = pieceMeterOf(piece);
+    const ordered = Array.isArray(piece.path) && piece.path.length > 0;
+    if (!ordered) {
+      piece.meter = code < 5 ? 0 : allow;
+      piece.meterDry = false;
+      continue;
+    }
+    if (meter >= cap) continue;
+    // 15f4:4798. Out first, then the reserve - a 5 the side cannot cover still empties it.
+    paid += 5;
+    wallet -= 5;
+    if (wallet < 0) {
+      short = true;
+      wallet = 0;
+    }
+    if (code < 5) {
+      // 15f4:4803-4809: the allowance charge's return value is "reserve == 0 at the call", and in
+      // war only (0x1478 == 0). A dry piece sets bit 0 and skips the fill; a partly paid one fills
+      // in full.
+      if (wallet <= 0 && dryAllowed) {
+        piece.meterDry = true;
+        continue;
+      }
+      paid += allow;
+      wallet -= allow;
+      if (wallet < 0) {
+        short = true;
+        wallet = 0;
+      }
+    }
+    piece.meter = Math.min(cap, meter + allow);
+    piece.meterDry = false;
+  }
+  return { paid, wallet, short };
+}
+
+// PB-670: the meter half of the bill with no wallet behind it. A peacetime room skips the oil
+// ledger (PB-245), but the exe's fill loop (FUN_15f4_0664 4781-4818) is part of the pass and is not
+// gated on war - 0x1478 only decides whether a short charge flags the piece. Without this a 1986
+// room, which OPENS in a Cold War ceasefire, sits every land piece at meter 0 and no unit can step.
+export function settleMetersOnly(match) {
+  if (!match || !Array.isArray(match.pieces)) return [];
+  for (const side of SIDES) {
+    if (!seatOf(match, side)) continue;
+    billPieceMeters(match, side, Number.MAX_SAFE_INTEGER, false);
+  }
+  return [];
+}
+
 // One round of the budget for one side: production in, consumption out, clamped to the cap.
 // The return is an event only when the side crosses into or out of "dry", so a quiet round adds
 // no log line. For 1918/1942 the original rewrites the reserve to the cap every round, so the
@@ -695,6 +796,9 @@ function settleOil(match, side, spec) {
   if (!meter) return null;
   const cap = Number.isFinite(Number(spec.reserveCap)) ? Number(spec.reserveCap) : Number(spec.reserve);
   if (!oilUsesReserve(oilEra(match))) {
+    // PB-670: the charge primitive runs in every era (frodo 14573), so the piece meters still fill
+    // here even though the stock is pinned to the cap; the era is not at war, so nothing flags.
+    billPieceMeters(match, side, Number.MAX_SAFE_INTEGER, false);
     if (Number.isFinite(cap)) meter.held = cap;
     meter.dry = false;
     syncFuel(match, side, meter);
@@ -708,14 +812,23 @@ function settleOil(match, side, spec) {
   if (bombed > 0) meter.bombed = 0;
   const available = Math.max(0, held + Number(flow.in || 0) - bombed);
   // The terms are paid in the brief's order (7668 Out list: cities, then the region flags, then
-  // each piece) out of what is available; a shortfall in any one leaves the reserve at 0 rather than
-  // draining it to the floor. PB-368: the same two functions feed the page's Out and demand.
+  // each piece's standing 2) out of a LIVE wallet; PB-670 then charges the ordered pieces one at a
+  // time against what is left, which is what the original's 15f4:0d7e does. A shortfall in any
+  // term leaves the reserve at 0 rather than draining it to the floor.
   const billed = oilBills(spec, flow);
-  const paid = oilAllocation(available, billed);
-  const residual = paid.residual;
+  let wallet = available;
+  const paidCity = Math.min(wallet, billed.city);
+  wallet -= paidCity;
+  const paidFlags = Math.min(wallet, billed.flags);
+  wallet -= paidFlags;
+  const paidPieces = Math.min(wallet, billed.pieces);
+  wallet -= paidPieces;
+  const standingShort = paidCity < billed.city || paidFlags < billed.flags || paidPieces < billed.pieces;
+  const orders = billPieceMeters(match, side, wallet, !peaceActive(match));
+  wallet = orders.wallet;
   const floor = Number.isFinite(Number(spec.reserveFloor)) ? Number(spec.reserveFloor) : 0;
-  const short = paid.short;
-  let next = short ? 0 : Math.max(residual, floor);
+  const short = standingShort || orders.short;
+  let next = short ? 0 : Math.max(wallet, floor);
   if (Number.isFinite(cap) && next > cap) next = cap;
   const wasDry = meter.dry === true;
   meter.held = next;

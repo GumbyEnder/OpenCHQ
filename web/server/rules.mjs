@@ -180,6 +180,15 @@ export function terrainTables() {
     const id = TERRAIN.indexOf(String(name));
     if (id >= 0) costById[id] = Number(value) || 0;
   }
+  // PB-670: DS:0x1976, the per-terrain step cost the movement pass reads and debits. A terrain the
+  // config does not name costs 0 (a missing class is not free ground, it is no step at all), and
+  // the last id (15, facility) is the original's own 0.
+  const step = entryValue(block.stepCost) || {};
+  const stepById = new Array(TERRAIN.length).fill(0);
+  for (const [name, value] of Object.entries(step)) {
+    const id = TERRAIN.indexOf(String(name));
+    if (id >= 0) stepById[id] = Number(value) || 0;
+  }
   terrainCache = {
     crawl: entryValue(block.crawlPace) || {},
     beats: Object.fromEntries(Object.entries((block.crawlPace && block.crawlPace.beats) || {}).map(([name, value]) => [name, Math.max(1, Number(value) || 1)])),
@@ -190,6 +199,7 @@ export function terrainTables() {
     cityLike: idSet(block.cover && block.cover.value && block.cover.value.cityLike),
     mountain: idSet(block.cover && block.cover.value && block.cover.value.mountain),
     costById,
+    stepById,
     costLimit: Number(block.pathCost && block.pathCost.limit) || 100,
     shoreFire: {
       enabled: Boolean(block.shoreFire && block.shoreFire.wired === true),
@@ -246,6 +256,39 @@ export function landPace(terrainId) {
 export function pathCostFor(terrainId) {
   const id = Number(terrainId);
   return Number(terrainTables().costById[id]) || 0;
+}
+
+// PB-670: the terrain -> step cost the movement pass debits from a piece's own meter (DS:0x1976).
+// 20 open water/port/town, forest 30, mountain 40, desert 20, jungle 60, polar/wasteland 50.
+export function stepCostFor(terrainId) {
+  const id = Number(terrainId);
+  const cost = Number(terrainTables().stepById[id]);
+  return Number.isFinite(cost) && cost > 0 ? cost : 0;
+}
+
+// PB-670: the exe's kind code for a piece (0x906 & 0xf). Land kinds are 1 infantry, 2 tank,
+// 3 entrenched infantry; cargo is 5/6 (+4 on boarding, PB-609); hulls 7/8/9. Aircraft are not in
+// the 0x6FE meter system at all and read 0, so no bill and no step gate touches them.
+//
+// A kind 3 is a DIG-IN STATE, not a walking kind: the movement routine reverts it to 1 before the
+// piece steps (15f4:4523-4525, PB-609), and 0x19a6[3] = 0 means it has no pass budget of its own.
+// `onOrder` is that revert - true when the caller is planning or walking an order, where the path
+// may not be stored on the piece yet (planOrder quotes before issueOrder writes it). Reading kind 3
+// as kind 3 on that path is what made walkRounds loop forever on a dug-in unit.
+export function kindCodeOf(piece, onOrder = null) {
+  if (!piece) return 0;
+  const kind = String(piece.kind || "");
+  if (piece.transport === true) return kind === "tank" ? 6 : 5;
+  const ordered = onOrder === null
+    ? Array.isArray(piece.path) && piece.path.length > 0
+    : onOrder === true;
+  if (piece.entrenched === true && kind === "infantry" && !ordered) return 3;
+  if (kind === "infantry") return 1;
+  if (kind === "tank") return 2;
+  if (kind === "submarine") return 7;
+  if (kind === "carrier") return 9;
+  if (kind === "ship" || kind === "cruiser" || kind === "destroyer" || kind === "battleship") return 8;
+  return 0;
 }
 
 export function walkCostLimit() {

@@ -9,18 +9,20 @@
 // Sea lanes are lanes.mjs. A land order never becomes a sea route.
 
 import { CELL_W, CELL_H, TERRAIN, boardPayload, resolveDataRoot } from "./board.mjs";
-import { landPace, isRefused, combatRules, cellsPerRound, pathCostFor, walkCostLimit, digInIds } from "./rules.mjs";
+import { landPace, isRefused, combatRules, cellsPerRound, pathCostFor, walkCostLimit, digInIds, kindAllowance, kindCodeOf, stepCostFor } from "./rules.mjs";
 import { seaRoute, waterStepRoute } from "./lanes.mjs";
 import { inactiveRounds, isAircraft, isAirStrip } from "./air.mjs";
 // NIT-2: the crossing predicate is the same layer test combat/economy use, so a piece shaped
 // `{kind: "aircraft"}` with no `domain` is still a plane and is never told it becomes cargo.
 import { layerOf } from "./placement.mjs";
-import { movementBlocked } from "./resources.mjs";
+// PB-670: the piece's own meter (0x6FE). It replaced the side-level dry stop; the walk gates a
+// step on DS:0x1976[terrain of the cell stood on], and a piece keeps its order when it cannot pay.
+import { pieceMeterOf, pieceMeterCap } from "./resources.mjs";
 // PB-245 AC5: a peacetime transfer is instant and may not land in neutral or enemy territory
 // (manual printed p.31). The state is peace.mjs, the territory question is territory.mjs.
 import { peaceActive } from "./peace.mjs";
 import { isFriendly } from "./territory.mjs";
-import { applyDamage, damageFor, engageRange2, ensureStrength, kindOf, pairDue, rangeOf, squaredDistance, stampPair, moveDebtCredits } from "./combat.mjs";
+import { applyDamage, damageFor, engageRange2, ensureStrength, kindOf, pairDue, rangeOf, squaredDistance, stampPair, moveDebtCredits, takeMoveDebtPoints } from "./combat.mjs";
 // PB-230: a nuke's wasteland lives on the match, so the plan-time refusal has to ask the match as
 // well as the board grid. Import direction is one-way (nukestrike imports board/rules/blast only).
 import { wastelandAt } from "./nukestrike.mjs";
@@ -336,16 +338,30 @@ export function walkRounds(piece, path) {
   // A sea piece is never cargo (rules.cellsPerRound reads transport first, so a hull stamped as
   // cargo would sail at the transport rate — the bug the syncTransport guard exists to prevent).
   let transport = domain === "sea" ? false : Boolean(piece && piece.transport === true);
+  // PB-670: a metered piece quotes off its own 0x6FE, not the cell rate. The bill lands at the END
+  // of the round (after the walk), so round 1 walks with the meter the order left it (empty for a
+  // land kind), and the fill it earns only buys steps from the next round. `onOrder: true` is the
+  // exe's kind-3 -> 1 revert: this quote runs before issueOrder clears the dig-in flag.
+  const code = kindCodeOf(piece, true);
+  const metered = code > 0;
+  const land = metered && code < 5;
+  const allowance = kindAllowance(code);
+  const cap = pieceMeterCap();
   let credit = 0;
   let rounds = 0;
   let i = 0;
   while (i < path.length) {
-    const rate = cellsPerRound({ kind, domain, transport });
-    credit += rate;
     rounds += 1;
+    const rate = land ? 1 : cellsPerRound({ kind, domain, transport });
+    const maxSteps = land ? 1 : rate;
     let spent = 0;
-    while (i < path.length && spent < rate) {
-      const pace = Math.max(1, Number(path[i].pace) || 1);
+    while (i < path.length && spent < maxSteps) {
+      const here = i === 0
+        ? terrainAt(piece.x, piece.y)
+        : terrainAt(path[i - 1].x, path[i - 1].y);
+      const pace = metered
+        ? Math.max(1, stepCostFor(here))
+        : Math.max(1, Number(path[i].pace) || 1);
       if (credit < pace) break;
       credit -= pace;
       spent += 1;
@@ -353,6 +369,14 @@ export function walkRounds(piece, path) {
       // round's rate is the transport's.
       transport = domain !== "sea" && isWater(path[i].x, path[i].y);
       i += 1;
+    }
+    if (i < path.length) {
+      const fill = metered ? allowance : rate;
+      // A kind whose 0x19A6 byte is 0 has no pass budget at all: it can never take one more step,
+      // so the walk is unreachable rather than long. This also keeps the loop terminating if a
+      // future kind arrives with a zero byte.
+      if (!(fill > 0)) return Infinity;
+      credit = Math.min(cap, credit + fill);
     }
   }
   return rounds;
@@ -484,6 +508,10 @@ export function planOrder(match, side, pieceId, toX, toY) {
   if (planned.error) return { error: planned.error };
   const path = stopAtDestination(planned.path, { x, y });
   const rounds = walkRounds(piece, path);
+  // A kind with no 0x19A6 budget (byte 0) can never take a step, so the quote is unreachable
+  // rather than long. After the kind-3 revert above nothing in a live room reaches this; the guard
+  // is what keeps an unreachable budget from becoming an Infinity in the ack.
+  if (!Number.isFinite(rounds)) return { error: "This piece cannot move." };
   // PB-346: a crossing is not a march. Count the cells of this plan that are water, so the ack can
   // say "by sea" and warn that the piece stops being a land unit on the way - the player ordered an
   // infantry and read "5 rounds to walk" (PB-342 Arm A: 7 of 8 steps at sea on the extract board,
@@ -917,7 +945,11 @@ export function repairStep(match) {
     if (!byCell) byCell = sitesByCell(match);
     const site = siteAtCell(byCell, piece);
     const friendly = Boolean(site) && site.owner === piece.side && repairSite(site, piece);
-    if (!friendly || moving || fighting) {
+    // PB-670 (AC5): bit 0 (0xCae, `meterDry`) suppresses the every-other-pass own-site STRENGTH
+    // repair (FUN_1c0d_0656 at 9284 is gated on `(0xCae & 1) == 0`). A dry side loses the repair
+    // too - there is no city fuel refill in this build, so this is the whole own-site effect.
+    const dryNoRepair = piece.meterDry === true && kindCodeOf(piece) > 0 && kindCodeOf(piece) < 5;
+    if (!friendly || moving || fighting || dryNoRepair) {
       if (piece.repairing === true && !friendly) piece.repairing = false;
       continue;
     }
@@ -1089,7 +1121,9 @@ function willVacate(match, unit, seen, walked) {
   if (inactiveRounds(unit, match.round) > 0) return false;
   const next = unit.path[0];
   const pace = Math.max(1, Number(next.pace) || 1);
-  if ((Number(unit.credit) || 0) + cellsPerRound(unit) < pace) return false;
+  // PB-670: a metered piece has no cell credit to top up; what it can step with is its own meter.
+  const reach = kindCodeOf(unit) > 0 ? pieceMeterOf(unit) : (Number(unit.credit) || 0) + cellsPerRound(unit);
+  if (reach < pace) return false;
   const nx = wrapX(next.x);
   const ny = Number(next.y);
   if (nx === wrapX(unit.x) && ny === Number(unit.y)) return false; // an order never ends where it starts
@@ -1227,47 +1261,16 @@ export function advance(match) {
   const events = [];
   if (!match || !Array.isArray(match.pieces) || match.over) return events;
   const doomed = new Set(); // pieces a round of overrun removed; filtered once, after the walk
-  // A dry blocking resource stops that side's pieces; a kind that does not block them never does.
-  // The answer is per side and does not change inside one round.
-  //
-  // PB-661 (PM 14405 s3, from frodo 14399): the port's answer is a SIDE-level stop, and it is an
-  // APPROXIMATION, labelled UNVERIFIED. In the original no side flag bans movement: an unpaid
-  // ordered piece simply gets no refill (0x6fe), keeps stepping while its own meter covers its
-  // country's step cost, and halts at the meter floor -25, keeping its orders while Out keeps
-  // billing. The port has one meter per side, not one per piece, so `movementBlocked` is the
-  // closest honest shape until PB-670 gives pieces their own meters. The per-cell debit that used
-  // to live in the walk below is gone (that charge is now the round bill's ordered-piece term).
-  const blocked = {};
-  const isBlocked = (side) => {
-    if (!(side in blocked)) {
-      let answer = null;
-      try {
-        answer = movementBlocked(match, side);
-      } catch {
-        answer = null;
-      }
-      blocked[side] = answer;
-      const seat = match.sides && match.sides[side];
-      if (answer && seat) {
-        // Said once per dry episode, at the side (the thing this port actually stops). The
-        // WeakSet is keyed on the seat, not the piece: a new key on a serialized object costs
-        // saveRoom's JSON, and the episode belongs to the side that cannot pay.
-        if (!oilHoldAnnounced.has(seat)) {
-          oilHoldAnnounced.add(seat);
-          events.push({ type: "oil_hold", side, kind: answer, round: Number(match.round) || 0 });
-        }
-      } else if (!answer && seat) {
-        oilHoldAnnounced.delete(seat);
-      }
-    }
-    return Boolean(blocked[side]);
-  };
+  let siteIndex = null; // built only when a metered piece lands and the unowned-site gate is asked
+  // PB-670 (PM 14579, AC6): the side-level `movementBlocked` stop is RETIRED. The original has no
+  // side flag that bans movement - each piece walks while its own 0x6FE meter covers the terrain
+  // step cost, halts with its order kept when it cannot, and Out keeps billing it. The gate lives
+  // in the walk below.
   // PB-197: pieces already processed this round. The crossing prediction may only trust a friend
   // that has not had its turn yet; once its credit is settled, "it will vacate" is no longer true.
   const walked = new Set();
   for (const piece of match.pieces) {
     if (!Array.isArray(piece.path) || piece.path.length === 0) continue;
-    if (isBlocked(piece.side)) continue;
     // An aircraft on a mission is not on the ground to be moved.
     if (inactiveRounds(piece, match.round) > 0) continue;
     // Pinned (p.22): a heavily engaged land unit stands until it is re-ordered, and issueOrder
@@ -1294,33 +1297,39 @@ export function advance(match) {
       }
     }
 
-    // Cells per round (T-004; Manual p.9, p.21). The credit is the walking a piece has in hand:
-    // an infantry gains 1 a round, a tank 2, a hull 3. Slow ground still costs a beat, so a
-    // pace-2 cell takes two rounds of an infantry's credit and one round of a tank's.
-    //
-    // The walking is a straight line, so there is no way round anything: the walker stops one
-    // cell short of a held cell and the clash belongs to combat (or to the tank's overrun, p.9).
+    // PB-670 (AC4/AC10). The meter is the walk's budget now. The exe reads
+    // DS:0x1976[terrain of the cell the piece STANDS ON] (FUN_15f4_0002 4517-4519), takes the step
+    // only when that cost <= its own 0x6FE meter, and debits the same amount (4526-4529), so the
+    // meter never goes negative. A LAND kind takes at most one step per pass (the kind < 5 arm at
+    // 4581 leaves the loop after a step); a sea kind walks while the meter lasts. The old per-kind
+    // cell rate (cellsPerRound: infantry 1, tank 2, hull 3) is a STAND-IN and paces only the kinds
+    // the meter does not cover (aircraft never reach here).
+    const kindCode = kindCodeOf(piece);
+    const metered = kindCode > 0;
+    const landKind = metered && kindCode < 5;
     const rate = cellsPerRound(piece);
-    // PB-613: the previous round's exchanges bill movement. The debt is in the exe's points and
-    // converts at the one-cell price (allowance >> 1); it is one round's cost, never a permanent
-    // cut, because the original refills 0x6fe at the top of every pass.
-    //
-    // The bill may not cost the piece its FIRST cell. In the original a piece moves before it fires
-    // (FUN_15f4_0002: the walk at :4527, the exchange at :4545), so the cell it already took can
-    // never be billed back; the budget is a per-pass allowance, not a bank. Applying the raw bill
-    // to the port's whole round removed the tank overrun from a seeded bot run entirely (PB-380's
-    // arm went red: no "Overrun." in 70 rounds, seed 1-3), because every engaged tank stalled. The
-    // cap keeps a billed piece walking its first cell, which is the ordering the exe has. The
-    // TARGET can still lose a pass when it is billed before its slot; that half is not modelled.
-    const debt = Math.min(moveDebtCredits(piece, Number(match.round) || 0), Math.max(0, rate - 1));
-    let credit = (Number(piece.credit) || 0) + rate - debt;
+    // PB-613: the previous round's exchange bill comes off the same budget, in exe points, once.
+    // DELIBERATE DEVIATION (PB-670, labelled at combat.mjs takeMoveDebtPoints): the clamp at the
+    // meter's floor of 0 is the port's; the exe leaves the attacker's 0x6FE unfloored (:7099) and
+    // floors the target at -25 (:7199). A negative meter is a multi-pass stall not yet measured.
+    const debt = metered
+      ? Math.min(takeMoveDebtPoints(piece, Number(match.round) || 0), pieceMeterOf(piece))
+      : Math.min(moveDebtCredits(piece, Number(match.round) || 0), Math.max(0, rate - 1));
+    let credit = metered
+      ? Math.max(0, pieceMeterOf(piece) - debt)
+      : (Number(piece.credit) || 0) + rate - debt;
     let spent = 0;
     let stopped = false;
-    while (piece.path.length > 0 && spent < rate) {
+    const maxSteps = landKind ? 1 : rate;
+    while (piece.path.length > 0 && spent < maxSteps) {
       const next = piece.path[0];
       const nx = wrapX(next.x);
       const ny = Number(next.y);
-      const pace = Math.max(1, Number(next.pace) || 1);
+      // The cost of THIS step is the ground under the piece, read once per attempt.
+      const stepCost = metered
+        ? Math.max(1, stepCostFor(terrainAt(piece.x, piece.y)))
+        : Math.max(1, Number(next.pace) || 1);
+      const pace = stepCost;
       if (credit < pace) break;
       const occupant = pieceAt(match, nx, ny, piece.id);
       // Manual p.10: "units may move through each other, though they may not stop to occupy the
@@ -1549,13 +1558,29 @@ export function advance(match) {
         piece.overrunKind = null;
         piece.overrunSide = null;
       }
-      // PB-661: nothing is debited here. The original's movement path never reads the reserve; a
-      // piece that has an order is billed 5 + its type rate once, in the round's Out frame
-      // (resources.orderedPieces / orderOut), and the side-level dry stop is the approximation
-      // labelled UNVERIFIED at the top of advance().
+      // PB-661: the reserve is not read here (the per-piece bill is the round's Out frame). PB-670:
+      // the piece's own meter IS debited, by the terrain cost of the cell just left.
       piece.facing = facingFor(fromX, fromY, nx, ny);
       piece.x = nx;
       piece.y = ny;
+      // The step debit (DS:0x1976, 15f4:4526-4529) lands before any arrival effect, so a site
+      // top-up overwrites it rather than being overwritten by it.
+      credit -= pace;
+      spent += 1;
+      if (metered) piece.meter = Math.max(0, credit);
+      // PB-670 (AC5): standing on or capturing an UNOWNED site top-ups a piece's 0x6FE to
+      // byte[0x197a] = 20, after clamping it to byte[0x197c] = 20, and ONLY when bit 0 is clear
+      // (FUN_1c0d_00b4 at 9072-9078, frodo 14573). Kinds >= 7 (hulls) are outside the block. This
+      // is not a city fuel refill - the port had read 9075 as one; there is no own-city meter write.
+      if (metered) {
+        if (!siteIndex) siteIndex = sitesByCell(match);
+        const landed = siteAtCell(siteIndex, piece);
+        if (landed && !landed.owner && kindCode < 7) {
+          piece.meter = Math.min(Number(piece.meter) || 0, 20);
+          if (piece.meterDry !== true) piece.meter = 20;
+          credit = piece.meter;
+        }
+      }
       piece.path.shift();
       // A real step ends any hold: the piece has left the cell it was held at, so a later hold on
       // that cell is a new fact and speaks again (PB-121). Clearing only here is what keeps a
@@ -1565,8 +1590,6 @@ export function advance(match) {
       piece.heldBy = null;
       piece.heldCell = null;
       piece.holdRounds = 0;
-      credit -= pace;
-      spent += 1;
       piece.pace = piece.path.length > 0 ? Math.max(1, Number(piece.path[0].pace) || 1) : 1;
       // Combat needs to know who advanced into contact: the mover attacks, the piece that has
       // been sitting still defends. Nothing else reads this.
@@ -1586,8 +1609,10 @@ export function advance(match) {
         });
       }
     }
-    if (stopped) piece.credit = 0;
-    else piece.credit = Math.max(0, credit);
+    // A piece the terrain could not carry keeps its meter: the exe simply attempts no step
+    // (credit < 0x1976[terrain]) and charges nothing. Only an actual step debits.
+    piece.credit = Math.max(0, credit);
+    if (metered) piece.meter = Math.max(0, credit);
     // Nothing to clear here: the hold memory lives until a step is actually taken (above) or a new
     // order replaces it (issueOrder). A round with no step attempted is not an end of the hold.
   }

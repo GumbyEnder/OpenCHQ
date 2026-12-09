@@ -10,7 +10,7 @@
 // because no duration was recovered.
 
 import { payEvery, priceOf, cityIncome, maxCash, captureReward, combatRules, missionedSurvivesCapture } from "./rules.mjs";
-import { upkeepResources, oilIncome } from "./resources.mjs";
+import { upkeepResources, oilIncome, settleMetersOnly } from "./resources.mjs";
 import { peaceActive } from "./peace.mjs";
 import { peaceRules } from "./rules.mjs";
 import { isOilField, payingBucket, payingFromCounts, siteTypeOf } from "./sitetype.mjs";
@@ -964,6 +964,10 @@ export function upkeep(match) {
   // PB-245 (p.31): "a side does not use or generate oil during peacetime". Both halves are the
   // one ledger, so the whole settlement is skipped rather than the charge alone: skipping only
   // `out` would still let `in` credit a side that the page says uses nothing.
-  if (peaceActive(match)) return events;
+  // PB-670: the piece's own 0x6FE fill is NOT part of that ledger. The exe fills it in the pass
+  // (FUN_15f4_0664 4781-4818) whatever the war flag says, so a peacetime room runs the fill alone:
+  // 1986 OPENS in a Cold War ceasefire and every land piece would otherwise sit at meter 0 for the
+  // whole cold war, unable to take a single step.
+  if (peaceActive(match)) return events.concat(settleMetersOnly(match));
   return events.concat(upkeepResources(match));
 }

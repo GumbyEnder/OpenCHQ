@@ -11,7 +11,10 @@
 // coordinates (the PB-106 class).
 
 import { openMatch } from "../../server/match.mjs";
-import { issueOrder, wrapX } from "../../server/move.mjs";
+import { issueOrder, wrapX, terrainNameAt } from "../../server/move.mjs";
+import { TERRAIN } from "../../server/board.mjs";
+import { pieceMeterOf } from "../../server/resources.mjs";
+import { stepCostFor } from "../../server/rules.mjs";
 import { logLines } from "../../server/log.mjs";
 import { tickMatch } from "../../server/tick.mjs";
 
@@ -159,11 +162,12 @@ export async function run(ctx) {
   }
   if (spoke.side !== "blue") fail("PB-121: the fresh blocked event lost its owning side: " + JSON.stringify(spoke));
 
-  // ---- PB-121b: a pace-2 destination is the SAME hold on the rounds that attempt no step ---------
-  // A slow cell costs two rounds of an infantry's one credit, so every other round the while-loop
-  // breaks at `credit < pace` before any attempt. That is still one hold and must speak once, and
-  // only in the round that made the attempt (PM 6661: live e6f12ab printed "the way was held" at
-  // r23, r25 AND r27 for one hold).
+  // ---- PB-121b: a slow cell is the SAME hold on the rounds that attempt no step ----------------
+  // A cell the piece's meter cannot pay for costs several rounds, so most rounds break at
+  // `credit < stepCost` before any attempt (PB-670: the ground price is 20-30 and an infantry's
+  // fill is 12, so that is the normal case, not an edge). That is still one hold and must speak
+  // once, and only in the round that made the attempt (PM 6661: live e6f12ab printed "the way was
+  // held" at r23, r25 AND r27 for one hold).
   //
   // Independent repro this leg replaces, kept on disk so the history survives it being deleted
   // (frodo 6764 item 5): /home/gumbyender/.hermes/profiles/game/cache/scratch/pb121-pace2-probe.mjs,
@@ -180,40 +184,45 @@ export async function run(ctx) {
     fail("PB-121b: the pace-2 order onto the free destination was refused: " + JSON.stringify(slowOrder));
     return;
   }
-  // The destination entry carries pace 2 (terrain in production; a fixture here so the leg does not
-  // depend on an extract). Everything before it stays fast ground.
+  // The destination is the cell the friend will hold. PB-670: a metered piece pays the TERRAIN under
+  // it, not the path's pace, so the "slow ground" this leg needs is the board's own forest/plain
+  // price (20-30) against an infantry's 12-point fill - there is no pace-2 stub to set any more.
   const slowPath = slowMover.path;
   for (const step of slowPath) step.pace = 1;
-  slowPath[slowPath.length - 1].pace = 2;
   // The friend arrives on the destination AFTER the order was placed, which is the live race.
   slowOcc.x = 101;
   slowOcc.y = 100;
   const slowEvents = [];
   const slowLines = [];
   // One row per round, because "spoke once" is also what a leg that never reaches the slow ground
-  // would print. The fixture must show BOTH kinds of round: attempts that are blocked, and rounds
-  // that break on `credit < pace` before any attempt. A round with no attempt is the same hold.
+  // would print. The fixture must show BOTH kinds of round: an attempt the friend blocks, and rounds
+  // whose meter cannot pay the ground under the piece (`credit < stepCost`) before any attempt. A
+  // round with no step attempt is the same hold.
   const slowRounds = [];
-  for (let i = 0; i < 8; i++) {
+  const stepPrice = (unit) => Math.max(1, stepCostFor(TERRAIN.indexOf(terrainNameAt(unit.x, unit.y))));
+  for (let i = 0; i < 20; i++) {
     const before = slow.pieces.find((p) => p.id === "blue:slow-mover");
-    // Infantry walks 1 cell of credit a round (cellsPerRound); the loop's own test is credit < pace.
-    const credit = (Number(before.credit) || 0) + 1;
+    // PB-670: the budget is the piece's own 0x6FE meter, filled 12 a round for an infantry, and the
+    // price is the terrain it stands on. On this ground an infantry pays 20-30 out of a 12-point
+    // fill, so most rounds attempt no step - which is exactly the round PB-121b is about.
+    const credit = pieceMeterOf(before);
     const pathLen = before.path.length;
-    const pace = pathLen ? Math.max(1, Number(before.path[0].pace) || 1) : null;
-    // "Attempts no step" means the piece is already on its last entry (the held destination) and the
-    // while-loop breaks at `credit < pace` before touching it. Earlier entries are ordinary walking
-    // rounds and say nothing about the hold.
+    const pace = stepPrice(before);
+    // "Attempts a step" means the piece is already on its last entry (the held destination) AND its
+    // meter covers the ground. Earlier entries are ordinary walking rounds and say nothing about
+    // the hold.
     const atHold = pathLen === 1;
-    const attempted = atHold && credit >= pace;
+    const canPay = credit >= pace;
+    const attempted = atHold && canPay;
     const tick = tickMatch(slow);
     const roundEvents = Array.isArray(tick.events) ? tick.events : [];
     const blockedHere = roundEvents.filter((event) => event && event.type === "blocked" && event.pieceId === "blue:slow-mover");
     const lines = logLines(slow, "blue", roundEvents, slow.round).filter((line) => line.text.includes(SENTENCE));
-    slowRounds.push({ round: slow.round, credit, pace, atHold, attempted, blocked: blockedHere.length, lines: lines.length });
+    slowRounds.push({ round: slow.round, credit, pace, atHold, canPay, attempted, blocked: blockedHere.length, lines: lines.length });
     slowEvents.push(...blockedHere);
     slowLines.push(...lines);
   }
-  const noStep = slowRounds.filter((r) => r.atHold && !r.attempted);
+  const noStep = slowRounds.filter((r) => !r.canPay);
   const spokeRounds = slowRounds.filter((r) => r.blocked > 0);
   const firstAttempt = slowRounds.find((r) => r.attempted);
   const walked = slowRounds.filter((r) => !r.atHold);

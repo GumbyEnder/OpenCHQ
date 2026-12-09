@@ -61,6 +61,28 @@
   },
   "terrain": {
     "_comment": "T-016: every original terrain effect in one block, each value tagged measured / disassembly / unverified with its citation. Runtime reads pathCost, crawlPace and digIn from here; attritionPerPass and shoreFire are recorded reference rows (see each entry's `wired` field). Ids are board.TERRAIN: 0 ocean, 1 docks, 2 shallows, 3 lake, 4 capital, 5 base, 6 city, 7 oilfield, 8 plain, 9 forest, 10 mountain, 11 desert, 12 jungle, 13 polar, 14 wasteland, 15 facility.",
+    "stepCost": {
+      "value": {
+        "ocean": 20,
+        "docks": 20,
+        "shallows": 20,
+        "lake": 20,
+        "capital": 20,
+        "base": 20,
+        "city": 20,
+        "oilfield": 20,
+        "plain": 20,
+        "forest": 30,
+        "mountain": 40,
+        "desert": 20,
+        "jungle": 60,
+        "polar": 50,
+        "wasteland": 50
+      },
+      "tag": "disassembly",
+      "source": "PB-670: DS:0x1976 terrain -> step cost, 16 bytes at file 0x34226 (20 20 20 20 20 20 20 20 20 30 40 20 60 50 50 00). 0x836 is the TERRAIN CLASS of the cell the piece stands on (written on every placement, FUN_16ee_1374 5969-5970), not a side: earlier docs read the first four water entries as four sides. A step is taken only while cost <= the piece's 0x6FE meter and debits the same amount (FUN_15f4_0002 4517-4529), so the meter never goes negative. Every step in a visit uses the cost read at the top of that visit.",
+      "evidenceRef": "/mnt/nas/host-ops/openchq/pb670-re/evidence.md sections 'Terrain tables' and 'Step'; docs/re/MOVEMENT.md, docs/re/STRUCTS.md"
+    },
     "pathCost": {
       "value": {
         "desert": 3,
@@ -371,6 +393,7 @@
         "9999": [0, 0]
       },
       "reserveCap": 10000,
+      "meterCap": 80,
       "inPerWell": 200,
       "inMinWells": 1,
       "outPerCity": 50,

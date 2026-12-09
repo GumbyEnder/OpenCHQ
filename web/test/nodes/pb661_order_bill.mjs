@@ -19,17 +19,16 @@
 //   PB661-frequency  one bill per ordered piece per round: a three-cell path bills once, two
 //                    ordered pieces bill twice, an arrived piece bills nothing;
 //   PB661-opening    the opening frame (round 0) carries no ordered term, so PB-659's r0 pins hold;
-//   PB661-advance    advance() debits NOTHING: the reserve is byte-identical after a real walk;
+//   PB661-advance    advance() debits NOTHING from the reserve: the oil reading is byte-identical
+//                    after a real walk (PB-670 moved the walk's own debit onto the piece's 0x6FE
+//                    meter, which is not the reserve);
 //   PB661-pinned     an order that cannot execute this round (a pinned piece) still bills - the
 //                    charge is for the order, not for the step;
 //   PB661-settle     the settlement takes the term once: held + In - Out, no second writer;
 //   PB661-rotation   PB-653's rotation is gone from soak-policy.mjs, as ruled.
 //
-// LABELS, not claims: the port's dry stop is a SIDE-level `movementBlocked` (one meter per side).
-// In the original no side flag bans movement - an unpaid piece keeps stepping while its own meter
-// covers its country's step cost, then halts at the meter floor -25 with its orders intact while
-// Out keeps billing. "A side that can't pay stops moving" is a port APPROXIMATION, UNVERIFIED
-// against the original, and stays only until PB-670 gives pieces their own meters.
+// PB-670 removed the LABEL that used to sit here: the port's side-level `movementBlocked` stop is
+// retired, and a piece now walks on its own meter (see pb670_meter.mjs for that half).
 //
 // Mutants that must red this file: web/test/mutants/pb661_order_bill_mutants.py
 //   M-1-bills-every-cell          orderOut multiplied by the path length -> PB661-frequency
@@ -179,6 +178,17 @@ export async function run() {
     match.sides.blue.resources = { fuel: { held: 1000, dry: false } };
     match.sides.blue.fuel = 1000;
     match.pieces = [piece("b1", "blue", "tank", "land", 10, 10, 3)];
+    // PB-670: the walk is paced by the tank's own 0x6FE meter, so this fixture has to hand it one.
+    // Seed it THROUGH the real bill rather than by hand: three ordered rounds fill it 24 -> 48 -> 72
+    // (DS:0x19a6 kind 2 = 24, additive to 0x50, 15f4:4781-4818), and 72 covers the polar step
+    // (DS:0x1976 = 50) this fixture's ground charges. The arm grades that the WALK debits no OIL;
+    // the meter's own cadence is web/test/nodes/pb670_meter.mjs.
+    for (let r = 1; r <= 3; r += 1) {
+      match.round = r;
+      upkeepResources(match);
+    }
+    must(Number(match.pieces[0].meter) >= 50,
+      "PB661-advance: the bill did not fill the tank past the polar step: " + match.pieces[0].meter);
     const before = meterOf(match, "blue", "fuel").held;
     const events = advance(match);
     const moves = events.filter((event) => event.type === "move");

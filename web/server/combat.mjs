@@ -182,6 +182,30 @@ export function moveLossCredits(kindCode, points) {
 // What the piece owes the next round, in cells. A bill is a one-pass fact: if the piece was not
 // walking while the bill was live, the exe's next refill erases it, so this returns 0 and drops it.
 export function moveDebtCredits(piece, round, combat = null) {
+  const points = takeMoveDebtPoints(piece, round);
+  if (!(points > 0)) return 0;
+  return moveLossCredits(billKindCode(piece, combat || combatRules()), points);
+}
+
+// PB-670: the SAME bill, returned in the exe's own points, for a piece whose movement IS a point
+// meter (0x6FE) rather than a cell credit.
+//
+// The routine it ports (PB-613's origin, re-read for the unit change): `FUN_194c_000e` @ 194c:000e
+//   :7096-7102  attacker: uVar7 = the RAW 0x18f0 byte (uVar8), halved for kind 2, and
+//               `attacker[0x6fe] -= uVar7` - NO floor on that store;
+//   :7113       `FUN_194c_03ba(target, local_8, uVar8, sound)` where the third arg is the move cost,
+//   :7197-7202  target: param_3 halved for kind 2, `target[0x6fe] -= param_3`, floored at -0x19,
+//               store written back for land kinds only.
+// Both stores are 0x6FE, exactly the meter `pb670_meter.mjs` fills, so the bill needs no conversion
+// on this path: moveLossPoints/addMoveDebt already denominate `piece.moveDebt` in those points, and
+// PB-613's `moveDebtCredits` only converted because the port's budget was a CELL count.
+//
+// Bookkeeping is unchanged: a bill that was not spent in the round it landed expires here (the
+// exe's next refill overwrites the store, 4589 / 4785-4813).
+// DELIBERATE DEVIATION, one line, in move.mjs: the port clamps the debit at the meter's floor of 0,
+// where :7099 leaves the attacker's store unfloored and :7199 floors the target at -25. A negative
+// meter is a multi-pass stall the port has not measured; when it is measured, the clamp goes.
+export function takeMoveDebtPoints(piece, round) {
   if (!piece) return 0;
   const points = Number(piece.moveDebt) || 0;
   const billed = Number(piece.moveDebtRound);
@@ -194,7 +218,7 @@ export function moveDebtCredits(piece, round, combat = null) {
   }
   delete piece.moveDebtRound;
   piece.moveDebt = 0;
-  return moveLossCredits(billKindCode(piece, combat || combatRules()), points);
+  return points;
 }
 
 function addMoveDebt(piece, points, round, combat) {

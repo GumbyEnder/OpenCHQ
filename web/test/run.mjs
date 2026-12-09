@@ -942,8 +942,11 @@ async function main() {
   const resumed = await waitUntil(adaBox, beforeResume, (m) => m.op === "room" && m.room && m.room.id === survivedId && m.room.clock === "running", "resume after a drop", roundMs + 2000);
   if (resumed.room.red.username !== "Gus") fail("resume lost the other seat");
   // A round arrives either as a whole room or as the difference; both mean the clock moved.
-  await waitUntil(adaBox, beforeResume, (m) => (m.op === "room" && m.room && m.room.id === survivedId && m.room.round > pausedRound) ||
-    (m.op === "delta" && m.delta && m.delta.round > pausedRound), "a round with red away", roundMs + 4000);
+  // PB-670: a fresh land piece walks on its own meter, so the first pass only fills it (tank 24 >
+  // the 20 a desert step costs). The order still executes with nobody in the seat; it takes two
+  // passes. The assertion below moved with the rule.
+  await waitUntil(adaBox, beforeResume, (m) => (m.op === "room" && m.room && m.room.id === survivedId && m.room.round > pausedRound + 1) ||
+    (m.op === "delta" && m.delta && m.delta.round > pausedRound + 1), "two rounds with red away", roundMs * 2 + 4000);
   const afterRound = adaBox.length;
   wsAda.send(JSON.stringify({ op: "hold" }));
   await waitUntil(adaBox, afterRound, (m) => m.op === "room" && m.room && m.room.id === survivedId && m.room.clock === "held", "hold after the absent round", roundMs + 2000);
