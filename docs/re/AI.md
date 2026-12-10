@@ -203,6 +203,47 @@ whether standing on a site cell adds anything of its own to a defence beyond tha
 damage side of a fight is `docs/re/COMBAT.md`; the terrain term this task added is
 `combat.mjs:coverDamage`.
 
+## 5.1 The order word and the dispatch gates (PB-695)
+
+`ai_turn_process @ 107e:3bd0` (3230-3422) and the executor it calls, `aiCommandProcess` (3426-3862),
+carry the "reinforce / march" arm. **Nothing merges.** The byte at `0x3650 + 2i` is an ORDER WORD per
+unit record — 13 writes to `0x89e`, and not one of them reads a second unit's record.
+
+| bit | meaning | cite |
+|---|---|---|
+| `0x100` | this unit answers a site (`site \| 0x100` stamped by `FUN_107e_1750`) | 1773 |
+| `0x200` | this unit is going onto a site (`site \| 0x200` stamped by the facility pass) | 2514 |
+| `0x400` | this unit is moving | 2623 |
+| `0x80` | target is a unit (low-byte unit id) | 3766, 3772 |
+| mask `0x2ff` | the duplicate scan's order comparison | 3842 |
+
+**The mask arithmetic, stated once.** `0x2ff` = bits 0-7 plus bit 9 — it keeps `0x200` and `0x100`'s
+neighbour, and **drops `0x100`**. The scan compares the masked word against the constant `0x200`. So
+a pure `0x100` defender (an idle unit sitting at the site, answering it) matches under **neither**
+`0x2ff` nor `0x3ff`: widening the mask adds bit 8 but the comparison constant is still `0x200`.
+The `0x100`-defender row is the right row — it separates "masked to the march order" from "any order
+at this site" — and the mutant that reds it is **"drop the mask"**, not "widen it". A `0x3ff`
+widening cannot red that row and must not be used as its mutant.
+
+Executor rules, in the order the pass reaches them:
+
+* a `0x400` arrival **collapses at strength exactly `0x64`** (3742);
+* a dead chase partner zeroes the word (3773) and re-paths only **under `0x50` = 80** (3775). The
+  49/50 pair does **not** live here: `49/50` is the 1701 and 3831 pair, and this row runs `79/80`;
+* `0x100` re-targets on enemy-owned, positive score, or a gap under 6 (3789-3797);
+* `dispatchGates` carries 1701 (**a mover is divertible only above `0x31`; an idle unit has no
+  strength test**), 3831 (**under `0x3d` a neutral non-facility site refuses a mover; subtype 5 is
+  exempt**), and the 3834-3846 duplicate scan at `(radius + 10)²` with the `0x2ff` mask;
+* a refusal returns **before** `execute_movement`, so it spends no verb (1216-1218, 3403-3420, 3862).
+
+**PORT LIMIT — mover admission is graded but not enabled.** The port carries 1701 in `dispatchGates`
+and grades it, but `defendSites`' candidate set stays **idle-only**. Reason, measured: the port's army
+march aims at CELLS and carries no site order, so 1474's `(order & 0x200) == 0 || current_site ==
+target` has nothing to read on a marcher. Admitting every mover produced two defences plus a buy =
+3 of 3 verbs spent, `localE = 1`, and PB-679's facility tail never ran (43 rounds from r90;
+`pb679_bot_facility_log` red). This is a **port limit**, not an AC; wiring the mover flows needs the
+port's march to dispatch SITES, which is its own card (PB-701).
+
 ## 6. What the remake does now (`web/server/bot.mjs`)
 
 * `siteThreat(match, site)` — the score's sign and radius: 25 cells for our capital, 20 for our other
