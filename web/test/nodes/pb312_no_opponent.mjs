@@ -23,6 +23,10 @@
 
 export const name = "pb312_no_opponent";
 
+// PB-704: a stored room row drops a piece's default keys (path [] among them), so the pieces are read
+// back through the packer's own inverse - the decode loadRooms does - before anything touches `path`.
+import { unpackPiece } from "../../server/rooms.mjs";
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -55,7 +59,12 @@ function storedRoom(ctx, id) {
   const db = ctx.sqlite();
   try {
     const row = db.prepare("SELECT state FROM rooms WHERE id = ?").get(String(id));
-    return row ? JSON.parse(row.state) : null;
+    if (!row) return null;
+    const state = JSON.parse(row.state);
+    if (state.match) {
+      state.match = { ...state.match, pieces: (state.match.pieces || []).map(unpackPiece) };
+    }
+    return state;
   } finally {
     try { db.close(); } catch { /* already closed */ }
   }

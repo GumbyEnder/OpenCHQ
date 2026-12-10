@@ -13,6 +13,7 @@
 
 import { openMatch } from "../../server/match.mjs";
 import { ordersFor } from "../../server/bot.mjs";
+import { unpackPiece } from "../../server/rooms.mjs";
 import { boardPayload, CELL_W, CELL_H } from "../../server/board.mjs";
 import { landPace } from "../../server/rules.mjs";
 
@@ -66,7 +67,12 @@ function storedMatch(ctx, roomId) {
     const row = store.prepare("SELECT state, clock FROM rooms WHERE id = ?").get(roomId);
     if (!row) return null;
     const state = JSON.parse(row.state);
-    return { match: state.match, seats: state.seats, clock: row.clock };
+    // PB-704: the stored row drops a piece's default keys; read them back through the packer's
+    // inverse (the decode loadRooms does) before any test touches `path`.
+    const match = state.match
+      ? { ...state.match, pieces: (state.match.pieces || []).map(unpackPiece) }
+      : null;
+    return { match, seats: state.seats, clock: row.clock };
   } finally {
     store.close();
   }

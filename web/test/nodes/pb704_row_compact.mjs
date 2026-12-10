@@ -5,19 +5,22 @@
 // (/mnt/nas/host-ops/openchq/pb704/{piecekeys,midgame-keys}.mjs): `pieces` is 88.0% of a fresh
 // 1986 row (12,996 of 14,768 B) and 92.6% of the same room at round 30 (43,746 of 47,249 B).
 //
-// WHY THE MASK, AND WHY IT IS NOT FALSINESS: a piece is a fixed-shape record and the keys that sit
+// WHY THE RECORD, AND WHY IT IS NOT FALSINESS: a piece is a fixed-shape record and the keys that sit
 // at a default are many, but "falsy" is not the rule — `pace: 1`, `strength: 100` and
 // `maxStrength: 100` are VALUES a piece must never lose to a truthiness test. So packPiece elides
-// only the keys in an explicit table, and writes `$e`, a base36 bitmask of exactly which table
-// entries it dropped. unpackPiece restores exactly those bits. Consequences graded here:
-//   (a) round trip   unpack(pack(m)) is structurally equal to m for 2023, 1942, 1986 and a
-//                    mid-game 1986 at round 30 — every piece, every path, every rule field.
+// only the keys in an explicit table, and writes `$p`, three base36 chars per dropped key (the table
+// bit, then how many kept keys came before it). unpackPiece re-inserts each key where it sat, so a
+// reload is the same pieces BYTE for byte — the contract PB-205 grades on a save slot. Consequences
+// graded here:
+//   (a) round trip   unpack(pack(m)) is the same pieces for 2023, 1942, 1986 and a mid-game 1986 at
+//                    round 30 — every piece, every path, every rule field, and the same BYTES (key
+//                    order included).
 //   (b) bytes        the packed row is smaller than the same row with full pieces, by a pinned
 //                    share on a fresh 1986 room, and the saving is reported for both fixtures.
-//   (c) mask         a non-default value survives (shots 3, a live route, transport true), a
+//   (c) table        a non-default value survives (shots 3, a live route, transport true), a
 //                    default one comes back at its default, and a rule key the table has never
 //                    heard of is CARRIED (0 is a value, not an absence).
-//   (d) legacy row   a row written before this card has no `$e`; unpackPiece hands it back
+//   (d) legacy row   a row written before this card has no `$p`; unpackPiece hands it back
 //                    untouched instead of adding defaults it never had.
 //   (e) no truthiness  pace 1 / strength 100 / maxStrength 100 are never elided.
 
@@ -107,6 +110,12 @@ export async function run(ctx) {
       assert.deepStrictEqual(JSON.parse(JSON.stringify(back.pieces)),
         JSON.parse(JSON.stringify(match.pieces)),
         `(a) ${label}: unpack(pack(m)).pieces is not m.pieces`);
+      // PB-205's contract is the STRONGER one: a save slot's body is this function's output and a
+      // reload gives the pieces back byte for byte (its node compares JSON.stringify). A restored
+      // key that is appended instead of re-inserted passes a deep-equal and reds that contract, so
+      // the byte comparison is graded here too.
+      must(JSON.stringify(back.pieces) === JSON.stringify(match.pieces),
+        `(a) ${label}: unpack(pack(m)).pieces is not the same BYTES (key order moved)`);
       must(back.round === match.round, `(a) ${label}: round ${back.round} != ${match.round}`);
       must(back.clock === match.clock, `(a) ${label}: clock ${back.clock} != ${match.clock}`);
 
@@ -138,8 +147,11 @@ export async function run(ctx) {
     const fresh = bytes.find((b) => b.label === "1986 r0");
     must(fresh, "(b) fresh 1986 fixture missing");
     const share = fresh.now / fresh.full;
-    must(share <= 0.82,
-      `(b) fresh 1986 row is ${(100 * share).toFixed(1)}% of the full-piece row, pinned <= 82% ` +
+    // The ceiling moved 0.82 -> 0.84 with the position record: `$p` costs three chars per dropped
+    // key where a bare mask cost one bit, and the byte-for-byte reload PB-205 grades is worth those
+    // chars. Pinned at the measured 81.3% plus a hair, so a future elision that stops paying reds.
+    must(share <= 0.84,
+      `(b) fresh 1986 row is ${(100 * share).toFixed(1)}% of the full-piece row, pinned <= 84% ` +
       `(${fresh.now} vs ${fresh.full} B)`);
     for (const b of bytes) {
       console.log(`  (b) ${b.label.padEnd(10)} pieces ${String(b.pieces).padStart(3)}  full ${String(b.full).padStart(6)} B` +
@@ -160,8 +172,8 @@ export async function run(ctx) {
     must(!("pinned" in packedPiece), "(c) a default flag (pinned false) was not elided");
     must(packedPiece.shots === 3, "(c) a non-default value (shots 3) was dropped");
     must(packedPiece.transport === true, "(c) a non-default flag (transport true) was dropped");
-    must(packedPiece.facing === undefined && packedPiece.$e !== undefined,
-      "(c) the elision mask is missing, so the row cannot be read back");
+    must(packedPiece.facing === undefined && packedPiece.$p !== undefined,
+      "(c) the elision record is missing, so the row cannot be read back");
     must(packedPiece.meter === 0 && packedPiece.credit === 0,
       "(c) meter/credit are not in the table and must be carried, even at 0");
     const roundTripped = unpackPiece(JSON.parse(JSON.stringify(packedPiece)));
@@ -183,7 +195,7 @@ export async function run(ctx) {
     const legacyPiece = { id: "blue:legacy:0", shots: 0, facing: null, path: [], transport: false };
     const legacyBack = unpackPiece(JSON.parse(JSON.stringify(legacyPiece)));
     assert.deepStrictEqual(legacyBack, legacyPiece,
-      "(d) a row with no $e must come back exactly as written");
+      "(d) a row with no $p must come back exactly as written");
     must(!("meter" in legacyBack) && !("moveDebt" in legacyBack),
       "(d) unpackPiece invented defaults on a row that carried no mask");
 

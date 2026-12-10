@@ -10,6 +10,7 @@
 //      back; a refused order's sentence arrives and is shown, not swallowed.
 
 import { openMatch } from "../../server/match.mjs";
+import { unpackPiece } from "../../server/rooms.mjs";
 import { boardPayload, CELL_W, CELL_H } from "../../server/board.mjs";
 import { landPace } from "../../server/rules.mjs";
 import { issueOrder, planOrder, walkRounds } from "../../server/move.mjs";
@@ -139,7 +140,13 @@ function storedMatch(ctx, roomId) {
   const store = ctx.sqlite();
   try {
     const row = store.prepare("SELECT state FROM rooms WHERE id = ?").get(roomId);
-    return row ? JSON.parse(row.state).match : null;
+    if (!row) return null;
+    const state = JSON.parse(row.state);
+    // PB-704: the stored row drops a piece's default keys, so the pieces are read back through the
+    // packer's own inverse - the same decode loadRooms does - before anything reads `path`.
+    return state.match
+      ? { ...state.match, pieces: (state.match.pieces || []).map(unpackPiece) }
+      : null;
   } finally {
     store.close();
   }

@@ -126,12 +126,14 @@ function siteStatics(era) {
 //   1. The elision is keyed on an EXPLICIT table, never on falsiness. `pace: 1`, `strength: 100`
 //      and `maxStrength: 100` are values a piece must never lose to a truthiness test, and a rule
 //      field added by a later card (absent from the table) is CARRIED, not dropped.
-//   2. It is EXACT. Each packed piece carries `$e`, a base36 bitmask of which table entries were
-//      dropped, and unpackPiece restores exactly those. So unpack(pack(m)) is structurally equal to
-//      m (PB-704 AC b) for a piece of any vintage, and a row written by an earlier build - which
-//      has no `$e` - passes through untouched instead of acquiring defaults it never had.
-//      Object key ORDER is not preserved for the restored keys (they come back at the end of the
-//      record); no reader compares piece key order, and the store's own decode is JSON.
+//   2. It is EXACT, and it keeps the ORDER. Each packed piece carries `$p`: three base36 chars per
+//      dropped key - the table bit, then how many kept keys came before it - appended in the order
+//      the keys appeared. unpackPiece re-inserts each one at its own position, so unpack(pack(m))
+//      is the same pieces BYTE for byte, which is the contract PB-205 grades on a save slot (its
+//      node compares JSON.stringify). A bare mask plus "append the defaults" is deep-equal and
+//      still red PB-205: order is part of the record.
+//      A row written by an earlier build has no `$p` and passes through untouched instead of
+//      acquiring defaults it never had.
 const PIECE_ELIDABLE = Object.freeze([
   "facing", "fighting", "path", "pinned", "shots", "fightRounds", "meterDry",
   "moveDebt", "stillRounds", "heldBy", "heldCell", "holdRounds", "transport",
@@ -162,11 +164,21 @@ const PIECE_DEFAULT = Object.freeze({
   transport: false,
 });
 
-// One piece, minus the keys that are at their own default, plus the mask that says which.
-// `for..in` and a lookup object, not Object.entries: this is on the round path.
+// One piece, minus the keys that are at their own default, plus the record of WHICH keys went and
+// WHERE each one sat. `for..in` and a lookup object, not Object.entries: this is on the round path.
+//
+// `$p` is that record: three base36 chars per dropped key, in the order the keys appeared in the
+// piece - one char of table bit, two chars of "how many kept keys came before it". The ORDER matters
+// and a bare mask does not carry it: PB-205's contract is that a save slot's body IS this function's
+// output and that unpack(pack(m)) gives back the same pieces BYTE for byte (its node compares
+// JSON.stringify), so a restored key has to come back at its original position, not appended. A mask
+// alone passed my own deep-equal arm and red PB-205 - the shipped contract is the stronger one.
+const DROP_GROUP = 3;
+
 export function packPiece(piece) {
   if (!piece || typeof piece !== "object") return piece;
-  let mask = 0;
+  let drops = "";
+  let kept = 0;
   const row = {};
   for (const key in piece) {
     const bit = PIECE_BIT[key];
@@ -176,28 +188,49 @@ export function packPiece(piece) {
         ? Array.isArray(value) && value.length === 0
         : value === PIECE_DEFAULT[key];
       if (empty) {
-        mask |= 1 << bit;
+        // Two base36 digits of position: a piece carries ~20 keys today, and a one-digit cap would
+        // start corrupting rows silently the day a card pushes a dropped key past the 36th.
+        drops += bit.toString(36) + kept.toString(36).padStart(2, "0");
         continue;
       }
     }
     row[key] = value;
+    kept += 1;
   }
   // Nothing at a default: hand the piece back untouched rather than return a copy of it.
-  if (mask === 0) return piece;
-  row.$e = mask.toString(36);
+  if (drops === "") return piece;
+  row.$p = drops;
   return row;
 }
 
-// The inverse. A row with no `$e` (any build before PB-704) is returned as it came.
+// The inverse. A row with no `$p` (any build before PB-704, or a piece with nothing to elide) is
+// returned as it came. Positions are insertions into the kept keys, so the rebuilt record has the
+// original key order and two rows of the same match are the same bytes.
 export function unpackPiece(row) {
-  if (!row || typeof row !== "object" || typeof row.$e !== "string") return row;
-  const { $e, ...rest } = row;
-  const mask = parseInt($e, 36) || 0;
-  const piece = { ...rest };
-  for (let bit = 0; bit < PIECE_ELIDABLE.length; bit += 1) {
-    if (!(mask & (1 << bit))) continue;
-    const key = PIECE_ELIDABLE[bit];
-    piece[key] = key === "path" ? [] : PIECE_DEFAULT[key];
+  if (!row || typeof row !== "object" || typeof row.$p !== "string") return row;
+  const { $p, ...rest } = row;
+  const kept = Object.keys(rest);
+  if ($p.length % DROP_GROUP !== 0) return { ...rest }; // a truncated record restores the kept keys
+  const drops = [];
+  for (let group = 0; group < $p.length; group += DROP_GROUP) {
+    const bit = parseInt($p[group], 36);
+    const at = parseInt($p.slice(group + 1, group + DROP_GROUP), 36);
+    if (!Number.isFinite(bit) || !Number.isFinite(at) || bit >= PIECE_ELIDABLE.length) continue;
+    drops.push({ bit, at });
+  }
+  // Stable sort: two keys that sat next to each other keep the order the piece had them in, because
+  // they were appended to `$p` in that order.
+  drops.sort((a, b) => a.at - b.at);
+  const piece = {};
+  let d = 0;
+  for (let s = 0; s <= kept.length; s += 1) {
+    while (d < drops.length && drops[d].at === s) {
+      const key = PIECE_ELIDABLE[drops[d].bit];
+      piece[key] = key === "path" ? [] : PIECE_DEFAULT[key];
+      d += 1;
+    }
+    if (s === kept.length) break;
+    piece[kept[s]] = rest[kept[s]];
   }
   return piece;
 }
@@ -243,8 +276,9 @@ export function packMatch(match) {
     const known = Number(site.known);
     if (Number.isFinite(known) && known > 0) siteKnown[String(site.id)] = Math.floor(known);
   }
-  // PB-704: the piece table goes out through packPiece (each row carries `$e`, its own elision
-  // mask), and an EMPTY site map is ABSENT rather than written. Assignment, never `delete`: V8 drops
+  // PB-704: the piece table goes out through packPiece (each row carries `$p`, its own elision
+  // record with positions), and an EMPTY site map is ABSENT rather than written. Assignment, never
+  // `delete`: V8 drops
   // a spread object into dictionary mode on delete, and stringifying a dictionary-mode match cost
   // more than the ~71 B this saves (measured; the pieces are 88-93% of the row and are where the
   // bytes that matter are). All four read as "empty" when absent - unpackMatch's `|| []` and
@@ -384,8 +418,8 @@ export function unpackMatch(packed) {
   return dropRetiredResources(seededOnLoad(restorePackedRow(withCapitalSet(match)), packed.ownersSeeded));
 }
 
-// PB-704: the inverse of packPiece. Every piece row is expanded through its own `$e` mask; a row
-// from a build before this card carries no mask and is handed back untouched.
+// PB-704: the inverse of packPiece. Every piece row is expanded through its own `$p` record; a row
+// from a build before this card carries no record and is handed back untouched.
 function restorePackedRow(match) {
   if (!match || typeof match !== "object") return match;
   if (Array.isArray(match.pieces)) match.pieces = match.pieces.map(unpackPiece);
