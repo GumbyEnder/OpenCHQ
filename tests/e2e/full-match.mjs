@@ -1340,9 +1340,20 @@ try {
   // and the s1 leg could stall the march by re-pointing every piece before it had walked.
   let lastRetaskRound = null;
   let lastWaveBuyRound = null;
+  // PB-717 AC (a): the LIVE blue land count per round, in the same shape the probe prints, so the
+  // two series can be compared round for round instead of at whichever rounds the poll happened to
+  // land on. One line per round, printed once.
+  let landLogRound = -1;
+  const landLog = [];
   while (!capped && !stall && Date.now() < deadline) {
     const now = await room();
     if (!now) break;
+    if (coldWar && ERA === "1986" && Number(now.round) !== landLogRound) {
+      landLogRound = Number(now.round);
+      const mineLand = (now.pieces || []).filter((p) => p.side === you && p.domain === "land").length;
+      landLog.push({ round: landLogRound, land: mineLand });
+      console.log("pb717 live r" + landLogRound + ": land=" + mineLand);
+    }
     if (await peaceStep(now, "attack")) { cadenceStep(now); await sleep(400); continue; }
     const g = guard(now);
     if (g === "cap") { capped = true; break; }
@@ -1485,6 +1496,8 @@ try {
   }
   summary.capitalHoldSeries = series;
   summary.holderAtEnd = series.length ? series[series.length - 1] : null;
+  // PB-717 AC (a): the live land series the probe is compared against, per round.
+  summary.blueLandPerRound = landLog;
   summary.firstContactRound = timeline.firstContact;
   summary.capturesByRound = summary.captureRounds.map((e) => `${e.name}@r${e.round}`);
 

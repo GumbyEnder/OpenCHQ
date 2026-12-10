@@ -25,6 +25,7 @@
 //   ASSERVED - the bot takes its nine cold-war passes exactly as pb715 measured them.
 // A line per deal: BLUE r<n>: land=<count> ... every round (AC (d) asks for the land count per
 // round and the first commit round), then the ARM line with the commit lines and the verdict.
+import { readFileSync } from "node:fs";
 import { boardPayload, matchSites } from "../../web/server/board.mjs";
 import { openMatch } from "../../web/server/match.mjs";
 import { tickMatch } from "../../web/server/tick.mjs";
@@ -41,6 +42,39 @@ const HOME = "Moscow";
 const ROUNDS = Number(process.env.PROBE_ROUNDS || 400);
 const LEVEL = Number(process.env.PROBE_LEVEL || "3") || null;
 const PASSES = Number(process.env.PROBE_SETUP_PASSES ?? 9);
+// AC (a) as ruled in OM 15115 §2: the probe's red must be the ROOM's red - same r1 batch, same pass
+// cadence. The room's red is not a policy this file can restate: it buys nine pieces at r1 and then
+// one a pass every ~22 rounds (measured off the room's own server log, host-ops/openchq/pb717/
+// pb717-server.log: r1 x9, then r17, r39, r61, r83, r106, r128, r150, r172, r195), and its purse is
+// the two minutes of cold-war cash the probe's instant `resumeWar` never accrues. So the probe
+// REPLAYS the room's logged buys and orders at the rounds the room issued them (RED_LOG), and the
+// seed is the room's own deal seed (PROBE_SEED), read off /api/debug/room by the live leg.
+const SEED = Number(process.env.PROBE_SEED || 57) || 57;
+const RED_LOG = process.env.RED_LOG || "";
+const RED_ROOM = process.env.RED_ROOM || "";
+const ROOM_ACTIONS = (() => {
+  if (!RED_LOG) return null;
+  const byRound = new Map();
+  const text = readFileSync(RED_LOG, "utf8");
+  let kept = 0, dropped = 0;
+  for (const line of text.split("\n")) {
+    const m = line.match(/^bot (\S+) r(\d+) (buy|order|facility) (.*)$/);
+    if (!m) continue;
+    if (RED_ROOM && m[1] !== RED_ROOM) { dropped += 1; continue; }
+    const round = Number(m[2]);
+    const rest = m[4];
+    let action = null;
+    const buyHit = rest.match(/^([a-z]+) at (\d+),(\d+)/);
+    if (m[3] === "buy" && buyHit) action = { type: "buy", kind: buyHit[1], x: Number(buyHit[2]), y: Number(buyHit[3]) };
+    const orderHit = rest.match(/^(\S+) -> (\d+),(\d+)/);
+    if (m[3] === "order" && orderHit) action = { type: "order", piece: orderHit[1], x: Number(orderHit[2]), y: Number(orderHit[3]) };
+    if (!action) continue;
+    kept += 1;
+    if (!byRound.has(round)) byRound.set(round, []);
+    byRound.get(round).push(action);
+  }
+  return { byRound, kept, dropped, source: RED_LOG, room: RED_ROOM || "*" };
+})();
 const CAP_ONE = process.env.PB717_MUT_CAP_ONE === "1";
 const COMMIT_NEAR = 4;   // the gate the ruling keeps unchanged
 const COMMIT_RANGE = 7;  // idem
@@ -58,7 +92,7 @@ const cheb = (a, b) => Math.max(Math.abs(Number(a.x) - Number(b.x)), Math.abs(Nu
 const wrapX = (x) => ((Number(x) % WIDTH) + WIDTH) % WIDTH;
 
 function dealt() {
-  const options = { handicapSide: "red", seed: 57 };
+  const options = { handicapSide: "red", seed: SEED };
   if (LEVEL) options.opponentLevel = LEVEL;
   const m = openMatch(ERA, matchSites(ERA), options);
   m.clock = "running";
@@ -122,11 +156,33 @@ function waveBuy(m, side, cell, state) {
   return { wait: "the purse covers a kind but the buy was refused", tried };
 }
 
-function arm(m, site, label) {
+// Apply the room's own logged red actions for one round. A buy the board refuses and an order whose
+// piece is gone are RECORDED, never silently dropped: a replay that diverges from the room has to
+// say where.
+function applyRoomActions(m, actions, failures) {
+  if (!actions || !actions.length) return;
+  for (const a of actions) {
+    if (a.type === "buy") {
+      const bought = buy(m, "red", a.kind, a.x, a.y, board);
+      if (!bought || bought.error) {
+        failures.push({ round: Number(m.round) + 1, type: "buy", kind: a.kind, at: a.x + "," + a.y, why: (bought && bought.error) || "refused" });
+      }
+    } else if (a.type === "order") {
+      const piece = (m.pieces || []).find((p) => p.id === a.piece);
+      if (!piece) { failures.push({ round: Number(m.round) + 1, type: "order", piece: a.piece, why: "piece not in this board" }); continue; }
+      const planned = planOrder(m, "red", a.piece, a.x, a.y);
+      if (!planned || planned.error) failures.push({ round: Number(m.round) + 1, type: "order", piece: a.piece, to: a.x + "," + a.y, why: (planned && planned.error) || "refused" });
+      else issueOrder(m, "red", a.piece, a.x, a.y);
+    }
+  }
+}
+
+function arm(m, site, label, seedFailures = []) {
   const rally = { x: wrapX(Number(site.x) - RALLY_SHORT), y: Number(site.y) };
   const state = { bought: 0 };
   const commits = [];
   const buys = [];
+  const redFailures = seedFailures;
   const perRound = [];
   let captured = null;
   let nearestBlueLand = null;
@@ -172,7 +228,11 @@ function arm(m, site, label) {
       stage(idle);
     }
 
-    ordersFor(m, "red", { setup: false });
+    // PB-717 AC (a): the room's own red, replayed at the room's rounds. A logged "rN" row was
+    // issued while the match stood at N-1, i.e. BEFORE the tick that makes round N, so it is applied
+    // here, ahead of tickMatch.
+    if (ROOM_ACTIONS) applyRoomActions(m, ROOM_ACTIONS.byRound.get(m.round + 1), redFailures);
+    else ordersFor(m, "red", { setup: false });
     tickMatch(m);
 
     for (const p of land(m, "blue")) {
@@ -204,6 +264,7 @@ function arm(m, site, label) {
     rounds: m.round,
     nearestBlueLandDist: nearestBlueLand,
     blueLandPerRound: perRound.map((r) => r.land),
+    redReplay: ROOM_ACTIONS ? { source: ROOM_ACTIONS.source, room: ROOM_ACTIONS.room, actions: ROOM_ACTIONS.kept, failed: redFailures } : null,
     blueLandLast: perRound[perRound.length - 1] || null,
   };
   // The two capital rows AC (a) names, graded here so the run itself reds.
@@ -229,12 +290,19 @@ console.log("DEALT blueLand=" + land(m0, "blue").length + " redPieces=" + (m0.pi
   + " nearestLegalTank=" + JSON.stringify(nearestLegal(m0, "blue", "tank", site)));
 
 const runs = [];
-for (const passes of [0, PASSES]) {
+// With RED_LOG there is ONE deal: the room's own. Its nine r1 buys are the log's r1 rows, applied
+// while the war is still cold, so the probe cannot substitute a policy for them.
+const deals = ROOM_ACTIONS ? [{ passes: 0, label: "ROOM" }]
+  : [{ passes: 0, label: "CONTROL" }, { passes: PASSES, label: "ASSERVED" }];
+const dealFailures = [];
+for (const deal of deals) {
+  const passes = deal.passes;
   const m = dealt();
   const s = siteOf(m, capByName(m, HOME));
   const beforeIds = new Set((m.pieces || []).map((p) => p.id));
   if (peaceActive(m)) {
-    for (let i = 0; i < passes; i++) {
+    if (ROOM_ACTIONS) applyRoomActions(m, ROOM_ACTIONS.byRound.get(1), dealFailures);
+    else for (let i = 0; i < passes; i++) {
       try { ordersFor(m, "red", { setup: true }); } catch { /* a refusal is a fact about the purse */ }
     }
     m.peace.units = 0;
@@ -243,7 +311,7 @@ for (const passes of [0, PASSES]) {
   const coldWarBuys = (m.pieces || []).filter((p) => !beforeIds.has(p.id)).map((p) => p.kind + "@" + p.x + "," + p.y);
   console.log("DEAL setupPasses=" + passes + " redPieces=" + (m.pieces || []).filter((p) => p.side === "red").length
     + " coldWarBuys=" + JSON.stringify(coldWarBuys));
-  runs.push(arm(m, s, passes === 0 ? "CONTROL" : "ASSERVED"));
+  runs.push(arm(m, s, deal.label, dealFailures));
 }
 
 // The verdict, in the shape the ruling asked for: both deals commit and both take the capital.
