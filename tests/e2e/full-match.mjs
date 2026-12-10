@@ -117,6 +117,42 @@ const page = await context.newPage();
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e)));
 
+// PB-717 OM 15151 §3: NAME THE REFUSAL. The seat's buy answer is a socket frame - `{op:"bought"}`
+// when the piece lands, `{error:"<the server's sentence>"}` when it does not - and a leg that only
+// reads the room afterwards cannot tell a refusal from a lost click. Every frame that could be a
+// buy answer is kept verbatim with its arrival time, and an attempt reads the first one after its
+// own click. Tests-only: nothing here sends, clicks or changes a rule.
+const wireReplies = [];
+page.on("websocket", (ws) => {
+  ws.on("framereceived", (ev) => {
+    const text = typeof ev.payload === "string"
+      ? ev.payload
+      : Buffer.from(ev.payload || "").toString("utf8");
+    if (!/"error"\s*:/.test(text) && !/"op"\s*:\s*"(bought|ack)"/.test(text)) return;
+    let json = null;
+    try { json = JSON.parse(text); } catch { return; }
+    wireReplies.push({ t: Date.now(), json });
+    if (wireReplies.length > 600) wireReplies.shift();
+  });
+});
+function replySince(t, windowMs = 3000) {
+  for (const f of wireReplies) {
+    if (f.t < t || f.t > t + windowMs) continue;
+    const j = f.json || {};
+    if (typeof j.error === "string" && j.error.trim()) return { verdict: "refused", text: j.error.trim(), op: j.op ?? null };
+    if (j.op === "bought") {
+      return {
+        verdict: "applied",
+        text: "bought " + (j.piece || "?") + (j.site ? " at " + j.site : "")
+          + (j.at ? " (" + j.at.x + "," + j.at.y + ")" : "")
+          + (Number.isFinite(Number(j.cash)) ? " cash " + j.cash : ""),
+        op: "bought",
+      };
+    }
+  }
+  return null;
+}
+
 const room = () => page.evaluate(() => window.__chq.room());
 const dist = (a, b) => {
   const raw = Math.abs(Number(a.x) - Number(b.x));
@@ -864,7 +900,28 @@ async function escortArm() {
   summary.escort = facts;
 }
 
+// PB-717 OM 15151 §3: one row per buy attempt, so the refusal has a name. The row carries the
+// round, the unit, the purse the seat held against the shop's own price, the cell the page's mask
+// offered (with the mask's own byte: 1 ready, >1 unready) and the server's answer verbatim.
+const buyAttempts = [];
 async function buyNear(kind, target, standoff = 4) {
+  const before = await room();
+  const gate = canAffordBuy(before && before.shop, before && before.seat, kind);
+  const attempt = {
+    round: before ? (before.round ?? null) : null,
+    kind,
+    purse: Number.isFinite(gate.price) && Number.isFinite(gate.cash) ? gate.cash : null,
+    price: Number.isFinite(gate.price) ? gate.price : null,
+    cell: null, box: null, d: null, nearestAny: null, nearestReady: null,
+    outcome: "no-send", reply: null,
+  };
+  const note = (outcome, reply) => {
+    attempt.outcome = outcome;
+    attempt.reply = reply ?? null;
+    buyAttempts.push(attempt);
+    console.log("pb717 buy-attempt " + JSON.stringify(attempt));
+    return null;
+  };
   await page.click('#nav button[data-dialog="buy"]').catch(() => {});
   await sleep(200);
   const price = await page.evaluate((k) => {
@@ -872,44 +929,73 @@ async function buyNear(kind, target, standoff = 4) {
     if (!row) return null;
     return { disabled: Boolean(row.disabled), text: row.textContent.trim().slice(0, 60) };
   }, kind);
-  if (!price || price.disabled) {
+  if (!price) {
     // The row greys out when the pool cannot cover it: not an error, just a "not yet".
     await page.keyboard.press("Escape").catch(() => {});
-    return null;
+    return note("no-row", "the Buy panel lists no row for " + kind);
   }
+  if (price.disabled) {
+    await page.keyboard.press("Escape").catch(() => {});
+    return note("row-disabled", price.text);
+  }
+  const clickAt = Date.now();
   await page.click('button.buyrow[data-kind="' + kind + '"]').catch(() => {});
   const armed = await page
     .waitForFunction(() => window.__chq.state().placement === true, null, { timeout: 4000, polling: 100 })
     .then(() => true)
     .catch(() => false);
-  if (!armed) { await page.keyboard.press("Escape").catch(() => {}); return null; }
+  if (!armed) {
+    await page.keyboard.press("Escape").catch(() => {});
+    return note("not-armed", "the row click did not arm placement");
+  }
   const cur = await room();
   const cells = await page.evaluate(() => window.__chq.legalCells(6000));
   const taken = new Set((cur.pieces || []).map((p) => p.x + "," + p.y));
   const enemySite = new Set((cur.sites || []).filter((s) => s.owner && s.owner !== cur.you).map((s) => s.x + "," + s.y));
   const had = new Set((cur.pieces || []).map((p) => p.id));
-  const pick = cells
-    .filter((c) => !taken.has(c.x + "," + c.y) && !enemySite.has(c.x + "," + c.y) && dist(c, target) >= standoff)
-    .sort((a, b) => dist(a, target) - dist(b, target))[0];
-  if (!pick) { await page.keyboard.press("Escape").catch(() => {}); return null; }
+  const eligible = cells
+    .filter((c) => !taken.has(c.x + "," + c.y) && !enemySite.has(c.x + "," + c.y) && dist(c, target) >= standoff);
+  const pick = eligible.slice().sort((a, b) => dist(a, target) - dist(b, target))[0];
+  // The cell the page's own rule calls placeable for an ACCEPTED buy is mask byte 1 (PB-165: 2 and 3
+  // are the unready box colours, and canPlace refuses both). Both cells are recorded: the nearest
+  // cell the mask merely offers, and the nearest one it offers as READY.
+  const readyPick = eligible.filter((c) => c.ready).sort((a, b) => dist(a, target) - dist(b, target))[0];
+  attempt.nearestAny = pick ? pick.x + "," + pick.y + " box=" + pick.box + " d=" + dist(pick, target) : null;
+  attempt.nearestReady = readyPick ? readyPick.x + "," + readyPick.y + " d=" + dist(readyPick, target) : null;
+  if (!pick) {
+    await page.keyboard.press("Escape").catch(() => {});
+    return note("no-cell", "the mask offers no free cell >= " + standoff + " from the capital");
+  }
+  attempt.cell = pick.x + "," + pick.y;
+  attempt.box = pick.box;
+  attempt.d = dist(pick, target);
   const placed = await clickCell(pick);
-  if (!placed) { await page.keyboard.press("Escape").catch(() => {}); return null; }
+  if (!placed) {
+    await page.keyboard.press("Escape").catch(() => {});
+    return note("click-failed", "the cell was outside the viewport even after a camera fit");
+  }
   // PB-720: the credit is the SEAT's own new piece. The wait and the return used to take the first
-  // id the fogged view did not carry before, so a red buy in the same window (1986: nine buys in the
-  // opening pass) came back as ours.
+  // id the fogged view did not carry before, so a red buy in the same window (1986: nine buys in
+  // the opening pass) came back as ours.
   await page
     .waitForFunction(({ n, side }) => window.__chq.room().pieces.some((p) => !n.includes(p.id) && p.side === side),
       { n: [...had], side: cur.you }, { timeout: 1500, polling: 100 })
     .catch(() => {});
   const after = await room();
   const credited = creditBuy([...had], after.pieces, cur.you, kind);
+  const answer = replySince(clickAt);
   if (process.env.CHQ_BUY_TRACE === "1") {
     const freshIds = (after.pieces || []).filter((p) => !had.has(p.id)).map((p) => p.id + ":" + p.side + "@" + p.x + "," + p.y);
     console.log("buyNear trace kind=" + kind + " had=" + had.size + " after=" + (after.pieces || []).length
       + " room=" + (cur.id || "") + " round=" + (cur.round ?? "?")
       + " fresh=[" + freshIds.join(" ") + "] credited=" + (credited ? credited.id : "null"));
   }
-  return credited;
+  if (credited) {
+    note("applied", answer ? answer.text : "bought " + credited.id + " (no frame matched; the room carries it)");
+    return credited;
+  }
+  return note(answer ? "refused" : "no-reply",
+    answer ? answer.text : "no error frame within 3 s and no new piece on the seat view");
 }
 
 const t0 = Date.now();
@@ -1611,6 +1697,22 @@ try {
   summary.pb717Commits = pb717Commits;
   summary.pb717FirstCommitRound = pb717Commits.length ? pb717Commits[0].round : null;
   summary.waveBuys = waveBuys;
+  // PB-717 OM 15151 §3: the per-attempt buy log, and the census the ruling asks for - applied and
+  // refused COUNTS BY REASON (the server's own sentence, not a bucket this leg invented).
+  summary.buyAttempts = buyAttempts;
+  const buyCensus = { applied: 0, refused: 0, byReason: {}, unsent: {} };
+  for (const a of buyAttempts) {
+    if (a.outcome === "applied") { buyCensus.applied += 1; continue; }
+    if (a.outcome === "refused") {
+      buyCensus.refused += 1;
+      const why = a.reply || "(no sentence)";
+      buyCensus.byReason[why] = (buyCensus.byReason[why] || 0) + 1;
+      continue;
+    }
+    buyCensus.unsent[a.outcome] = (buyCensus.unsent[a.outcome] || 0) + 1;
+  }
+  summary.buyCensus = buyCensus;
+  console.log("pb717 buy-census " + JSON.stringify(buyCensus));
   // PB-717 AC (a): the live series the probe is compared against, round for round.
   summary.blueLandPerRound = landLog;
 
