@@ -17,6 +17,7 @@ export const db = new DatabaseSync(path.join(root, "openchq.sqlite"));
 db.exec(`
   PRAGMA journal_mode = WAL;
   PRAGMA synchronous = NORMAL;
+  PRAGMA wal_autocheckpoint = 0;
   PRAGMA busy_timeout = 5000;
   PRAGMA foreign_keys = ON;
 `);
