@@ -29,7 +29,7 @@ import { boardPayload, matchSites } from "../../web/server/board.mjs";
 import { openMatch } from "../../web/server/match.mjs";
 import { tickMatch } from "../../web/server/tick.mjs";
 import { seedOwners, buy, peacePay } from "../../web/server/economy.mjs";
-import { canPlace } from "../../web/server/placement.mjs";
+import { canPlace, placementMask } from "../../web/server/placement.mjs";
 import { holderOf } from "../../web/server/capitals.mjs";
 import { ordersFor } from "../../web/server/bot.mjs";
 import { peaceActive, resumeWar } from "../../web/server/peace.mjs";
@@ -100,16 +100,29 @@ function dealt() {
   return m;
 }
 
-// The nearest LEGAL cell to the capital for this kind, as the placement module sees it. The floor
-// is the map's own (enemy ground is 0 in the mask), never a number this probe invents: measured at
-// the deal, the nearest legal land cell for both kinds is d=15 of Moscow.
-function nearestLegal(m, side, kind, cell) {
+// OM 15151 §3(a): THE PAGE'S OWN LEGAL-CELL RULE. A buy the server ACCEPTS stands on a cell whose
+// placement-mask byte is 1: the page paints 1 as the ready box and 2/3 as the unready ones (PB-165,
+// manual p.14), and canPlace refuses anything but 1 with "<site> isn't ready: it will be ready at
+// round N". The old helper asked canPlace per cell - the same predicate, re-derived 43,520 times -
+// and the drift that cost PB-717 its 40-round table was on the LEG's side: it sorted the mask
+// without reading the byte and clicked a box=2 Smolensk four cells from Moscow while the nearest
+// ready cell stood 24 out. Both arms now read the mask the page reads, with the leg's own standoff
+// (>= 4 from the capital) and its own occupancy rule (no piece of any layer on the cell), so the
+// probe buys where the leg clicks.
+function nearestLegal(m, side, kind, cell, standoff = 4) {
+  const mask = placementMask(m, side, kind, board);
+  if (mask.error) return null;
+  const w = Number(mask.width) || WIDTH;
+  const taken = new Set((m.pieces || []).filter((p) => p.id !== undefined && p.id !== null)
+    .map((p) => Number(p.x) + "," + Number(p.y)));
   let best = null;
   for (let y = 0; y < board.height; y++) {
-    for (let x = 0; x < board.width; x++) {
+    for (let x = 0; x < w; x++) {
+      if (mask.mask[y * w + x] !== 1) continue;
+      if (taken.has(x + "," + y)) continue;
       const d = cheb({ x, y }, cell);
+      if (d < standoff) continue;
       if (best && d >= best.d) continue;
-      if (canPlace(m, side, kind, x, y, board).error) continue;
       best = { x, y, d };
     }
   }
@@ -132,6 +145,11 @@ function rallyBand(site, piece, exclude) {
   return cells.sort((a, b) => a.d - b.d);
 }
 
+// OM 15151 §3: the probe's own purchase log, in the same shape the leg now prints - applied and
+// refused counted by the server's own sentence. Both arms buy through the same rule now, so a
+// refusal here and a refusal in the leg mean the same thing.
+const buyCensus = { applied: 0, refused: 0, noCell: 0, byReason: {} };
+
 // One round's buy: tank whenever the purse covers one, else infantry, at the nearest legal cell.
 // `mutant` stops the arm at one body - the AC (c) cap.
 function waveBuy(m, side, cell, state) {
@@ -144,13 +162,17 @@ function waveBuy(m, side, cell, state) {
   const tried = [];
   for (const kind of order) {
     const at = nearestLegal(m, side, kind, cell);
-    if (!at) { tried.push({ kind, why: "no legal cell" }); continue; }
+    if (!at) { buyCensus.noCell += 1; tried.push({ kind, why: "no ready cell" }); continue; }
     const bought = buy(m, side, kind, at.x, at.y, board);
     if (bought && !bought.error && bought.piece) {
       state.bought += 1;
+      buyCensus.applied += 1;
       return { piece: bought.piece.id, kind, at: at.x + "," + at.y, d: at.d, purseBefore: purse, tried };
     }
-    tried.push({ kind, at: at.x + "," + at.y, d: at.d, why: bought && bought.error });
+    buyCensus.refused += 1;
+    const why = (bought && bought.error) || "(no sentence)";
+    buyCensus.byReason[why] = (buyCensus.byReason[why] || 0) + 1;
+    tried.push({ kind, at: at.x + "," + at.y, d: at.d, why });
   }
   return { wait: "the purse covers a kind but the buy was refused", tried };
 }
@@ -310,6 +332,7 @@ for (const passes of [0, PASSES]) {
 // The verdict, in the shape the ruling asked for: both deals commit and both take the capital.
 const green = runs.every((r) => r.commitRow && r.moscowRow);
 console.log("RED-CENSUS " + JSON.stringify({ ...redCensus, deals: runs.length }));
+console.log("PROBE-CENSUS " + JSON.stringify({ ...buyCensus, deals: runs.length }));
 console.log("VERDICT " + (green ? "GREEN" : "RED") + " "
   + JSON.stringify(runs.map((r) => ({
     deal: r.result.label,
