@@ -29,8 +29,10 @@
 //
 // PORT DECISION (stated, not hidden): the port's site ids are not a byte, so the word is a record
 // `{mode, site, unit}` and the exe's masks are applied to `mode`. The high byte of the position word
-// that sizes the dedupe radius is not decoded (GROUNDWORK.md §8), so the port uses the site's own
-// defence radius for `radius`; the +10 pad and the square are the exe's.
+// that sizes the dedupe radius is the acting piece's proximity BAND to its nearest site
+// (`modify_movement_cost` @ 23aa:0ba2 over the DS:0x2078 ladder; FUN_188b_0bd4), so the pad is
+// `(band + 10)²` — 100 on a piece standing on a site. PB-703 retired the PB-695 substitute that used
+// the site's own defence radius; the arms below were re-graded at the recovered band.
 //
 // WHAT THIS NODE GRADES (each failure names its token)
 //   PB695-stamp      on the real 1986 board a defence dispatch stamps 0x100 with the site id, and
@@ -39,10 +41,11 @@
 //                    order survives the turn boundary (3780-3788)
 //   PB695-arrival64  a marching unit standing on its ordered site at strength 100 collapses to the
 //                    bare site id; at 99 it keeps 0x600 (3742's `== 'd'`)
-//   PB695-dedupe     a friend already marched at the neutral site inside (radius+10)² stops a second
-//                    dispatch (3842-3846)
-//   PB695-dedupe-pad the +10 pad is graded in the band between radius and radius + 10 (3834)
-//   PB695-dedupe-far the same friend outside that radius does not
+//   PB695-dedupe     a friend already marched at the neutral site inside (band+10)² stops a second
+//                    dispatch (3842-3846); the band is the sender's, from its nearest site
+//   PB695-dedupe-pad the pad is graded at the last cell the band allows (14² = 196 for a sender
+//                    4 cells off a site, band 4): 14 cells suppresses, 15 does not
+//   PB695-dedupe-far the same friend one cell outside that pad does not
 //   PB695-mask100    a unit ANSWERING the site (0x100) does not suppress a march - the mask is
 //                    0x2ff, so bit 8 is outside it (3838)
 //   PB695-mask300    a unit carrying both words (0x300) DOES suppress: 0x300 & 0x2ff == 0x200
@@ -192,20 +195,20 @@ export async function run(ctx) {
     must(!near.gate.ok && /PB695-dedupe/.test(near.gate.reason),
       "PB695-dedupe: a friend already marched at the neutral town did not stop the second dispatch: " +
       JSON.stringify(near.gate));
-    must(siteOrderHolder(near.match, "blue", site(near.match, 50)) !== null,
-      "PB695-dedupe: siteOrderHolder did not find the friend inside (radius + 10)²");
+    must(siteOrderHolder(near.match, "blue", site(near.match, 50), null, near.match.pieces[1]) !== null,
+      "PB695-dedupe: siteOrderHolder did not find the friend inside (band + 10)²");
 
-    // The pad is only visible in the band (radius, radius + 10]: a city's radius is 20, so a friend
-    // 25 cells away (d² = 625) is inside 30² = 900 and outside 20² = 400. That is the row the
-    // no-pad mutant reds.
-    const padded = town({ mode: 0x200, site: 50 }, { x: 40 + 25, y: 30 });
+    // The pad is only visible past the band's own square: the sender stands 4 cells off NEUTRAL TOWN
+    // (d² = 16 -> band 4), so the pad is (4 + 10)² = 196. A friend 14 cells away (d² = 196) is the
+    // last cell that suppresses; 15 (d² = 225) is out. That is the row the no-pad mutant reds.
+    const padded = town({ mode: 0x200, site: 50 }, { x: 40 + 14, y: 30 });
     must(!padded.gate.ok && /PB695-dedupe/.test(padded.gate.reason),
-      "PB695-dedupe-pad: a friend 25 cells away is inside (radius + 10)² and must suppress: " +
+      "PB695-dedupe-pad: a friend 14 cells away is inside (band + 10)² = 196 and must suppress: " +
       JSON.stringify(padded.gate));
 
-    // A city site's radius is 20 (DEFEND_RADIUS_OWN_CITY), so (20+10)² = 900: 31 cells away is out.
-    const far = town({ mode: 0x200, site: 50 }, { x: 40 + 31, y: 30 });
-    must(far.gate.ok, "PB695-dedupe-far: a friend 31 cells away still suppressed the dispatch: " +
+    // (band + 10)² = 196 for this sender: 15 cells away (d² = 225) is outside it.
+    const far = town({ mode: 0x200, site: 50 }, { x: 40 + 15, y: 30 });
+    must(far.gate.ok, "PB695-dedupe-far: a friend 15 cells away still suppressed the dispatch: " +
       JSON.stringify(far.gate));
 
     const answering = town({ mode: 0x100, site: 50 }, { x: 38, y: 30 });

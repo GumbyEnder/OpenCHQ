@@ -233,7 +233,12 @@ Executor rules, in the order the pass reaches them:
 * `0x100` re-targets on enemy-owned, positive score, or a gap under 6 (3789-3797);
 * `dispatchGates` carries 1701 (**a mover is divertible only above `0x31`; an idle unit has no
   strength test**), 3831 (**under `0x3d` a neutral non-facility site refuses a mover; subtype 5 is
-  exempt**), and the 3834-3846 duplicate scan at `(radius + 10)²` with the `0x2ff` mask;
+  exempt**), and the 3834-3846 duplicate scan with the `0x2ff` mask and the **acting piece's own
+  movement band** as its pad. The band is `modify_movement_cost` @ `23aa:0ba2` over the DS:0x2078
+  ladder (`entry[n] = n(n+1)`, 127 entries, `0x7f` above `0x3e81` = 16001), and the piece's distance
+  to its nearest site (`FUN_188b_0bd4`) is what feeds it: `(band + 10)²` is **100** for a piece
+  standing on a site, **196** at 4 cells, and **18769** from 127 cells out (PB-703 retired the
+  PB-695 substitute that used the site's defence radius — 2.5-3.5x wider, frodo 14814);
 * a refusal returns **before** `execute_movement`, so it spends no verb (1216-1218, 3403-3420, 3862).
 
 **PORT LIMIT — mover admission is graded but not enabled.** The port carries 1701 in `dispatchGates`

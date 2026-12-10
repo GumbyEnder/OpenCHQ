@@ -1150,7 +1150,52 @@ export const DIVERT_STRENGTH = 0x31;     // 1701: a MOVING unit is re-tasked onl
 export const NEUTRAL_STRENGTH_FLOOR = 0x3d; // 3831: under 61 refused at a neutral, non-5 site
 export const CHASE_REPATH_BELOW = 0x50;  // 3775: re-path only below 80 when the partner died
 const ARRIVAL_STRENGTH = 0x64;           // 3734 / 3742: `*(char *)(piece + 0x89e) == 'd'`
-const DEDUPE_PAD = 10;                   // 3834: `iVar6 = (local_c >> 8) + 10`
+const DEDUPE_PAD_CELLS = 10;             // 3834: `iVar6 = (local_c >> 8) + 10`
+
+// DS:0x2078 - 127 u16, entry[n] = n(n+1), read out of the exe's file bytes (frodo re-read it in
+// room 14820: file 0x34928 = 00 00 02 00 06 00 0c 00 ...). The two entries that are not n(n+1) are
+// carried so the table is the FILE's, not a formula's.
+const MOVEMENT_LADDER = (() => {
+  const rows = [];
+  for (let n = 0; n < 127; n += 1) rows.push(n * (n + 1));
+  rows[40] = 1641;   // measured deviation from n(n+1)
+  rows[106] = 11242; // measured deviation from n(n+1)
+  return rows;
+})();
+export const MOVEMENT_BAND_CAP = 0x7f;   // 17114: `if (0x3e81 < param_1) { return 0x7f; }`
+const MOVEMENT_BAND_ABOVE = 0x3e81;      // 16001 = entry[126] - 1, the same line
+
+// modify_movement_cost @ 23aa:0ba2: a squared distance -> attrition band. The first index whose
+// entry is >= the distance, and 0x7f above 0x3e81. The two deviant entries cannot be observed by a
+// squared distance (no integer square falls inside (1640,1641] or (11242,11342]), so for every cell
+// distance d the band is exactly d. The saturation is where a 127-entry clamp and the exe disagree
+// (126 -> 18496 vs the exe's 127 -> 18769) and that is why PB-703 has a saturate-low mutant arm.
+export function movementBand(squared) {
+  const d = Math.max(0, Math.floor(Number(squared) || 0));
+  if (d > MOVEMENT_BAND_ABOVE) return MOVEMENT_BAND_CAP;
+  let n = 0;
+  while (n < MOVEMENT_LADDER.length - 1 && MOVEMENT_LADDER[n] < d) n += 1;
+  return n;
+}
+
+// FUN_188b_0bd4 @ 188b:0bd4: the piece's position word = CONCAT11(band, nearest site id).
+// FUN_188b_06f6 leaves 0xc3b4 = the smallest squared distance from the piece to ANY of the 54
+// sites (0x0216, 0x140 x-wrap), and 0x0ba2 turns that distance into the band. So the high byte the
+// duplicate scan reads at 3834 is the ACTING piece's proximity band to its nearest site - 0 for a
+// piece standing on one, giving (0+10)^2 = 100 - not the site's defence radius. That substitute was
+// PB-695's PORT LIMIT (frodo measured it 2.5-3.5x wider in room 14814); PB-703 retires it here.
+export function dedupeRadius(match, piece) {
+  if (!match || !piece) return null;
+  let nearest = null;
+  for (const row of match.sites || []) {
+    if (!row) continue;
+    const d2 = squaredDistance(piece, row);
+    if (nearest === null || d2 < nearest) nearest = d2;
+  }
+  if (nearest === null) return null;
+  const pad = movementBand(nearest) + DEDUPE_PAD_CELLS;
+  return pad * pad;
+}
 
 // The order word, read off the piece. Only the two fields the executor branches on travel with it.
 export function orderOf(piece) {
@@ -1178,19 +1223,20 @@ function pieceOnSite(piece, site) {
 
 // 3834-3846: the duplicate-suppression scan. Before a piece is sent to a neutral site the exe walks
 // ALL 100 slots for a friendly whose order word matches this site - `(order & 0x2ff) == (site|0x200)`
-// (3842) - inside `(radius + 10)²` of the site. 3846 returns: no second unit goes.
+// (3842) - inside `(band + 10)²` of the site. 3846 returns: no second unit goes.
 //
 // Two things the mask does, both graded:
 //   * bits 0x400 and 0x100 are OUTSIDE 0x2ff, so a unit under way and a unit ANSWERING the site do
 //     not match - only a march order does. (A 0x300 unit matches: 0x300 & 0x2ff == 0x200.)
-//   * `radius` is the high byte of the piece's own position word (3715, `2i - 0x3588`), whose
-//     meaning is not decoded (GROUNDWORK.md §8). The port uses the site's own defence radius, the
-//     same "near this site" figure the rest of the AI uses; the +10 pad and the square are the
-//     exe's.
-export function siteOrderHolder(match, side, site, exceptId = null) {
-  if (!match || !site) return null;
-  const radius = threatRadius(match, site, side) + DEDUPE_PAD;
-  const limit = radius * radius;
+//   * the pad is the ACTING piece's own proximity band (dedupeRadius, above), because 3834 reads
+//     `local_c >> 8` out of the piece's position word (3715) and nothing in the scan reads a site
+//     record. The mask compare and the pad compare are the SAME predicate at exe 3842: the order
+//     word match and the distance test are one `if`, so the port keeps them in one holder test
+//     rather than writing them as two independent rules.
+export function siteOrderHolder(match, side, site, exceptId = null, actor = null) {
+  if (!match || !site || !actor) return null;
+  const limit = dedupeRadius(match, actor);
+  if (limit === null) return null;
   for (const row of match.pieces || []) {
     if (!row || row.side !== side || row.domain !== "land") continue;
     if (exceptId !== null && row.id === exceptId) continue;
@@ -1236,10 +1282,10 @@ export function dispatchGates(match, side, piece, site, options = {}) {
       return { ok: false, reason: "PB695-floor: strength " + Number(piece.strength) +
         " is under " + NEUTRAL_STRENGTH_FLOOR + " at a neutral non-facility site (3831)" };
     }
-    const holder = siteOrderHolder(match, side, site, options.exceptId ?? piece.id);
+    const holder = siteOrderHolder(match, side, site, options.exceptId ?? piece.id, piece);
     if (holder) {
       return { ok: false, reason: "PB695-dedupe: a friendly already carries a march order to this " +
-        "site inside (radius + 10)² (3842-3846)", holder: holder.id };
+        "site inside (band + 10)² (3842-3846)", holder: holder.id };
     }
   }
   return { ok: true };

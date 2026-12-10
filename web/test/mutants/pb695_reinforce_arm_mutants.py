@@ -10,7 +10,7 @@ Rows:
                                                               -> PB695-arrival64
   M-2-dedupe-mask-off          the 0x2ff mask dropped to "any order" (3842)
                                                               -> PB695-mask100
-  M-3-dedupe-pad-off           the (radius + 10) pad dropped to radius (3834)
+  M-3-dedupe-pad-off           the (band + 10) pad dropped to band (3834)
                                                               -> PB695-dedupe-pad
   M-4-divert-cap-off           1701's `0x31 < strength` widened to `>=`     -> PB695-divert49
   M-5-neutral-floor-off        3831's `strength < 0x3d` lowered to nothing  -> PB695-floor61
@@ -43,8 +43,8 @@ ARRIVAL_MUTANT = "const ARRIVAL_STRENGTH = 0x65; // MUTANT M-1: the 'd' arrival 
 MASK_HEAD = "    if ((order.mode & ORDER_SITE_MASK) !== ORDER_MARCH) continue;"
 MASK_MUTANT = "    if (false) continue; // MUTANT M-2: the 0x2ff mask dropped"
 
-PAD_HEAD = "  const radius = threatRadius(match, site, side) + DEDUPE_PAD;"
-PAD_MUTANT = "  const radius = threatRadius(match, site, side); // MUTANT M-3: the +10 pad dropped"
+PAD_HEAD = "  const pad = movementBand(nearest) + DEDUPE_PAD_CELLS;"
+PAD_MUTANT = "  const pad = movementBand(nearest); // MUTANT M-3: the +10 pad dropped"
 
 DIVERT_HEAD = "  return Number(piece.strength) > DIVERT_STRENGTH;"
 DIVERT_MUTANT = "  return Number(piece.strength) >= DIVERT_STRENGTH; // MUTANT M-4: 49 admitted"
