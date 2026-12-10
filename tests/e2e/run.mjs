@@ -515,6 +515,218 @@ async function assertBuildFooter(page, where) {
     "title " + JSON.stringify(shown && shown.title) + " vs live " + JSON.stringify(live && live.commit));
 }
 
+// ---------------------------------------------------------------- PB-713: the save/reload parity
+
+// PB-713 (PM 15023): the PB-710 hand-check, made a standing leg. The payday is computed from the
+// site table's own subtype byte, and a reload is the pack/unpack round trip in rooms.mjs. A load
+// that drops the byte falls back to the site's kind (the PB-710 defect: a 2023 room paid by the era
+// table's 3/4 instead of its drawn 1/2), so this leg grades two facts across one reload of one
+// match:
+//   * the census of every site the seat is sent - id, kind, subtype, owner - is identical on both
+//     sides of the round trip (1942 and 2023, the drawn capitals included);
+//   * the payday of rounds 1-8 equals the payday of rounds 9-16, round for round, across it.
+// The round trip is the page's own doors: Save Game, a page reload, then Resume Saved War, which
+// rebuilds the match through rooms.unpackMatch in a new room. A page reload alone never touches the
+// in-memory match (measured with the mutant below), so a leg that only reloaded would be grading
+// nothing on the save path the card names.
+// The per-round figure comes from the seat's own round log (the `income` producer's line), not from
+// a purse total: a capture reward moves the purse but not the payday, and the log line names the
+// round it was written in and the number of cities that paid it.
+const PAY_LINE = /^paid ([\d.]+b) from (\d+) cit(?:y|ies)$/;
+
+function censusOf(room) {
+  return ((room && Array.isArray(room.sites)) ? room.sites : []).filter(Boolean).map((site) => [
+    String(site.id),
+    String(site.kind === undefined ? "" : site.kind),
+    String(site.siteKind === undefined ? "" : site.siteKind),
+    String(site.type === undefined ? "?" : site.type),
+    String(site.owner === undefined || site.owner === null ? "neutral" : site.owner),
+  ].join(":")).sort();
+}
+
+function censusDiff(before, after) {
+  const was = new Map(before.map((row) => [row.split(":")[0], row]));
+  const now = new Map(after.map((row) => [row.split(":")[0], row]));
+  const changed = [];
+  for (const [id, row] of was) if (now.get(id) !== row) changed.push((now.get(id) || "gone") + " (was " + row + ")");
+  for (const [id, row] of now) if (!was.has(id)) changed.push(row + " (new)");
+  return changed;
+}
+
+// Read the seat's payday lines and key them by the round the server wrote them in. Called after
+// every wait rather than once at the end: the page keeps 240 lines, so a long match would prune
+// round 1 before round 16 was read.
+async function collectPay(page, pay) {
+  const lines = await page.evaluate(() => window.__chq.log());
+  for (const line of Array.isArray(lines) ? lines : []) {
+    const hit = PAY_LINE.exec(String(line.text));
+    if (!hit) continue;
+    const round = Number(line.round) || 0;
+    if (round > 0 && !pay.has(round)) {
+      pay.set(round, { line: String(line.text), amount: hit[1], cities: Number(hit[2]) });
+    }
+  }
+  return pay;
+}
+
+async function runToRound(page, target, pay) {
+  const reached = await page.waitForFunction(
+    (wanted) => window.__chq.room() && Number(window.__chq.room().round) >= wanted,
+    target, { timeout: Math.max(120000, target * 9000), polling: 200 }
+  ).then(() => true).catch(() => false);
+  await sleep(750);
+  await collectPay(page, pay);
+  return reached;
+}
+
+async function holdTheClock(page) {
+  await page.click("#clockBtn");
+  return page.waitForFunction(() => {
+    const cur = window.__chq.room();
+    return Boolean(cur) && String(cur.clock || "") !== "running";
+  }, null, { timeout: 15000, polling: 100 }).then(() => true).catch(() => false);
+}
+
+// The save door the page actually has: Save Game files the war under a name, and Resume Saved War
+// rebuilds it through rooms.unpackMatch in a NEW room. That round trip is where a dropped byte
+// bites; a page reload on its own leaves the in-memory match untouched (measured: the mutant below
+// stayed green on a plain reload), which is why the leg saves, reloads, and resumes.
+async function saveNamedWar(page, label) {
+  const slug = String(label).replace(/[^a-z0-9]+/gi, "").slice(0, 12) || "war";
+  const name = "pb713 " + slug + " " + Date.now().toString(36).slice(-6);
+  await page.click("#saveBtn");
+  await page.waitForSelector("#saveForm:not(.hidden)", { timeout: 10000 });
+  await page.fill("#saveName", name);
+  await page.click("#saveGo");
+  const saved = await page.waitForFunction(() => {
+    const panel = document.getElementById("savePanel");
+    const said = window.__chq.toast();
+    return Boolean(panel && panel.classList.contains("hidden")) && /Saved war/.test(said);
+  }, null, { timeout: 20000, polling: 100 }).then(() => true).catch(() => false);
+  return { name, saved };
+}
+
+// A page reload first (the card's own sentence), then the resume from the account's slot list.
+async function reloadThenResume(page, name) {
+  await quitMatch(page);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => !document.body.classList.contains("booting"), null, { timeout: 20000 })
+    .catch(() => {});
+  await page.waitForSelector("#play:not(.hidden)", { timeout: 20000 }).catch(() => {});
+  await page.click("#resumeWarBtn");
+  await page.waitForSelector("#slotsPanel:not(.hidden)", { timeout: 10000 });
+  const listed = await page.waitForFunction((wanted) => [...document.querySelectorAll("#slotList button.slotrow")]
+    .some((row) => row.dataset.name === wanted), name, { timeout: 20000, polling: 100 })
+    .then(() => true).catch(() => false);
+  if (!listed) return { listed: false, room: null };
+  await page.evaluate((wanted) => {
+    const row = [...document.querySelectorAll("#slotList button.slotrow")]
+      .find((node) => node.dataset.name === wanted);
+    if (row) row.click();
+  }, name);
+  const back = await page.waitForFunction(() => Boolean(window.__chq.room()), null, { timeout: 30000, polling: 100 })
+    .then(() => true).catch(() => false);
+  return { listed: true, room: back ? await roomOf(page).catch(() => null) : null };
+}
+
+// 1942 pays every round, so one match carries both facts: eight rounds of pay, a held clock, the
+// save, a page reload and the resume, then eight more rounds whose figures are the first eight's.
+async function reloadPayParity(page) {
+  await page.selectOption('#launch select[name="era"]', "1942");
+  await page.click('#launch button[type=submit]');
+  await page.waitForFunction(() => window.__chq.room() && String(window.__chq.room().era) === "1942",
+    null, { timeout: 20000, polling: 100 });
+  const opened = await roomOf(page);
+  check(Boolean(opened && opened.seat), "the 1942 pay/reload match opens");
+
+  const pay = new Map();
+  await page.click("#clockBtn");
+  await runToRound(page, 8, pay);
+  const firstHalf = [...pay.entries()].filter(([round]) => round <= 8).sort((a, b) => a[0] - b[0]);
+  check(firstHalf.length === 8, "the 1942 leg paid on all eight rounds before the save",
+    firstHalf.map(([round, row]) => "r" + round + " " + row.line).join(", ") || "(no pay line)");
+
+  // Held before the read: a running clock would let a round (and a bot move) land between the
+  // census and the save, and the diff would grade that instead of the round trip.
+  const held = await holdTheClock(page);
+  const beforeRoom = await roomOf(page);
+  const savedRound = Number(beforeRoom && beforeRoom.round) || 0;
+  const censusBefore = censusOf(beforeRoom);
+  const saved = held ? await saveNamedWar(page, "pay") : { name: "", saved: false };
+  const back = saved.saved ? await reloadThenResume(page, saved.name) : { listed: false, room: null };
+  const censusAfter = censusOf(back.room);
+  const changed = censusDiff(censusBefore, censusAfter);
+
+  check(Boolean(back.room) && Number(back.room.round) === savedRound && savedRound >= 8,
+    "the saved war comes back at the round it was saved at, after a page reload",
+    !saved.saved ? "the Save Game panel did not confirm"
+      : !back.listed ? "the saved war is not in the account's slot list"
+        : !back.room ? "the resume opened no room"
+          : "resumed round " + back.room.round + " (saved at " + savedRound + "), name \"" + saved.name + "\"");
+
+  check(Boolean(back.room) && held && censusAfter.length === censusBefore.length && changed.length === 0,
+    "the 1942 site census is the same after the save and the reload",
+    !back.room ? "the page did not rejoin the match"
+      : !held ? "the clock did not hold before the save"
+        : changed.length ? changed.slice(0, 4).join(" | ") + " (" + changed.length + " of " + censusBefore.length + " changed)"
+          : censusAfter.length + "/" + censusBefore.length + " rows, type+kind+owner identical");
+
+  await page.click("#clockBtn");
+  await runToRound(page, 16, pay);
+  await collectPay(page, pay);
+  const pairs = [];
+  const misses = [];
+  for (let round = 1; round <= 8; round += 1) {
+    const was = pay.get(round);
+    const now = pay.get(round + 8);
+    pairs.push("r" + round + "=" + (was ? was.amount + "/" + was.cities + "c" : "?")
+      + " r" + (round + 8) + "=" + (now ? now.amount + "/" + now.cities + "c" : "?"));
+    if (!was || !now || was.line !== now.line) misses.push("r" + round + " vs r" + (round + 8));
+  }
+  check(misses.length === 0, "each round pays what its counterpart paid before the reload",
+    (misses.length ? "differs at " + misses.join(", ") + " :: " : "") + pairs.join(", "));
+  // The figures themselves, on the record: a green row that does not say what it measured reads the
+  // same as a row that measured nothing.
+  console.log("PB713 pay 1942  " + pairs.join("  |  "));
+  console.log("PB713 census 1942  " + censusAfter.length + " rows before, " + censusBefore.length
+    + " after; typed " + censusBefore.filter((row) => !/:\?:/.test(row)).length + "/" + censusBefore.length
+    + "; blue " + censusBefore.filter((row) => /:blue$/.test(row)).length
+    + ", red " + censusBefore.filter((row) => /:red$/.test(row)).length
+    + ", neutral " + censusBefore.filter((row) => /:neutral$/.test(row)).length);
+  await quitMatch(page);
+}
+
+// 2023's capitals are DRAWN (subtype 1 blue / 2 red, capitals.applyCapitalSubtypes), which is the
+// year PB-710 broke on reload: the row came back without the byte and the room paid by kind. So the
+// census has to carry the drawn subtypes on both sides of the round trip, not merely match itself.
+async function reloadCensus2023(page) {
+  await page.selectOption('#launch select[name="era"]', "2023");
+  await page.click('#launch button[type=submit]');
+  await page.waitForFunction(() => window.__chq.room() && String(window.__chq.room().era) === "2023",
+    null, { timeout: 20000, polling: 100 });
+  const opened = await roomOf(page);
+  const censusBefore = censusOf(opened);
+  const blue = censusBefore.filter((row) => /:1:blue$/.test(row));
+  const red = censusBefore.filter((row) => /:2:red$/.test(row));
+  check(blue.length >= 1 && red.length >= 1,
+    "the 2023 census carries the drawn capitals (subtype 1 blue / 2 red) before the save",
+    "blue " + JSON.stringify(blue) + " red " + JSON.stringify(red));
+
+  const saved = await saveNamedWar(page, "census");
+  const back = saved.saved ? await reloadThenResume(page, saved.name) : { listed: false, room: null };
+  const censusAfter = censusOf(back.room);
+  const changed = censusDiff(censusBefore, censusAfter);
+  check(Boolean(back.room) && censusAfter.length === censusBefore.length && changed.length === 0,
+    "the 2023 site census is the same after the save and the reload",
+    !saved.saved ? "the Save Game panel did not confirm"
+      : !back.room ? "the saved war did not resume"
+        : changed.length ? changed.slice(0, 4).join(" | ") + " (" + changed.length + " of " + censusBefore.length + " changed)"
+          : censusAfter.length + "/" + censusBefore.length + " rows, drawn capitals included");
+  console.log("PB713 census 2023  " + censusAfter.length + " rows before, " + censusBefore.length
+    + " after; drawn capitals blue " + JSON.stringify(blue) + " red " + JSON.stringify(red));
+  await quitMatch(page);
+}
+
 // ---------------------------------------------------------------- main
 
 const main = async () => {
@@ -588,6 +800,13 @@ const main = async () => {
 
     await quitMatch(page);
     await assertBuildFooter(page, "back in the lobby after a match");
+
+    // PB-713: the save/reload parity, on its own two matches (1942 for pay and census, 2023 for
+    // the drawn capitals). Each opens and quits itself, so the lobby state above is not disturbed.
+    await reloadPayParity(page);
+    await reloadCensus2023(page);
+    await assertBuildFooter(page, "after the PB-713 reload legs");
+
   } catch (err) {
     check(false, "the run finished", String((err && err.stack) || err).split("\n")[0]);
   } finally {
