@@ -1348,7 +1348,8 @@ try {
         // piece at a time, into red's park: the r1..r270 leg lost 16 of 20 land pieces before the
         // gate ever saw four, bought five bodies in 270 rounds, and never committed. Held, the same
         // pass issues every order and every buy with the board still, then hands the clock back.
-        if (STAGED_WAR) await clockIs("held");
+        const passT0 = Date.now();
+        const heldOk = STAGED_WAR ? await clockIs("held") : true;
         const idle = (now.pieces || []).filter((p) => p.side === you && p.domain === "land" && !(p.path || []).length && !p.fighting);
         if (STAGED_WAR) {
           // PB-717: the re-aim. A held capital does not fall to one arriving piece (t015_capital arm 1
@@ -1405,7 +1406,12 @@ try {
           const unit = await buyNear("tank", cap, 4);
           if (unit) tanks[cap.name] = unit.id;
         }
-        if (STAGED_WAR) await clockIs("running");
+        if (STAGED_WAR) {
+          const resumedOk = await clockIs("running");
+          const afterPass = await room();
+          console.log("pb717 pass r" + now.round + ": held=" + heldOk + " resumed=" + resumedOk +
+            " passMs=" + (Date.now() - passT0) + " clock=" + (afterPass && afterPass.clock) + " speed=" + (afterPass && afterPass.speed));
+        }
       }
     }
     await sleep(150);
