@@ -826,18 +826,21 @@ async function buyNear(kind, target, standoff = 4) {
   const price = await page.evaluate((k) => {
     const row = document.querySelector('button.buyrow[data-kind="' + k + '"]');
     if (!row) return null;
-    return { disabled: Boolean(row.disabled), text: row.textContent.trim().slice(0, 60) };
+    return { disabled: Boolean(row.disabled), title: row.title || "", text: row.textContent.trim().slice(0, 60) };
   }, kind);
+  if (process.env.CHQ_BUY_TRACE) console.log("buyNear probe " + kind + ": " + JSON.stringify(price));
   if (!price || price.disabled) {
     // The row greys out when the pool cannot cover it: not an error, just a "not yet".
     await page.keyboard.press("Escape").catch(() => {});
     return null;
   }
   await page.click('button.buyrow[data-kind="' + kind + '"]').catch(() => {});
+  const armT0 = Date.now();
   const armed = await page
     .waitForFunction(() => window.__chq.state().placement === true, null, { timeout: 4000, polling: 100 })
     .then(() => true)
     .catch(() => false);
+  if (process.env.CHQ_BUY_TRACE) console.log("buyNear arm " + kind + ": armed=" + armed + " ms=" + (Date.now() - armT0));
   if (!armed) { await page.keyboard.press("Escape").catch(() => {}); return null; }
   const cur = await room();
   const cells = await page.evaluate(() => window.__chq.legalCells(6000));
