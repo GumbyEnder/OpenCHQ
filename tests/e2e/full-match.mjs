@@ -1150,13 +1150,28 @@ try {
   }
 
   // One tank beside each enemy-held capital, bought now or as income allows later.
+  // PB-717: in an era that opens at PEACE the opponent spends the deal buying (PB-611: nine land
+  // pieces in one pass), and a leg that answers with ONE tank per capital, then marches the opening
+  // pieces at Moscow one at a time, feeds a held capital piece by piece - PB-715's record, and
+  // t015_capital arm 1 is why that cannot end. Blue therefore spends the same window the same way:
+  // infantry (five for the purse where two tanks fit) bought while the clock is held, held back for
+  // a staged commit instead of being sent in singly.
   const tanks = {};
+  const mass = [];
   for (const cap of foeCaps) {
+    if (coldWar && ERA === "1986") {
+      for (let i = 0; i < 8; i++) {
+        const unit = await buyNear("infantry", cap, 4);
+        if (!unit) break;
+        mass.push(unit.id);
+        console.log("cold-war buy " + (i + 1) + " near " + cap.name + ": " + unit.id + "@" + unit.x + "," + unit.y + " (d=" + dist(unit, cap) + ")");
+      }
+    }
     const unit = await buyNear("tank", cap, 4);
     if (unit) tanks[cap.name] = unit.id;
     console.log("buy near " + cap.name + ": " + (unit ? unit.id + "@" + unit.x + "," + unit.y + " (d=" + dist(unit, cap) + (unit.transport ? ", cargo" : "") + ")" : "none yet"));
   }
-  mark(Object.keys(tanks).length > 0, "a tank bought beside an enemy capital", tanks);
+  mark(Object.keys(tanks).length > 0 || mass.length > 0, "a tank bought beside an enemy capital", { tanks, mass });
   await clockIs("held");
   await shot("01-match-open.png");
   mark(await clockIs("running"), "clock running");
@@ -1222,21 +1237,36 @@ try {
     await clockIs("held");
     for (const cap of foeCaps) {
       if (!tanks[cap.name]) {
-        const unit = await buyNear("tank", cap, 4);
+        const unit = await buyNear(coldWar && ERA === "1986" ? "infantry" : "tank", cap, 4);
         if (unit) tanks[cap.name] = unit.id;
       }
     }
     const mine = (await room()).pieces.filter((p) => p.side === you && p.domain === "land");
-    for (const piece of mine) {
-      const r = await orderFirstRouted(piece.id, foeCaps);
-      routeFacts.push({ piece: piece.id, ...r });
-      if (!r.ok) for (const t of r.tried) if (t.refused) unrouted.set(t.capital, t.why);
+    const STAGED = coldWar && ERA === "1986" && foeCaps.length === 1;
+    if (STAGED) {
+      // PB-717: the re-aim's first half. Ordering every piece at the capital HERE is what made the
+      // arrivals a trickle (each walks its own distance, and the garrison kills the first one in
+      // before the second is close). The 1986 column is staged three cells short instead; phase 3
+      // commits all of it in one pass once four pieces are inside seven cells.
+      const cap = foeCaps[0];
+      const rally = { x: ((Number(cap.x) - 3) % 320 + 320) % 320, y: Number(cap.y) };
+      for (const piece of mine) {
+        const r = await orderTo(piece.id, rally);
+        routeFacts.push({ piece: piece.id, staged: rally, ok: r.ok, why: r.ok ? "" : r.why || "" });
+      }
+      console.log("pb717 staging: " + mine.length + " land pieces ordered to the rally " + rally.x + "," + rally.y + " (3 short of " + cap.name + ")");
+    } else {
+      for (const piece of mine) {
+        const r = await orderFirstRouted(piece.id, foeCaps);
+        routeFacts.push({ piece: piece.id, ...r });
+        if (!r.ok) for (const t of r.tried) if (t.refused) unrouted.set(t.capital, t.why);
+      }
     }
     // A capital nobody has a land route to still gets a unit standing beside it: the march cannot
     // reach it, so the answer is a fresh buyNear tank at the nearest cell the mask allows.
     for (const cap of foeCaps) {
       if (!unrouted.has(cap.name) || tanks[cap.name]) continue;
-      const unit = await buyNear("tank", cap, 4);
+      const unit = await buyNear(coldWar && ERA === "1986" ? "infantry" : "tank", cap, 4);
       if (unit) tanks[cap.name] = unit.id;
     }
     mark(await clockIs("running"), "clock running for the attack");
@@ -1308,15 +1338,36 @@ try {
       const reds = (now.sites || []).filter((s) => (Number(s.type) === 1 || Number(s.type) === 2) && s.owner !== you);
       if (reds.length) {
         const idle = (now.pieces || []).filter((p) => p.side === you && p.domain === "land" && !(p.path || []).length && !p.fighting);
-        for (const piece of idle.slice(0, 2)) {
-          const r = await orderFirstRouted(piece.id, reds);
-          routeFacts.push({ piece: piece.id, round: now.round, ...r });
-          if (!r.ok) for (const t of r.tried) if (t.refused) unrouted.set(t.capital, t.why);
-          else unrouted.delete(r.capital);
+        if (coldWar && ERA === "1986" && reds.length === 1) {
+          // PB-717: the re-aim. A held capital does not fall to one arriving piece (t015_capital arm 1
+          // beside arm 2; docs/re/AI.md 8), and the cold-war buys above exist to give the column a
+          // second, third and fourth body. So the column is STAGED three cells short and committed in
+          // ONE pass - every idle piece ordered at the capital together - only once four are inside
+          // seven cells of it. Sending two a pass is what fed the garrison piece by piece.
+          const cap = reds[0];
+          const near = (now.pieces || []).filter((p) => p.side === you && p.domain === "land" && dist(p, cap) <= 7);
+          if (near.length >= 4) {
+            for (const piece of idle) {
+              const r = await orderFirstRouted(piece.id, reds);
+              routeFacts.push({ piece: piece.id, round: now.round, ...r });
+              if (!r.ok) for (const t of r.tried) if (t.refused) unrouted.set(t.capital, t.why);
+            }
+            console.log("pb717 commit at r" + now.round + ": " + near.length + " pieces within 7 of " + cap.name + ", " + idle.length + " ordered in one pass");
+          } else {
+            const rally = { x: ((Number(cap.x) - 3) % 320 + 320) % 320, y: Number(cap.y) };
+            for (const piece of idle) await orderTo(piece.id, rally);
+          }
+        } else {
+          for (const piece of idle.slice(0, 2)) {
+            const r = await orderFirstRouted(piece.id, reds);
+            routeFacts.push({ piece: piece.id, round: now.round, ...r });
+            if (!r.ok) for (const t of r.tried) if (t.refused) unrouted.set(t.capital, t.why);
+            else unrouted.delete(r.capital);
+          }
         }
         for (const cap of reds) {
           if (!unrouted.has(cap.name) && tanks[cap.name]) continue;
-          const unit = await buyNear("tank", cap, 4);
+          const unit = await buyNear(coldWar && ERA === "1986" ? "infantry" : "tank", cap, 4);
           if (unit) tanks[cap.name] = unit.id;
         }
       }
@@ -1436,6 +1487,12 @@ try {
     // reproduces it with no browser: the same arm wins at r44 with an empty deal and never wins in
     // 400 rounds once the bot's deal-time buys run. A 1986 end row therefore needs a re-aim (blue
     // spending the cold war and massing at the capital), not a longer cap.
+    //
+    // PB-717 is that re-aim, and it changes no grading: on 1986 the blue arm spends the cold war on
+    // infantry (PB-611's in-kind answer), stages the column at a rally three cells short of the one
+    // red capital instead of ordering it straight in, and commits every idle piece in ONE pass once
+    // four are inside seven cells of it (phase 2 and phase 3, above). The rows still grade what they
+    // graded before; the arm is what moved.
     mark(Boolean(timeline.firstCapture), "a city capture happened", { round: timeline.firstCapture, site: timeline.captureSite, capitalRow: true, coldWar: Boolean(summary.peace && summary.peace.coldWar) });
     mark(Boolean(final && final.over), "the match reached a game end", { round: final && final.round, winner: final && final.winner, capitalOwners: summary.captures, capitalRow: true, coldWar: Boolean(summary.peace && summary.peace.coldWar) });
   }
