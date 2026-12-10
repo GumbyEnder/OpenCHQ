@@ -852,7 +852,11 @@ async function buyNear(kind, target, standoff = 4) {
   if (!placed) { await page.keyboard.press("Escape").catch(() => {}); return null; }
   await page.waitForFunction((n) => window.__chq.room().pieces.some((p) => !n.includes(p.id)), [...had], { timeout: 15000 }).catch(() => {});
   const after = await room();
-  return (after.pieces || []).find((p) => !had.has(p.id)) || null;
+  // PB-717: our own piece, not the first id the seat view did not carry a moment ago. The room is a
+  // fogged seat view, so a red piece that walks INTO sight is also "a piece that was not there
+  // before" - the first cut of this arm logged `bought red:open:tank:4@177,30` and `bought
+  // red:infantry:12@183,25`, i.e. the Moscow garrison counted as a purchase.
+  return (after.pieces || []).find((p) => !had.has(p.id) && p.side === cur.you) || null;
 }
 
 const t0 = Date.now();
@@ -1336,16 +1340,28 @@ try {
     if (!NO_ORDERS && (lastRetaskRound === null || Number(now.round) - lastRetaskRound >= 3)) {
       lastRetaskRound = Number(now.round);
       const reds = (now.sites || []).filter((s) => (Number(s.type) === 1 || Number(s.type) === 2) && s.owner !== you);
+      const STAGED_WAR = coldWar && ERA === "1986" && reds.length === 1;
       if (reds.length) {
+        // PB-717: the staged pass is ONE atomic pass, and the page's clock is what makes it one. At
+        // speed 6 a page interaction costs several rounds of clock (the leg's own PIECES rows run
+        // ~10 rounds apart per poll), so a pass issued while the war runs stages the column one
+        // piece at a time, into red's park: the r1..r270 leg lost 16 of 20 land pieces before the
+        // gate ever saw four, bought five bodies in 270 rounds, and never committed. Held, the same
+        // pass issues every order and every buy with the board still, then hands the clock back.
+        if (STAGED_WAR) await clockIs("held");
         const idle = (now.pieces || []).filter((p) => p.side === you && p.domain === "land" && !(p.path || []).length && !p.fighting);
-        if (coldWar && ERA === "1986" && reds.length === 1) {
+        if (STAGED_WAR) {
           // PB-717: the re-aim. A held capital does not fall to one arriving piece (t015_capital arm 1
           // beside arm 2; docs/re/AI.md 8), and the cold-war buys above exist to give the column a
           // second, third and fourth body. So the column is STAGED three cells short and committed in
           // ONE pass - every idle piece ordered at the capital together - only once four are inside
           // seven cells of it. Sending two a pass is what fed the garrison piece by piece.
           const cap = reds[0];
+          const rally = { x: ((Number(cap.x) - 3) % 320 + 320) % 320, y: Number(cap.y) };
           const near = (now.pieces || []).filter((p) => p.side === you && p.domain === "land" && dist(p, cap) <= 7);
+          // A piece already standing on the rally is the mass the gate counts: re-ordering it costs a
+          // refusal and a page round trip, and it is the one order that must NOT move.
+          const atRally = (p) => Number(p.x) === rally.x && Number(p.y) === rally.y;
           if (near.length >= 4) {
             for (const piece of idle) {
               const r = await orderFirstRouted(piece.id, reds);
@@ -1354,8 +1370,11 @@ try {
             }
             console.log("pb717 commit at r" + now.round + ": " + near.length + " pieces within 7 of " + cap.name + ", " + idle.length + " ordered in one pass");
           } else {
-            const rally = { x: ((Number(cap.x) - 3) % 320 + 320) % 320, y: Number(cap.y) };
-            for (const piece of idle) await orderTo(piece.id, rally);
+            for (const piece of idle) {
+              if (atRally(piece)) continue;
+              await orderTo(piece.id, rally);
+            }
+            console.log("pb717 restage r" + now.round + ": " + near.length + " within 7 of " + cap.name + ", " + idle.length + " idle -> rally " + rally.x + "," + rally.y);
           }
         } else {
           for (const piece of idle.slice(0, 2)) {
@@ -1386,6 +1405,7 @@ try {
           const unit = await buyNear("tank", cap, 4);
           if (unit) tanks[cap.name] = unit.id;
         }
+        if (STAGED_WAR) await clockIs("running");
       }
     }
     await sleep(150);
