@@ -29,6 +29,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { registerLegAccount } from "./testaccount.mjs";
 import { orderFirstRouted as chooseRoutedCapital, ROUTE_REFUSAL } from "./lib/route-order.mjs";
+import { creditBuy } from "./lib/buy-credit.mjs";
 import { escortChoices, gap as boardGap, stepClause, ROUTE_REFUSAL as ESCORT_REFUSAL,
   stepRowVerdicts, releaseVerdict, LANDED_RELEASE } from "./lib/escort-order.mjs";
 
@@ -850,9 +851,15 @@ async function buyNear(kind, target, standoff = 4) {
   if (!pick) { await page.keyboard.press("Escape").catch(() => {}); return null; }
   const placed = await clickCell(pick);
   if (!placed) { await page.keyboard.press("Escape").catch(() => {}); return null; }
-  await page.waitForFunction((n) => window.__chq.room().pieces.some((p) => !n.includes(p.id)), [...had], { timeout: 15000 }).catch(() => {});
+  // PB-720: wait for a new piece the SEAT owns, then credit that one. The old wait accepted any new
+  // id, and the old return took the first one: a red buy in the same window (or a red column
+  // walking into the sight ring) was handed back as the purchase and then ordered like ours.
+  await page
+    .waitForFunction(({ n, side }) => window.__chq.room().pieces.some((p) => !n.includes(p.id) && p.side === side),
+      { n: [...had], side: cur.you }, { timeout: 4000, polling: 100 })
+    .catch(() => {});
   const after = await room();
-  return (after.pieces || []).find((p) => !had.has(p.id)) || null;
+  return creditBuy({ had, pieces: after.pieces, side: cur.you, kind });
 }
 
 const t0 = Date.now();

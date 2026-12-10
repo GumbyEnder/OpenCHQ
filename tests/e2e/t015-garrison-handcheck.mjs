@@ -18,6 +18,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
+import { creditBuy } from "./lib/buy-credit.mjs";
 import { pinAtStartup } from "./pin.mjs";
 
 await pinAtStartup(import.meta.url);
@@ -136,9 +137,15 @@ async function buyNear(kind, target, standoff = 4) {
     .sort((a, b) => dist(a, target) - dist(b, target))[0];
   if (!pick) { await page.keyboard.press("Escape").catch(() => {}); return null; }
   if (!(await clickCell(pick))) { await page.keyboard.press("Escape").catch(() => {}); return null; }
-  await page.waitForFunction((n) => window.__chq.room().pieces.some((p) => !n.includes(p.id)), [...had], { timeout: 15000 }).catch(() => {});
+  // PB-720: the credit is the SEAT's own new piece. This helper used to take the first id the view
+  // did not carry before, so a red buy in the same window (the garrison the hand-check stands beside)
+  // was returned as "the tank", and the site named below was measured from the wrong body.
+  await page
+    .waitForFunction(({ n, side }) => window.__chq.room().pieces.some((p) => !n.includes(p.id) && p.side === side),
+      { n: [...had], side: cur.you }, { timeout: 4000, polling: 100 })
+    .catch(() => {});
   const after = await room();
-  const fresh = (after.pieces || []).find((p) => !had.has(p.id));
+  const fresh = creditBuy({ had, pieces: after.pieces, side: cur.you, kind });
   if (!fresh) return null;
   // Name the site the tank was bought from, not just where it landed. The post calls it "the
   // ready site nearest Paris"; an artifact that records only (133,14) cannot back that name, so
