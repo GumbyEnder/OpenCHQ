@@ -30,7 +30,10 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..", "..");
 const CHILD = path.join(root, "web", "test", "probes", "pb716_flush_child.mjs");
 const ROOMS = 120;
-const MIN_ROUNDS = 12;
+// Kill AFTER one whole flush window has passed, so every room has had its slice written at least
+// once (window = flushWindow(0.14) = 15). At 12 rounds only 96-104 of the 120 rows exist yet, and
+// that is correct behaviour, not a lost round.
+const MIN_ROUNDS = 18;
 const STALE_ROUNDS = 15; // flushWindow(0.14) - a row may lag its slice by one window
 
 function must(ok, message) {
@@ -96,7 +99,12 @@ export async function run() {
     const marker = String(verify.stdout || "").split("\n").find((row) => row.startsWith("PB716_LOAD "));
     must(Boolean(marker), "the reload process printed no PB716_LOAD row");
     const loaded = JSON.parse(marker.slice("PB716_LOAD ".length));
-    must(loaded.count === ROOMS, "the reload saw " + loaded.count + "/" + ROOMS + " rooms");
+    const committed = new Set(done.flatMap((line) => line.clean));
+    must(loaded.count >= committed.size,
+      "the reload saw " + loaded.count + " rooms but " + committed.size + " distinct rows were committed");
+    // Once the window has run, every room has had its slice: the count must be the full set.
+    must(loaded.count === ROOMS, "the reload saw " + loaded.count + "/" + ROOMS + " rooms after " +
+      (done.length >= STALE_ROUNDS ? "a full flush window" : done.length + " rounds"));
 
     // No completed round is lost: every row a completed round committed is at that round or newer.
     let checked = 0;
