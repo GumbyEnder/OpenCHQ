@@ -111,6 +111,97 @@ function siteStatics(era) {
   return map;
 }
 
+// PB-704: THE STORED ROW IS THE PIECES.
+//
+// Measured on this tree (/mnt/nas/host-ops/openchq/pb704/{piecekeys,midgame-keys}.mjs, real
+// match.mjs rooms, rooms.packMatch output): a fresh 1986 row is 14,768 B of which `pieces` is
+// 12,996 B (88.0%); the same room at round 30 is 47,249 B of which `pieces` is 43,746 B (92.6%).
+// A piece is a fixed-shape record whose rule fields are few and whose IDLE fields are many:
+// `fighting` null, `path` [] and `pinned` false on 126/126 fresh pieces; `fightRounds` 0 and
+// `meterDry` false on 57/57 at r30; `moveDebt` 0 on 29/29 land pieces; `heldBy`/`heldCell` null on
+// the same. Those keys cost bytes on every save and every flush slice and say nothing a reader
+// does not already assume.
+//
+// Two properties this must have, both graded by web/test/nodes/pb704_row_compact.mjs:
+//   1. The elision is keyed on an EXPLICIT table, never on falsiness. `pace: 1`, `strength: 100`
+//      and `maxStrength: 100` are values a piece must never lose to a truthiness test, and a rule
+//      field added by a later card (absent from the table) is CARRIED, not dropped.
+//   2. It is EXACT. Each packed piece carries `$e`, a base36 bitmask of which table entries were
+//      dropped, and unpackPiece restores exactly those. So unpack(pack(m)) is structurally equal to
+//      m (PB-704 AC b) for a piece of any vintage, and a row written by an earlier build - which
+//      has no `$e` - passes through untouched instead of acquiring defaults it never had.
+//      Object key ORDER is not preserved for the restored keys (they come back at the end of the
+//      record); no reader compares piece key order, and the store's own decode is JSON.
+const PIECE_ELIDABLE = Object.freeze([
+  "facing", "fighting", "path", "pinned", "shots", "fightRounds", "meterDry",
+  "moveDebt", "stillRounds", "heldBy", "heldCell", "holdRounds", "transport",
+]);
+// The bit index of each entry is its position above, so this list may only EVER be appended to:
+// a row written today is read by builds whose table is a prefix of this one. PIECE_BIT is the same
+// list as a lookup, because packPiece runs once per piece per flush slice and an indexOf per key
+// (or an Object.entries per piece) is the difference between this card paying for itself and
+// costing more than it saves - measured: Object.entries here took the round from 8.9x to 8.2x and
+// the full snapshot from 26 ms to 35 ms before this loop replaced it.
+const PIECE_BIT = Object.freeze({
+  facing: 0, fighting: 1, path: 2, pinned: 3, shots: 4, fightRounds: 5, meterDry: 6,
+  moveDebt: 7, stillRounds: 8, heldBy: 9, heldCell: 10, holdRounds: 11, transport: 12,
+});
+const PIECE_DEFAULT = Object.freeze({
+  facing: null,
+  fighting: null,
+  path: null, // an empty route; restored as a fresh [] so two pieces never share one array
+  pinned: false,
+  shots: 0,
+  fightRounds: 0,
+  meterDry: false,
+  moveDebt: 0,
+  stillRounds: 0,
+  heldBy: null,
+  heldCell: null,
+  holdRounds: 0,
+  transport: false,
+});
+
+// One piece, minus the keys that are at their own default, plus the mask that says which.
+// `for..in` and a lookup object, not Object.entries: this is on the round path.
+export function packPiece(piece) {
+  if (!piece || typeof piece !== "object") return piece;
+  let mask = 0;
+  const row = {};
+  for (const key in piece) {
+    const bit = PIECE_BIT[key];
+    const value = piece[key];
+    if (bit !== undefined) {
+      const empty = key === "path"
+        ? Array.isArray(value) && value.length === 0
+        : value === PIECE_DEFAULT[key];
+      if (empty) {
+        mask |= 1 << bit;
+        continue;
+      }
+    }
+    row[key] = value;
+  }
+  // Nothing at a default: hand the piece back untouched rather than return a copy of it.
+  if (mask === 0) return piece;
+  row.$e = mask.toString(36);
+  return row;
+}
+
+// The inverse. A row with no `$e` (any build before PB-704) is returned as it came.
+export function unpackPiece(row) {
+  if (!row || typeof row !== "object" || typeof row.$e !== "string") return row;
+  const { $e, ...rest } = row;
+  const mask = parseInt($e, 36) || 0;
+  const piece = { ...rest };
+  for (let bit = 0; bit < PIECE_ELIDABLE.length; bit += 1) {
+    if (!(mask & (1 << bit))) continue;
+    const key = PIECE_ELIDABLE[bit];
+    piece[key] = key === "path" ? [] : PIECE_DEFAULT[key];
+  }
+  return piece;
+}
+
 // The match with the site table replaced by ownership lists. Everything the match mutates
 // (round, clock, pieces, sides, capitals, winner) stays as it is, including routes: a row
 // is the paused game, and a route step is not something to drop for a smaller file.
@@ -152,8 +243,15 @@ export function packMatch(match) {
     const known = Number(site.known);
     if (Number.isFinite(known) && known > 0) siteKnown[String(site.id)] = Math.floor(known);
   }
+  // PB-704: the piece table goes out through packPiece (each row carries `$e`, its own elision
+  // mask). The empty TOP-LEVEL keys are deliberately NOT folded: `delete` on the spread row drops
+  // the whole match object into dictionary mode, and V8's stringify of a dictionary-mode object
+  // cost more than the ~17 bytes it saved (interleaved measurement, see the row). The pieces are
+  // 88-93% of the row, so they are where every byte that matters is.
+  const row = { ...rest };
+  row.pieces = Array.isArray(rest.pieces) ? rest.pieces.map(packPiece) : rest.pieces;
   return {
-    ...rest,
+    ...row,
     siteIds,
     siteOwners,
     sitesUnready,
@@ -211,7 +309,7 @@ export function unpackMatch(packed) {
   // PB-381: NOT marked. A row without `siteOwners` is either a pre-T-001 row or a match saved before
   // its owners were ever decided; both have to be seeded, and the marker would stop it.
   if (!packed.siteOwners && Array.isArray(packed.sites)) {
-    return dropRetiredResources(withCapitalSet(migrateMatch({ ...packed })));
+    return dropRetiredResources(restorePackedRow(withCapitalSet(migrateMatch({ ...packed }))));
   }
   const { siteOwners, sitesUnready, siteIds, sites, siteKnown, sitesLevelled, ...rest } = packed;
   const owners = new Map();
@@ -275,7 +373,15 @@ export function unpackMatch(packed) {
     });
   }
   const match = migrateMatch({ ...rest, sites: rebuilt });
-  return dropRetiredResources(seededOnLoad(withCapitalSet(match), packed.ownersSeeded));
+  return dropRetiredResources(seededOnLoad(restorePackedRow(withCapitalSet(match)), packed.ownersSeeded));
+}
+
+// PB-704: the inverse of packPiece. Every piece row is expanded through its own `$e` mask; a row
+// from a build before this card carries no mask and is handed back untouched.
+function restorePackedRow(match) {
+  if (!match || typeof match !== "object") return match;
+  if (Array.isArray(match.pieces)) match.pieces = match.pieces.map(unpackPiece);
+  return match;
 }
 
 // PB-381: a row's owners ARE the record - every site it names is blue or red, and every null
