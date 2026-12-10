@@ -28,13 +28,13 @@
 import { boardPayload, matchSites } from "../../web/server/board.mjs";
 import { openMatch } from "../../web/server/match.mjs";
 import { tickMatch } from "../../web/server/tick.mjs";
-import { seedOwners, buy } from "../../web/server/economy.mjs";
+import { seedOwners, buy, peacePay } from "../../web/server/economy.mjs";
 import { canPlace } from "../../web/server/placement.mjs";
 import { holderOf } from "../../web/server/capitals.mjs";
 import { ordersFor } from "../../web/server/bot.mjs";
 import { peaceActive, resumeWar } from "../../web/server/peace.mjs";
 import { issueOrder, planOrder } from "../../web/server/move.mjs";
-import { priceOf } from "../../web/server/rules.mjs";
+import { priceOf, peaceRules } from "../../web/server/rules.mjs";
 
 const ERA = "1986";
 const HOME = "Moscow";
@@ -287,8 +287,19 @@ for (const passes of [0, PASSES]) {
     for (let i = 0; i < setupPasses; i++) {
       try { ordersFor(m, "red", { setup: true }); } catch { /* a refusal is a fact about the purse */ }
     }
+    // OM 15137 §3, measured on the pinned leg: the room's cold war runs its whole mandatory window
+    // and pays the peacetime tick for all of it (T-035: 250 per tick, 2 ticks a second, both seats).
+    // The probe used to zero the counter and resume at once, which left BOTH seats ~64.6 k short of
+    // the room at r1 - and from the deal's 50 k neither the room's nine-body red r1 pass nor blue's
+    // per-round wave buys are affordable, so the two arms could never spend alike.
+    const pr = peaceRules();
+    const win = Number((pr.mandatoryUnits || {})[ERA] || 0);
+    const secs = pr.unitsPerSecond > 0 ? win / pr.unitsPerSecond : 0;
+    if (secs > 0) peacePay(m, secs);
     m.peace.units = 0;
     resumeWar(m, "blue", m.round);
+    console.log("PEACE-PAY " + ERA + " " + secs.toFixed(3) + " s -> cash blue="
+      + (m.sides.blue && m.sides.blue.cash) + " red=" + (m.sides.red && m.sides.red.cash));
   }
   const coldWarBuys = (m.pieces || []).filter((p) => !beforeIds.has(p.id)).map((p) => p.kind + "@" + p.x + "," + p.y);
   console.log("DEAL setupPasses=" + passes + " redPieces=" + (m.pieces || []).filter((p) => p.side === "red").length

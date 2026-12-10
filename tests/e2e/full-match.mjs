@@ -57,11 +57,22 @@ const NO_ORDERS = process.argv.includes("--no-orders");
 // PB-652: --escort=on runs the escort arm (the page's Escort button on a real unscreened
 // transport, then the rounds). Off by default so every existing leg keeps its row set.
 const ESCORT_ARM = arg("escort", "off") === "on";
+// PB-717 OM 15137 §3: --waves plays the 1986 leg the way pb717-waves-probe.mjs plays it - no
+// separate contact phase and no opening intercept order, so blue's buys and staging start at the
+// deal in the probe's own cadence. Without it the leg waits for first contact and buys every fourth
+// round, which is a different blue and cannot agree with the probe round for round.
+const WAVES = process.argv.includes("--waves");
 const MAX_MS = Number(arg("budget", "900000")) || 900000;
 // --cap=<round>: stop the leg at this round even if nobody has won. T-015 AC4 compares two legs
 // over the same round cap, so "none by cap" is a data point, not a failure; the leg only fails if
 // the server stops advancing rounds while the clock says running (a stall), which is dumped.
 const CAP = Number(arg("cap", "0")) || 0;
+// PB-717 (OM 15137 §2): --capital-seed pins the DEAL through the test door PB-650 built. The leg
+// registers with OPENCHQ_TEST_TOKEN so the account carries users.is_test, rides `seed` on the same
+// {op:"bot"} the launch form sends, and reads the room's own capitalSeed back from /api/debug/room.
+// A host without OPENCHQ_DEBUG=1 or an unmarked account IGNORES the field, so the read-back below
+// refuses the leg rather than grading two different deals that happen to look alike.
+const CAPITAL_SEED = Number(arg("capital-seed", "0")) || null;
 // A round at speed 6 is ~0.6 s; a minute without the round counter moving is not slow play.
 const STALL_MS = Number(arg("stall-ms", "45000")) || 45000;
 // PB-633 follow-up (PB-630's lesson carried to the LIVE leg): 1986 opens at 2:00.0 of mandatory
@@ -253,6 +264,29 @@ async function orderTo(pieceId, cell) {
     why: moved ? "" : (said || "the server stored no path"),
     path: piece ? piece.path.length : 0,
   };
+}
+
+// PB-717 AC (a), OM 15137 §3: the WAVE leg's order path. `--waves` runs at --speed=1 (5 s a round)
+// so the page's click-per-order gesture cannot place fourteen pieces inside one round: measured, the
+// deal-time stage took ~34 rounds and the leg was never in step with the probe. This sends the SAME
+// two wire ops the page's command layer sends (`{op:"order",piece,to}` on a click; `{op:"route"}`
+// for the preview) through the page's own socket, and reads the result off the seat frame - no stub,
+// no in-process engine, one round trip instead of a select/preview/click round of wall clock.
+async function fastOrderTo(pieceId, cell) {
+  const cur = await room();
+  const me = (cur.pieces || []).find((p) => p.id === pieceId);
+  if (!me) return { ok: false, why: "piece not in the view" };
+  await page.evaluate(({ id, to }) => window.__chq.send({ op: "order", piece: id, to }),
+    { id: pieceId, to: { x: Number(cell.x), y: Number(cell.y) } });
+  for (let i = 0; i < 12; i += 1) {
+    await sleep(40);
+    const now = await room();
+    const p = (now.pieces || []).find((x) => x.id === pieceId);
+    if (p && Array.isArray(p.path) && p.path.length) {
+      return { ok: true, path: p.path.length, to: p.path[p.path.length - 1] || null, wire: true };
+    }
+  }
+  return { ok: false, why: "the server stored no path", refused: true, wire: true };
 }
 
 // PB-640: the re-task block used to point every idle piece at the NEAREST red capital whether or
@@ -1078,7 +1112,7 @@ try {
     const password = "pw-" + Math.random().toString(36).slice(2, 12);
     // PB-424: a live leg registers through the token (server marks is_test); a loopback leg may use
     // the form. No token on a live base throws - it never mints a ranked account.
-    const reg = await registerLegAccount(page, { username: name, password, base: BASE });
+    const reg = await registerLegAccount(page, { username: name, password, base: BASE, test: Boolean(CAPITAL_SEED) });
     await page.waitForSelector("#play:not(.hidden)", { timeout: 30000 });
     summary.user = name;
     summary.userTest = Boolean(reg.test);
@@ -1091,15 +1125,59 @@ try {
     await page.click("#quitBtn");
     await page.waitForFunction(() => !window.__chq.room(), null, { timeout: 15000 }).catch(() => {});
   }
-  await page.selectOption('#launch select[name="era"]', ERA);
-  await page.selectOption('#launch select[name="side"]', "blue");
-  await page.click('#launch button[type=submit]');
-  await page.waitForFunction((e) => window.__chq.room() && String(window.__chq.room().era) === e, ERA, { timeout: 30000, polling: 100 });
+  if (CAPITAL_SEED) {
+    // The pin rides the SAME wire op the launch form sends; the form carries no seed field because a
+    // seed is not player furniture, and the server honours the field only behind the test door.
+    await page.evaluate(({ era, seed }) => window.__chq.send({ op: "bot", era, side: "blue", seed }),
+      { era: ERA, seed: CAPITAL_SEED });
+    await page.waitForFunction((e) => window.__chq.room() && String(window.__chq.room().era) === e, ERA, { timeout: 30000, polling: 100 });
+    const seedBack = await page.evaluate(async () => {
+      const cur = window.__chq.room();
+      if (!cur || !cur.id) return { error: "no room id" };
+      const res = await fetch("/api/debug/room?id=" + encodeURIComponent(String(cur.id)));
+      if (!res.ok) return { status: res.status, note: "no debug door on this host" };
+      const body = await res.json().catch(() => null);
+      return { capitalSeed: body && body.capitalSeed !== undefined ? body.capitalSeed : null };
+    }).catch((e) => ({ error: String(e) }));
+    summary.capitalSeed = seedBack && seedBack.capitalSeed !== undefined ? seedBack.capitalSeed : null;
+    mark(Number(summary.capitalSeed) === CAPITAL_SEED,
+      "the deal is pinned to the requested seed",
+      { requested: CAPITAL_SEED, roomSaid: summary.capitalSeed, read: seedBack });
+    console.log("pb717 seed pin r0: requested=" + CAPITAL_SEED + " room=" + summary.capitalSeed);
+  } else {
+    await page.selectOption('#launch select[name="era"]', ERA);
+    await page.selectOption('#launch select[name="side"]', "blue");
+    await page.click('#launch button[type=submit]');
+    await page.waitForFunction((e) => window.__chq.room() && String(window.__chq.room().era) === e, ERA, { timeout: 30000, polling: 100 });
+  }
   await page.click("#camFit").catch(() => {});
   let r = await room();
   const you = r.you;
   summary.seat = you;
   summary.room = r.id;
+  // PB-717 AC (a), OM 15137 §3: sample the blue land count once per ROUND, r1..r40, in the room's
+  // own numbering. The leg's own action loop is wall-clock bound at slow speeds, so the sample cannot
+  // ride it (that is how the first cut observed only r2/r3/r11 inside r40). A separate poller reads
+  // the same seat frame every 150 ms and records the first reading of each new round; the count only
+  // changes at a tick, so a poll anywhere inside the round reads that round's value.
+  const landLog = [];
+  let landLogRound = -1;
+  const recordLand = (now) => {
+    const rn = Number(now && now.round);
+    if (!(rn >= 1 && rn <= 40)) return;
+    if (rn <= landLogRound) return; // a stale frame never overwrites a newer round
+    landLogRound = rn;
+    const mineLand = (now.pieces || []).filter((p) => p.side === you && p.domain === "land").length;
+    landLog.push({ round: rn, land: mineLand });
+    console.log("pb717 live r" + rn + ": land=" + mineLand);
+  };
+  let samplerStop = false;
+  const sampler = (async () => {
+    while (!samplerStop) {
+      try { const now = await room(); if (now) recordLand(now); } catch { /* a frame mid-reload */ }
+      await sleep(150);
+    }
+  })();
   const capitals = (r.sites || []).filter((s) => Number(s.type) === 1 || Number(s.type) === 2);
   const foeCaps = capitals.filter((c) => c.owner && c.owner !== you);
   summary.capitalSet = capitals.map((c) => ({ name: c.name, x: c.x, y: c.y, owner: c.owner }));
@@ -1143,7 +1221,7 @@ try {
   let ordered = { ok: false, why: "no land piece in the seat view" };
   const tried = [];
   const byReach = land.map((p) => ({ p, d: dist(p, intercept) })).sort((a, b) => a.d - b.d);
-  for (const cand of byReach.slice(0, 6)) {
+  for (const cand of (WAVES ? [] : byReach.slice(0, 6))) {
     opening = cand.p;
     // A cold war changes the GESTURE, not the goal: at peace the same cell is a starting
     // destination (PB-245b), stored now and marched when the war begins.
@@ -1163,7 +1241,9 @@ try {
   const openLabel = coldWar
     ? "the opening piece was given a starting destination in the cold war"
     : "opening infantry ordered onto the enemy column's line of march";
-  if (!opening && coldWar) {
+  if (WAVES) {
+    na(openLabel, "--waves sends no opening piece: the wave arm stages from the deal, as the probe does");
+  } else if (!opening && coldWar) {
     // 2023 opens with no blue land piece at round 0 (PB-633), so there is no piece this arm can
     // order; the era's opening is measured by the seat figures, not by a starting destination.
     na(openLabel, "no land piece in the seat view: era " + ERA + " fields none at round 0 (PB-633)");
@@ -1190,7 +1270,7 @@ try {
   let contact = false;
   let lastBuyTry = 0;
   let lastBuyRound = null;
-  while (Date.now() < deadline && !contact) {
+  while (!WAVES && Date.now() < deadline && !contact) {
     const now = await room();
     if (!now) break;
     if (now.over) break;
@@ -1226,6 +1306,8 @@ try {
     // --gate none is the buys-only control leg: nothing is ordered into contact, so the contact arm
     // is not run (PM 14211 §1(b)).
     na("first contact, driven by an order", "--gate none runs no contact phase");
+  } else if (WAVES) {
+    na("first contact, driven by an order", "--waves runs no contact phase (stages at the deal)");
   } else {
     mark(contact, "first contact, driven by an order", { round: timeline.firstContact, wallMs: timeline.contactWallMs });
   }
@@ -1282,7 +1364,7 @@ try {
       for (const cell of ringCells(cap, piece)) {
         if (taken.has(Number(cell.x) + "," + Number(cell.y))) continue;
         if (refusedAt(piece.id, cell)) continue;
-        const r = await orderTo(piece.id, { x: cell.x, y: cell.y });
+        const r = WAVES ? await fastOrderTo(piece.id, cell) : await orderTo(piece.id, { x: cell.x, y: cell.y });
         if (r && r.ok) { sent.push({ piece: piece.id, to: cell.x + "," + cell.y }); break; }
         if (r && r.refused) rememberRefusal(piece.id, cell);
       }
@@ -1302,9 +1384,15 @@ try {
       // - the two numbers the page's Buy table greys the row out on. A click the server will refuse
       // costs the ack wait and buys nothing (the PB-717 first cut measured 15 s a pass).
       const gate = canAffordBuy(now.shop, now.seat, kind);
-      if (!gate.ok) continue;
+      if (!gate.ok) {
+        // OM 15137 §3 diagnostic: say WHY the wave did not buy, so a reader can tell a purse
+        // refusal from a shop row the page greys out.
+        console.log("pb717 wave-gate r" + now.round + ": " + kind + " " + gate.why
+          + " price=" + gate.price + " cash=" + gate.cash);
+        continue;
+      }
       const unit = await buyNear(kind, cap, 4);
-      if (!unit) continue;
+      if (!unit) { console.log("pb717 wave-gate r" + now.round + ": " + kind + " purse ok, buyNear null"); continue; }
       // PB-720: buyNear answers with OUR new piece by owner now, so there is no second read of the
       // room to correct it. `buyNearSaid` is kept in the row for the record: it must equal `id`, and
       // the 1986 leg's first cut logged `bought red:open:tank:4@177,30` when it did not.
@@ -1318,6 +1406,21 @@ try {
     return null;
   };
   if (GATE === "contact" && !NO_ORDERS && !capped && !stall) {
+    if (WAVES) {
+      // The probe resumes the war BEFORE it stages (dealt() -> resumeWar -> stage). A walk order is
+      // refused by the page while the peace stands (askRoute returns early atPeace, PB-245b), so a
+      // live wave leg that stages during the cold war pays the ack wait on every ring cell for
+      // nothing: measured at seed 57, speed 1 - fifteen pieces, six minutes, no orders.
+      let peacePolls = 0;
+      for (let i = 0; i < 900; i += 1) {
+        const nowp = await room();
+        if (!nowp) break;
+        if (!(await peaceStep(nowp, "attack"))) break;
+        peacePolls += 1;
+        await sleep(400);
+      }
+      console.log("pb717 waves: cold war closed before staging (" + peacePolls + " peace polls)");
+    }
     await clockIs("held");
     for (const cap of foeCaps) {
       if (!tanks[cap.name]) {
@@ -1373,11 +1476,8 @@ try {
   // and the s1 leg could stall the march by re-pointing every piece before it had walked.
   let lastRetaskRound = null;
   let lastWaveBuyRound = null;
-  // PB-717 AC (a): the LIVE blue land count per round, in the same shape pb717-waves-probe.mjs
-  // prints (BLUE r<n>: land=<count>), so the probe and the leg are compared round for round through
-  // r40 instead of at whichever rounds a poll happened to land on.
-  let landLogRound = -1;
-  const landLog = [];
+  // PB-717 AC (a): the LIVE blue land count per round is the sampler's series (r1..r40), printed as
+  // `pb717 live r<n>: land=<count>` in the room's own numbering.
   // PB-717 / OM 15130 §2: the room's own deal seed (PB-650 capitalSeed), printed once so a probe
   // run can pin PROBE_SEED to the board this leg actually played. Without it the comparison is
   // two deals that happen to agree, which is not the ruling's comparison.
@@ -1387,18 +1487,16 @@ try {
     if (!now) break;
     if (coldWar && ERA === "1986" && !seedPrinted) {
       seedPrinted = true;
-      // Measured: the seat frame does not project the deal seed (PB-650 keeps capitalSeed on the
-      // debug door, and /api/matches lists only finished films), so a live leg cannot read back the
-      // board it played. Pinning the deal means the TEST DOOR: OPENCHQ_TEST_TOKEN on the host + a
-      // marked account + `seed` on the bot op. Say that in the log rather than print nothing.
-      console.log("pb717 seed unavailable: the seat frame carries no capitalSeed "
-        + "(debug door only); pin the deal with OPENCHQ_TEST_TOKEN + a marked account + seed on the bot op");
-    }
-    if (coldWar && ERA === "1986" && Number(now.round) !== landLogRound) {
-      landLogRound = Number(now.round);
-      const mineLand = (now.pieces || []).filter((p) => p.side === you && p.domain === "land").length;
-      landLog.push({ round: landLogRound, land: mineLand });
-      console.log("pb717 live r" + landLogRound + ": land=" + mineLand);
+      if (CAPITAL_SEED) {
+        console.log("pb717 seed pinned r0: requested=" + CAPITAL_SEED + " room=" + summary.capitalSeed);
+      } else {
+        // Measured: the seat frame does not project the deal seed (PB-650 keeps capitalSeed on the
+        // debug door, and /api/matches lists only finished films), so an UNPINNED live leg cannot
+        // read back the board it played. The pin is the TEST DOOR below; say so rather than print
+        // nothing, so a reader can see the deal was not pinned.
+        console.log("pb717 seed unavailable: the seat frame carries no capitalSeed "
+          + "(debug door only); pin the deal with OPENCHQ_TEST_TOKEN + a marked account + seed on the bot op");
+      }
     }
     if (await peaceStep(now, "attack")) { cadenceStep(now); await sleep(400); continue; }
     const g = guard(now);
@@ -1461,10 +1559,10 @@ try {
           if (near.length >= 4) {
             let ordered = 0;
             for (const piece of idle) {
-              const r = await orderFirstRouted(piece.id, reds);
+              const r = WAVES ? await fastOrderTo(piece.id, reds[0]) : await orderFirstRouted(piece.id, reds);
               routeFacts.push({ piece: piece.id, round: now.round, ...r });
               if (r.ok) ordered += 1;
-              else for (const t of r.tried) if (t.refused) unrouted.set(t.capital, t.why);
+              else for (const t of (r.tried || [])) if (t.refused) unrouted.set(t.capital, t.why);
             }
             if (ordered > 0) {
               pb717Commits.push({ round: now.round, near: near.length, ordered, land: (now.pieces || []).filter((p) => p.side === you && p.domain === "land").length });
@@ -1493,7 +1591,10 @@ try {
     }
     await sleep(150);
   }
+  samplerStop = true;
+  await sampler.catch(() => {});
   const final = await room();
+  if (final) recordLand(final); // the cap break happens before the sampler sees the last round
   summary.timeline = timeline;
   summary.captures = final ? (final.sites || []).filter((s) => Number(s.type) === 1 || Number(s.type) === 2).map((s) => `${s.name}:${s.owner}`) : [];
   summary.over = Boolean(final && final.over);
