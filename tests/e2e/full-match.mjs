@@ -1345,6 +1345,9 @@ try {
 
   // One tank beside each enemy-held capital, bought now or as income allows later.
   const tanks = {};
+  // OM 15151 §3(a): the wave-buy's round, held here so phase 2 can take the first body at r0 (below)
+  // and the poll loop cannot buy a second time in the same round.
+  let lastWaveBuyRound = null;
   for (const cap of foeCaps) {
     const unit = await buyNear("tank", cap, 4);
     if (unit) tanks[cap.name] = unit.id;
@@ -1527,6 +1530,16 @@ try {
       routeFacts.push(...staged.map((s) => ({ piece: s.piece, staged: s.to, ok: true })));
       console.log("pb717 staging: " + mine.length + " land pieces, " + staged.length
         + " sent into the 3-ring around " + cap.name);
+      // OM 15151 §3(a): the probe's arm buys its first body at round 0, before any round runs. The
+      // leg's wave-buy used to race the resume - it fired at r0 or r1 depending on whether the poll
+      // loop reached the round before the clock advanced - and the same literal produced two tables
+      // (7 of 40 over 1 with the buy at r0, 13 of 40 with it at r1). The first body is bought here,
+      // with the clock still held, so both arms open on the same round with the same body count.
+      const nowW = await room();
+      const firstWave = await waveBuy(nowW, cap);
+      if (firstWave) lastWaveBuyRound = Number(nowW.round ?? 0);
+      console.log("pb717 first wave-buy r" + (nowW.round ?? "?") + ": "
+        + (firstWave ? firstWave.id + "@" + firstWave.at : "none (purse or readiness)"));
     } else {
       for (const piece of mine) {
         const r = await orderFirstRouted(piece.id, foeCaps);
@@ -1566,7 +1579,7 @@ try {
   // speed 6: the two speeds were playing different matches instead of one match at two paces,
   // and the s1 leg could stall the march by re-pointing every piece before it had walked.
   let lastRetaskRound = null;
-  let lastWaveBuyRound = null;
+  // `lastWaveBuyRound` is declared in phase 2 (the wave arm takes its first body at r0, below).
   // PB-717 AC (a): the LIVE blue land count per round is the sampler's series (r1..r40), printed as
   // `pb717 live r<n>: land=<count>` in the room's own numbering.
   // PB-717 / OM 15130 §2: the room's own deal seed (PB-650 capitalSeed), printed once so a probe
