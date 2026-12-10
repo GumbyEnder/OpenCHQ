@@ -243,6 +243,35 @@ export function placementCells(match, side, kind, board) {
   return [...seen.values()];
 }
 
+// PB-700: the ground a seat may stand a land unit on at peace. It is TWO sources unioned, because
+// the original keeps them apart: a region's ink (territory.ownersFor) follows ONE representative
+// site per region, while the site the seat owns is a record in its own right (exe DS:0x1102 owner
+// bits per site vs DS:0x1382 region controller - two arrays, no derivation between them). So a city
+// the seat owns can sit in a region whose ink is neutral, and the manual's rule is per-site:
+// "Land units and aircraft may be placed in any friendly city or base" (p.27). The union keeps the
+// ownership VIEW untouched (ownerAt/ownershipOf still read the region table - 1986 sites 81/82 stay
+// neutral over blue sites) and makes the placement legality per-site, which is where it lives.
+// Row-major on the region arm, then the owned-site footprints in match order; a cell in both keeps
+// its first position, so a list and a painted mask still agree cell for cell.
+export function peaceGroundCells(match, side, board = null) {
+  const seen = new Set();
+  const out = [];
+  const push = (x, y) => {
+    const key = x + "," + y;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push([x, y]);
+  };
+  for (const [x, y] of cellsHeldBy(match, side)) push(Number(x), Number(y));
+  const kinds = siteKindsFor("land");
+  for (const site of Array.isArray(match && match.sites) ? match.sites : []) {
+    if (!site || site.owner !== side) continue;
+    if (!kinds.has(String(site.kind))) continue;
+    for (const [x, y] of footprintCells(site, board)) push(Number(x), Number(y));
+  }
+  return out;
+}
+
 // PB-216: a cell -> site POSITION index over FOOTPRINT cells, for combat. A city's militia reaches
 // a unit standing anywhere the city painted (D-026), not only on its anchor: Berlin is (161,30) and
 // its measured block is the 3x3 around it, while a unit bought at Berlin lands on the cell that was
@@ -509,8 +538,10 @@ export function placementMask(match, side, kind, board) {
   // the city's cost for wartime production, and p.31 says production at peace "does not cause cities
   // to become unready", so every legal cell is offered ready (1). A hull keeps D-025's berth and an
   // aircraft keeps its p.22 base - the sentence is about ground, and neither stands on ground.
+  // PB-700: "friendly ground" is the region ink UNION the seat's own site footprints (peaceGroundCells),
+  // so an owned city in a neutral-ink region is legal here and at canPlace, which reads this mask.
   if (peaceActive(match) && domain === "land" && layer === "ground") {
-    for (const [cx, cy] of cellsHeldBy(match, side)) {
+    for (const [cx, cy] of peaceGroundCells(match, side, board)) {
       if (cx < 0 || cx >= w || cy < 0 || cy >= h) continue;
       // A land unit cannot stand on water, and a cell another ground piece holds is taken.
       const id = cy * w + cx;

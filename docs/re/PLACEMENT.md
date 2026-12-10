@@ -164,3 +164,29 @@ pick) and **M-2** (`room.capitals`) and both red with the exact sentence above.
 The tests-only scope is deliberate: **PB-700 owns the product-side fix** (the peace-time land mask
 should read region-held cells UNION the seat's owned-site footprint cells, so mask and refusal
 cannot disagree). This card pins the test's pick; it does not move a rule, a mask or an output.
+
+## PB-700 — at peace, "friendly ground" is the region ink UNION the seat's own sites
+
+The peacetime land rule (PB-245b, p.31: "need not be placed in cities"; "not ... in neutral or
+enemy territory") used ONE source: `cellsHeldBy(side)`, i.e. the regions whose representative site
+(`territory.ownersFor`, one site per region from CBR-REGN.DTn) the seat holds. The original keeps
+two arrays — per-site owner bits at `DS:0x1102+i` (mask `0xc0`) and a per-region controller at
+`DS:0x1382+i`, with each site's region at `DS:0xcb46+i` — and no exported path derives one from the
+other. The shipped 1986 tables show the split: blue facility site 81 (59,60) stands in region 81,
+whose CBR-REGN row names site 53 = Mexico City, so the region paints neutral over a blue site; site
+82 (87,72) is the same shape into region 82 -> site 56 Caracas. On the 2023 deal era this is the
+0.77% class frodo measured: a city the seat owns inside neutral ink, refused "that ground is
+neutral" at the seat's OWN city (2023 seed 1, red Birmingham 146,29, region 10).
+
+The fix is per-site legality with the ownership view untouched:
+
+- `placement.mjs` `peaceGroundCells(match, side, board)` = `cellsHeldBy(side)` UNION the
+  `footprintCells` of every owned site whose kind can base a land unit (city / capital / base).
+- the peacetime land mask iterates that union, and `canPlace` reads the mask, so the mask and the
+  refusal are one legality source and cannot disagree.
+- `ownerAt` / `ownershipOf` / `isFriendly` still read the region table. The 1986 tally
+  (blue 74 / red 52 / neutral 58 at capitalSeed 1) and the 81/82 witnesses are pinned by
+  `web/test/nodes/pb700_peace_mask.mjs` arm (b-view): the ink MOVING would be the wrong fix.
+
+Rule of record: p.27 "Land units and aircraft may be placed in any friendly city or base" — per
+site, not per region. p.31 supplies the refusal wording, not a narrower legal set.
