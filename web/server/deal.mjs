@@ -32,6 +32,7 @@
 import { matchSeedOf, mulberry32, seedOf } from "./rng.mjs";
 import { rules } from "./rules.mjs";
 import { siteTypeOf } from "./sitetype.mjs";
+import { setOwner } from "./owners.mjs";
 
 // Docks are the asset list's painted water cells (economy.mjs carries the same pair; it is a
 // two-string test, not a rule worth a module edge).
@@ -154,15 +155,15 @@ export function applyOpeningDeal(match) {
     if (!site) continue;
     const capitalSide = capitals.get(Number(site.id));
     if (capitalSide) {
-      site.owner = capitalSide;
+      setOwner(match, site, capitalSide);
       continue;
     }
-    site.owner = null;
+    setOwner(match, site, null);
   }
   for (const side of ["blue", "red"]) {
     for (const row of deal[side]) {
       const site = match.sites.find((place) => place && Number(place.id) === row.siteId);
-      if (site) site.owner = SIDE_OWNER[side];
+      if (site) setOwner(match, site, SIDE_OWNER[side]);
     }
   }
   deal.capitals = [...capitals.entries()].map(([siteId, side]) => ({ siteId, side }));

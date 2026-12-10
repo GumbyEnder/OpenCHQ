@@ -25,6 +25,8 @@ import { launchLead, warnFrom, winterFrom, nukeState, nukeRoll, winterChancePerc
 // wasteland paint and the note live here beside the counters that describe a launch.
 import { blastDist2, blastCountries, killRadius, nukeNote, nukeStrike, nukeTarget, CAPITAL_SHIELD_DIST2 } from "./nukestrike.mjs";
 import { discCells } from "./blast.mjs";
+// PB-707: a change of hands goes through the one writer (owners.mjs), so occupy's index is dropped.
+import { setOwner } from "./owners.mjs";
 // PB-233: what a strike does after the ground stops burning (manual p.30): world opinion and the
 // city switch. The manual's "production reduced by 25 per cent or more" is the 5n gate itself
 // (frodo 8983 §4) and is made legible in economy.pay, not multiplied here.
@@ -548,7 +550,7 @@ export function stepNation(match, nation, side, standing, movedOut = null) {
   const { moves } = aidStepTargets(match, nation, side, standing);
   const allied = standing !== "hostile";
   for (const site of moves) {
-    site.owner = allied ? side : null;
+    setOwner(match, site, allied ? side : null);
     recordSiteProvenance(match, site, SITE_TAKEN_BY_AID);
     if (Array.isArray(movedOut)) movedOut.push({ id: site.id ?? null, name: site.name ?? null });
   }

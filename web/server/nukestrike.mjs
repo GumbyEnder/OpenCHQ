@@ -47,6 +47,7 @@ import { countryName } from "./countries.mjs";
 import { NO_REGION, regionAt, regionSites, territoryReady } from "./territory.mjs";
 import { siteAtCell } from "./siteindex.mjs";
 import { siteKindOf } from "./sitetype.mjs";
+import { setOwner } from "./owners.mjs";
 import { capitalRows } from "./capitals.mjs";
 // PB-514: the capital shield is the exe's own squared tile distance, and PB-511 already ports
 // FUN_188b_0216 (wrap included) for the worldgen capital rule. One metric, one spelling.
@@ -461,7 +462,7 @@ export function nukeStrike(match, side, at) {
     const caught = DESTROYABLE.has(String(site.kind)) && inDisc(at, site, dist2);
     if (!caught) continue;
     site.type = 0;
-    site.owner = null;
+    setOwner(match, site, null);
     site.siteKind = siteKindOf(site);
     doomed.push(site);
   }
