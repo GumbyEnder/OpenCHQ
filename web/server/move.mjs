@@ -1632,7 +1632,15 @@ export function advance(match) {
       const fromY = piece.y;
       // The tank that was held out of this cell walks into it now that combat has cleared it:
       // that arrival is the overrun the log and the player see.
-      if (piece.overrunCell && wrapX(piece.overrunCell.x) === nx && Number(piece.overrunCell.y) === ny) {
+      // PB-701: only when the cell is clear because the DEFENDER IS GONE. A defender that stepped
+      // aside (the blue infantry in the 1942 soak walked from 179,28 to 179,29 while the tank was
+      // held) leaves the hold naming a piece that is still on the board, and the arrival was
+      // reporting an overrun of a unit standing one cell away - the loser's seat read two lines for
+      // a death that had not happened yet, and the winner read an overrun it never made.
+      const held = piece.overrunBy;
+      const defenderGone = !held || !(match.pieces || []).some((other) => other && other.id === held);
+      if (piece.overrunCell && defenderGone &&
+          wrapX(piece.overrunCell.x) === nx && Number(piece.overrunCell.y) === ny) {
         events.push({
           type: "overrun",
           side: piece.side,
@@ -1648,6 +1656,15 @@ export function advance(match) {
           round: Number(match.round) || 0,
           note: "Overrun.",
         });
+        piece.overrunBy = null;
+        piece.overrunCell = null;
+        piece.overrunKind = null;
+        piece.overrunSide = null;
+      } else if (piece.overrunCell && !defenderGone &&
+        wrapX(piece.overrunCell.x) === nx && Number(piece.overrunCell.y) === ny) {
+        // The defender is elsewhere: the step is an ordinary step into an empty cell, and the stale
+        // hold (which named a piece that is still alive) is dropped rather than kept for a later
+        // arrival that would mis-report it.
         piece.overrunBy = null;
         piece.overrunCell = null;
         piece.overrunKind = null;

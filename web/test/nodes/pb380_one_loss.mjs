@@ -62,12 +62,18 @@ const reach = (a, b) => {
   return Math.max(Math.min(raw, CELL_W - raw), Math.abs(Number(a.y) - Number(b.y)));
 };
 
-// An overrun ATTEMPT is any event move.mjs emits while the tank is on the infantry: the win pair
-// (destroyed + overrun), the held beat (overrun_hold), the overrun shots, or its own death on the
-// attempt ("Overrun. The tank was lost."). Combat's ordinary exchange never sets `overrun`.
+// An overrun ATTEMPT is any event move.mjs emits BY the tank: the win pair (destroyed + overrun),
+// the held beat (overrun_hold), the overrun shots, or its own death on the attempt ("Overrun. The
+// tank was lost."). Combat's ordinary exchange never sets `overrun`.
+// PB-701: the held beat names the HOLDER in `pieceId` and the ATTACKER in `by` (measured on the
+// 1942 soak: {type:"overrun_hold", pieceId:"red:open:tank:0", by:"blue:open:infantry:22"}), so the
+// old `pieceId === id` key credited the tank with the infantry's attempt and read a pinned tank at a
+// full meter as a regression it never committed. The actor is `by`; the `overrun` event names the
+// winner in `pieceId`, which is the tank's own attempt.
 function attemptedOverrun(events, id) {
   return events.some((e) =>
-    ((e.type === "overrun" || e.type === "overrun_hold") && e.pieceId === id) ||
+    (e.type === "overrun" && e.pieceId === id) ||
+    (e.type === "overrun_hold" && e.by === id) ||
     (e.type === "destroyed" && e.note === "Overrun." && e.by === id) ||
     (e.type === "destroyed" && e.pieceId === id && /^Overrun\./.test(String(e.note || ""))) ||
     (e.type === "shot" && e.overrun === true && e.pieceId === id));

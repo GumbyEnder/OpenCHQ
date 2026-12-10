@@ -271,6 +271,12 @@ export function logLines(match, side, events, round) {
   // `destroyed` event already named (the loser reads "lost an infantry" once, from that event).
   const overrunCells = new Set();
   const lostTold = new Set();
+  // PB-701: a loss is told once per PIECE, not only once per cell. move.mjs writes an overrun at the
+  // WINNER's cell and the `destroyed` event at the piece's own, so a tank that overruns from an
+  // adjacent cell and then finishes the infantry reads two lines for one death - "lost an infantry
+  // 1 cell west of Smolensk" (the tank's cell) and "... 1 cell south-west of Smolensk" (the piece's).
+  // The cell key cannot see that; the piece id can.
+  const lostPieces = new Set();
   const roundCellOf = (event) => {
     const cell = cellOf(event);
     if (!cell) return null;
@@ -282,7 +288,10 @@ export function logLines(match, side, events, round) {
     const at = roundCellOf(event);
     if (!at) continue;
     if (event.type === "overrun") overrunCells.add(at);
-    else if (event.type === "destroyed") lostTold.add(String(event.side) + ":" + at);
+    else if (event.type === "destroyed") {
+      lostTold.add(String(event.side) + ":" + at);
+      if (event.pieceId) lostPieces.add(String(event.side) + ":" + String(event.pieceId));
+    }
   }
 
   // PB-202 AC3: every shot used to be dropped, so a fight left no line at all. One line per pair
@@ -473,7 +482,13 @@ export function logLines(match, side, events, round) {
           pushLoss((count === 1 ? "an enemy " + what + " was overrun" : count + " enemy units were overrun") + where, ids, cell);
         } else if (event.targetSide === side) {
           if (lostTold.has(String(side) + ":" + roundCellOf(event))) break;
-          pushLoss((count === 1 ? "lost " + unitPhrase(event.kind) : "lost " + count + " units") + where, ids, cell);
+          // PB-701: the overrun carries the winner's cell, so the cell key above misses a death the
+          // `destroyed` event already told at the piece's own cell. Drop the pieces that event named;
+          // if it named every one of them, this round has nothing left to say (PB-216's two real
+          // deaths on one cell still read twice - each of those pieces is named by its own event).
+          const remaining = ids.filter((id) => !lostPieces.has(String(side) + ":" + String(id)));
+          if (remaining.length === 0) break;
+          pushLoss((remaining.length === 1 ? "lost " + unitPhrase(event.kind) : "lost " + remaining.length + " units") + where, remaining, cell);
         } else if (legible(match, side, event)) {
           pushLoss((count === 1 ? "an enemy unit was overrun" : count + " enemy units were overrun") + where, ids, cell);
         }
