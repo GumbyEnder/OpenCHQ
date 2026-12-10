@@ -1366,8 +1366,24 @@ try {
           }
         }
         for (const cap of reds) {
+          if (coldWar && ERA === "1986") {
+            // PB-717: the second half of the re-aim. OM 15058's first cut bought ONE body per
+            // capital and then never bought again - `tanks[cap.name]` stays set, so every later
+            // retask skipped the buy, and the staged column was all the column there was. It walked
+            // into red's park, arrived one at a time, and the one-pass commit at four-within-seven
+            // never fired in 258 rounds on either live leg. The purse is spent as long as it buys a
+            // body that can join the column; the field is capped so the piece table stays sane.
+            const inField = (now.pieces || []).filter((p) => p.side === you && p.domain === "land").length;
+            if (inField >= 20) continue;
+            const unit = await buyNear("infantry", cap, 4);
+            if (unit) {
+              routeFacts.push({ piece: unit.id, round: now.round, boughtNear: cap.name, at: unit.x + "," + unit.y, d: dist(unit, cap) });
+              console.log("pb717 feed r" + now.round + ": bought " + unit.id + "@" + unit.x + "," + unit.y + " (d=" + dist(unit, cap) + "), " + inField + " land in the field");
+            }
+            continue;
+          }
           if (!unrouted.has(cap.name) && tanks[cap.name]) continue;
-          const unit = await buyNear(coldWar && ERA === "1986" ? "infantry" : "tank", cap, 4);
+          const unit = await buyNear("tank", cap, 4);
           if (unit) tanks[cap.name] = unit.id;
         }
       }
