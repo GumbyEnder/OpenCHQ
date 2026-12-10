@@ -73,6 +73,12 @@ const ROOM_ACTIONS = (() => {
     if (!byRound.has(round)) byRound.set(round, []);
     byRound.get(round).push(action);
   }
+  // A log that parsed to nothing is NOT "red does nothing": it is a broken instrument, and a probe
+  // that plays on would measure the blue arm against an empty opponent and call it the room.
+  if (kept === 0) {
+    console.error("PROBE_RED_LOG_EMPTY " + RED_LOG + " (room " + (RED_ROOM || "*") + "): no bot buy/order rows matched - refusing to play");
+    process.exit(66);
+  }
   return { byRound, kept, dropped, source: RED_LOG, room: RED_ROOM || "*" };
 })();
 const CAP_ONE = process.env.PB717_MUT_CAP_ONE === "1";
