@@ -8,8 +8,14 @@
 //
 // Arms:
 //   n1-seeded-run       a deterministic bot run (1942): every loss line names a piece, and no piece
-//                       appears in two loss lines. The run's overrun kill is ONE line even though the
-//                       engine emits two events for it (destroyed + overrun).
+//                       appears in two loss lines.
+//   n1-overrun-kill     PM 14919 §3(a) / PB-709: a FIXTURE in which the tank's own overrun exchange is
+//                       the killing blow (the 40-round soak has no such kill once PB-709's false
+//                       overruns are gone - r13 is an exchange a third unit finishes). The pair is
+//                       graded on its credit: the piece that died is the DEFENDER, the tank is the
+//                       killer, and the loser's seat reads one line naming that piece.
+//   n1-overrun-one-line the same kill with its destroyed event at the piece's own cell and the overrun
+//                       at the winner's arrival cell (the r13 shape PB-708 fixes): ONE line, still.
 //   n1-contact-attempt  PM 14608 (b): the soak also proves a PINNED tank ordered onto the infantry
 //                       beside it still ATTEMPTS the step. The p.23 PINNED word is a status, not a
 //                       walk gate (Manual p.9: "the tank keeps moving"); the meter is the budget.
@@ -133,6 +139,112 @@ function playOneRound(match) {
   return { round, events, before, contactAttempts, logs: { blue: logLines(match, "blue", events, round), red: logLines(match, "red", events, round) } };
 }
 
+// ---------------------------------------------------------------------------------------------
+// n1-overrun-kill / n1-overrun-one-line: PB-709's fixture (PM 14919 §3(a)).
+//
+// The seeded 40-round soak used to be asked for the overrun kill as well, and that was a fixture
+// accident: before PB-709 it found one only because a defender that had STEPPED ASIDE was still
+// reported as overrun. With that false overrun gone the soak's r13 is an overrun EXCHANGE (25 -> 7.5)
+// whose infantry is finished by a third unit, so no `destroyed` note "Overrun." exists to grade and
+// the arm went red for the absence of a scene, not for a defect. A test may not depend on a
+// trajectory it does not control: the kill is scripted here, and the arm names what it grades.
+//
+// The credit is the point of PB-709: the held beat / the kill are keyed on the ACTOR. A mutant that
+// credits the kill to the winner's own piece (the old `pieceId`-as-holder key) must red this arm.
+function flatLandPair() {
+  const grid = boardPayload().cells;
+  for (let y = 1; y < 199; y++) {
+    for (let x = 0; x < 319; x++) {
+      const here = grid[y * 320 + x];
+      const next = grid[y * 320 + x + 1];
+      if (here >= 3 && next >= 3 && here !== 14 && next !== 14 && landPace(here) === 1 && landPace(next) === 1) {
+        return { x, y };
+      }
+    }
+  }
+  return null;
+}
+
+function overrunKillArms() {
+  const flat = flatLandPair();
+  must(flat, "(n1-overrun-kill) the board has no two pace-1 land cells in a row");
+  const tank = {
+    id: "blue:tank:900", side: "blue", kind: "tank", domain: "land",
+    x: flat.x, y: flat.y, strength: 100, meter: 80,
+    path: [{ x: flat.x + 1, y: flat.y, pace: 1 }],
+  };
+  const foot = {
+    id: "red:infantry:900", side: "red", kind: "infantry", domain: "land",
+    x: flat.x + 1, y: flat.y, strength: 10, meter: 80, path: [],
+  };
+  const match = { era: "1942", sites: [], round: 1, clock: "running", pieces: [tank, foot] };
+  const events = advance(match);
+
+  must([tank.x, tank.y].join(",") === [flat.x + 1, flat.y].join(","),
+    "(n1-overrun-kill) the tank did not take the cell its overrun exchange cleared");
+  const kill = events.find((e) => e.type === "destroyed" && e.note === "Overrun.");
+  must(kill, "(n1-overrun-kill) the tank's overrun exchange emitted no destroyed event with the note \"Overrun.\"");
+  must(kill.side === "red" && kill.pieceId === foot.id && kill.by === tank.id,
+    "(n1-overrun-kill) the kill is not credited to the defender dying to the tank: " + JSON.stringify(kill));
+  const won = events.find((e) => e.type === "overrun" && e.note === "Overrun.");
+  must(won, "(n1-overrun-kill) the kill emitted no overrun event");
+  must(won.side === "blue" && won.pieceId === tank.id && won.target === foot.id && won.targetSide === "red",
+    "(n1-overrun-kill) the overrun event credits the kill to the wrong piece: " + JSON.stringify(won));
+
+  const redLines = logLines(match, "red", events, 1).filter((line) => LOSS.test(String(line.text || "")));
+  must(redLines.length === 1,
+    "(n1-overrun-kill) the loser's seat read " + redLines.length + " loss lines for one kill: " +
+    JSON.stringify(redLines.map((line) => line.text)));
+  must(redLines[0].piece === foot.id,
+    "(n1-overrun-kill) the loser's one line names " + JSON.stringify(redLines[0].piece) + ", not " + foot.id);
+  const blueLines = logLines(match, "blue", events, 1);
+  must(blueLines.filter((line) => line.text === "an enemy infantry was overrun").length === 1,
+    "(n1-overrun-kill) the winner does not read exactly \"an enemy infantry was overrun\": " +
+    JSON.stringify(blueLines.map((line) => line.text)));
+  must(blueLines.filter((line) => LOSS.test(String(line.text || ""))).length === 0,
+    "(n1-overrun-kill) the winner read a loss line for the kill it made");
+
+  // The r13 shape: the `destroyed` event carries the piece's own cell, the `overrun` carries the
+  // winner's arrival cell, so the cell key cannot pair them. The loser must still read ONE line.
+  const elsewhere = { ...kill, x: flat.x + 8, y: flat.y + 3 };
+  const batch = events.map((event) => (event === kill ? elsewhere : event));
+  const oneLine = logLines(match, "red", batch, 1).filter((line) => LOSS.test(String(line.text || "")));
+  must(oneLine.length === 1,
+    "(n1-overrun-one-line) the loser's seat read " + oneLine.length + " loss lines for one kill told at two cells: " +
+    JSON.stringify(oneLine.map((line) => line.text)));
+  must(oneLine[0].piece === foot.id,
+    "(n1-overrun-one-line) the one line names " + JSON.stringify(oneLine[0].piece) + ", not " + foot.id);
+
+  // ---- the ARRIVAL overrun: the tank was held out of the cell, the holder died before the walk,
+  // and the arrival is the overrun the log reads. This is the branch the seeded soak actually took
+  // at r13 (a stale hold whose defender was already gone), and its credit is the held piece.
+  const heldTank = {
+    id: "blue:tank:901", side: "blue", kind: "tank", domain: "land",
+    x: flat.x, y: flat.y, strength: 100, meter: 80,
+    overrunBy: "red:infantry:901", overrunCell: { x: flat.x + 1, y: flat.y },
+    overrunKind: "infantry", overrunSide: "red",
+    path: [{ x: flat.x + 1, y: flat.y, pace: 1 }],
+  };
+  const heldMatch = { era: "1942", sites: [], round: 2, clock: "running", pieces: [heldTank] };
+  const heldEvents = advance(heldMatch);
+  const arrived = heldEvents.find((e) => e.type === "overrun" && e.note === "Overrun.");
+  must(arrived, "(n1-overrun-one-line) the held tank walked in without an overrun event");
+  must(arrived.target === "red:infantry:901" && arrived.targetSide === "red" && arrived.pieceId === heldTank.id,
+    "(n1-overrun-one-line) the arrival overrun credits the kill to the wrong piece: " + JSON.stringify(arrived));
+  const dead = {
+    type: "destroyed", side: "red", pieceId: "red:infantry:901", by: "blue:tank:902",
+    kind: "infantry", x: flat.x + 8, y: flat.y + 3, strength: 0, round: 2, note: "Overrun.",
+  };
+  const heldBatch = [...heldEvents, dead];
+  const heldLines = logLines(heldMatch, "red", heldBatch, 2).filter((line) => LOSS.test(String(line.text || "")));
+  must(heldLines.length === 1,
+    "(n1-overrun-one-line) the arrival overrun told the loser " + heldLines.length + " times at two cells: " +
+    JSON.stringify(heldLines.map((line) => line.text)));
+  must(heldLines[0].piece === "red:infantry:901",
+    "(n1-overrun-one-line) the arrival overrun's one line names " + JSON.stringify(heldLines[0].piece));
+  return { round: 1, events, kill, tank, foot };
+}
+
 function soakArms() {
   // ---- n1: the seeded run ----------------------------------------------------------------
   const match = seededMatch("1942");
@@ -188,18 +300,6 @@ function soakArms() {
       row.meter + "; a pinned tank holding a full meter is the regression, not the rule");
   }
 
-  // The run's overrun kill is the engine's own two-event shape: destroyed (note "Overrun.") and
-  // overrun, for one piece. It must still read as ONE line to the seat that lost it. The loser is
-  // read from the event (PB-645 moved the AI's defence, so the seeded run's victim is whichever
-  // seat the bots actually left on that cell; the arm grades the LINE, not which seat lost).
-  const overrun = frames
-    .map((frame) => ({ frame, event: frame.events.find((e) => e.type === "destroyed" && e.note === "Overrun.") }))
-    .find((row) => row.event);
-  must(overrun, "(n1-seeded-run) the seeded run produced no overrun kill to grade");
-  const overrunLoss = lossLines.filter((line) => line.side === overrun.event.side && line.round === overrun.frame.round);
-  must(overrunLoss.length === 1,
-    "(n1-seeded-run) the overrun kill at r" + overrun.frame.round + " read as " + overrunLoss.length +
-    " loss lines for " + overrun.event.side + ": " + JSON.stringify(overrunLoss.map((line) => line.text)));
   must(paydays.length > 0, "(n1-seeded-run) the run carried no payday line, so n2 has no payday tick to stand on");
 
   // ---- n2: re-emit on the next round / payday tick ----------------------------------------
@@ -244,9 +344,16 @@ function soakArms() {
   must(!fogMatch.lossTold.blue || !Object.prototype.hasOwnProperty.call(fogMatch.lossTold.blue, "red:infantry:903"),
     "(n5-fog) a kill out of sight was marked told, so a later sighting could never read");
 
+  // ---- n1-overrun-kill / n1-overrun-one-line: the scripted kill, LAST in this arm --------------
+  // (PM 14919 §3(a).) It runs after n4/n5 on purpose: the credit arms read piece ids off the log,
+  // and a mutant that rewrites the line's piece key must be shown red on the arm that owns it
+  // (n4-two-deaths), not on the fixture that happens to sit earlier in the file.
+  overrunKillArms();
+
   console.log("pb380_one_loss: " + lossLines.length + " loss lines over " + frames.length +
-    " seeded rounds, one per piece id; the overrun pair at r" + overrun.frame.round +
-    " reads once; a payday re-emit and a save/resume re-emit read nothing; two real deaths on one cell still read twice" +
+    " seeded rounds, one per piece id; the scripted overrun kill reads once to its loser and is credited to" +
+    " the defender that died; a payday re-emit and a save/resume re-emit read nothing; two real deaths on" +
+    " one cell still read twice" +
     "; " + attempts.length + " overrun attempts in contact, " + pinnedAttempts.length + " of them while PINNED" +
     " (meters " + JSON.stringify(pinnedAttempts.map((row) => row.meter)) + ")");
 }
