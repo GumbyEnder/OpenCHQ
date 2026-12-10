@@ -850,7 +850,9 @@ async function buyNear(kind, target, standoff = 4) {
   if (!pick) { await page.keyboard.press("Escape").catch(() => {}); return null; }
   const placed = await clickCell(pick);
   if (!placed) { await page.keyboard.press("Escape").catch(() => {}); return null; }
-  await page.waitForFunction((n) => window.__chq.room().pieces.some((p) => !n.includes(p.id)), [...had], { timeout: 15000 }).catch(() => {});
+  await page
+    .waitForFunction(({ n, side }) => window.__chq.room().pieces.some((p) => !n.includes(p.id) && p.side === side), { n: [...had], side: cur.you }, { timeout: 4000 })
+    .catch(() => {});
   const after = await room();
   // PB-717: our own piece, not the first id the seat view did not carry a moment ago. The room is a
   // fogged seat view, so a red piece that walks INTO sight is also "a piece that was not there
@@ -1397,6 +1399,13 @@ try {
             // body that can join the column; the field is capped so the piece table stays sane.
             const inField = (now.pieces || []).filter((p) => p.side === you && p.domain === "land").length;
             if (inField >= 20) continue;
+            // The purse is the seat's own numbers before it is a click: the shop row's price and the
+            // seat's cash are the same two the page's Buy table greys out on. Asking early costs a
+            // 15 s wait for a piece the server is going to refuse - the r270 leg spent 16 s a pass on
+            // exactly that, which is a third of the leg's budget spent watching a refusal.
+            const price = Number((((now.shop || []).find((r) => r.kind === "infantry")) || {}).price);
+            const cash = now.seat && Number.isFinite(Number(now.seat.cash)) ? Number(now.seat.cash) : null;
+            if (!Number.isFinite(price) || cash === null || cash < price) continue;
             const unit = await buyNear("infantry", cap, 4);
             if (unit) {
               routeFacts.push({ piece: unit.id, round: now.round, boughtNear: cap.name, at: unit.x + "," + unit.y, d: dist(unit, cap) });
