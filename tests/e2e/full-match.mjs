@@ -1218,6 +1218,67 @@ try {
   // That map is what spends the pool on a buyNear tank beside it and what the summary line says.
   const unrouted = new Map();
   const routeFacts = [];
+  // PB-717 (OM 15089 §2): the re-aim's staging target is a PLACE, not one cell. Every idle piece
+  // goes to the nearest FREE cell on the ring three out from the capital, nearest its own position
+  // first. Ordering the whole column at one cell (180,25) is what left nineteen of twenty pieces
+  // pointed at a cell a column-mate already held - the engine's own refusal is "Another piece holds
+  // that cell (Tank 1)" - so the gate never counted four pieces inside seven and no commit fired in
+  // 258 rounds on either live leg.
+  const RING = 3;
+  const ringCells = (cap, from) => {
+    const out = [];
+    for (let dy = -RING; dy <= RING; dy++) {
+      for (let dx = -RING; dx <= RING; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== RING) continue;
+        const x = ((Number(cap.x) + dx) % 320 + 320) % 320;
+        const y = Number(cap.y) + dy;
+        if (y < 0 || y > 135) continue;
+        out.push({ x, y, d: Math.max(Math.abs(Number(from.x) - x), Math.abs(Number(from.y) - y)) });
+      }
+    }
+    return out.sort((a, b) => a.d - b.d);
+  };
+  const takenBy = (now, except) => new Set((now.pieces || [])
+    .filter((p) => p.domain === "land" && p.id !== except)
+    .map((p) => Number(p.x) + "," + Number(p.y)));
+  const stageWave = async (now, cap, pieces) => {
+    const sent = [];
+    for (const piece of pieces) {
+      if (Math.max(Math.abs(Number(piece.x) - Number(cap.x)), Math.abs(Number(piece.y) - Number(cap.y))) <= 7) continue;
+      const taken = takenBy(now, piece.id);
+      for (const cell of ringCells(cap, piece)) {
+        if (taken.has(Number(cell.x) + "," + Number(cell.y))) continue;
+        const r = await orderTo(piece.id, { x: cell.x, y: cell.y });
+        if (r && r.ok) { sent.push({ piece: piece.id, to: cell.x + "," + cell.y }); break; }
+      }
+    }
+    return sent;
+  };
+  // The purse is spent every retask while a red capital stands: a tank whenever it covers one, else
+  // infantry, at the nearest legal cell (buyNear's own standoff >= 4 sort, which for an enemy capital
+  // is 15-16 out because the ground within 4 is the enemy's - Manual p.31, and not a relocation bug).
+  const waveBuys = [];
+  const pb717Commits = [];
+  const waveBuy = async (now, cap) => {
+    const inField = (now.pieces || []).filter((p) => p.side === you && p.domain === "land").length;
+    if (inField >= 20) return null;
+    const beforeIds = new Set((now.pieces || []).map((p) => p.id));
+    for (const kind of ["tank", "infantry"]) {
+      const unit = await buyNear(kind, cap, 4);
+      if (!unit) continue;
+      // buyNear answers with the first NEW piece in the room view, and the red seat can buy in the
+      // same window - so the body that joined the column is read by side, not by that answer.
+      const after = await room();
+      const mineNew = (after.pieces || []).find((p) => !beforeIds.has(p.id) && p.side === you && p.domain === "land");
+      const rec = { round: now.round, kind, id: (mineNew || unit).id, at: (mineNew || unit).x + "," + (mineNew || unit).y,
+        d: dist(mineNew || unit, cap), inField, buyNearSaid: unit.id };
+      waveBuys.push(rec);
+      console.log("pb717 wave-buy r" + now.round + ": " + rec.id + "@" + rec.at
+        + " (d=" + rec.d + ", " + inField + " land in the field)");
+      return rec;
+    }
+    return null;
+  };
   if (GATE === "contact" && !NO_ORDERS && !capped && !stall) {
     await clockIs("held");
     for (const cap of foeCaps) {
@@ -1227,10 +1288,19 @@ try {
       }
     }
     const mine = (await room()).pieces.filter((p) => p.side === you && p.domain === "land");
-    for (const piece of mine) {
-      const r = await orderFirstRouted(piece.id, foeCaps);
-      routeFacts.push({ piece: piece.id, ...r });
-      if (!r.ok) for (const t of r.tried) if (t.refused) unrouted.set(t.capital, t.why);
+    const STAGED = coldWar && ERA === "1986" && foeCaps.length === 1;
+    if (STAGED) {
+      const cap = foeCaps[0];
+      const staged = await stageWave(await room(), cap, mine);
+      routeFacts.push(...staged.map((s) => ({ piece: s.piece, staged: s.to, ok: true })));
+      console.log("pb717 staging: " + mine.length + " land pieces, " + staged.length
+        + " sent into the 3-ring around " + cap.name);
+    } else {
+      for (const piece of mine) {
+        const r = await orderFirstRouted(piece.id, foeCaps);
+        routeFacts.push({ piece: piece.id, ...r });
+        if (!r.ok) for (const t of r.tried) if (t.refused) unrouted.set(t.capital, t.why);
+      }
     }
     // A capital nobody has a land route to still gets a unit standing beside it: the march cannot
     // reach it, so the answer is a fresh buyNear tank at the nearest cell the mask allows.
@@ -1264,6 +1334,7 @@ try {
   // speed 6: the two speeds were playing different matches instead of one match at two paces,
   // and the s1 leg could stall the march by re-pointing every piece before it had walked.
   let lastRetaskRound = null;
+  let lastWaveBuyRound = null;
   while (!capped && !stall && Date.now() < deadline) {
     const now = await room();
     if (!now) break;
@@ -1302,22 +1373,59 @@ try {
       await page.keyboard.press("Escape").catch(() => {});
       break;
     }
+    // PB-717 §2: "every round the purse allows" - the buy is per ROUND, not per retask. On the
+    // 3-round retask cadence the seat replaced its losses one for one and never gathered a second
+    // body inside seven (the first live leg: 3-4 blue land from r30 to r57, one buy per retask).
+    if (!NO_ORDERS && coldWar && ERA === "1986" && lastWaveBuyRound !== Number(now.round)) {
+      const oneRed = (now.sites || []).filter((s) => (Number(s.type) === 1 || Number(s.type) === 2) && s.owner !== you);
+      if (oneRed.length === 1) {
+        lastWaveBuyRound = Number(now.round);
+        await waveBuy(now, oneRed[0]);
+      }
+    }
     // retry buys while income arrives, and re-order an idle piece whose capital is still red
     if (!NO_ORDERS && (lastRetaskRound === null || Number(now.round) - lastRetaskRound >= 3)) {
       lastRetaskRound = Number(now.round);
       const reds = (now.sites || []).filter((s) => (Number(s.type) === 1 || Number(s.type) === 2) && s.owner !== you);
       if (reds.length) {
         const idle = (now.pieces || []).filter((p) => p.side === you && p.domain === "land" && !(p.path || []).length && !p.fighting);
-        for (const piece of idle.slice(0, 2)) {
-          const r = await orderFirstRouted(piece.id, reds);
-          routeFacts.push({ piece: piece.id, round: now.round, ...r });
-          if (!r.ok) for (const t of r.tried) if (t.refused) unrouted.set(t.capital, t.why);
-          else unrouted.delete(r.capital);
-        }
-        for (const cap of reds) {
-          if (!unrouted.has(cap.name) && tanks[cap.name]) continue;
-          const unit = await buyNear("tank", cap, 4);
-          if (unit) tanks[cap.name] = unit.id;
+        const WAVES = coldWar && ERA === "1986" && reds.length === 1;
+        if (WAVES) {
+          // PB-717 §2: waves, not a one-shot r0 buy. Stage into the 3-ring, and the unchanged
+          // near7 >= 4 gate opens the commit: every idle piece ordered at the capital in ONE pass.
+          const cap = reds[0];
+          const near = (now.pieces || []).filter((p) => p.side === you && p.domain === "land"
+            && Math.max(Math.abs(Number(p.x) - Number(cap.x)), Math.abs(Number(p.y) - Number(cap.y))) <= 7);
+          if (near.length >= 4) {
+            let ordered = 0;
+            for (const piece of idle) {
+              const r = await orderFirstRouted(piece.id, reds);
+              routeFacts.push({ piece: piece.id, round: now.round, ...r });
+              if (r.ok) ordered += 1;
+              else for (const t of r.tried) if (t.refused) unrouted.set(t.capital, t.why);
+            }
+            if (ordered > 0) {
+              pb717Commits.push({ round: now.round, near: near.length, ordered, land: (now.pieces || []).filter((p) => p.side === you && p.domain === "land").length });
+              console.log("pb717 commit at r" + now.round + ": " + near.length + " pieces within 7 of " + cap.name
+                + ", " + ordered + " of " + idle.length + " idle ordered in one pass");
+            }
+          } else {
+            const staged = await stageWave(now, cap, idle);
+            console.log("pb717 stage r" + now.round + ": " + near.length + " within 7 of " + cap.name
+              + ", " + idle.length + " idle, " + staged.length + " sent into the 3-ring");
+          }
+        } else {
+          for (const piece of idle.slice(0, 2)) {
+            const r = await orderFirstRouted(piece.id, reds);
+            routeFacts.push({ piece: piece.id, round: now.round, ...r });
+            if (!r.ok) for (const t of r.tried) if (t.refused) unrouted.set(t.capital, t.why);
+            else unrouted.delete(r.capital);
+          }
+          for (const cap of reds) {
+            if (!unrouted.has(cap.name) && tanks[cap.name]) continue;
+            const unit = await buyNear("tank", cap, 4);
+            if (unit) tanks[cap.name] = unit.id;
+          }
         }
       }
     }
@@ -1336,6 +1444,10 @@ try {
   summary.endRound = final ? final.round : null;
   summary.cadence = cadenceRate();
   summary.cadenceSamples = cadence.length;
+  // AC (b)/(d): the commit lines and the wave buys, in the summary a reader can parse.
+  summary.pb717Commits = pb717Commits;
+  summary.pb717FirstCommitRound = pb717Commits.length ? pb717Commits[0].round : null;
+  summary.waveBuys = waveBuys;
 
   // --- the before/after comparison, in the shape AC4 asks for -----------------
   // First contact round, every capital that changed hands and when, and the holder of each
