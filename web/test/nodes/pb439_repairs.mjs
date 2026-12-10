@@ -145,13 +145,16 @@ export async function run(ctx) {
   // PB-646 (14084 a): 1986's seat table ids ride the fixture on their real cells, because eraSeats
   // joins DS:0x1bbe to the site list and a partial board is refused. This arm grades repair on a
   // base and a dock at (90,40)/(5,5); the two capitals sit where the real 1986 board has them.
+  // PB-710: a hand-built board, stated as built. openMatch now takes the era's opening for a roster
+  // that carries no subtype, and ids 10/11/13/62/63 are all in the 1986 table: 11 would arrive as the
+  // table's subtype instead of the `base` this arm needs (and CAPITAL_KINDS would rewrite 62).
   const fixture = openMatch("1986", [
     { id: 10, name: "Fixture City", x: 80, y: 40, kind: "city", owner: "blue" },
     { id: 11, name: "Fixture Base", x: 90, y: 40, kind: "base", owner: "blue" },
     { id: 13, name: "Fixture Docks", x: 5, y: 5, kind: "docks", owner: "blue" },
     { id: 62, name: "Washington", x: 79, y: 44, kind: "capital", owner: "blue" },
     { id: 63, name: "Moscow", x: 183, y: 25, kind: "capital", owner: "red" },
-  ]);
+  ], { eraOpening: false });
   fixture.clock = "running";
   const onBase = unit("blue:tank:base", "blue", "land", "tank", 90, 40, 60, max);
   // Two short of full: the rate (5) would overshoot, so this arm is the only one where the cap binds.

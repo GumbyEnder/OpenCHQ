@@ -19,6 +19,9 @@ import { randomBytes } from "node:crypto";
 
 import { boardPayload, matchSites } from "./board.mjs";
 import { capitalSetFor } from "./match.mjs";
+// PB-710: the reload re-applies the drawn capital's subtype from the row's own capital set, so the
+// function that writes it at creation is the only copy of that rule.
+import { applyCapitalSubtypes } from "./capitals.mjs";
 import { matchSeedOf } from "./rng.mjs";
 import { rules } from "./rules.mjs";
 import { db } from "./db.mjs";
@@ -268,13 +271,25 @@ export function unpackMatch(packed) {
     rebuilt.push({
       ...base,
       owner,
-      // PB-546: a levelled row is restored as a levelled row, whatever subtype the static half had.
-      ...(levelled.has(key) ? { type: 0, siteKind: "" } : {}),
       ...(Number.isFinite(readyRound) && readyRound > 0 ? { readyRound } : {}),
       ...(Number.isFinite(known) && known > 0 ? { known: Math.floor(known) } : {}),
     });
   }
   const match = migrateMatch({ ...rest, sites: rebuilt });
+  // PB-710: two subtype writes are ROW facts the static half cannot reproduce, and both are re-applied
+  // here from the row itself rather than from a second copy of a rule:
+  //  - the drawn capital's subtype (2023/????): capitals.applyCapitalSubtypes reads the capital set the
+  //    row already carries (`plate.drawnBy`), and it is the function seedOwners calls at creation.
+  //    Without it a 2023 room paid by the era table's 3/4 after a reload instead of the drawn 1/2, so
+  //    capitalDivisor moved across the save.
+  //  - PB-546's levelled rows: a strike clears the subtype (type 0). Applied AFTER the capital write,
+  //    because a 2023 capital's kind is "city" and DESTROYABLE can level it.
+  applyCapitalSubtypes(match);
+  for (const site of match.sites || []) {
+    if (!site || !levelled.has(String(site.id))) continue;
+    site.type = 0;
+    site.siteKind = "";
+  }
   return dropRetiredResources(seededOnLoad(withCapitalSet(match), packed.ownersSeeded));
 }
 

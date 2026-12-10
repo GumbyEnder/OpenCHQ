@@ -90,7 +90,11 @@ function snapshot(match) {
 
 function seededMatch(era) {
   const sites = (boardPayload() || {}).sites || [];
-  const match = openMatch(era, sites, { seed: 1 });
+  // PB-710: the soak plays the 84-row asset list, not the year's board, and its bars (the pinned
+  // tank's meter, the one line per piece) were derived on THAT board. openMatch now takes the era's
+  // opening for a type-less roster, so the fixture states the board it was written on rather than
+  // inheriting a line-up its trajectory was never gated on.
+  const match = openMatch(era, sites, { seed: 1, eraOpening: false });
   if (peaceActive(match)) {
     // PB-507: the window is real time, so this fixture spends it rather than reaching it by round.
     match.peace.units = 0;

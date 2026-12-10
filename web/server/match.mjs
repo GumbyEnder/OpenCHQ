@@ -15,7 +15,7 @@ import { generateWorld, isConcealedEra } from "./worldgen.mjs";
 import { openingForce } from "./dispositions.mjs";
 // PB-562: the opening attitude table, seeded from the era table's raw site bytes the way the
 // archive's loader does it.
-import { eraTable } from "./era.mjs";
+import { applyEraOpening, eraTable } from "./era.mjs";
 import { seedAttitude } from "./opinion.mjs";
 import { combatRules, handicapDefault, opponentPool, rosterFor, roundSeconds, startPool } from "./rules.mjs";
 import { DOMAIN_BY_KIND } from "./shop.mjs";
@@ -304,7 +304,24 @@ export function openMatch(era, sites = [], options = {}) {
   // board is as replayable as its capital draw. `world` is kept on the match because the generated
   // cells are not a property of the era: rooms.unpackMatch rebuilds a saved room from it.
   const generated = isConcealedEra(year) ? generateWorld(seed, options.board) : null;
-  const source = generated && generated.sites.length ? generated.sites : sites;
+  const raw = generated && generated.sites.length ? generated.sites : sites;
+  // PB-710: the era's OPENING is the table's, and CREATION is where a match takes it, through the
+  // same table the reload reads. A room's static half is rebuilt per recorded id on load
+  // (rooms.unpackMatch: siteStatics(era) -> board.matchSites), so the fields creation may take are
+  // exactly the ones that rebuild takes: `type`, PB-127's demoted `kind`, the PB-364 word, and the
+  // owner the file years write. Membership is the pack row's `siteIds` and the 2023 draw is
+  // capitals.rollCapitals', so neither is touched here. Before this, a match opened from the
+  // type-less 84-row asset list - every fixture, every caller that hands openMatch a bare board -
+  // paid by kind before the save and by the era subtype after it: 66 of 1942's 84 table rows
+  // changed class across one reload and the pay moved with them.
+  //
+  // `eraOpening: false` is for a FIXTURE that wants the board it built rather than the year's, and
+  // it is an option on purpose: nothing here infers intent from whether rows happen to carry a
+  // subtype. A generated (concealed) board needs no such option - it has no era table row and its
+  // own generator is the writer of its subtypes.
+  const source = generated && generated.sites.length || options.eraOpening === false
+    ? raw
+    : applyEraOpening(raw, year);
   const opening = source.map((site) => ({
     id: site.id,
     name: site.name,
@@ -317,6 +334,11 @@ export function openMatch(era, sites = [], options = {}) {
     ...(site.type === undefined ? {} : { type: site.type }),
     // PB-364: the manual's word for this site, carried from board.matchSites so the page's inspect
     // line reads the subtype instead of the asset list's `kind` (Sevastopol id 21 is subtype 3).
+    // PB-710: the word follows the subtype where the table has one - era.applyEraOpening writes both,
+    // so a caller holding the type-less asset list gets the table's word too instead of the asset
+    // list's own (1942's sites 11 and 17 arrive labelled "city"; the table makes them subtype 2 and
+    // 1). A row the table does not name keeps whatever word its caller supplied, which is what the
+    // reload's rawMap fallback hands back for the same id.
     ...(site.siteKind === undefined ? {} : { siteKind: site.siteKind }),
     // PB-562: the raw 0x1102 byte stays OUT of the site table (pb511 pins its hash and every wire
     // payload carries these rows). openMatch reads it from the era table by id when it seeds.

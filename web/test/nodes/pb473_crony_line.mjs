@@ -57,7 +57,11 @@ function must(ok, message) {
 }
 
 function fixture(payload) {
-  const match = openMatch("1986", payload.sites, {});
+  // PB-710: the arm is about which nation a banked gift can reach, not about the opening line-up.
+  // openMatch now takes the era's opening (type and the file's owners) for a type-less roster, and
+  // an era-owned 1986 board leaves no giftable city at or above the cut. The fixture states the
+  // neutral board it was written on.
+  const match = openMatch("1986", payload.sites, { eraOpening: false });
   match.clock = "running";
   match.round = 4;
   match.over = false;

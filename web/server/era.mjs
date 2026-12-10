@@ -21,6 +21,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { siteKindOf } from "./sitetype.mjs";
+
 const projectDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const tableFile = path.join(projectDir, "web", "data", "eras.json");
 
@@ -91,4 +93,41 @@ export function applyEra(sites, era) {
     out.push(next);
   }
   return out;
+}
+
+// PB-710: the era's opening, applied to the rows a caller already holds - the SUBTYPE half of
+// applyEra plus the owner the file years write, and never its membership half.
+//
+// A saved room is rebuilt per recorded id from the era's static half
+// (rooms.unpackMatch: eraMap.get(id) || rawMap.get(id)), so the fields a reload takes from the table
+// are `type`, the demoted `kind` (PB-127), the manual's word derived from the subtype and, for
+// 1918/1942/1986, the owner - never membership (`siteIds` is the pack row's) and never the 2023
+// draw (`capitals.rollCapitals` writes that, and a rolled era ships no owners). Creation has to take
+// exactly those fields from exactly that table, or one reload moves a site's class and the pay with
+// it: at a01d6e6 a 1942 match opened from the type-less 84-row asset list paid by the kind fallback
+// before the save and by the era subtype after it, 66 rows changed class, and the first round after
+// the load differed.
+//
+// A row the table does not name, or names subtype 0 (absent that year), is left EXACTLY as the
+// caller built it. That is not a shortcut: it is what the reload's rawMap fallback does for the same
+// id, so the two sides agree by construction instead of by a second rule.
+export function applyEraOpening(sites, era) {
+  const table = eraTable(era);
+  if (!table || !Array.isArray(sites)) return sites;
+  const byId = new Map(table.sites.map((row) => [row.id, row]));
+  const rolled = table.ownerSource === "rolled";
+  return sites.map((site) => {
+    const id = Number(site && site.id);
+    const row = Number.isInteger(id) ? byId.get(id) : undefined;
+    if (!row || Number(row.type) === 0) return site;
+    const next = { ...site, type: row.type };
+    if (!rolled) {
+      next.owner = row.owner;
+      // PB-127 row 1: DEMOTE-ONLY, the same one-way rule applyEra carries, because the reload's
+      // static half went through applyEra and has it.
+      if (next.kind === "capital" && Number(row.type) === 4) next.kind = "city";
+    }
+    next.siteKind = siteKindOf(next);
+    return next;
+  });
 }

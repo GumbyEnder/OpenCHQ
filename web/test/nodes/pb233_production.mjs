@@ -70,7 +70,11 @@ function withNukes(on, patch = {}) {
 
 function fixture({ detonated = 0, seed = 4242 } = {}) {
   const payload = boardPayload();
-  const match = openMatch("1986", payload.sites, {});
+  // PB-710: this arm grades the payday's legibility, not the board's line-up. openMatch now takes
+  // the era's opening for a roster that carries no subtype (the 84-row asset list), which re-classes
+  // sites and re-selects which side's payday the 5n gate can skip; the fixture states the board it
+  // was written on instead (`eraOpening: false`) so the seed search and its pinned city list stand.
+  const match = openMatch("1986", payload.sites, { eraOpening: false });
   match.clock = "running";
   match.round = Math.max(1, Number(payEvery()) || 1);
   // T-035 (RE-E4): 1986 opens in the cold war, where no round runs and cash comes from the money
