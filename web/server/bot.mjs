@@ -530,7 +530,13 @@ export function defendSites(match, side, events, threatened = null, limit = 1) {
     const site = row.site;
     const candidates = (match.pieces || [])
       .filter((piece) => piece && piece.side === side && piece.domain === "land" &&
-        !hasPath(piece) && Number(piece.strength) > 0 && !claimed.has(piece.id))
+        Number(piece.strength) > 0 && !claimed.has(piece.id))
+      // PB-695: the candidate set stays "idle", and that is a stated scope decision - see the
+      // PB695-divert note above defendSites. 1701's cap is ported and graded at `dispatchGates`,
+      // not enabled as a candidate widening here: the port's army march aims at cells and carries
+      // no site order, so 1474's admission clause cannot be evaluated for a marcher, and admitting
+      // every mover starved PB-679's facility tail (two defences + a buy = 3 of 3 verbs).
+      .filter((piece) => !hasPath(piece))
       // A dug-in garrison standing on its own capital is not a spare defender: sending it at a
       // threatened neighbour empties the capital, and a lone tank then walks in. Measured live on
       // ad71410: Paris' garrison left at r6 and the tank took Paris at r20
@@ -564,6 +570,15 @@ export function defendSites(match, side, events, threatened = null, limit = 1) {
           continue;
         }
         if (result && result.ok && Array.isArray(result.path) && result.path.length > 0) {
+          // PB-695 (1773): the dispatch stamps the order word `param_1 | 0x100` - "answers this
+          // site" - so the next turn's executor re-targets and maintains it (3780-3797) instead of
+          // treating the unit as a free marcher.
+          // 2623 stamps 0x400 when the move this dispatch started gets under way, so the word is
+          // `site | 0x100 | 0x400`: the 0x400 arm's arrival collapse (3742) is what ends it, and the
+          // 0x2ff duplicate scan still ignores it (bit 8 and bit 10 are outside the mask).
+          if (Number.isInteger(Number(site.id))) {
+            stampOrder(piece, ORDER_REINFORCE | ORDER_MOVING, site.id);
+          }
           events.push({
             type: "bot_defend", side, pieceId: piece.id, site: site.id ?? site.name ?? null,
             threat: row.threat, distance: Math.round(Math.sqrt(d2)),
@@ -998,6 +1013,15 @@ export function facilityPass(match, side, events, localE, claimed = null) {
     }
   }
   if (!best) return 0;
+  // PB-695: a neutral mission is the executor's own 0x200 dispatch (`execute_movement(piece, site,
+  // 2, 0x200)`, 3862), so it passes the same gate: the 61 floor at a neutral non-facility site
+  // (3831) and the 0x2ff duplicate scan over the 100 slots (3842-3846). A refusal claims nothing and
+  // spends no verb - the exe returns before execute_movement.
+  const gate = dispatchGates(match, side, best.piece, best.site);
+  if (!gate.ok) {
+    events.push(note(side, best.piece.id, gate.reason));
+    return 0;
+  }
   let result = null;
   try {
     result = issueOrder(match, side, best.piece.id, best.site.x, best.site.y);
@@ -1016,6 +1040,14 @@ export function facilityPass(match, side, events, localE, claimed = null) {
     to: { x: best.site.x, y: best.site.y }, path: result.path,
     inflow: words.inflow, outgo: words.outgo, reserve: words.reserve,
   });
+  // PB-695 (2514): the mission stamps `param_2 | param_4` with param_4 = 0x200, the march mode the
+  // executor's duplicate scan looks for (3842) and the arm that re-targets on 3765-3770.
+  // 2514 stamps `site | 0x200`; 2623 stamps 0x400 when the movement starts. Without the moving bit
+  // an arrived mission keeps its 0x200 word forever and the 0x2ff scan then refuses every later
+  // dispatch to that site - measured on the 400-round pb679 room, which filed no bot_facility row.
+  if (Number.isInteger(Number(best.site.id))) {
+    stampOrder(best.piece, ORDER_MARCH | ORDER_MOVING, best.site.id);
+  }
   return 1;
 }
 
@@ -1091,6 +1123,213 @@ export function garrisonPin(match, side, events, allow = 0, claimed = null) {
     });
   }
   return actions;
+}
+
+// ---- PB-695: the army pass's reinforce/march arm (3bd0 3760+) -------------------------------
+//
+// The card was filed from the PB-687 comment's phrase "falls through to the merge/reinforce arm at
+// 3760+". THE BYTES DO NOT MERGE: every write to the strength byte 0x89e in the export is a
+// placement, a creation, a landing loss, a drain, a recovery or a kill, and not one of them reads a
+// second unit's record (GROUNDWORK.md §1; frodo's own 13-write grep in room 14784). What the arm
+// actually is:
+//
+//   * an ORDER WORD carried from turn to turn on `0x3650 + 2i` - high byte the mode, low byte the
+//     target id - with three arms that act on it (moving / marched / answering a site), and
+//   * two admission tests on who may be sent at all: 49 (0x31, the divert cap, 1701) and 61 (0x3d,
+//     the neutral-site floor, 3831), plus a duplicate-suppression scan over all 100 slots (3842).
+//
+// PORT DECISION: the port's site ids are not a byte (the era tables carry 84 rows, the board's asset
+// list is larger), so the word is a record `{mode, site, unit}` and every mask below is applied to
+// `mode` - no id is ever packed into the low byte. The masks are the exe's own numbers.
+const ORDER_REINFORCE = 0x100; // 1773: `= param_1 | 0x100`, "answers this site"
+const ORDER_MARCH = 0x200;     // 2514: `= param_2 | param_4`, param_4 = 0x200
+const ORDER_MOVING = 0x400;    // 2623: `= uVar2 & 0xff | 0x400`
+const ORDER_UNIT = 0x80;       // 3766/3772: the low byte names a UNIT slot, not a site
+const ORDER_SITE_MASK = 0x2ff; // 3842: `(*(uint *)(local_14*2 - 0x3650) & 0x2ff) == local_e`
+export const DIVERT_STRENGTH = 0x31;     // 1701: a MOVING unit is re-tasked only above 49
+export const NEUTRAL_STRENGTH_FLOOR = 0x3d; // 3831: under 61 refused at a neutral, non-5 site
+export const CHASE_REPATH_BELOW = 0x50;  // 3775: re-path only below 80 when the partner died
+const ARRIVAL_STRENGTH = 0x64;           // 3734 / 3742: `*(char *)(piece + 0x89e) == 'd'`
+const DEDUPE_PAD = 10;                   // 3834: `iVar6 = (local_c >> 8) + 10`
+
+// The order word, read off the piece. Only the two fields the executor branches on travel with it.
+export function orderOf(piece) {
+  const order = piece && piece.order;
+  if (!order || typeof order !== "object") return null;
+  if (!Number.isInteger(order.mode)) return null;
+  return order;
+}
+
+// Stamp an order. `mode` is the high byte (0x100 / 0x200 / 0x400 / 0x80 combined); `site` is the
+// target site id, or the site the unit is standing on when the mode bits are dropped (3744-3745,
+// 3781-3788). `unit` names the chase partner when ORDER_UNIT is set (3766, 3772).
+export function stampOrder(piece, mode, site, unit = null) {
+  if (!piece) return null;
+  const record = { mode: Number(mode) & 0x7ff, site: Number(site) };
+  if (unit !== null && unit !== undefined) record.unit = unit;
+  piece.order = record;
+  return record;
+}
+
+function pieceOnSite(piece, site) {
+  return Boolean(piece && site) &&
+    wrapX(Number(piece.x)) === wrapX(Number(site.x)) && Number(piece.y) === Number(site.y);
+}
+
+// 3834-3846: the duplicate-suppression scan. Before a piece is sent to a neutral site the exe walks
+// ALL 100 slots for a friendly whose order word matches this site - `(order & 0x2ff) == (site|0x200)`
+// (3842) - inside `(radius + 10)²` of the site. 3846 returns: no second unit goes.
+//
+// Two things the mask does, both graded:
+//   * bits 0x400 and 0x100 are OUTSIDE 0x2ff, so a unit under way and a unit ANSWERING the site do
+//     not match - only a march order does. (A 0x300 unit matches: 0x300 & 0x2ff == 0x200.)
+//   * `radius` is the high byte of the piece's own position word (3715, `2i - 0x3588`), whose
+//     meaning is not decoded (GROUNDWORK.md §8). The port uses the site's own defence radius, the
+//     same "near this site" figure the rest of the AI uses; the +10 pad and the square are the
+//     exe's.
+export function siteOrderHolder(match, side, site, exceptId = null) {
+  if (!match || !site) return null;
+  const radius = threatRadius(match, site, side) + DEDUPE_PAD;
+  const limit = radius * radius;
+  for (const row of match.pieces || []) {
+    if (!row || row.side !== side || row.domain !== "land") continue;
+    if (exceptId !== null && row.id === exceptId) continue;
+    const order = orderOf(row);
+    if (!order) continue;
+    if ((order.mode & ORDER_SITE_MASK) !== ORDER_MARCH) continue;
+    if (Number(order.site) !== Number(site.id)) continue;
+    if (squaredDistance(row, site) > limit) continue;
+    return row;
+  }
+  return null;
+}
+
+// 1701: `(local_e & 0x400) == 0 || 0x31 < piece[0x89e]`. A MOVING unit is re-taskable only above
+// 49; an idle unit is judged with no strength test at all - the cap is on diverting, not on sending.
+// PORT DECISION: the port's own "moving" is the `path` the movement module writes (issueOrder), and
+// the exe's 0x400 is that same fact in a bit, so either one makes the unit a mover here.
+export function diversionAllowed(piece) {
+  const order = orderOf(piece);
+  const moving = hasPath(piece) || Boolean(order && (order.mode & ORDER_MOVING) !== 0);
+  if (!moving) return true;
+  return Number(piece.strength) > DIVERT_STRENGTH;
+}
+
+// The gate in front of a dispatch, in the exe's order (3829-3846):
+//   3829  an own site never takes the test (`(byte & 0xc0) != 0xe942`), and a piece already ordered
+//         to that exact site is skipped before the scan runs (`local_6 != (local_c & 0xff | 0x200)`);
+//   3831  a NEUTRAL site whose subtype is not 5 refuses a mover under 61 (a facility is exempt);
+//   3842  the duplicate scan; return means no dispatch, and no verb is spent (the exe returns from
+//         the executor before `execute_movement`, 3862).
+// The enemy branch's `0xe78c <= 0xe2bc` pair (3851-3853) is a per-site byte pair with no decoded
+// meaning and no port field: it stays UNVERIFIED (GROUNDWORK.md §8) and is not modelled here. The
+// 0x2ff scan below is the mirror the port can grade.
+export function dispatchGates(match, side, piece, site, options = {}) {
+  if (!site || !piece) return { ok: false, reason: "no site or no piece" };
+  if (!diversionAllowed(piece)) {
+    return { ok: false, reason: "PB695-divert: strength " + Number(piece.strength) +
+      " is not above " + DIVERT_STRENGTH + " and the unit is under way (1701)" };
+  }
+  if (site.owner !== side) {
+    if (isNeutralSite(site) && siteTypeOf(site) !== FACILITY_SUBTYPE &&
+        Number(piece.strength) < NEUTRAL_STRENGTH_FLOOR) {
+      return { ok: false, reason: "PB695-floor: strength " + Number(piece.strength) +
+        " is under " + NEUTRAL_STRENGTH_FLOOR + " at a neutral non-facility site (3831)" };
+    }
+    const holder = siteOrderHolder(match, side, site, options.exceptId ?? piece.id);
+    if (holder) {
+      return { ok: false, reason: "PB695-dedupe: a friendly already carries a march order to this " +
+        "site inside (radius + 10)² (3842-3846)", holder: holder.id };
+    }
+  }
+  return { ok: true };
+}
+
+// ai_command_process @ 107e:4616 (3683-3868) reduced to the arms the port can act on. It runs per
+// own land piece in slot order, on the order word as it stands when the turn begins.
+//
+//   3741-3745  0x400: on the ordered target (`(char)local_c == (char)local_6`, `local_c>>8 < 6`)
+//              and at strength exactly 100, the word collapses to the bare site id and the arm
+//              returns. A strength-60 unit that arrives does NOT clear its mode word.
+//   3765-3778  0x200: bit 0x80 clear - a site target; ours, or a fresh destination, re-targets.
+//              bit 0x80 set - the target is a UNIT slot; if that slot is now empty the order is
+//              zeroed (3773) and the piece re-paths only at strength under 0x50 (3775).
+//   3780-3797  0x100: the piece re-targets to the site when it is enemy-owned (3790), when the
+//              site's score is positive (3791), or - carrying another order - when the score gap
+//              between where it stands and the target is under 6 (3792-3793). The mode bits drop
+//              when it has no order on file (3781-3784) or when it stands on the target (3785-3788).
+//
+// `local_c>>8 < 6` / `< 3` are row bounds on a cell word the port does not carry; the port reads the
+// same arrival as "standing on the ordered site", which is what the equality half of the test
+// already says. Disclosed, not silently dropped.
+export function aiCommandProcess(match, side, piece, events = []) {
+  if (!match || !piece || piece.side !== side || piece.domain !== "land") return null;
+  const order = orderOf(piece);
+  if (!order) return null;
+  const site = Number.isFinite(Number(order.site)) ? siteById(match, order.site) : null;
+  // 3710-3714's `local_4`: no order on file and not marked by the garrison hold this pass.
+  const idle = !hasPath(piece) && piece.garrisonPin !== true;
+
+  if ((order.mode & ORDER_MOVING) !== 0) {
+    if (site && pieceOnSite(piece, site) && Number(piece.strength) === ARRIVAL_STRENGTH) {
+      stampOrder(piece, 0, site.id); // 3744-3745: the word collapses to the bare site id
+      events.push({ type: "bot_order_collapsed", side, pieceId: piece.id, siteId: site.id,
+        arm: "moving", strength: Number(piece.strength) });
+      return { arm: "moving-arrived", site: site.id };
+    }
+    return { arm: "moving" };
+  }
+
+  if ((order.mode & ORDER_MARCH) !== 0) {
+    if ((order.mode & ORDER_UNIT) !== 0) {
+      const partner = (match.pieces || []).find((row) => row && row.id === order.unit);
+      if (!partner) {
+        stampOrder(piece, 0, order.site); // 3773: the order word is zeroed
+        const repath = Number(piece.strength) < CHASE_REPATH_BELOW; // 3775
+        events.push({ type: "bot_order_cleared", side, pieceId: piece.id, arm: "chase-gone",
+          strength: Number(piece.strength), repath });
+        return { arm: "chase-gone", repath };
+      }
+      return { arm: "chase" };
+    }
+    return { arm: "marched" };
+  }
+
+  if ((order.mode & ORDER_REINFORCE) !== 0) {
+    const target = site || null;
+    if (idle || (target && pieceOnSite(piece, target))) {
+      stampOrder(piece, 0, order.site); // 3781-3788: the mode bits drop
+    }
+    if (target) {
+      const stand = siteOnCell(match, piece.x, piece.y);
+      const standScore = stand ? siteThreat(match, stand) : 0;
+      const targetScore = siteThreat(match, target);
+      const enemy = target.owner === opposite(side);
+      const gapUnderSix = Boolean(stand) && (standScore - targetScore) < 6; // 3792
+      const aimed = piece.orderCell &&
+        wrapX(Number(piece.orderCell.x)) === wrapX(Number(target.x)) &&
+        Number(piece.orderCell.y) === Number(target.y);
+      if ((enemy || targetScore > 0 || gapUnderSix) && !aimed && !pieceOnSite(piece, target)) {
+        let result = null;
+        try {
+          result = issueOrder(match, side, piece.id, target.x, target.y);
+        } catch (err) {
+          result = null;
+        }
+        if (result && result.ok && Array.isArray(result.path) && result.path.length > 0) {
+          stampOrder(piece, ORDER_REINFORCE, target.id);
+          events.push({ type: "bot_retarget", side, pieceId: piece.id, siteId: target.id,
+            to: { x: Number(target.x), y: Number(target.y) }, path: result.path,
+            enemy, score: targetScore });
+          return { arm: "reinforce-retarget", site: target.id };
+        }
+        events.push(note(side, piece.id, (result && result.error) || "no route to the answered site"));
+      }
+    }
+    return { arm: "reinforce" };
+  }
+
+  return null;
 }
 
 // The original kind byte for a piece, off the same 9-kind matrix the combat code indexes.
@@ -1241,6 +1480,11 @@ export function ordersFor(match, side, options = {}) {
     if (armyBudget <= 0) break;
     if (piece.domain !== "land") continue;
     if (claimed.has(piece.id)) continue;
+    // PB-695: the order word is executed before any new dispatch (ai_command_process, 3683-3868) -
+    // moving-arrival collapses it, a dead chase partner clears it, and an answered site is
+    // re-targeted. None of those is a new dispatch, so none spends a verb (§6); a collapsed word
+    // leaves the piece free for the march below, which is the exe's own fall-through.
+    aiCommandProcess(match, side, piece, events);
     // 3bd0's has-acted gate: a pinned piece takes no new destination, no re-path, no combat paths
     // and no site search this pass (3710-3714, 3739-3755, 3757, 3765, 3785-3812).
     if (garrison.pinned.has(piece.id)) continue;
