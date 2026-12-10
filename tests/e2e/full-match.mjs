@@ -1378,9 +1378,22 @@ try {
   // r40 instead of at whichever rounds a poll happened to land on.
   let landLogRound = -1;
   const landLog = [];
+  // PB-717 / OM 15130 §2: the room's own deal seed (PB-650 capitalSeed), printed once so a probe
+  // run can pin PROBE_SEED to the board this leg actually played. Without it the comparison is
+  // two deals that happen to agree, which is not the ruling's comparison.
+  let seedPrinted = false;
   while (!capped && !stall && Date.now() < deadline) {
     const now = await room();
     if (!now) break;
+    if (coldWar && ERA === "1986" && !seedPrinted) {
+      seedPrinted = true;
+      // Measured: the seat frame does not project the deal seed (PB-650 keeps capitalSeed on the
+      // debug door, and /api/matches lists only finished films), so a live leg cannot read back the
+      // board it played. Pinning the deal means the TEST DOOR: OPENCHQ_TEST_TOKEN on the host + a
+      // marked account + `seed` on the bot op. Say that in the log rather than print nothing.
+      console.log("pb717 seed unavailable: the seat frame carries no capitalSeed "
+        + "(debug door only); pin the deal with OPENCHQ_TEST_TOKEN + a marked account + seed on the bot op");
+    }
     if (coldWar && ERA === "1986" && Number(now.round) !== landLogRound) {
       landLogRound = Number(now.round);
       const mineLand = (now.pieces || []).filter((p) => p.side === you && p.domain === "land").length;

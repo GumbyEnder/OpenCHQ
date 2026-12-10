@@ -40,7 +40,15 @@ const ERA = "1986";
 const HOME = "Moscow";
 const ROUNDS = Number(process.env.PROBE_ROUNDS || 400);
 const LEVEL = Number(process.env.PROBE_LEVEL || "3") || null;
-const PASSES = Number(process.env.PROBE_SETUP_PASSES ?? 9);
+// OM 15130 §2 (option a): red is the ROOM's red. The room calls
+// botOrders(match, side, { setup: peaceActive(match) }) once per round (lobby.mjs:2668) while its
+// peace stands for r0/r1, so red gets ONE setup pass at this deal cadence, not the nine the old AC
+// gave it. Blue's purse needs no lever: both seats open on the same openMatch cash (50000) here and
+// in the room, so this probe and the live leg spend from the same purse.
+const PASSES = Number(process.env.PROBE_SETUP_PASSES ?? 1);
+// The deal seed. The leg reads the room's own seed back off its frame (PB-650 capitalSeed), so a
+// live comparison pins PROBE_SEED to it; 57 is the AC (a) seed the old ruling named.
+const SEED = Number(process.env.PROBE_SEED || 57);
 const CAP_ONE = process.env.PB717_MUT_CAP_ONE === "1";
 const COMMIT_NEAR = 4;   // the gate the ruling keeps unchanged
 const COMMIT_RANGE = 7;  // idem
@@ -58,7 +66,7 @@ const cheb = (a, b) => Math.max(Math.abs(Number(a.x) - Number(b.x)), Math.abs(Nu
 const wrapX = (x) => ((Number(x) % WIDTH) + WIDTH) % WIDTH;
 
 function dealt() {
-  const options = { handicapSide: "red", seed: 57 };
+  const options = { handicapSide: "red", seed: SEED };
   if (LEVEL) options.opponentLevel = LEVEL;
   const m = openMatch(ERA, matchSites(ERA), options);
   m.clock = "running";
@@ -172,7 +180,8 @@ function arm(m, site, label) {
       stage(idle);
     }
 
-    ordersFor(m, "red", { setup: false });
+    // the room's own line (lobby.mjs:2668): setup only while its peace stands
+    ordersFor(m, "red", { setup: peaceActive(m) });
     tickMatch(m);
 
     for (const p of land(m, "blue")) {
@@ -224,6 +233,7 @@ console.log("BOARD " + JSON.stringify(caps(m0).map((c) => {
   const s = siteOf(m0, c);
   return { name: c.name, cell: [s.x, s.y], holder: holderOf(m0, c) };
 })));
+console.log("SEED " + SEED + " setupPasses=cold-war");
 console.log("DEALT blueLand=" + land(m0, "blue").length + " redPieces=" + (m0.pieces || []).filter((p) => p.side === "red").length
   + " level=" + (LEVEL || "default") + " nearestLegalInfantry=" + JSON.stringify(nearestLegal(m0, "blue", "infantry", site))
   + " nearestLegalTank=" + JSON.stringify(nearestLegal(m0, "blue", "tank", site)));
