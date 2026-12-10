@@ -1354,10 +1354,9 @@ try {
         // gate ever saw four, bought five bodies in 270 rounds, and never committed. Held, the same
         // pass issues every order and every buy with the board still, then hands the clock back.
         const passT0 = Date.now();
-        const heldT0 = Date.now();
-        const heldOk = STAGED_WAR ? await clockIs("held") : true;
-        const heldMs = Date.now() - heldT0;
         const idle = (now.pieces || []).filter((p) => p.side === you && p.domain === "land" && !(p.path || []).length && !p.fighting);
+        let heldMs = 0;
+        let ordersSent = 0;
         if (STAGED_WAR) {
           // PB-717: the re-aim. A held capital does not fall to one arriving piece (t015_capital arm 1
           // beside arm 2; docs/re/AI.md 8), and the cold-war buys above exist to give the column a
@@ -1370,19 +1369,30 @@ try {
           // A piece already standing on the rally is the mass the gate counts: re-ordering it costs a
           // refusal and a page round trip, and it is the one order that must NOT move.
           const atRally = (p) => Number(p.x) === rally.x && Number(p.y) === rally.y;
-          if (near.length >= 4) {
-            for (const piece of idle) {
-              const r = await orderFirstRouted(piece.id, reds);
-              routeFacts.push({ piece: piece.id, round: now.round, ...r });
-              if (!r.ok) for (const t of r.tried) if (t.refused) unrouted.set(t.capital, t.why);
+          const due = near.length >= 4 ? idle : idle.filter((p) => !atRally(p));
+          // The page's clock is what makes a pass one pass: at speed 6 a page interaction costs
+          // several rounds (the leg's own PIECES rows run ~10 rounds apart per poll), so orders
+          // issued while the war runs stage the column one piece at a time, into red's park - the
+          // r270 leg lost 16 of 20 land pieces before the gate ever saw four. Held for the orders
+          // only: a pass with nothing to order (a buy attempt) keeps the war moving.
+          if (due.length) {
+            const heldT0 = Date.now();
+            await clockIs("held");
+            heldMs = Date.now() - heldT0;
+            if (near.length >= 4) {
+              for (const piece of due) {
+                const r = await orderFirstRouted(piece.id, reds);
+                routeFacts.push({ piece: piece.id, round: now.round, ...r });
+                if (!r.ok) for (const t of r.tried) if (t.refused) unrouted.set(t.capital, t.why);
+              }
+              ordersSent = due.length;
+              console.log("pb717 commit at r" + now.round + ": " + near.length + " pieces within 7 of " + cap.name + ", " + due.length + " ordered in one pass");
+            } else {
+              for (const piece of due) await orderTo(piece.id, rally);
+              ordersSent = due.length;
+              console.log("pb717 restage r" + now.round + ": " + near.length + " within 7 of " + cap.name + ", " + due.length + " idle -> rally " + rally.x + "," + rally.y);
             }
-            console.log("pb717 commit at r" + now.round + ": " + near.length + " pieces within 7 of " + cap.name + ", " + idle.length + " ordered in one pass");
-          } else {
-            for (const piece of idle) {
-              if (atRally(piece)) continue;
-              await orderTo(piece.id, rally);
-            }
-            console.log("pb717 restage r" + now.round + ": " + near.length + " within 7 of " + cap.name + ", " + idle.length + " idle -> rally " + rally.x + "," + rally.y);
+            await clockIs("running");
           }
         } else {
           for (const piece of idle.slice(0, 2)) {
@@ -1391,42 +1401,6 @@ try {
             if (!r.ok) for (const t of r.tried) if (t.refused) unrouted.set(t.capital, t.why);
             else unrouted.delete(r.capital);
           }
-        }
-        for (const cap of reds) {
-          if (coldWar && ERA === "1986") {
-            // PB-717: the second half of the re-aim. OM 15058's first cut bought ONE body per
-            // capital and then never bought again - `tanks[cap.name]` stays set, so every later
-            // retask skipped the buy, and the staged column was all the column there was. It walked
-            // into red's park, arrived one at a time, and the one-pass commit at four-within-seven
-            // never fired in 258 rounds on either live leg. The purse is spent as long as it buys a
-            // body that can join the column; the field is capped so the piece table stays sane.
-            const inField = (now.pieces || []).filter((p) => p.side === you && p.domain === "land").length;
-            if (inField >= 20) continue;
-            // The purse is the seat's own numbers before it is a click: the shop row's price and the
-            // seat's cash are the same two the page's Buy table greys out on. Asking early costs a
-            // 15 s wait for a piece the server is going to refuse - the r270 leg spent 16 s a pass on
-            // exactly that, which is a third of the leg's budget spent watching a refusal.
-            const price = Number((((now.shop || []).find((r) => r.kind === "infantry")) || {}).price);
-            const cash = now.seat && Number.isFinite(Number(now.seat.cash)) ? Number(now.seat.cash) : null;
-            if (!Number.isFinite(price) || cash === null || cash < price) continue;
-            const unit = await buyNear("infantry", cap, 4);
-            if (unit) {
-              routeFacts.push({ piece: unit.id, round: now.round, boughtNear: cap.name, at: unit.x + "," + unit.y, d: dist(unit, cap) });
-              console.log("pb717 feed r" + now.round + ": bought " + unit.id + "@" + unit.x + "," + unit.y + " (d=" + dist(unit, cap) + "), " + inField + " land in the field");
-            }
-            continue;
-          }
-          if (!unrouted.has(cap.name) && tanks[cap.name]) continue;
-          const unit = await buyNear("tank", cap, 4);
-          if (unit) tanks[cap.name] = unit.id;
-        }
-        if (STAGED_WAR) {
-          const resT0 = Date.now();
-          const resumedOk = await clockIs("running");
-          const resMs = Date.now() - resT0;
-          const afterPass = await room();
-          console.log("pb717 pass r" + now.round + ": held=" + heldOk + " resumed=" + resumedOk +
-            " heldMs=" + heldMs + " resMs=" + resMs + " passMs=" + (Date.now() - passT0) + " clock=" + (afterPass && afterPass.clock) + " speed=" + (afterPass && afterPass.speed));
         }
       }
     }
