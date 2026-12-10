@@ -62,21 +62,25 @@ const reach = (a, b) => {
   return Math.max(Math.min(raw, CELL_W - raw), Math.abs(Number(a.y) - Number(b.y)));
 };
 
-// An overrun ATTEMPT is any event move.mjs emits BY the tank: the win pair (destroyed + overrun),
-// the held beat (overrun_hold), the overrun shots, or its own death on the attempt ("Overrun. The
-// tank was lost."). Combat's ordinary exchange never sets `overrun`.
-// PB-701: the held beat names the HOLDER in `pieceId` and the ATTACKER in `by` (measured on the
-// 1942 soak: {type:"overrun_hold", pieceId:"red:open:tank:0", by:"blue:open:infantry:22"}), so the
-// old `pieceId === id` key credited the tank with the infantry's attempt and read a pinned tank at a
-// full meter as a regression it never committed. The actor is `by`; the `overrun` event names the
-// winner in `pieceId`, which is the tank's own attempt.
-function attemptedOverrun(events, id) {
-  return events.some((e) =>
-    (e.type === "overrun" && e.pieceId === id) ||
-    (e.type === "overrun_hold" && e.by === id) ||
+// PB-711 (a): the census used to call the HELD beat an attempt, so a pinned tank that was held out
+// of the cell on a round it never fired - its meter still full because nothing was spent - read as
+// the p.9 regression. Split the two: an EXCHANGE is the beat's own shot pair (or the win/death of
+// the attempt, which is the same beat resolved); a HOLD is the held beat with no shot for the pair
+// that round. Only exchanges grade the meter bar; holds are counted beside them in the census line.
+//
+// Which side the held beat names (move.mjs, the hold push at both the beaten and the not-yet-due
+// branch): `{type:"overrun_hold", pieceId: piece.id, by: occupant.id}` - `piece` is the young WALKER
+// that could not get in, `occupant` is the holder standing on the cell. PB-701's comment said the
+// reverse and keyed on `by`, so a tank's own hold never matched anything; the census was carried by
+// the shot events alone. Keyed on `pieceId` here, which is what the emitter writes.
+function overrunBeat(events, id) {
+  const shots = events.filter((e) => e.type === "shot" && e.overrun === true && e.pieceId === id);
+  const won = events.some((e) => e.type === "overrun" && e.pieceId === id);
+  const died = events.some((e) =>
     (e.type === "destroyed" && e.note === "Overrun." && e.by === id) ||
-    (e.type === "destroyed" && e.pieceId === id && /^Overrun\./.test(String(e.note || ""))) ||
-    (e.type === "shot" && e.overrun === true && e.pieceId === id));
+    (e.type === "destroyed" && e.pieceId === id && /^Overrun\./.test(String(e.note || ""))));
+  const held = events.some((e) => e.type === "overrun_hold" && e.pieceId === id);
+  return { exchanged: shots.length > 0 || won || died, held: held && shots.length === 0, shots: shots.length };
 }
 
 function snapshot(match) {
@@ -129,9 +133,10 @@ function playOneRound(match) {
       wrap(o.x) === wrap(tank.order.x) && Number(o.y) === Number(tank.order.y));
     if (!foe || foe.kind !== "infantry" || foe.domain !== "land") continue;
     if (reach(tank, foe) !== 1) continue;
+    const beat = overrunBeat(events, tank.id);
     contactAttempts.push({
       round, tank: tank.id, pinned: tank.pinned, meter: tank.meter, foe: foe.id,
-      attempted: attemptedOverrun(events, tank.id),
+      attempted: beat.exchanged, held: beat.held,
     });
   }
   return { round, events, before, contactAttempts, logs: { blue: logLines(match, "blue", events, round), red: logLines(match, "red", events, round) } };
@@ -167,6 +172,45 @@ function stagedOverrunFrame(seededRounds) {
     round, events, before: snapshot(staged), contactAttempts: [],
     staged: { tank: tank.id, foot: foot.id },
     logs: { blue: logLines(staged, "blue", events, round), red: logLines(staged, "red", events, round) },
+  };
+}
+
+// PB-711 (b): one PURE HOLD, staged on the same kind of pair the kill frame uses. A caught pair
+// exchanges on one beat and is then held out of the cell on the next: the beat is not due
+// (shotEveryRounds = 2), so move.mjs emits overrun_hold and NO shot at all. The arm grades what
+// being held costs - nothing, on either side. Measured on the 1942 board at 168,5 (the first
+// pace-1 land pair): the exchange round reads 100/100 -> 83/74, the hold round 83/74 -> 83/74.
+function stagedHoldFrame(seededRounds) {
+  const grid = boardPayload().cells;
+  let flat = null;
+  for (let y = 1; y < 199 && !flat; y++) {
+    for (let x = 0; x < 319; x++) {
+      const here = grid[y * 320 + x];
+      const next = grid[y * 320 + x + 1];
+      if (here >= 3 && next >= 3 && here !== 14 && next !== 14 && landPace(here) === 1 && landPace(next) === 1) {
+        flat = { x, y };
+        break;
+      }
+    }
+  }
+  must(flat, "(n1-hold-cost) the board has no two pace-1 land cells to stage the hold pair on");
+  const tank = { id: "blue:held:tank:1", side: "blue", domain: "land", kind: "tank",
+    x: flat.x, y: flat.y, strength: 100, meter: METER_CAP, pace: 1,
+    path: [{ x: flat.x + 1, y: flat.y, pace: 1 }] };
+  const foot = { id: "red:held:infantry:1", side: "red", domain: "land", kind: "infantry",
+    x: flat.x + 1, y: flat.y, strength: 100, meter: METER_CAP, pace: 1, path: [] };
+  const staged = { era: "1942", sites: [], round: seededRounds + 1, clock: "running", pieces: [tank, foot] };
+  const beatEvents = advance(staged);
+  must(beatEvents.some((e) => e.type === "shot" && e.overrun === true),
+    "(n1-hold-cost) the staging round did not exchange, so the next round's hold proves nothing: " +
+    JSON.stringify(beatEvents.map((e) => e.type)));
+  staged.round = seededRounds + 2;
+  const before = { tank: Number(tank.strength), foot: Number(foot.strength) };
+  const events = advance(staged);
+  return {
+    round: Number(staged.round) || seededRounds + 2, events, before,
+    after: { tank: Number(tank.strength), foot: Number(foot.strength) },
+    tank: tank.id, foot: foot.id,
   };
 }
 
@@ -227,6 +271,20 @@ function soakArms() {
   // The soak must therefore contain at least one tank that carries the p.23 PINNED word while it is
   // in contact AND emits an overrun event for that tank in the round. A gate would leave the census
   // row with attempted:false, and the meter row would show it was holding a bank it never spent.
+  // ---- PB-711 (b): being held costs nothing on either side ---------------------------------
+  const holdFrame = stagedHoldFrame(seededRounds);
+  must(holdFrame.events.some((e) => e.type === "overrun_hold" && e.pieceId === holdFrame.tank),
+    "(n1-hold-cost) the staged pair emitted no held beat: " +
+    JSON.stringify(holdFrame.events.map((e) => e.type + ":" + (e.pieceId || "") + "->" + (e.by || e.target || ""))));
+  must(!holdFrame.events.some((e) => e.type === "shot"),
+    "(n1-hold-cost) the held round exchanged: " + JSON.stringify(holdFrame.events.map((e) => e.type)));
+  must(holdFrame.after.tank === holdFrame.before.tank && holdFrame.after.foot === holdFrame.before.foot,
+    "(n1-hold-cost) a hold moved strength: tank " + holdFrame.before.tank + "->" + holdFrame.after.tank +
+    ", infantry " + holdFrame.before.foot + "->" + holdFrame.after.foot);
+  const holdBeat = overrunBeat(holdFrame.events, holdFrame.tank);
+  must(holdBeat.held === true && holdBeat.exchanged === false,
+    "(n1-hold-split) a held beat was classified as an exchange: " + JSON.stringify(holdBeat));
+
   const contact = frames.flatMap((frame) => frame.contactAttempts || []);
   const attempts = contact.filter((row) => row.attempted);
   must(attempts.length > 0,
@@ -241,6 +299,20 @@ function soakArms() {
     must(row.meter < METER_CAP,
       "(n1-contact-attempt) " + row.tank + " attempted at r" + row.round + " while its meter read the full " +
       row.meter + "; a pinned tank holding a full meter is the regression, not the rule");
+  }
+
+  // ---- PB-711 (a): a HELD beat is not an attempt -------------------------------------------
+  // The bar above grades exchanges only. The classification is graded on both staged frames: the
+  // kill frame is an exchange, the hold frame is a hold and NOT an exchange. Re-folding the held
+  // beat into `attempted` reds here (mutant M-2).
+  const killBeat = overrunBeat(staged.events, staged.staged.tank);
+  must(killBeat.exchanged === true && killBeat.held === false,
+    "(n1-hold-split) the staged overrun kill did not read as an exchange: " + JSON.stringify(killBeat));
+  const holds = contact.filter((row) => row.held);
+  for (const row of holds) {
+    must(row.attempted === false,
+      "(n1-hold-split) " + row.tank + " at r" + row.round + " was held with no shot but reads as an " +
+      "exchange; the census must split hold from exchange");
   }
 
   // The run's overrun kill is the engine's own two-event shape: destroyed (note "Overrun.") and
@@ -311,8 +383,10 @@ function soakArms() {
   console.log("pb380_one_loss: " + lossLines.length + " loss lines over " + seededRounds +
     " seeded rounds, one per piece id; the overrun pair at r" + overrun.frame.round +
     " reads once; a payday re-emit and a save/resume re-emit read nothing; two real deaths on one cell still read twice" +
-    "; " + attempts.length + " overrun attempts in contact, " + pinnedAttempts.length + " of them while PINNED" +
-    " (meters " + JSON.stringify(pinnedAttempts.map((row) => row.meter)) + ")");
+    "; " + attempts.length + " overrun exchanges in contact, " + pinnedAttempts.length + " of them while PINNED" +
+    " (meters " + JSON.stringify(pinnedAttempts.map((row) => row.meter)) + ")" +
+    "; " + holds.length + " held beats with no exchange, and a staged hold moved no strength (" +
+    holdFrame.before.tank + "/" + holdFrame.before.foot + " -> " + holdFrame.after.tank + "/" + holdFrame.after.foot + ")");
 }
 
 function contactArms() {
