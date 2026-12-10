@@ -13,6 +13,7 @@ and the pin names that arm. A mutant that stays green means the arm does not exi
   M-7 (n1-contact-attempt) the p.23 PINNED word is a movement gate again (PM 14608 mutant)
   M-8 (n6-contact-win) the same pin gate, run on the contact arm alone - PM 14608 says the gate reds (c) too
   M-9 (n6-contact-win) the overrun kill no longer steps the tank into the cell it cleared
+  M-10 (n1-seeded-run) the overrun kill is credited to the wrong piece (victim as its own killer)
 
 Usage: python3 pb380_one_loss_mutants.py [--worktree <path>] [--log <path>]
 The tree must be clean before and after; every mutant is restored byte-for-byte.
@@ -35,9 +36,14 @@ NODE = "pb380_one_loss.mjs"
 GATE = '    if (list.length && list.every(earlier)) return false;'
 PIECE = '      line.piece = list[0];'
 MARK = '      if (!earlier(id)) seatTold[id] = lineTurn;'
-OVERRUN_TOLD = ('          if (lostTold.has(String(side) + ":" + roundCellOf(event))) break;\n'
-                '          pushLoss((count === 1 ? "lost " + unitPhrase(event.kind) : "lost " + count + " units") + where, ids, cell);')
-OVERRUN_DIRECT = ('          push((count === 1 ? "lost " + unitPhrase(event.kind) : "lost " + count + " units") + where, null, null, cell); // MUTANT M-2')
+# PB-709 re-anchored M-2: log.mjs's loser branch now drops the piece ids a `destroyed` event already
+# named (PB-701's one-line fix), so the old single-pair anchor no longer exists. The mutant keeps its
+# meaning - the overrun arm speaks for a loss the destroyed event already told - by removing the cell
+# gate AND the piece filter in two edits.
+OVERRUN_GATE = '          if (lostTold.has(String(side) + ":" + roundCellOf(event))) break;'
+OVERRUN_GATE_OFF = '          // MUTANT M-2a: the cell gate is gone'
+OVERRUN_FILTER = '          const remaining = ids.filter((id) => !lostPieces.has(String(side) + ":" + String(id)));'
+OVERRUN_FILTER_OFF = '          const remaining = ids; // MUTANT M-2b: the destroyed ids are not dropped'
 MOVE = WT / "web/server/move.mjs"
 PIN_GATE = """    if (inactiveRounds(piece, match.round) > 0) continue;
     if (piece.pinned === true) continue; // MUTANT M-7: the p.23 status word is a movement gate again
@@ -57,7 +63,8 @@ INACTIVE = """    if (inactiveRounds(piece, match.round) > 0) continue;
 # (name, arm, [(file, old, new), ...], env=None)
 MUTANTS = [
     ("M-1-told-gate-removed", "n2-payday", [(LOG_MJS, GATE, "    // MUTANT M-1: the per-piece gate is gone")]),
-    ("M-2-overrun-ignores-the-told-loss", "n1-seeded-run", [(LOG_MJS, OVERRUN_TOLD, OVERRUN_DIRECT)]),
+    ("M-2-overrun-ignores-the-told-loss", "n1-seeded-run", [(LOG_MJS, OVERRUN_GATE, OVERRUN_GATE_OFF),
+                                                             (LOG_MJS, OVERRUN_FILTER, OVERRUN_FILTER_OFF)]),
     ("M-3-room-save-drops-the-loss-memory", "n3-resume", [(ROOMS, "  return {\n    ...rest,\n    siteIds,", "  return {\n    ...rest,\n    lossTold: undefined, // MUTANT M-3: the save forgets what the seat was told\n    siteIds,")]),
     ("M-4-line-drops-the-piece-id", "n1-seeded-run", [(LOG_MJS, PIECE, "      // MUTANT M-4: the line no longer names the piece")]),
     ("M-5-piece-never-marked-told", "n2-payday", [(LOG_MJS, MARK, "      // MUTANT M-5: the piece is never recorded as told")]),
@@ -69,6 +76,12 @@ MUTANTS = [
     ("M-7-pinned-is-a-movement-gate", "n1-contact-attempt", [(MOVE, INACTIVE, PIN_GATE)]),
     ("M-8-pinned-gate-reds-the-contact-win", "n6-contact-win", [(MOVE, INACTIVE, PIN_GATE)], {"PB380_ARMS": "contact"}),
     ("M-9-overrun-kill-does-not-step", "n6-contact-win", [(MOVE, NO_STEP_OLD, NO_STEP)], {"PB380_ARMS": "contact"}),
+    # PB-709 (PM 14919 §3): the staged soak kill must still go red if the kill is credited to the
+    # wrong piece. The arrival's `destroyed` event names the loser and its killer; this mutant
+    # credits the victim as its own killer, which the fixture's credit arm reads off the event.
+    ("M-10-kill-credited-to-the-wrong-piece", "n1-seeded-run", [(MOVE,
+        '              type: "destroyed", side: occupant.side, pieceId: occupant.id, by: piece.id,',
+        '              type: "destroyed", side: occupant.side, pieceId: piece.id, by: occupant.id, // MUTANT M-10: the kill is credited to the wrong piece')]),
 ]
 
 
