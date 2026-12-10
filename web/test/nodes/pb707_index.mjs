@@ -26,7 +26,11 @@
 //                       serialized room), and a save at round K + 20 more rounds equals an unsaved
 //                       run from the same seed.
 //   PB707-fence         the review line frodo asked for: `site.owner =` appears in owners.mjs and
-//                       nowhere else in web/server.
+//                       nowhere else in web/server, and the only `site.type =` writers are the three
+//                       that cannot reach a type-5 (oil-field) row: capitals' draw, the nuke's clear,
+//                       worldgen's deal. PB-710 adds the reload's cleared-subtype write, which is
+//                       pinned to the literal 0 below - it re-applies a row's OWN recorded clear, so
+//                       it can neither create nor remove a field.
 //
 // The index is a module WeakMap keyed on `match.sites` (economy.mjs OCCUPY_INDEX); the OFF door is
 // setOccupyIndexEnabled(false), a test-only switch that a shipping build never flips.
@@ -401,14 +405,16 @@ function saveArm() {
 
   // Discharge (ii): a load is not a false hit. The room's index is a WeakMap keyed on the sites
   // ARRAY, and unpackMatch hands back a rebuilt array - so the first pass on a reloaded room must
-  // be a full walk. Asserted directly, because the equality the card suggests ("a load then 20
-  // rounds equals an unsaved run") cannot hold on this tree for a reason that predates PB-707:
-  // a fresh 1942 board's sites carry no `type` where the era static half has one (site 0 live is
-  // undefined, reloaded is 3), so a save/load already moves income by one city's pay. Measured at
-  // base too (a01d6e6 with only PB-701/709 on it): same asymmetry, same first site. Filed, not
-  // fixed here.
+  // be a full walk.
   const reloaded = unpackMatch(JSON.parse(json));
   must(reloaded, "(PB707-save) the room did not reload");
+  // And the equality the card asked for, which this arm used to DECLINE: a save at K + 20 rounds
+  // equals an unsaved run from the same board. It was declined because a fresh board's sites
+  // carried no `type` where the era static half had one (1942 site 0: live undefined, reloaded 3),
+  // so one load already moved the pay. PB-710 fixed exactly that at creation, and this arm is the
+  // place that says so - the fix is graded here, not assumed.
+  must(stateKey(reloaded) === stateKey(match),
+    "(PB707-save) the reloaded room differs from the one that was packed");
   const gatesBefore = occupyStats.gated;
   const passesBefore = occupyStats.passes;
   occupy(reloaded);
@@ -426,7 +432,23 @@ function saveArm() {
   const moved = city.owner === "blue" ? reloaded.incomeSummary.blue.cities : reloaded.incomeSummary.red.cities;
   must(reloaded.incomeSummary.blue.cities !== before || moved > 0,
     "(PB707-save) the flipped city did not move the tally");
-  return { round: match.round, bytes: json.length };
+
+  // The card's bar, round for round: a clean reload of the same row, played beside the room that was
+  // never packed. Twenty rounds, the whole economy-visible state each round (subtypes and owners
+  // included, which is what PB-710 moved).
+  const twin = unpackMatch(JSON.parse(json));
+  must(twin, "(PB707-save) the second reload of the same row failed");
+  let played = 0;
+  for (let i = 0; i < 20 && !match.over && !twin.over; i++) {
+    botRound(match);
+    botRound(twin);
+    played = i + 1;
+    must(stateKey(match) === stateKey(twin),
+      "(PB707-save) the reloaded room diverged " + played + " round(s) after the load");
+  }
+  must(played === 20, "(PB707-save) the pair stopped after " + played + " rounds, so the bar graded " +
+    "less than the 20 the card names");
+  return { round: match.round, bytes: json.length, replayed: played };
 }
 
 function oilIndexArm() {
@@ -504,8 +526,20 @@ function fenceArm(repoRoot) {
   }
   const expectedWriters = ["capitals.mjs:", "nukestrike.mjs:", "worldgen.mjs:"];
   const stray = typeWriters.filter((where) => !expectedWriters.some((name) => where.startsWith(name)));
-  must(stray.length === 0,
-    "(PB707-fence) a new site.type writer appeared, so the oil index may rot: " + JSON.stringify(stray));
+  // PB-710: rooms.unpackMatch re-applies PB-546's levelled zeros AFTER the drawn capital's subtype,
+  // so that write is a statement now instead of a spread in the rebuild. It is allowed by SHAPE, not
+  // by file: it may only write the literal 0, which is the row's own recorded clear - it can never
+  // hand a type-5 field back or take one away, which is the property the oil index assumes.
+  const roomsWriters = stray.filter((where) => where.startsWith("rooms.mjs:"));
+  const roomsStray = roomsWriters.filter((where) => {
+    const line = fs.readFileSync(path.join(dir, "rooms.mjs"), "utf8").split("\n")[Number(where.split(":")[1]) - 1] || "";
+    return !/\bsite\.type\s*=\s*0\s*;\s*(\/\/.*)?$/.test(line.trim());
+  });
+  must(roomsStray.length === 0,
+    "(PB707-fence) rooms.mjs wrote a subtype other than the cleared 0: " + JSON.stringify(roomsStray));
+  const trulyStray = stray.filter((where) => !where.startsWith("rooms.mjs:"));
+  must(trulyStray.length === 0,
+    "(PB707-fence) a new site.type writer appeared, so the oil index may rot: " + JSON.stringify(trulyStray));
   return { typeWriters };
 }
 
@@ -524,7 +558,8 @@ export async function run(ctx) {
     " passes gated); " + inter.pairs + " room pairs x " + inter.rounds + " rounds identical under interleaving;" +
     " movement capture, nuke invalidation (" + nuke.blueCitiesBefore + " -> " + nuke.blueCitiesAfter + " paying cities)," +
     " death on a site and a port->dock capture all equal to the uncached run; save " + save.bytes + " B carries no" +
-    " index key and the first pass after a load is a full walk (no false hit); " + counts.blue + "/" + counts.red + "/" + counts.none +
+    " index key, the first pass after a load is a full walk (no false hit) and the reload equals the unsaved room for " +
+    save.replayed + " rounds; " + counts.blue + "/" + counts.red + "/" + counts.none +
     " site owners after the movement arm; the oil capture agrees on " + oil.cells + " cells (" + oil.fired + " fields); the fence finds no site.owner writer outside owners.mjs");
   void port;
 }
