@@ -18,6 +18,15 @@
 //   e  a FRESH 2023 room with the clock HELD, no order and no tick: the computer already holds
 //      its setup army, and a handover from that held room carries it to the taker (PM 13668 live
 //      arms 1/2 - the served d598510 only bought on a beat, so a handover before play was empty).
+//   f  PB-699: a PINNED 2023 deal buys its setup army at the seat's DRAWN capital
+//      (capitalList[].siteId, type 1/2), never at room.capitals - the fixed per-era map point,
+//      blue (79,44) in every 2023 room, where 105/120 buys were refused as neutral. Seed 57
+//      draws site 9 (Birmingham) as blue's first owned CITY inside a region the deal leaves
+//      neutral: the old pick refused there with "that ground is neutral", and the drawn capital
+//      (site 42) is region-clean. That makes the pick the graded half and the mutant load-bearing.
+//
+// Mutant that must red this file: web/test/mutants/pb699_berth_mutants.py (old first-city pick, and
+// the fixed room.capitals map point).
 //
 // The lobby writes rooms to SQLite, so OPENCHQ_WEB_DATA points at a throwaway directory BEFORE
 // lobby.mjs is imported: a test must never touch the operator's room store.
@@ -26,11 +35,15 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { ownerAt } from "../../server/territory.mjs";
+
 export const name = "pb611_coldwar_setup_buy";
 
 const ERAS = ["1942", "1986", "2023", "9999"];
 const TICKS = 60;
 const TICK_MS = 250;
+// PB-699: the deal that reproduces the 0.77% split (owned city, neutral-ink region) on demand.
+const SEED = 57;
 
 function fakePeer() {
   const box = [];
@@ -52,10 +65,25 @@ function ownOf(room, side) {
   return (room.pieces || []).filter((piece) => piece && piece.side === side);
 }
 
-// The first cell this seat may buy on: an owned city (a dock is a berth, not a producer).
-function ownedCity(room, side) {
-  const own = (room.sites || []).filter((site) => site && site.owner === side);
-  return own.find((site) => String(site.kind) === "city") || own.find((site) => String(site.kind) === "capital") || null;
+// PB-699 - the berth is the seat's DRAWN capital, not room.capitals.
+//
+// A berth is a site record in its own right; territory.ownersFor() derives a region's owner from
+// ONE representative site per region. When the deal splits those two arrays (0.77% of owned-city
+// records in frodo's 120-room sample), the first owned city can stand in neutral-ink ground and
+// placement.mjs:661-665 ownerAt() refuses the setup buy with "that ground is neutral".
+//
+// room.capitalList[].siteId is the drawn capital (type 1 blue / 2 red): present 240/240 seats,
+// region-clean 240/240, 0/120 buys refused. room.capitals.blue/red is a fixed per-era map point
+// (blue 79,44 and red 183,25 in every 2023 room) and is refused 105/120 - the trap.
+function berthSite(room, side) {
+  const entry = (room.capitalList || []).find((row) => row && row.owner === side);
+  const site = entry ? (room.sites || []).find((place) => String(place.id) === String(entry.siteId)) : null;
+  if (site && site.owner === side) return site;
+  // Fallback, same AC: the first owned city whose CELL's region is the seat's (ownerAt on the
+  // frame the page itself receives, not a server object).
+  const frame = { era: room.era, sites: room.sites || [] };
+  return (room.sites || []).filter((place) => place && place.owner === side)
+    .find((place) => ownerAt(frame, place.x, place.y) === side) || null;
 }
 
 async function handover(gate, from, to, peerTo, fail) {
@@ -73,25 +101,81 @@ export async function run(ctx) {
   const { fail } = ctx;
   const dir = mkdtempSync(path.join(tmpdir(), "openchq-pb611-"));
   const saved = process.env.OPENCHQ_WEB_DATA;
+  // PB-699: the seed door (PB-650) is armed only with OPENCHQ_DEBUG=1 and a marked test account.
+  // Pinning the 2023 deal is part of the AC, so this node opens the door for its own process and
+  // restores it below - the suite's other nodes never see it.
+  const savedDebug = process.env.OPENCHQ_DEBUG;
   process.env.OPENCHQ_WEB_DATA = dir;
+  process.env.OPENCHQ_DEBUG = "1";
   try {
     const { createLobby } = await import("../../server/lobby.mjs");
     const gate = createLobby();
     const peers = new Map();
-    const join = (user) => {
+    const join = (user, opts = {}) => {
       const peer = fakePeer();
       peers.set(user, peer);
-      gate.join(user, peer);
+      gate.join(user, peer, opts);
       return peer;
     };
+
+    // ---- (f) PB-699: a PINNED deal buys at the drawn capital, not a neutral-ink city ---------
+    // Runs FIRST, before the unseeded two-human arm (b): the mutant battery's red must be taken on
+    // a pinned deal. On arm (b) the dealt fixed map point can read neutral OR enemy's depending on
+    // the draw (frodo 14830: 3 runs, 3 sentences/seats), so a red there is real but not repeatable,
+    // and the battery's exact-marker rule failed one run in three. This arm is seed 57: the old
+    // pick is refused deterministically at site 9, the drawn capital (site 42) is region-clean.
+    //
+    // The graded half of the card: seed 57 is a 2023 deal whose first owned CITY (site 9,
+    // Birmingham) sits in a region the deal leaves neutral while the seat owns the site. The old
+    // pick bought there and was refused with the exact sentence below; the drawn capital (site
+    // 42, blue) is region-clean. So this arm is red on the old pick and green on the berth rule,
+    // and that is what the mutant battery drives.
+    {
+      const u = "pb699_seeded_2023";
+      const peer = join(u, { test: true });
+      const started = gate.handle(u, { op: "bot", era: "2023", side: "blue", level: "3", seed: SEED });
+      if (!started || started.error) fail("(f) the pinned 2023 war did not start: " + JSON.stringify(started));
+      const room = lastRoom(peer);
+      const dump = gate.debugRoom(room.id);
+      if (dump.capitalSeed !== SEED) {
+        fail("(f) the test door did not pin capitalSeed " + SEED + ": got " + JSON.stringify(dump.capitalSeed));
+      }
+      const entry = (room.capitalList || []).find((row) => row && row.owner === "blue");
+      if (!entry) fail("(f) the pinned deal carries no blue capital in capitalList");
+      // The helper under test must resolve to that drawn capital, not merely "a city".
+      const berth = berthSite(room, "blue");
+      if (!berth) fail("(f) the berth rule found no blue berth in the pinned deal");
+      // The fixture premise: the old pick (first owned city) is the region-neutral one. If a deal
+      // change ever makes it clean, the mutant would go green - fail loudly here instead.
+      const first = (room.sites || []).filter((place) => place && place.owner === "blue")
+        .find((place) => String(place.kind) === "city");
+      if (!first) fail("(f) the pinned deal has no owned blue city to compare against");
+      const ink = ownerAt({ era: room.era, sites: room.sites || [] }, first.x, first.y);
+      if (ink !== null) {
+        fail("(f) fixture drift: seed " + SEED + "'s first owned city (site " + first.id + ") reads " +
+          ink + ", not neutral - re-pick a seed so the mutant still has a red");
+      }
+      // BUY FIRST, identity after: on the old pick this line is what reds, and it must carry the
+      // server's own sentence, not a harness complaint about which site was chosen.
+      const bought = gate.handle(u, { op: "buy", kind: "infantry", x: berth.x, y: berth.y, id: "pb699_seeded" });
+      if (!bought || bought.error) {
+        fail("(f) the setup buy at the berth (site " + berth.id + "@" + berth.x + "," + berth.y + ") was refused: " + JSON.stringify(bought));
+      }
+      if (String(berth.id) !== String(entry.siteId)) {
+        fail("(f) the berth rule picked site " + berth.id + " and the drawn capital is site " + entry.siteId);
+      }
+      if (berth.owner !== "blue") fail("(f) the drawn blue capital (site " + berth.id + ") is owned by " + berth.owner);
+      if (Number(berth.type) !== 1) fail("(f) the drawn blue capital is not type 1: " + JSON.stringify(berth.type));
+      gate.handle(u, { op: "leave" });
+    }
 
     // ---- (a) 2023 solo -> handover: red's frame carries red's pieces -------------------------
     {
       const a = "pb611_solo2023";
       const b = "pb611_taker2023";
-      const aPeer = join(a);
-      const bPeer = join(b);
-      const started = gate.handle(a, { op: "bot", era: "2023", side: "blue", level: "3" });
+      const aPeer = join(a, { test: true });
+      const bPeer = join(b, { test: true });
+      const started = gate.handle(a, { op: "bot", era: "2023", side: "blue", level: "3", seed: SEED });
       if (!started || started.error) fail("(a) the 2023 solo war did not start: " + JSON.stringify(started));
       const roomId = lastRoom(aPeer).id;
       gate.handle(a, { op: "speed", speed: 6 });
@@ -152,7 +236,7 @@ export async function run(ctx) {
 
       for (const [user, peer] of [[a, aPeer], [b, bPeer]]) {
         const room = lastRoom(peer);
-        const spot = ownedCity(room, room.you);
+        const spot = berthSite(room, room.you);
         if (!spot) fail("(b) the " + room.you + " seat owns no city to buy on");
         const bought = gate.handle(user, { op: "buy", kind: "infantry", x: spot.x, y: spot.y, id: "pb611_" + room.you });
         if (!bought || bought.error) fail("(b) the " + room.you + " seat's setup buy was refused: " + JSON.stringify(bought));
@@ -171,9 +255,9 @@ export async function run(ctx) {
     {
       const a = "pb611_held2023";
       const b = "pb611_held_taker";
-      const aPeer = join(a);
-      const bPeer = join(b);
-      const started = gate.handle(a, { op: "bot", era: "2023", side: "blue", level: "3" });
+      const aPeer = join(a, { test: true });
+      const bPeer = join(b, { test: true });
+      const started = gate.handle(a, { op: "bot", era: "2023", side: "blue", level: "3", seed: SEED });
       if (!started || started.error) fail("(e) the 2023 solo war did not start: " + JSON.stringify(started));
       const roomId = lastRoom(aPeer).id;
       // No speed, no run, no order, no tick: exactly the live hand-check - the room is dealt HELD.
@@ -203,9 +287,9 @@ export async function run(ctx) {
       if (era === "2023") continue; // arm (a) is this era, in full
       const a = "pb611_era_" + era;
       const b = "pb611_era_take_" + era;
-      const aPeer = join(a);
-      const bPeer = join(b);
-      const started = gate.handle(a, { op: "bot", era, side: "blue", level: "3" });
+      const aPeer = join(a, { test: true });
+      const bPeer = join(b, { test: true });
+      const started = gate.handle(a, { op: "bot", era, side: "blue", level: "3", seed: SEED });
       if (!started || started.error) fail("(c) the " + era + " solo war did not start: " + JSON.stringify(started));
       const roomId = lastRoom(aPeer).id;
       gate.handle(a, { op: "speed", speed: 6 });
@@ -224,9 +308,12 @@ export async function run(ctx) {
       gate.handle(a, { op: "leave" });
       gate.handle(b, { op: "leave" });
     }
+
   } finally {
     if (saved === undefined) delete process.env.OPENCHQ_WEB_DATA;
     else process.env.OPENCHQ_WEB_DATA = saved;
+    if (savedDebug === undefined) delete process.env.OPENCHQ_DEBUG;
+    else process.env.OPENCHQ_DEBUG = savedDebug;
     rmSync(dir, { recursive: true, force: true });
   }
 }

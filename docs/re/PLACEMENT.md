@@ -125,3 +125,42 @@ address is **not identified** and this document does not guess one. That is **Q3
 vault's `Open RE Questions.md` (open; next probe is a walk of references *into* segment `3f2b`,
 i.e. the message-table entries) and it does not gate T-011: the shipped rule cites Manual p.27
 and the readiness constants are labelled UNMEASURED.
+
+## The setup berth: which owned site a test (and a player) may buy on (PB-699)
+
+A **berth** is a site record in its own right, and the deal keeps ownership twice: per-site
+`site.owner`, and per-region `territory.ownersFor()`, which derives a region's owner from **one
+representative site** (`regionSites`). When the 2023 deal splits those two arrays, an owned city
+can stand in ground the region table paints **neutral**, and `placement.mjs:661-665 ownerAt()`
+refuses a buy on it:
+
+> Can't place infantry here: that ground is neutral. Units may not be produced in or transferred
+> to neutral or enemy territory.
+
+Measured (frodo's probe, 120 fresh two-human 2023 rooms / 240 seat buys): 18 of 2351 owned-city
+records (0.77%) sit in a region whose owner is not the seat; 1 buy refused, red seat, site 9
+Birmingham at (146,29), `site.owner=red` on the seat's own frame. **No seat lacked a buildable
+city** - so this is a pick defect, not a deal defect.
+
+The berth rule, both arms of which are in the AC:
+
+1. **The drawn capital.** `room.capitalList[].siteId` where `capitalList[].owner` is the seat,
+   i.e. the site whose `type` is 1 for blue / 2 for red. Present 240/240 seats, region-clean
+   240/240, 0/120 buys refused at its own `(x,y)`.
+2. **Fallback:** the first owned city whose cell's region owner **is** the seat
+   (`ownerAt({era, sites})` on the frame the page itself receives).
+
+**The trap:** `room.capitals.blue/red` is a fixed per-era map point - blue (79,44), red (183,25)
+in every 2023 room - **not** the drawn seat's capital. Buying there was refused 105/120 as
+neutral (at seed 57 it is site 62, unowned). Never take a berth from `room.capitals`.
+
+Pinned fixture and grading (`web/test/nodes/pb611_coldwar_setup_buy.mjs`, arm f): capital seed
+**57** through the PB-650 test door is a 2023 deal whose first owned city is site 9 Birmingham in
+neutral ink, while the drawn blue capital is site 42, owned and region-clean. The node buys at the
+berth the rule returns and asserts it is that drawn capital; 20/20 standalone runs green. The
+mutant battery `web/test/mutants/pb699_berth_mutants.py` drives **M-1** (the old first-owned-city
+pick) and **M-2** (`room.capitals`) and both red with the exact sentence above.
+
+The tests-only scope is deliberate: **PB-700 owns the product-side fix** (the peace-time land mask
+should read region-held cells UNION the seat's owned-site footprint cells, so mask and refusal
+cannot disagree). This card pins the test's pick; it does not move a rule, a mask or an output.
