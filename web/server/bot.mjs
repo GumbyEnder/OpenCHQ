@@ -1252,7 +1252,17 @@ function pieceOnSite(piece, site) {
 //     word match and the distance test are one `if`, so the port keeps them in one holder test
 //     rather than writing them as two independent rules.
 export function siteOrderHolder(match, side, site, exceptId = null, actor = null) {
-  if (!match || !site || !actor) return null;
+  // PB-705: the pad this scan compares against is the ACTING piece's own movement band
+  // (dedupeRadius, above), so a call with no actor has no distance test at all: every friendly
+  // march order to the site matches regardless of where it stands, and the "no second unit" return
+  // at 3846 never fires. That is a silent dedupe bypass - a caller bug, not a match state - so it
+  // fails loudly instead of answering "no holder". The one call site (dispatchGates, below) passes
+  // the acting piece; the medal is a node arm, not a comment.
+  if (!actor) {
+    throw new Error("PB705-actor: siteOrderHolder needs the acting piece; without its band the " +
+      "duplicate scan has no distance test and a second unit would be dispatched silently");
+  }
+  if (!match || !site) return null;
   const limit = dedupeRadius(match, actor);
   if (limit === null) return null;
   for (const row of match.pieces || []) {
