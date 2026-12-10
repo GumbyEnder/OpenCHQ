@@ -29,7 +29,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { registerLegAccount } from "./testaccount.mjs";
 import { orderFirstRouted as chooseRoutedCapital, ROUTE_REFUSAL } from "./lib/route-order.mjs";
-import { creditBuy } from "./lib/buy-credit.mjs";
+import { creditBuy, canAffordBuy } from "./lib/buy-credit.mjs";
 import { escortChoices, gap as boardGap, stepClause, ROUTE_REFUSAL as ESCORT_REFUSAL,
   stepRowVerdicts, releaseVerdict, LANDED_RELEASE } from "./lib/escort-order.mjs";
 
@@ -217,6 +217,15 @@ async function orderTo(pieceId, cell) {
   // The note area is shared: an alarm ("A transport is crossing unscreened.") can hold it instead of
   // the route preview, so the order is verified by the server's own path, not by the preview text.
   const note = await page.evaluate(() => (document.querySelector("#boardNote") || {}).textContent || "");
+  // PB-717 (OM 15122 §2): the preview is the server's own answer, read BEFORE the click. When it
+  // already says the march is refused, clicking buys nothing but the ack wait - the first cut paid
+  // ~8 s of wall clock per refused order that way. Short-circuit on the sentence and say so.
+  if (ROUTE_REFUSAL.test(note)) {
+    await page.keyboard.press("Escape").catch(() => {});
+    const said = String(note).trim();
+    return { ok: false, note: note.slice(0, 120), said: said.slice(0, 240), refused: true,
+      why: said.slice(0, 240), path: 0, preview: true };
+  }
   await clickCell(cell);
   await page
     .waitForFunction(
@@ -226,7 +235,7 @@ async function orderTo(pieceId, cell) {
         return p && Array.isArray(p.path) && p.path.length > 0;
       },
       pieceId,
-      { timeout: 6000, polling: 100 }
+      { timeout: 2500, polling: 100 }
     )
     .catch(() => {});
   const after = await room();
@@ -856,10 +865,17 @@ async function buyNear(kind, target, standoff = 4) {
   // opening pass) came back as ours.
   await page
     .waitForFunction(({ n, side }) => window.__chq.room().pieces.some((p) => !n.includes(p.id) && p.side === side),
-      { n: [...had], side: cur.you }, { timeout: 4000, polling: 100 })
+      { n: [...had], side: cur.you }, { timeout: 1500, polling: 100 })
     .catch(() => {});
   const after = await room();
-  return creditBuy([...had], after.pieces, cur.you, kind);
+  const credited = creditBuy([...had], after.pieces, cur.you, kind);
+  if (process.env.CHQ_BUY_TRACE === "1") {
+    const freshIds = (after.pieces || []).filter((p) => !had.has(p.id)).map((p) => p.id + ":" + p.side + "@" + p.x + "," + p.y);
+    console.log("buyNear trace kind=" + kind + " had=" + had.size + " after=" + (after.pieces || []).length
+      + " room=" + (cur.id || "") + " round=" + (cur.round ?? "?")
+      + " fresh=[" + freshIds.join(" ") + "] credited=" + (credited ? credited.id : "null"));
+  }
+  return credited;
 }
 
 const t0 = Date.now();
@@ -1232,6 +1248,16 @@ try {
   // that cell (Tank 1)" - so the gate never counted four pieces inside seven and no commit fired in
   // 258 rounds on either live leg.
   const RING = 3;
+  // PB-717 (OM 15122 §2): a refused rally cell is REMEMBERED. The retask re-aims every idle piece
+  // every three rounds; before this the same refused cell was asked again and again (select, preview,
+  // click). Keyed piece@cell, so a cell the engine accepted for one piece is still tried for another,
+  // and a fresh ring cell is still tried after a refusal.
+  const refusedRally = new Map(); // piece id -> Set("x,y")
+  const refusedAt = (id, cell) => (refusedRally.get(id) || new Set()).has(cell.x + "," + cell.y);
+  const rememberRefusal = (id, cell) => {
+    if (!refusedRally.has(id)) refusedRally.set(id, new Set());
+    refusedRally.get(id).add(cell.x + "," + cell.y);
+  };
   const ringCells = (cap, from) => {
     const out = [];
     for (let dy = -RING; dy <= RING; dy++) {
@@ -1255,8 +1281,10 @@ try {
       const taken = takenBy(now, piece.id);
       for (const cell of ringCells(cap, piece)) {
         if (taken.has(Number(cell.x) + "," + Number(cell.y))) continue;
+        if (refusedAt(piece.id, cell)) continue;
         const r = await orderTo(piece.id, { x: cell.x, y: cell.y });
         if (r && r.ok) { sent.push({ piece: piece.id, to: cell.x + "," + cell.y }); break; }
+        if (r && r.refused) rememberRefusal(piece.id, cell);
       }
     }
     return sent;
@@ -1270,6 +1298,11 @@ try {
     const inField = (now.pieces || []).filter((p) => p.side === you && p.domain === "land").length;
     if (inField >= 20) return null;
     for (const kind of ["tank", "infantry"]) {
+      // PB-717 (OM 15122 §2): the buy is gated on the seat's own purse against the shop's own price
+      // - the two numbers the page's Buy table greys the row out on. A click the server will refuse
+      // costs the ack wait and buys nothing (the PB-717 first cut measured 15 s a pass).
+      const gate = canAffordBuy(now.shop, now.seat, kind);
+      if (!gate.ok) continue;
       const unit = await buyNear(kind, cap, 4);
       if (!unit) continue;
       // PB-720: buyNear answers with OUR new piece by owner now, so there is no second read of the
@@ -1340,9 +1373,20 @@ try {
   // and the s1 leg could stall the march by re-pointing every piece before it had walked.
   let lastRetaskRound = null;
   let lastWaveBuyRound = null;
+  // PB-717 AC (a): the LIVE blue land count per round, in the same shape pb717-waves-probe.mjs
+  // prints (BLUE r<n>: land=<count>), so the probe and the leg are compared round for round through
+  // r40 instead of at whichever rounds a poll happened to land on.
+  let landLogRound = -1;
+  const landLog = [];
   while (!capped && !stall && Date.now() < deadline) {
     const now = await room();
     if (!now) break;
+    if (coldWar && ERA === "1986" && Number(now.round) !== landLogRound) {
+      landLogRound = Number(now.round);
+      const mineLand = (now.pieces || []).filter((p) => p.side === you && p.domain === "land").length;
+      landLog.push({ round: landLogRound, land: mineLand });
+      console.log("pb717 live r" + landLogRound + ": land=" + mineLand);
+    }
     if (await peaceStep(now, "attack")) { cadenceStep(now); await sleep(400); continue; }
     const g = guard(now);
     if (g === "cap") { capped = true; break; }
@@ -1453,6 +1497,8 @@ try {
   summary.pb717Commits = pb717Commits;
   summary.pb717FirstCommitRound = pb717Commits.length ? pb717Commits[0].round : null;
   summary.waveBuys = waveBuys;
+  // PB-717 AC (a): the live series the probe is compared against, round for round.
+  summary.blueLandPerRound = landLog;
 
   // --- the before/after comparison, in the shape AC4 asks for -----------------
   // First contact round, every capital that changed hands and when, and the holder of each
