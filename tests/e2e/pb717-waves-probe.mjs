@@ -49,6 +49,31 @@ const PASSES = Number(process.env.PROBE_SETUP_PASSES ?? 1);
 // The deal seed. The leg reads the room's own seed back off its frame (PB-650 capitalSeed), so a
 // live comparison pins PROBE_SEED to it; 57 is the AC (a) seed the old ruling named.
 const SEED = Number(process.env.PROBE_SEED || 57);
+// OM 15130 §2 (option a), the literal form: RED_LOG replays the ROOM's own logged red actions.
+// The server prints them under OPENCHQ_DEBUG=1 ("bot <id> r<N> buy <kind> at <x>,<y>" and
+// "bot <id> r<N> order <piece> -> <x>,<y>"), which is the only place red's pass survives: the seat
+// frame carries no red orders and a seat-side poll misses the rounds between polls. The room's r1
+// pass is NINE buys in one call, and one botOrders() call in this probe buys one - which is why the
+// log, not the call shape, is the honest red.
+const RED_LOG = process.env.RED_LOG || "";
+const redByRound = new Map();
+if (RED_LOG) {
+  const fs = await import("node:fs");
+  for (const line of fs.readFileSync(RED_LOG, "utf8").split("\n")) {
+    const buyM = line.match(/^bot \S+ r(\d+) buy (\w+) at (\d+),(\d+)\s*$/);
+    const ordM = line.match(/^bot \S+ r(\d+) order (\S+) -> (\d+),(\d+)\s*$/);
+    const hit = buyM || ordM;
+    if (!hit) continue;
+    const round = Number(hit[1]);
+    const act = buyM
+      ? { kind: "buy", unit: buyM[2], x: Number(buyM[3]), y: Number(buyM[4]) }
+      : { kind: "order", piece: ordM[2], x: Number(ordM[3]), y: Number(ordM[4]) };
+    if (!redByRound.has(round)) redByRound.set(round, []);
+    redByRound.get(round).push(act);
+  }
+}
+const redCensus = { applied: 0, refused: 0, rounds: [...redByRound.keys()] };
+
 const CAP_ONE = process.env.PB717_MUT_CAP_ONE === "1";
 const COMMIT_NEAR = 4;   // the gate the ruling keeps unchanged
 const COMMIT_RANGE = 7;  // idem
@@ -180,8 +205,22 @@ function arm(m, site, label) {
       stage(idle);
     }
 
-    // the room's own line (lobby.mjs:2668): setup only while its peace stands
-    ordersFor(m, "red", { setup: peaceActive(m) });
+    if (RED_LOG) {
+      // replay the room's red pass for THIS round, action for action
+      for (const act of redByRound.get(Number(m.round)) || []) {
+        if (act.kind === "buy") {
+          const b = buy(m, "red", act.unit, act.x, act.y, board);
+          if (b && !b.error) redCensus.applied += 1; else redCensus.refused += 1;
+        } else {
+          const plan = planOrder(m, "red", act.piece, act.x, act.y);
+          if (plan && !plan.error) { issueOrder(m, "red", act.piece, act.x, act.y); redCensus.applied += 1; }
+          else redCensus.refused += 1;
+        }
+      }
+    } else {
+      // the room's own line (lobby.mjs:2668): setup only while its peace stands
+      ordersFor(m, "red", { setup: peaceActive(m) });
+    }
     tickMatch(m);
 
     for (const p of land(m, "blue")) {
@@ -233,7 +272,7 @@ console.log("BOARD " + JSON.stringify(caps(m0).map((c) => {
   const s = siteOf(m0, c);
   return { name: c.name, cell: [s.x, s.y], holder: holderOf(m0, c) };
 })));
-console.log("SEED " + SEED + " setupPasses=cold-war");
+console.log("SEED " + SEED + (RED_LOG ? " RED_LOG=" + RED_LOG : " red=botOrders"));
 console.log("DEALT blueLand=" + land(m0, "blue").length + " redPieces=" + (m0.pieces || []).filter((p) => p.side === "red").length
   + " level=" + (LEVEL || "default") + " nearestLegalInfantry=" + JSON.stringify(nearestLegal(m0, "blue", "infantry", site))
   + " nearestLegalTank=" + JSON.stringify(nearestLegal(m0, "blue", "tank", site)));
@@ -244,7 +283,8 @@ for (const passes of [0, PASSES]) {
   const s = siteOf(m, capByName(m, HOME));
   const beforeIds = new Set((m.pieces || []).map((p) => p.id));
   if (peaceActive(m)) {
-    for (let i = 0; i < passes; i++) {
+    const setupPasses = RED_LOG ? 0 : passes;
+    for (let i = 0; i < setupPasses; i++) {
       try { ordersFor(m, "red", { setup: true }); } catch { /* a refusal is a fact about the purse */ }
     }
     m.peace.units = 0;
@@ -258,6 +298,7 @@ for (const passes of [0, PASSES]) {
 
 // The verdict, in the shape the ruling asked for: both deals commit and both take the capital.
 const green = runs.every((r) => r.commitRow && r.moscowRow);
+console.log("RED-CENSUS " + JSON.stringify({ ...redCensus, deals: runs.length }));
 console.log("VERDICT " + (green ? "GREEN" : "RED") + " "
   + JSON.stringify(runs.map((r) => ({
     deal: r.result.label,
