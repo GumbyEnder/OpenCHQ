@@ -67,6 +67,7 @@ import { rules } from "./rules.mjs";
 import { CELL_W } from "./board.mjs";
 import { draw, matchSeedOf, seedOf } from "./rng.mjs";
 import { recordSiteProvenance, SITE_TAKEN_BY_FORCE } from "./provenance.mjs";
+import { setOwner } from "./owners.mjs";
 import { siteAtCell } from "./siteindex.mjs";
 import { homeCountriesOf } from "./nukestrike.mjs";
 
@@ -506,7 +507,7 @@ export function switchCities(match, firer, countries, { struckCities = [], frien
     // (UNVERIFIED). A city the switch pushes to nobody is unowned, not enemy-held: it keeps class 1
     // and stays reachable by aid's own neutral step.
     if (to === enemy) recordSiteProvenance(match, site, SITE_TAKEN_BY_FORCE);
-    site.owner = to;
+    setOwner(match, site, to);
     switched.push({
       id: site.id, name: site.name || null, x: site.x, y: site.y,
       country: Number(site.country_id), from, to,

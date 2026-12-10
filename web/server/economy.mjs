@@ -18,7 +18,9 @@ import { isOilField, payingBucket, payingFromCounts, siteTypeOf } from "./sitety
 import { canPlace, siteLabel, layerOf, transportAtPlacement } from "./placement.mjs";
 import { poolReadiness, captureUnreadyRounds } from "./readiness.mjs";
 import { CELL_W } from "./board.mjs";
-import { siteAtCell, siteCells, cellKeyOf } from "./siteindex.mjs";
+import { siteAtCell, siteCells, cellKeyOf, siteIndex } from "./siteindex.mjs";
+// PB-707: the ONE writer of site.owner and the ONE invalidation point for the occupy index.
+import { setOwner, ownerWritesSince, clearOwnerWrites } from "./owners.mjs";
 // The opening owner bits, for the years the original wrote them from a file.
 import { eraTable } from "./era.mjs";
 // A rolled era's capital set has to be drawn after owners exist, so seeding rebuilds it here.
@@ -196,7 +198,7 @@ export function seedOwners(match) {
     if (site.owner === "blue" || site.owner === "red") continue;
     if (fromFile && site.type !== undefined) continue;
     const side = sideOfRegion(regionOf(site));
-    site.owner = side; // null when the country is not one of the two sides
+    setOwner(match, site, side); // null when the country is not one of the two sides
   }
   // PB-320: a dock's owner IS its port's owner. Seeding from the country cannot do that in the
   // file years (1942's owners come from the era table, and Japan/Korea/Turkey are neither USA
@@ -239,23 +241,52 @@ function syncDockOwners(match) {
       ? null
       : match.sites.find((row) => row && String(row.id) === String(site.port));
     if (!port) continue; // a dock with no port in play keeps the owner it arrived with
-    site.owner = port.owner === "blue" || port.owner === "red" ? port.owner : null;
+    setOwner(match, site, port.owner);
   }
 }
 
-function siteAt(match, x, y) {
-  const cx = Number(x);
-  const cy = Number(y);
-  if (!Number.isInteger(cx) || !Number.isInteger(cy)) return null;
-  // Indexed per site list, not searched per piece: upkeep asks this once per piece per round.
-  return siteAtCell(match.sites, cx, cy);
-}
+// PB-707: unused since the oil field has its own cell index (see oilIndex below); kept out rather
+// than left dead, because a per-piece `siteAt` is the shape that made upkeep cost 0.812 ms.
 
 // The oil field under a cell: a type-5 site (PB-153). A world.json `oilfield`/`well` site is
 // NOT one - it has no subtype - so the sketched wells no longer hand oil fields around.
+//
+// PB-707 (b): the fields are indexed by cell, once per site list. upkeep() asks this once per piece
+// per side per round and capture() asks again, and the old body paid siteAtCell's index lookup plus
+// the subtype test on every call. The index keeps the site index's OWN answer for a cell (first row
+// wins, exactly as siteAtCell resolves a duplicate), so the hit is one Map.get.
+//
+// The index is sound without a per-hit subtype test because NO runtime writer can change which
+// cells are fields: `site.type` is written in exactly three places - worldgen.mjs:207 sets 3 at
+// generation, capitals.mjs:154 writes the drawn 1/2 at setup, nukestrike.mjs:464 sets 0 - and the
+// nuke can never reach a type-5 row (its DESTROYABLE set matches the KIND strings city/base/
+// oilfield, while the 20 subtype-5 rows carry kind "facility"). pb707_index's fence arm asserts
+// that writer list, so a fourth writer that could add or remove a field reds a pin instead of
+// silently rotting this map. The list itself is guarded by `length`, so a rebuilt list rebuilds.
+const OIL_INDEX = new WeakMap();
+
+function oilIndex(sites) {
+  const known = OIL_INDEX.get(sites);
+  if (known && known.length === sites.length) return known;
+  const byCell = new Map();
+  const base = siteIndex(sites);
+  if (base) {
+    for (const [at, site] of base) {
+      if (isOilField(site)) byCell.set(at, site);
+    }
+  }
+  byCell.length = sites.length;
+  OIL_INDEX.set(sites, byCell);
+  return byCell;
+}
+
 function oilFieldAt(match, x, y) {
-  const site = siteAt(match, x, y);
-  return site && isOilField(site) ? site : null;
+  const sites = match && match.sites;
+  if (!Array.isArray(sites) || sites.length === 0) return null;
+  const cx = Number(x);
+  const cy = Number(y);
+  if (!Number.isInteger(cx) || !Number.isInteger(cy)) return null;
+  return oilIndex(sites).get(cy * CELL_W + cx) || null;
 }
 
 function listOf(seat, key) {
@@ -415,7 +446,7 @@ export function capture(match, side, x, y) {
   if (!field) return [];
   if (field.owner === side) return [];
   const from = field.owner ?? null;
-  field.owner = side;
+  setOwner(match, field, side);
   // PB-374 R1 (frodo 10886 §1): every in-play owner write is class 3. Aid only moves cities,
   // so an oil field is out of its reach already; the mark keeps one rule for the whole ledger.
   recordSiteProvenance(match, field, SITE_TAKEN_BY_FORCE);
@@ -454,6 +485,34 @@ function countryWasNeutral(sites, site) {
 // rule. A city or dock changes hands permanently; a capital's owner byte is what the win
 // condition reads, so taking the center cell rewrites it and the seat is whoever took it last.
 
+// PB-707 (a): last full pass's ground pairs and its income tally, per site list.
+//
+// A WeakMap keyed on `match.sites`, never a field of `match`: the save is JSON.stringify(state), so
+// nothing here is serialized and a reloaded room (a fresh array) starts cold and rebuilds - the
+// same shape as tick.mjs's CITY_THREAT_INDEX, which is the precedent frodo's bar 2 asks for.
+const OCCUPY_INDEX = new WeakMap();
+
+// The skip rate, for the report AC (iv) asks for ("rounds gated / rounds run"). Counters live on
+// this module, never in the room.
+export const occupyStats = { passes: 0, gated: 0 };
+
+// PB-707 (i) test door: the equivalence node runs a fixture with the index OFF and compares every
+// round against the indexed run. A shipping build never calls this.
+let indexEnabled = true;
+export function setOccupyIndexEnabled(on) {
+  const was = indexEnabled;
+  indexEnabled = on !== false;
+  return was;
+}
+
+function samePairs(cached, fresh) {
+  if (!cached || cached.size !== fresh.size) return false;
+  for (const [key, bits] of fresh) {
+    if (cached.get(key) !== bits) return false;
+  }
+  return true;
+}
+
 export function occupy(match) {
   const events = [];
   if (!match || !Array.isArray(match.sites) || !Array.isArray(match.pieces)) return events;
@@ -484,7 +543,32 @@ export function occupy(match) {
     red: { cities: 0, capitals: 0, wells: 0 },
   };
 
+  // PB-707 (a): THE GATE. The walk below reads exactly one thing about the ground: the pair bits
+  // on the cells that CARRY a site (`byCell.get(cells[i])`). A piece marching across open ground
+  // changes the board and changes nothing here - and the bench's marchers are on open ground most
+  // rounds. So the signature kept is the pair bits of the site cells only: the piece pass has
+  // already built `byCell`, and this filters its handful of entries through the site index.
+  //
+  // The second input is every site's owner byte. No write to `site.owner` may have happened since
+  // the last full pass (owners.mjs marks the list on every write, whichever module makes it).
+  // With both unchanged, no site can flip, no air strip can be destroyed, no dock can follow a port
+  // and the tally is the one the last pass computed - so the walk is skipped and its answer reused.
   const sites = match.sites;
+  const siteIndexMap = siteIndex(sites);
+  const pairs = new Map();
+  if (siteIndexMap) {
+    for (const [key, bits] of byCell) {
+      if (siteIndexMap.has(key)) pairs.set(key, bits);
+    }
+  }
+  const known = OCCUPY_INDEX.get(sites);
+  if (indexEnabled && known && siteIndexMap && !ownerWritesSince(sites) && samePairs(known.pairs, pairs)) {
+    occupyStats.passes += 1;
+    occupyStats.gated += 1;
+    match.incomeSummary = known.tally;
+    return events;
+  }
+
   const cells = siteCells(sites);
   // Q50(a): does a plane AWAY ON A MISSION survive its base being taken? Read once per pass, not
   // per piece. `false` (the shipped default, PM ruling rooms 5031/5045) keeps the remake's current
@@ -534,7 +618,7 @@ export function occupy(match) {
       // and keyed by site id (late.recordSiteProvenance): a per-site field does not survive the room
       // save, which rebuilds sites from the era roster.
       recordSiteProvenance(match, site, SITE_TAKEN_BY_FORCE);
-      site.owner = side;
+      setOwner(match, site, side);
       // PB-155: a captured type-3 base or type-4 city is unready for 15 rounds and pays the
       // capturer 2 b (FUN_1c0d_02ce @ 1c0d:02ce, decompiled.c 9169/9179-9182). The owner test
       // above is what makes the reward once per change of hands: a unit that keeps standing on
@@ -619,12 +703,17 @@ export function occupy(match) {
       if (!site || !isDockKind(site.kind)) continue;
       if (site.port === undefined || site.port === null) continue;
       const key = String(site.port);
-      if (ownerByPortId.has(key)) site.owner = ownerByPortId.get(key);
+      if (ownerByPortId.has(key)) setOwner(match, site, ownerByPortId.get(key));
     }
   }
 
   if (doomed) match.pieces = match.pieces.filter((piece) => !piece || !doomed.has(piece.id));
 
+  // The walk re-read every row, so this pass's pair set and tally are the new truth and the owner
+  // marks that this pass itself made (its captures, its dock sync) are discharged here.
+  occupyStats.passes += 1;
+  OCCUPY_INDEX.set(sites, { pairs, tally });
+  clearOwnerWrites(sites);
   match.incomeSummary = tally;
   return events;
 }
