@@ -148,6 +148,51 @@ run on the same tree that must stay green.
 `soak-connection.mjs` is the older T-007 AC6 measurement (it used to be `soak.mjs`): one bot war of
 wall clock, no orders, every "Connection lost" toast counted. It measures the socket, not the war.
 
+## T-010's 1986 arm — the cold war is spent by both seats, and the column is committed in one pass (PB-715, PB-717)
+
+    node tests/e2e/full-match.mjs --url=<base> --era=1986 --speed=1
+    node tests/e2e/pb715-garrison-probe.mjs        # no browser, no server: the same arm, twice
+
+`full-match.mjs` grades `a city capture happened` and `the match reached a game end` only when the leg
+is not running to a cap. On **1986** both red, and that is a baseline, not a regression: measured on
+`52f27bf` (PB-705's parent) the leg ended with `no end at r152`, `Moscow:red`, and the same two rows
+red as on live `07b0b6f`. It is also not the round budget - the same leg at **speed 6** ran to
+**r1265** inside the same 900 s and redded the same two rows.
+
+Two facts explain it, and neither is "red is passive in the cold war":
+
+* **The row means a CAPITAL.** `timeline.firstCapture` and the `owners` map read sites of type 1/2,
+  the era's capital set. The 1986 leg does take ordinary cities (Beijing r9, Berlin r60 on
+  `52f27bf`); what it never takes is Moscow.
+* **The opponent spends the cold war, and the leg's arm does not.** A 1986 room opens at 2:00 of
+  mandatory peace, and the bot's setup pass buys at the deal: the served room's own console line is
+  `bot <room> r1 buy infantry at 183,25`, and **183,25 is Moscow's cell** (`/api/debug/room` or the
+  probe's `BOARD` line). A held capital does not fall to one arriving piece - see
+  `web/test/nodes/t015_capital.mjs` arm 1 (a lone tank vs a dug-in 100-strength garrison: the tank
+  dies and the capital stays red) next to arm 2 (an undefended capital still falls on arrival), and
+  `docs/re/AI.md` 8 (measured; the original's capital garrison stays and fights, `duel-original.txt`).
+  The leg's blue arm buys exactly one tank and marches the opening pieces one at a time, so red's
+  column, not the clock, is what ends it. The `--trace` PIECES lines show it: 15 blue land pieces at
+  r2, 12 at r8, 7 at r14, 3 at r20, 1 at r82 and 0 from r132, while the un-ordered sea pieces sit
+  still.
+
+`pb715-garrison-probe.mjs` is that claim without a browser. It deals the same 1986 match (seed 57,
+the bot's default level) and runs the leg's own arm twice: with **no** bot setup passes the capital
+is undefended and blue wins at **r44**; with the bot's deal-time passes red's units kill the column
+(14 land pieces -> 3 at r50 -> 1 at r100 -> 0 at r150) and the match never ends in **400** rounds.
+
+So the rows were red because the arm could not win the fight they describe, not because the leg was
+graded wrongly. PB-717 answers it on the arm, with no grading change: on 1986 blue spends the cold
+war the way the opponent does (`infantry`, five for the purse where two tanks fit, bought while the
+clock is held), orders the column to a rally three cells short of the capital instead of straight at
+it, and commits every idle piece in ONE pass only once four are inside seven cells of it. The probe
+grew the same policy first: with the cold-war buys and a four-piece commit it takes Moscow at **r82**
+and ends the match, where the one-tank trickle never ends in 400 rounds.
+
+Reverting the arm (one tank, every piece ordered straight at the capital) reds both rows again; that
+revert is the mutant this card is judged on.
+
+
 ## pb205-two-human.mjs — the two-human save/resume handshake on a page
 
     node tests/e2e/pb205-two-human.mjs                    # starts its own server on a free port
