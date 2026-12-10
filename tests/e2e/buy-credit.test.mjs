@@ -81,6 +81,15 @@ const passing = [];
   passing.push("PB720-ours-only");
 }
 
+// --- PB720-id-list: `before` as bare ids (the shape the live legs pass) -------------------
+{
+  const got = creditBuy(["blue:open:infantry:1"], [RED_GARRISON, BLUE_BUY], "blue", "infantry");
+  MUST(got && got.id === BLUE_BUY.id, "PB720-id-list", "a list of ids was matched against nothing: " + JSON.stringify(got && got.id));
+  const none = creditBuy(["blue:open:infantry:1", BLUE_BUY.id], [BLUE_BUY, RED_GARRISON], "blue", "infantry");
+  MUST(none === null, "PB720-id-list", "an id already in the list was credited as new: " + JSON.stringify(none && none.id));
+  passing.push("PB720-id-list");
+}
+
 // --- PB720-kind-tie: two of ours are new -> the kind asked for wins over list order --------
 {
   const got = creditBuy(before, [...before, BLUE_BUY, BLUE_TANK], "blue", "tank");

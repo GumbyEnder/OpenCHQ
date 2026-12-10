@@ -86,6 +86,14 @@ export async function run(ctx) {
     must(got && got.id === BLUE_TANK.id, "PB720-before did not credit the second blue buy: " + JSON.stringify(got && got.id));
   }
 
+  // --- PB720-id-list: `before` as bare ids, the shape the live legs pass -------------
+  {
+    const got = creditBuy(["blue:open:infantry:1"], [RED_GARRISON, BLUE_CAP], "blue", "infantry");
+    must(got && got.id === BLUE_CAP.id, "PB720-id-list a list of ids was matched against nothing: " + JSON.stringify(got && got.id));
+    const none = creditBuy(["blue:open:infantry:1", BLUE_CAP.id], [BLUE_CAP, RED_GARRISON], "blue", "infantry");
+    must(none === null, "PB720-id-list an id in the list was credited as new: " + JSON.stringify(none && none.id));
+  }
+
   // --- PB720-kind-tie: two of ours are new, the kind asked for wins ------------------
   {
     const extra = piece("blue", "infantry", 9, 170, 41);

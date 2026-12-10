@@ -29,8 +29,13 @@
 export const LEGACY_ENV = "CHQ_BUY_NO_OWNER";
 export const LEGACY_ON = () => process.env[LEGACY_ENV] === "1";
 
+// `before` may arrive as pieces (room views, the node arms) OR as bare ids (the live legs build
+// `had` as a Set of ids and pass [...had]). Both must mean the same thing; a list of ids matched
+// against nothing is how the PB-717 re-cut credited blue:open:tank:0 while the real buy
+// blue:tank:1 was the only new piece.
+const idOf = (p) => (typeof p === "string" ? p : p && p.id);
 const idSet = (pieces) =>
-  new Set((Array.isArray(pieces) ? pieces : []).map((p) => (p ? p.id : null)).filter(Boolean));
+  new Set((Array.isArray(pieces) ? pieces : []).map(idOf).filter(Boolean));
 
 // creditBuy(before, after, side[, kind])
 //
