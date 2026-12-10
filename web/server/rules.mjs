@@ -262,8 +262,16 @@ export function pathCostFor(terrainId) {
 
 // PB-670: the terrain -> step cost the movement pass debits from a piece's own meter (DS:0x1976).
 // 20 open water/port/town, forest 30, mountain 40, desert 20, jungle 60, polar/wasteland 50.
+//
+// PB-696: the step table is read with the SAME painted byte the 0x1996 rows are (FUN_15f4_0002
+// 4517-4519: `bVar4 = *(byte *)(piece+0x836); uVar10 = *(byte *)(bVar4 + 0x1976);`), and that byte
+// can never be 15 — FUN_20b1_1a24 paints a subtype-5 anchor as subtype+2 = 7 (PB-694). DS:0x1976
+// byte 7 is 0x14 = 20; byte 15 in the image is 0x00 and is unreachable in the original. Reading the
+// port id straight therefore charged a painted facility cell 0 (floored to 1 by every reader) where
+// the exe charges 20. One lookup, here, is the only fold: the five move.mjs readers keep handing in
+// the raw painted id.
 export function stepCostFor(terrainId) {
-  const id = Number(terrainId);
+  const id = Number(terrainRowId(terrainId));
   const cost = Number(terrainTables().stepById[id]);
   return Number.isFinite(cost) && cost > 0 ? cost : 0;
 }
