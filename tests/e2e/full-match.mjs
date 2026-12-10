@@ -1303,7 +1303,8 @@ try {
         console.log("pb721 death r" + rn + ": " + id + " " + was.kind + " at " + was.x + "," + was.y
           + " str " + row.strengthBefore + " -> " + row.strengthAfter
           + "; by " + (row.by || "(unattributed)") + (row.byKind ? " " + row.byKind : "")
-          + (row.by ? " at " + row.byX + "," + row.byY + " str " + row.byStrengthBefore + " -> " + row.byStrengthAfter : "")
+          + (row.by ? " at " + row.byX + "," + row.byY + " str " + row.byStrengthBefore + " -> "
+              + (after ? row.byStrengthAfter : "(gone)") : "")
           + " [" + tier + "]");
       }
     }
