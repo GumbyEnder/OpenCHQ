@@ -1419,8 +1419,25 @@ try {
     mark(true, "the leg ran to the round cap",
       { cap: CAP, round: summary.endRound, winner: summary.winner || "none by cap", captures: summary.capturesByRound });
   } else {
-    mark(Boolean(timeline.firstCapture), "a city capture happened", { round: timeline.firstCapture, site: timeline.captureSite });
-    mark(Boolean(final && final.over), "the match reached a game end", { round: final && final.round, winner: final && final.winner, capitalOwners: summary.captures });
+    // PB-715: these two rows asked a 1986 leg for something its own arm cannot deliver, and the
+    // record is that they red on the PARENT of the change that surfaced them (52f27bf: no end at
+    // r152; the same two rows) as well as at speed 6 (no end at r1265) - so this is not a round cap
+    // and not a regression, and the rows are NOT loosened here. What they grade is a CAPITAL
+    // ("a city capture" means type 1/2; the 1986 leg does take cities - Beijing r9, Berlin r60 on
+    // 52f27bf). A capital is a different fight: an era that opens in the cold war (1986: 2:00) has
+    // its opponent buy during that window, and the served room's own log shows the buy that lands
+    // ON the enemy capital (`bot <room> r1 buy infantry at 183,25`, Moscow's cell). A held capital
+    // does not fall to one arriving piece - web/test/nodes/t015_capital.mjs arm 1 (a lone tank vs a
+    // dug-in 100-strength garrison: the tank dies and the capital stays red) beside arm 2 (an
+    // undefended capital still falls on arrival), and docs/re/AI.md 8 for the garrison staying put
+    // (measured, `duel-original.txt`). The leg's arm buys exactly one tank and marches the opening
+    // pieces one at a time, so red's column - not the clock - is what ends it: the speed-6 trace
+    // shows 15 blue land pieces at r2, 12 at r8, 7 at r14, 3 at r20, 1 at r82 and 0 from r132. tests/e2e/pb715-garrison-probe.mjs
+    // reproduces it with no browser: the same arm wins at r44 with an empty deal and never wins in
+    // 400 rounds once the bot's deal-time buys run. A 1986 end row therefore needs a re-aim (blue
+    // spending the cold war and massing at the capital), not a longer cap.
+    mark(Boolean(timeline.firstCapture), "a city capture happened", { round: timeline.firstCapture, site: timeline.captureSite, capitalRow: true, coldWar: Boolean(summary.peace && summary.peace.coldWar) });
+    mark(Boolean(final && final.over), "the match reached a game end", { round: final && final.round, winner: final && final.winner, capitalOwners: summary.captures, capitalRow: true, coldWar: Boolean(summary.peace && summary.peace.coldWar) });
   }
   mark(errors.length === 0, "no page error during the match", errors.slice(0, 3));
   // T-012: when the match ended by capitals, the live page must name the capital that fell last,
