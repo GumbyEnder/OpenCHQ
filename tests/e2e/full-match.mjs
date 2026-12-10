@@ -955,16 +955,21 @@ async function buyNear(kind, target, standoff = 4) {
   const had = new Set((cur.pieces || []).map((p) => p.id));
   const eligible = cells
     .filter((c) => !taken.has(c.x + "," + c.y) && !enemySite.has(c.x + "," + c.y) && dist(c, target) >= standoff);
-  const pick = eligible.slice().sort((a, b) => dist(a, target) - dist(b, target))[0];
-  // The cell the page's own rule calls placeable for an ACCEPTED buy is mask byte 1 (PB-165: 2 and 3
-  // are the unready box colours, and canPlace refuses both). Both cells are recorded: the nearest
-  // cell the mask merely offers, and the nearest one it offers as READY.
+  // OM 15151 §3(a): the refusal the log named was readiness - "Smolensk isn't ready: it will be
+  // ready at round 36." - and it is legal: canPlace refuses any mask byte but 1 (PB-165: 1 ready,
+  // 2 soon, 3 a long wait, the page's own green/yellow/red box). This leg sorted the mask without
+  // reading the byte, so from r2 on it clicked the nearest UNREADY footprint (box=2, 4 cells from
+  // Moscow) while the nearest READY cell stood 24 out, and the server refused every one of them.
+  // The page's own rule for a buy that will be accepted is the green box: byte 1. The arm now
+  // buys at the nearest ready cell, which is what a player reading the boxes would click.
   const readyPick = eligible.filter((c) => c.ready).sort((a, b) => dist(a, target) - dist(b, target))[0];
-  attempt.nearestAny = pick ? pick.x + "," + pick.y + " box=" + pick.box + " d=" + dist(pick, target) : null;
+  const anyPick = eligible.slice().sort((a, b) => dist(a, target) - dist(b, target))[0];
+  const pick = readyPick || null;
+  attempt.nearestAny = anyPick ? anyPick.x + "," + anyPick.y + " box=" + anyPick.box + " d=" + dist(anyPick, target) : null;
   attempt.nearestReady = readyPick ? readyPick.x + "," + readyPick.y + " d=" + dist(readyPick, target) : null;
   if (!pick) {
     await page.keyboard.press("Escape").catch(() => {});
-    return note("no-cell", "the mask offers no free cell >= " + standoff + " from the capital");
+    return note("no-ready-cell", "no READY (mask 1) cell >= " + standoff + " from the capital");
   }
   attempt.cell = pick.x + "," + pick.y;
   attempt.box = pick.box;
