@@ -859,7 +859,7 @@ async function buyNear(kind, target, standoff = 4) {
       { n: [...had], side: cur.you }, { timeout: 4000, polling: 100 })
     .catch(() => {});
   const after = await room();
-  return creditBuy({ had, pieces: after.pieces, side: cur.you, kind });
+  return creditBuy([...had], after.pieces, cur.you, kind);
 }
 
 const t0 = Date.now();

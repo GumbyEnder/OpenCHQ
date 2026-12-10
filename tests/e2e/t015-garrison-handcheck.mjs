@@ -145,7 +145,7 @@ async function buyNear(kind, target, standoff = 4) {
       { n: [...had], side: cur.you }, { timeout: 4000, polling: 100 })
     .catch(() => {});
   const after = await room();
-  const fresh = creditBuy({ had, pieces: after.pieces, side: cur.you, kind });
+  const fresh = creditBuy([...had], after.pieces, cur.you, kind);
   if (!fresh) return null;
   // Name the site the tank was bought from, not just where it landed. The post calls it "the
   // ready site nearest Paris"; an artifact that records only (133,14) cannot back that name, so
