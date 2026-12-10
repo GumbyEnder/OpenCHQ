@@ -244,28 +244,32 @@ export function packMatch(match) {
     if (Number.isFinite(known) && known > 0) siteKnown[String(site.id)] = Math.floor(known);
   }
   // PB-704: the piece table goes out through packPiece (each row carries `$e`, its own elision
-  // mask). The empty TOP-LEVEL keys are deliberately NOT folded: `delete` on the spread row drops
-  // the whole match object into dictionary mode, and V8's stringify of a dictionary-mode object
-  // cost more than the ~17 bytes it saved (interleaved measurement, see the row). The pieces are
-  // 88-93% of the row, so they are where every byte that matters is.
+  // mask), and an EMPTY site map is ABSENT rather than written. Assignment, never `delete`: V8 drops
+  // a spread object into dictionary mode on delete, and stringifying a dictionary-mode match cost
+  // more than the ~71 B this saves (measured; the pieces are 88-93% of the row and are where the
+  // bytes that matter are). All four read as "empty" when absent - unpackMatch's `|| []` and
+  // `: {}` fallbacks are the same answer - so no row vintage changes meaning.
+  //
+  // siteIds and siteOwners stay UNCONDITIONAL and are not folded: an empty `siteIds` is not an
+  // absent one (unpack rebuilds the era roster on that difference, PB-124), and `siteOwners` is
+  // the pre-T-001 row discriminator unpack keys on. Two fields where absent means something else
+  // are worth their ~50 B.
   const row = { ...rest };
   row.pieces = Array.isArray(rest.pieces) ? rest.pieces.map(packPiece) : rest.pieces;
-  return {
-    ...row,
-    siteIds,
-    siteOwners,
-    sitesUnready,
-    siteReadyRounds,
-    siteKnown,
-    sitesLevelled,
-    // PB-381: whether the match ever DECIDED its owners, written as a row fact rather than inferred.
-    // A match saved before economy.seedOwners first ran (lobby/setup/round-0) says false, and the
-    // loader must not hand it back marked as seeded. In this build every room's match is seeded at the
-    // bell (lobby.opened), so no live row says false; it is the fail-safe the loader's condition is
-    // measured against (web/test/nodes/pb381_seed_once.mjs s4).
-    ownersSeeded: match.ownersSeeded === true,
-    moneyUnit: "millions",
-  };
+  row.siteIds = siteIds;
+  row.siteOwners = siteOwners;
+  if (sitesUnready.length) row.sitesUnready = sitesUnready;
+  if (Object.keys(siteReadyRounds).length) row.siteReadyRounds = siteReadyRounds;
+  if (Object.keys(siteKnown).length) row.siteKnown = siteKnown;
+  if (sitesLevelled.length) row.sitesLevelled = sitesLevelled;
+  // PB-381: whether the match ever DECIDED its owners, written as a row fact rather than inferred.
+  // A match saved before economy.seedOwners first ran (lobby/setup/round-0) says false, and the
+  // loader must not hand it back marked as seeded. In this build every room's match is seeded at the
+  // bell (lobby.opened), so no live row says false; it is the fail-safe the loader's condition is
+  // measured against (web/test/nodes/pb381_seed_once.mjs s4).
+  row.ownersSeeded = match.ownersSeeded === true;
+  row.moneyUnit = "millions";
+  return row;
 }
 
 // A row written while the port carried a resource kind the config no longer defines can still
@@ -311,13 +315,17 @@ export function unpackMatch(packed) {
   if (!packed.siteOwners && Array.isArray(packed.sites)) {
     return dropRetiredResources(restorePackedRow(withCapitalSet(migrateMatch({ ...packed }))));
   }
-  const { siteOwners, sitesUnready, siteIds, sites, siteKnown, sitesLevelled, ...rest } = packed;
+  const { siteOwners, sitesUnready, siteIds, sites, siteKnown, siteReadyRounds, sitesLevelled, ...rest } = packed;
   const owners = new Map();
   for (const side of SIDES) {
     for (const id of (siteOwners && siteOwners[side]) || []) owners.set(String(id), side);
   }
   const unready = new Set(((sitesUnready || [])).map((id) => String(id)));
-  const readyRounds = packed.siteReadyRounds && typeof packed.siteReadyRounds === "object" ? packed.siteReadyRounds : {};
+  // PB-704: siteReadyRounds is destructured OUT of the row, like the rest of the site table. It used
+  // to ride `...rest` onto the loaded match, so a saved room carried a stray copy of its own site
+  // table around and wrote it back on the next save. The map is read here and rebuilt onto the
+  // sites; the match does not need it. (A row written before this card still loads the same.)
+  const readyRounds = siteReadyRounds && typeof siteReadyRounds === "object" ? siteReadyRounds : {};
   // PB-472: the concealed era's per-seat known bits, keyed by site id. A row written before the map
   // existed has no marks, which is the honest reading of that row: nothing was recorded.
   const knownMasks = siteKnown && typeof siteKnown === "object" ? siteKnown : {};

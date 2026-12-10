@@ -192,6 +192,40 @@ export async function run(ctx) {
     must(kept.pace === 1 && kept.strength === 100 && kept.maxStrength === 100,
       "(e) a value was elided by a truthiness test");
     must(kept.x === 0 && kept.y === 0, "(e) x/y are not in the table and must always be carried");
+
+    // ---- (f) an empty site map is ABSENT, and both vintages load the same -------------------
+    // The card asks packMatch to omit the empty top-level keys. The four that can be empty
+    // (sitesUnready / siteReadyRounds / siteKnown / sitesLevelled) are written only when they carry
+    // something; a row from an older build that still carries them empty must load to the SAME
+    // match, because unpack's fallbacks read absent and empty as one answer.
+    const bare = {
+      era: "1986", round: 4, clock: "running", ownersSeeded: true,
+      pieces: [{ id: "blue:bare:0", side: "blue", domain: "land", kind: "infantry", x: 3, y: 4, path: [], facing: null, shots: 0 }],
+      sides: {}, sites: [],
+    };
+    const barePacked = packMatch(bare);
+    for (const key of ["sitesUnready", "siteReadyRounds", "siteKnown", "sitesLevelled"]) {
+      must(!(key in barePacked), `(f) an empty top-level key was written: ${key}`);
+    }
+    must(Array.isArray(barePacked.siteIds) && barePacked.siteIds.length === 0,
+      "(f) siteIds must stay unconditional - an absent siteIds means the era roster, not none");
+    const withEmptyKeys = {
+      ...barePacked,
+      sitesUnready: [], siteReadyRounds: {}, siteKnown: {}, sitesLevelled: [],
+    };
+    // capitalSeed / capitalSet are REBUILT at load with a fresh roll when the row carries none, so
+    // they are not part of the comparison: the site table and the pieces are what the two vintages
+    // must agree on.
+    const shape = (m) => JSON.parse(JSON.stringify({
+      round: m.round, clock: m.clock, era: m.era, sites: m.sites, pieces: m.pieces,
+    }));
+    assert.deepStrictEqual(
+      shape(unpackMatch(JSON.parse(JSON.stringify(withEmptyKeys)))),
+      shape(unpackMatch(JSON.parse(JSON.stringify(barePacked)))),
+      "(f) a row carrying the empty keys loads to a different match than one without them");
+    console.log(`  (f) the four empty keys cost ${rowBytes(withEmptyKeys) - rowBytes(barePacked)} B ` +
+      `on a bare row (${Object.keys(barePacked).length} top-level keys, ` +
+      `${Object.keys(withEmptyKeys).length} with them)`);
   } finally {
     rmSync(dataDir, { recursive: true, force: true });
   }
