@@ -1253,16 +1253,22 @@ try {
   // changes at a tick, so a poll anywhere inside the round reads that round's value.
   const landLog = [];
   let landLogRound = -1;
-  // PB-721 (OM 15130 §3): PER-DEATH LOG. The wave column is the thing under test: it dies crossing
-  // the band before it ever commits, and the leg's land count alone cannot say who killed what. The
-  // sampler already reads one seat frame per round, so it also keeps the previous round's whole
-  // piece map; when a blue piece is missing from the new round, the previous frame names the
-  // attacker - an enemy piece whose `fighting` link was the victim's id (view.mjs:240, set at
-  // combat.mjs:677 and cleared at :933 when the target dies, so it must be read the round BEFORE the
-  // death). Fallbacks, in order: an adjacent enemy that fired this round, then the nearest enemy
-  // land piece within 3. Nothing is added to the product: the seat frame already carries every
-  // field (strength, maxStrength, fighting, shots).
-  const pb721 = { round: {}, deaths: [], lostAt: {} };
+  // PB-721 (PM 15170): PER-DEATH LOG. The arm is an INSTRUMENT: it measures the march, it does not
+  // play it better. No escort, no convoy, no wait-to-mass change. The sampler already reads one seat
+  // frame per round, so it also keeps the previous round's whole piece map; when a blue piece is
+  // missing from the new round, the previous frame supplies a candidate attacker. Every death gets
+  // exactly one of THREE tiers, and the tier is printed on the row:
+  //   link         - an enemy whose `fighting` field, read the round BEFORE the death, was the
+  //                  victim's id (view.mjs:240; set at combat.mjs:677 and cleared at :933 when the
+  //                  target dies). This is the only tier that names a shooter as a fact.
+  //   guess        - a candidate that is not proven: an adjacent enemy that fired this round, or
+  //                  the nearest enemy land piece inside a tank's step budget (6). A tank that
+  //                  OVERRUNS has already lost its link by the sampled frame, so its kill lands
+  //                  here - as a guess, never as a link.
+  //   unattributed - no candidate at all (an air strike is the only attacker that reaches without
+  //                  adjacency). The row says so instead of inventing a shooter.
+  // Nothing is added to the product: the seat frame already carries every field.
+  const pb721 = { round: {}, deaths: [], lostAt: {}, tiers: { link: 0, guess: 0, unattributed: 0 } };
   summary.pb721Deaths = pb721.deaths;
   let prevAll = null;
   const cheb = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
@@ -1270,20 +1276,18 @@ try {
     const pieces = now.pieces || [];
     if (prevAll) {
       const nowIds = new Set(pieces.map((p) => p.id));
+      const before = [...prevAll.values()];
       for (const [id, was] of prevAll) {
         if (was.side !== you || nowIds.has(id)) continue;
-        const exact = [...prevAll.values()].find((p) => p.side !== you && p.fighting === id) || null;
-        const adjacent = exact || [...prevAll.values()]
+        const exact = before.find((p) => p.side !== you && p.fighting === id) || null;
+        const adjacent = exact ? null : before
           .filter((p) => p.side !== you && cheb(p, was) <= 1 && (p.shots || 0) > 0)
           .sort((a, b) => cheb(a, was) - cheb(b, was))[0] || null;
-        // A tank that OVERRUNS moves onto the victim's cell and its fighting link is already cleared
-        // by the time the round is sampled (combat.mjs:933), and a piece can also be finished by an
-        // enemy whose link points at someone else. Third tier: the nearest enemy land piece within a
-        // tank's own step budget (6), marked as a guess so the log never passes a guess off as a link.
-        const killer = adjacent || [...prevAll.values()]
+        const nearest = exact || adjacent ? null : before
           .filter((p) => p.side !== you && p.domain === "land" && cheb(p, was) <= 6)
           .sort((a, b) => cheb(a, was) - cheb(b, was))[0] || null;
-        const guess = Boolean(killer && killer !== exact && killer !== adjacent);
+        const killer = exact || adjacent || nearest;
+        const tier = exact ? "link" : killer ? "guess" : "unattributed";
         const after = killer ? pieces.find((p) => p.id === killer.id) : null;
         const row = {
           round: rn, id, kind: was.kind, domain: was.domain, x: was.x, y: was.y,
@@ -1292,14 +1296,15 @@ try {
           byDomain: killer ? killer.domain : null, byX: killer ? killer.x : null, byY: killer ? killer.y : null,
           byStrengthBefore: killer ? killer.strength : null,
           byStrengthAfter: after ? after.strength : null,
-          byLink: Boolean(killer && killer.fighting === id),
+          tier, byLink: tier === "link",
         };
         pb721.deaths.push(row);
+        pb721.tiers[tier] += 1;
         console.log("pb721 death r" + rn + ": " + id + " " + was.kind + " at " + was.x + "," + was.y
           + " str " + row.strengthBefore + " -> " + row.strengthAfter
-          + "; by " + (row.by || "unknown") + (row.byKind ? " " + row.byKind : "")
+          + "; by " + (row.by || "(unattributed)") + (row.byKind ? " " + row.byKind : "")
           + (row.by ? " at " + row.byX + "," + row.byY + " str " + row.byStrengthBefore + " -> " + row.byStrengthAfter : "")
-          + (row.byLink ? " (fighting link)" : ""));
+          + " [" + tier + "]");
       }
     }
     for (const p of pieces) {
@@ -1759,6 +1764,38 @@ try {
   await sampler.catch(() => {});
   const final = await room();
   if (final) recordLand(final); // the cap break happens before the sampler sees the last round
+  // PB-721 (PM 15170): THE DEATH TABLE. One block, printed after the match - count, tier split
+  // (a guess is counted as a guess, never folded into the links), and the top kill cells by blue
+  // deaths. Written to summary as well, so the census is machine-readable and not only printed.
+  {
+    const cells = new Map();
+    const killers = new Map();
+    for (const d of pb721.deaths) {
+      const cell = d.x + "," + d.y;
+      cells.set(cell, (cells.get(cell) || 0) + 1);
+      if (d.by) {
+        const who = d.by + " " + (d.byKind || "") + " at " + d.byX + "," + d.byY;
+        killers.set(who, (killers.get(who) || 0) + 1);
+      }
+    }
+    const top = [...cells.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5);
+    const topKillers = [...killers.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+    summary.pb721DeathTable = {
+      count: pb721.deaths.length,
+      tiers: { ...pb721.tiers },
+      topKillCells: top.map(([cell, n]) => ({ cell, n })),
+      topKillers: topKillers.map(([who, n]) => ({ who: who.trim(), n })),
+      firstRound: pb721.deaths.length ? pb721.deaths[0].round : null,
+      lastRound: pb721.deaths.length ? pb721.deaths[pb721.deaths.length - 1].round : null,
+    };
+    console.log("pb721 death-table count=" + pb721.deaths.length
+      + " link=" + pb721.tiers.link + " guess=" + pb721.tiers.guess
+      + " unattributed=" + pb721.tiers.unattributed);
+    console.log("pb721 death-table top-kill-cells "
+      + (top.length ? top.map(([cell, n]) => cell + " x" + n).join(", ") : "none"));
+    console.log("pb721 death-table top-killers "
+      + (topKillers.length ? topKillers.map(([who, n]) => who.trim() + " x" + n).join(", ") : "none"));
+  }
   summary.timeline = timeline;
   summary.captures = final ? (final.sites || []).filter((s) => Number(s.type) === 1 || Number(s.type) === 2).map((s) => `${s.name}:${s.owner}`) : [];
   summary.over = Boolean(final && final.over);
