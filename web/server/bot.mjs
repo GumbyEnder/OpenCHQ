@@ -528,15 +528,16 @@ export function defendSites(match, side, events, threatened = null, limit = 1) {
   // (1192, 1770-1773); the level does not enter this loop.
   for (const row of rows) {
     const site = row.site;
-    const candidates = (match.pieces || [])
+    // 1750's own candidate set is the nearest IDLE land unit (decompiled.c 1727-1728). PB-701 adds
+    // the army dispatch's admission pair as a FALLBACK, not as a widening of that set: when no idle
+    // unit is in range, a mover is admitted under 1474 (no march order, or it stands at this site)
+    // and 1701 (above 49 once under way). Idle-first is why this cannot starve the tail: with an
+    // idle unit in range the set is exactly PB-695's, and admitting movers unconditionally was
+    // measured to spend the third verb every round and kill PB-679's facility entry (400 rounds, 0
+    // rows) — PB-671's funded stream moved with it.
+    const inRange = (match.pieces || [])
       .filter((piece) => piece && piece.side === side && piece.domain === "land" &&
         Number(piece.strength) > 0 && !claimed.has(piece.id))
-      // PB-695: the candidate set stays "idle", and that is a stated scope decision - see the
-      // PB695-divert note above defendSites. 1701's cap is ported and graded at `dispatchGates`,
-      // not enabled as a candidate widening here: the port's army march aims at cells and carries
-      // no site order, so 1474's admission clause cannot be evaluated for a marcher, and admitting
-      // every mover starved PB-679's facility tail (two defences + a buy = 3 of 3 verbs).
-      .filter((piece) => !hasPath(piece))
       // A dug-in garrison standing on its own capital is not a spare defender: sending it at a
       // threatened neighbour empties the capital, and a lone tank then walks in. Measured live on
       // ad71410: Paris' garrison left at r6 and the tank took Paris at r20
@@ -545,7 +546,10 @@ export function defendSites(match, side, events, threatened = null, limit = 1) {
       .map((piece) => ({ piece, d2: squaredDistance(piece, site) }))
       // `8 < local_8`, and `0x18 < local_8` for kind 3 (infantry) — decompiled.c 1720.
       .filter((candidate) => candidate.d2 > (candidate.piece.kind === "infantry" ? DEFEND_MIN_INFANTRY : DEFEND_MIN) &&
-        candidate.d2 <= DEFEND_REACH)
+        candidate.d2 <= DEFEND_REACH);
+    const idle = inRange.filter((candidate) => !hasPath(candidate.piece));
+    const candidates = (idle.length > 0 ? idle
+      : inRange.filter((candidate) => defendAdmission(match, candidate.piece, site).ok))
       .sort((a, b) => a.d2 - b.d2);
     if (candidates.length === 0) continue;
 
@@ -871,6 +875,20 @@ function siteOnCell(match, x, y) {
     if (Number(site.x) === Number(x) && Number(site.y) === Number(y)) return site;
   }
   return null;
+}
+
+// PB-701 (2514): the exe's army dispatch names a SITE - `order word = param_2 | 0x200` - and that
+// word is what 1474's admission clause reads on a marcher. The port's march picks a CELL
+// (focusTarget returns one and the walker needs one), so the site is read back off the cells the
+// march already chose: the site at the ordered cell, else the site at the focus (a capital always
+// is one). A march at a bare field cell carries NO site word - deliberately, not by omission: the
+// nearest-site fallback was tried and removed, because it stamped a facility the army was not going
+// to and the 3842 scan then refused every real facility mission at that site (measured: pb679 red).
+// A piece with no 0x200 word is exactly what 1474's `(order & 0x200) == 0` admits.
+export function marchSiteFor(match, focus, destination) {
+  if (!match || !focus || !destination) return null;
+  return siteOnCell(match, destination.x, destination.y) ||
+    siteOnCell(match, focus.x, focus.y);
 }
 
 function isNeutralSite(site) {
@@ -1291,6 +1309,54 @@ export function dispatchGates(match, side, piece, site, options = {}) {
   return { ok: true };
 }
 
+// 3829 compares the POSITION word's low byte with the target - and that word is
+// FUN_188b_0bd4's CONCAT11(band, nearestSiteId) (see dedupeRadius above), so the exe's
+// "current_site" is the site the unit is STANDING AT (its nearest site), not the site named in its
+// order. The port therefore reads the same field: nearestSite(piece).
+function nearestSiteOf(match, cell) {
+  let best = null;
+  let bestD = Infinity;
+  for (const row of match.sites || []) {
+    if (!row) continue;
+    const d2 = squaredDistance(cell, row);
+    if (d2 < bestD) { bestD = d2; best = row; }
+  }
+  return best;
+}
+
+// PB-701: the defence candidate set's admission test, in the exe's order:
+//   1474  `(order & 0x200) == 0 || current_site == target` - a unit with no march order is free to
+//         be given one; a unit already marching at a site is re-taskable only when the site it
+//         STANDS AT is the target (3829's position-word compare, FUN_188b_0bd4).
+//   1701  and once a unit IS moving, `0x31 < strength` - the divert cap, one copy of it, shared
+//         with dispatchGates through diversionAllowed.
+// An idle unit is admitted with no strength test, which is PB-695's set preserved exactly.
+export function defendAdmission(match, piece, site) {
+  if (!piece || !site) return { ok: false, reason: "PB701-admit: no piece or no site" };
+  const order = orderOf(piece);
+  const moving = hasPath(piece) || Boolean(order && (order.mode & ORDER_MOVING) !== 0);
+  if (!moving) return { ok: true };
+  // 3829 skips a piece whose order word already names this site before its scan runs. The defence
+  // dispatch reads the same precondition: a unit answering this site (0x100) or already marching at
+  // it (0x200) is on its way, so dispatching it again is a duplicate that would cost a verb a round
+  // (measured: the two 0x500 defenders re-sent every round starved PB-679's facility tail).
+  if (order && Number(order.site) === Number(site.id) &&
+      (order.mode & (ORDER_MARCH | ORDER_REINFORCE)) !== 0) {
+    return { ok: false, reason: "PB701-dup: the unit's order already names this site (3829)" };
+  }
+  const standing = nearestSiteOf(match, piece);
+  if (order && (order.mode & ORDER_MARCH) !== 0 &&
+      (!standing || Number(standing.id) !== Number(site.id))) {
+    return { ok: false, reason: "PB701-admit1474: the unit carries a march order and stands at " +
+      (standing ? Number(standing.id) : "no site") + ", not this one (1474)" };
+  }
+  if (!diversionAllowed(piece)) {
+    return { ok: false, reason: "PB695-divert: strength " + Number(piece.strength) +
+      " is not above " + DIVERT_STRENGTH + " and the unit is under way (1701)" };
+  }
+  return { ok: true };
+}
+
 // ai_command_process @ 107e:4616 (3683-3868) reduced to the arms the port can act on. It runs per
 // own land piece in slot order, on the order word as it stands when the turn begins.
 //
@@ -1550,6 +1616,15 @@ export function ordersFor(match, side, options = {}) {
     if (holdsOwnCapital(match, side, piece, garrisonCells)) continue;
     const destination = marchOne(match, side, piece, focus, events, { skip: repeat.recorded });
     if (!destination) continue;
+    // PB-701 (2514): the dispatch is a SITE order, not a bare cell - `order word = site | 0x200` -
+    // and that word is what 1474's admission reads on the next pass. Stamped after the order is
+    // accepted, so a refused cell leaves no word behind.
+    // The word goes on the PIECE, not on the event: PB671-funded pins the funded room's event
+    // stream byte for byte, and a new event field would move that hash without moving behaviour.
+    const marchSite = marchSiteFor(match, focus, destination);
+    if (marchSite && Number.isInteger(Number(marchSite.id))) {
+      stampOrder(piece, ORDER_MARCH | ORDER_MOVING, marchSite.id);
+    }
     const step = spendRepeat(repeat, destination);
     armyBudget -= 1;
     spent += 1;
