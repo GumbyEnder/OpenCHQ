@@ -1402,6 +1402,33 @@ try {
             else unrouted.delete(r.capital);
           }
         }
+        // PB-717: the second half of the re-aim. OM 15058's first cut bought ONE body per capital and
+        // then never bought again (`tanks[cap.name]` stays set), so the staged column was all the
+        // column there was: it walked into red's park, arrived one at a time, and the one-pass commit
+        // at four-within-seven never fired in 258 rounds on either live leg. The purse is spent as
+        // long as it buys a body that can join the column; the field is capped so the piece table
+        // stays sane. The ask is gated on the seat's OWN numbers - the shop row's price and the
+        // seat's cash, the same two the page's Buy table greys the row out on - because a click the
+        // server is going to refuse cost the leg 16 s a pass and a third of its budget.
+        for (const cap of reds) {
+          if (STAGED_WAR) {
+            const inField = (now.pieces || []).filter((p) => p.side === you && p.domain === "land").length;
+            if (inField >= 20) continue;
+            const price = Number((((now.shop || []).find((r) => r.kind === "infantry")) || {}).price);
+            const cash = now.seat && Number.isFinite(Number(now.seat.cash)) ? Number(now.seat.cash) : null;
+            if (!Number.isFinite(price) || cash === null || cash < price) continue;
+            const unit = await buyNear("infantry", cap, 4);
+            if (unit) {
+              routeFacts.push({ piece: unit.id, round: now.round, boughtNear: cap.name, at: unit.x + "," + unit.y, d: dist(unit, cap) });
+              console.log("pb717 feed r" + now.round + ": bought " + unit.id + "@" + unit.x + "," + unit.y + " (d=" + dist(unit, cap) + "), " + inField + " land in the field");
+            }
+            continue;
+          }
+          if (!unrouted.has(cap.name) && tanks[cap.name]) continue;
+          const unit = await buyNear("tank", cap, 4);
+          if (unit) tanks[cap.name] = unit.id;
+        }
+        if (STAGED_WAR) console.log("pb717 pass r" + now.round + ": orders=" + ordersSent + " heldMs=" + heldMs + " passMs=" + (Date.now() - passT0));
       }
     }
     await sleep(150);
