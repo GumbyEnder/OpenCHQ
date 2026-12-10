@@ -1253,14 +1253,74 @@ try {
   // changes at a tick, so a poll anywhere inside the round reads that round's value.
   const landLog = [];
   let landLogRound = -1;
+  // PB-721 (OM 15130 §3): PER-DEATH LOG. The wave column is the thing under test: it dies crossing
+  // the band before it ever commits, and the leg's land count alone cannot say who killed what. The
+  // sampler already reads one seat frame per round, so it also keeps the previous round's whole
+  // piece map; when a blue piece is missing from the new round, the previous frame names the
+  // attacker - an enemy piece whose `fighting` link was the victim's id (view.mjs:240, set at
+  // combat.mjs:677 and cleared at :933 when the target dies, so it must be read the round BEFORE the
+  // death). Fallbacks, in order: an adjacent enemy that fired this round, then the nearest enemy
+  // land piece within 3. Nothing is added to the product: the seat frame already carries every
+  // field (strength, maxStrength, fighting, shots).
+  const pb721 = { round: {}, deaths: [], lostAt: {} };
+  summary.pb721Deaths = pb721.deaths;
+  let prevAll = null;
+  const cheb = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+  const recordDeaths = (now, rn) => {
+    const pieces = now.pieces || [];
+    if (prevAll) {
+      const nowIds = new Set(pieces.map((p) => p.id));
+      for (const [id, was] of prevAll) {
+        if (was.side !== you || nowIds.has(id)) continue;
+        const exact = [...prevAll.values()].find((p) => p.side !== you && p.fighting === id) || null;
+        const adjacent = exact || [...prevAll.values()]
+          .filter((p) => p.side !== you && cheb(p, was) <= 1 && (p.shots || 0) > 0)
+          .sort((a, b) => cheb(a, was) - cheb(b, was))[0] || null;
+        // A tank that OVERRUNS moves onto the victim's cell and its fighting link is already cleared
+        // by the time the round is sampled (combat.mjs:933), and a piece can also be finished by an
+        // enemy whose link points at someone else. Third tier: the nearest enemy land piece within a
+        // tank's own step budget (6), marked as a guess so the log never passes a guess off as a link.
+        const killer = adjacent || [...prevAll.values()]
+          .filter((p) => p.side !== you && p.domain === "land" && cheb(p, was) <= 6)
+          .sort((a, b) => cheb(a, was) - cheb(b, was))[0] || null;
+        const guess = Boolean(killer && killer !== exact && killer !== adjacent);
+        const after = killer ? pieces.find((p) => p.id === killer.id) : null;
+        const row = {
+          round: rn, id, kind: was.kind, domain: was.domain, x: was.x, y: was.y,
+          strengthBefore: was.strength, strengthAfter: 0,
+          by: killer ? killer.id : null, byKind: killer ? killer.kind : null,
+          byDomain: killer ? killer.domain : null, byX: killer ? killer.x : null, byY: killer ? killer.y : null,
+          byStrengthBefore: killer ? killer.strength : null,
+          byStrengthAfter: after ? after.strength : null,
+          byLink: Boolean(killer && killer.fighting === id),
+        };
+        pb721.deaths.push(row);
+        console.log("pb721 death r" + rn + ": " + id + " " + was.kind + " at " + was.x + "," + was.y
+          + " str " + row.strengthBefore + " -> " + row.strengthAfter
+          + "; by " + (row.by || "unknown") + (row.byKind ? " " + row.byKind : "")
+          + (row.by ? " at " + row.byX + "," + row.byY + " str " + row.byStrengthBefore + " -> " + row.byStrengthAfter : "")
+          + (row.byLink ? " (fighting link)" : ""));
+      }
+    }
+    for (const p of pieces) {
+      if (p.side === you && p.domain === "land" && !(p.id in pb721.lostAt)) pb721.lostAt[p.id] = rn;
+    }
+    pb721.round[rn] = pieces.filter((p) => p.side === you && p.domain === "land").length;
+    prevAll = new Map(pieces.map((p) => [p.id, p]));
+  };
   const recordLand = (now) => {
     const rn = Number(now && now.round);
-    if (!(rn >= 1 && rn <= 40)) return;
+    if (!(rn >= 1)) return;
     if (rn <= landLogRound) return; // a stale frame never overwrites a newer round
     landLogRound = rn;
     const mineLand = (now.pieces || []).filter((p) => p.side === you && p.domain === "land").length;
-    landLog.push({ round: rn, land: mineLand });
-    console.log("pb717 live r" + rn + ": land=" + mineLand);
+    if (rn <= 40) {
+      landLog.push({ round: rn, land: mineLand });
+      console.log("pb717 live r" + rn + ": land=" + mineLand);
+    }
+    recordDeaths(now, rn);
+    summary.pb721Land = pb721.round;
+    if (rn % 10 === 0 || rn === 2 || rn === 3) console.log("pb721 land r" + rn + ": " + mineLand);
   };
   let samplerStop = false;
   const sampler = (async () => {
