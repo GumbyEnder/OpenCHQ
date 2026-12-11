@@ -33,6 +33,18 @@ cd "$ROOT" || exit 1
 SERVICE=${OPENCHQ_RAILWAY_SERVICE:-openchq-web}
 BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
 
+# PB-735: web/data/build.json is an upload artifact, so a fire stamps it and then has to put the
+# tree back. That restore is a COPY from a snapshot: putting a tracked path back with the git
+# client threw away uncommitted work once (an AI.md), and the rule is now enforced by
+# web/test/nodes/pb735_git_guard.mjs. The snapshot is the HEAD blob, read
+# read-only, so a dirty residue from an earlier fire cannot become the thing written back.
+BUILD_JSON_SNAPSHOT=$(mktemp "${TMPDIR:-/tmp}/openchq-build-json-XXXXXX")
+git show HEAD:web/data/build.json >"$BUILD_JSON_SNAPSHOT" 2>/dev/null || : >"$BUILD_JSON_SNAPSHOT"
+trap 'rm -f "$BUILD_JSON_SNAPSHOT"' EXIT
+restore_build_json() {
+  [ -s "$BUILD_JSON_SNAPSHOT" ] && cp "$BUILD_JSON_SNAPSHOT" web/data/build.json
+}
+
 NODE=$(node tools/loopctl.mjs current)
 if [ -z "$NODE" ]; then
   echo "LOOP_NO_CLAIM: nothing claimed. Run: node tools/loopctl.mjs next"
@@ -117,7 +129,7 @@ fi
 # tree lets the next `git add -A` commit a commit id from an earlier deploy - that is how
 # the footer ended up naming the last `railway up` instead of the commit Railway built.
 # Drop any residue before deciding the deploy path; the fallback below stamps it again.
-git checkout -- web/data/build.json 2>/dev/null || true
+restore_build_json 2>/dev/null || true
 
 DEPLOY_STATE=deployed
 if [ "$PUSH_STATE" = "pushed" ]; then
@@ -165,7 +177,7 @@ else
     fi
   fi
   # The stamp only had to exist for the upload; keep the tree clean for the next fire.
-  git checkout -- web/data/build.json 2>/dev/null || true
+  restore_build_json 2>/dev/null || true
 fi
 
 # Optional proof that the push-triggered build actually reached production: poll
