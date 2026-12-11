@@ -187,4 +187,21 @@ export async function run() {
     }
   }
   must(hits.length === 0, "pb739: a ruled row is reopened by a live claim: " + hits.join("; "));
+
+  // (5) PB-744 (d) (frodo 15318, PM 15354): the checked-in ledger is what the TREE renders, not what
+  // the tree rendered once. `tools/pb719-ledger.py --check` renders to a temp file and diffs; this
+  // node calls it, so a product change that moves a ledger row reds the suite instead of waiting for
+  // someone to remember to regenerate. A missing interpreter or a skipped check is a RED here, not a
+  // pass: the arm exists to be run, and "nothing measured" must not read as "agreed".
+  // The import is dynamic and BELOW every existing hit line on purpose: a top-level import would
+  // shift this file's line numbers inside the very ledger this arm grades, and the check would then
+  // red on its own commit for a one-line move.
+  const { spawnSync } = await import("node:child_process");
+  const ledgerCheck = spawnSync("python3", [path.join(ROOT, "tools", "pb719-ledger.py"), "--check"],
+    { cwd: ROOT, encoding: "utf8", timeout: 120000 });
+  const ledgerSay = String(ledgerCheck.stderr || "").trim() || String(ledgerCheck.stdout || "").trim();
+  must(!ledgerCheck.error, "pb744: tools/pb719-ledger.py --check could not run: " + (ledgerCheck.error && ledgerCheck.error.message));
+  must(ledgerCheck.status === 0,
+    "pb744: tools/pb719-ledger.py --check says the checked-in ledger is STALE (rc=" + ledgerCheck.status
+    + "): " + ledgerSay.slice(-1200));
 }
