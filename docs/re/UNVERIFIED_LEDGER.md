@@ -4,15 +4,15 @@ Every `UNVERIFIED` / `PORT DECISION` hit in `docs/re/**/*.md`, `web/server/**` a
 `web/test/**` is either a row below or listed in the hit map against its row. Generated
 by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigned.
 
-**262 hits -> 95 rows.** The five rules PB-719 names are R-01..R-05.
+**259 hits -> 95 rows.** The five rules PB-719 names are R-01..R-05.
 
 | id | rule | manual | Ghidra / DS | port value | last card | method | status |
 |---|---|---|---|---|---|---|---|
-| R-01 | Interception radius: a mission is intercepted inside ten spaces | p.25 (l.777) | FUN_1ac5_0dbe @ 1ac5:0dbe :8863-8905 walks all 30 slots and keeps the least squared distance, starting at 0x65=101; dist^2 < 101 counts, 101 does not | air.intercept.rangeStart = 101 (dist^2 < 101) - NOT the 25 the card says (no open hit in the tree: settled, cited) | PB-468 / PB-540 | DISASSEMBLY | SETTLED (0 open hits) |
-| R-02 | Tank pace: at most twice infantry per round | p.9 | FUN_15f4_0002 :4526-4529 takes one step per pass, gated by the 0x6FE meter; passes per round are speed-dependent (11.75 s/pass at speed 1) | move.cellsPerRound.tank = 2 is a stand-in; the meter (one land step per pass) is the rule (no open hit in the tree: settled, cited) | PB-610 / PB-670 | DISASSEMBLY + DOSBOX | SETTLED (0 open hits) |
-| R-03 | Combat movement-loss size (what a shot takes off 0x6FE) | p.22 | FUN_194c_000e :7096-7102 attacker (raw 0x18f0 byte, halved for a tank, no floor); :7197-7202 target (same byte, floor -25, kind<5) | combat.exchangeMoveLoss enabled/halveForTank/floorPoints 25; points converted to cells at allowance>>1, capped rate-1 | PB-613 | DISASSEMBLY | OPEN |
-| R-04 | Sighting-memory timings (how long a seen enemy stays drawn) | p.19-21 | not recovered: no routine in the export clears a per-seat sight memory on a clock | view.mjs seenMemory: a sighting is remembered for the whole match, no timed forget | PB-481 | DOSBOX | OPEN |
-| R-05 | Plane-transfer unready duration | p.25 | FUN_1ac5_09c4 @ 1ac5:09c4 :8567; CHQ_unpacked.EXE file 0xED39 `mov ax,0x8; push ax; push bx; call 0c0d:0cb4`; adds 8 to 0x13a0, cap 0xF | air.transferRounds = 8 | PB-526 / PB-620 / PB-722 | DISASSEMBLY | OPEN |
+| R-01 | Interception radius: a mission is intercepted inside ten spaces | p.25 (l.777) | FUN_1ac5_0dbe :8731-8733 seeds local_e = 0x65 (101); FUN_1ac5_1206 :8863-8905 walks all 0x1e=30 air slots and keeps the least squared distance, accepting while dist^2 < 101; 101 does not count | air.intercept.rangeStart = 101 (dist^2 < 101) - NOT the 25 the card says | PB-468 / PB-540 | DISASSEMBLY | SETTLED (VERIFIED) |
+| R-02 | Tank pace: at most twice infantry per round | p.9 | FUN_15f4_0002 :4517-4529 takes one land step per pass while the 0x6FE meter covers the terrain price (`uVar10 <= *(int*)(slot*2+0x6fe)`, then subtract); passes per round are speed-dependent (11.75 s/pass at speed 1) | move.cellsPerRound.tank = 2 is a stand-in; the meter (one land step per pass) is the rule | PB-610 / PB-670 | DISASSEMBLY + DOSBOX | OPEN: needs DOSBox |
+| R-03 | Combat movement-loss size (what a shot takes off 0x6FE) | p.22 | FUN_194c_000e :7096-7102 attacker (raw 0x18f0 byte, `uVar5 == 2` halves it, no floor, only when kind < 5); :7197-7202 target (`*0x6fe - param_3`, floored at -0x19 = -25, stored only when kind < 5) | combat.exchangeMoveLoss enabled/halveForTank/floorPoints 25; points converted to cells at allowance>>1, capped rate-1; the overrun path bills both stores (PB-725) | PB-613 / PB-725 | DISASSEMBLY | SETTLED (VERIFIED) |
+| R-04 | Sighting-memory timings (how long a seen enemy stays drawn) | p.19-21 | FUN_194c_061c :7307-7321 ticks every live piece's `0xc46 & 7` counter `+1 & 7` once per war-room pass and repaints on the zero/non-zero flip; FUN_194c_0832 :7500-7502 writes 1 (or 6 for a submarine); FUN_194c_0486 :7268 zeroes it on death | view.mjs seenMemory: a sighting is remembered for the whole match, no timed forget (DEVIATION, unchanged by this card) | PB-481 / PB-593 | DISASSEMBLY | SETTLED (VERIFIED) |
+| R-05 | Plane-transfer unready duration | p.25 | FUN_1ac5_09c4 :8567 calls FUN_1c0d_0cb4(uVar4, 8); FUN_1c0d_0cb4 :9555-9561 ADDS 8 to the low nibble of 0x13a0 and clamps at 0xF (it does not overwrite) | air.transferRounds = 8 | PB-526 / PB-620 / PB-722 | DISASSEMBLY | SETTLED (VERIFIED) |
 | R-06 | AI.md — the original's site defence, read from the disassembly (T-015 Part B) | manual not cited | segment:offset as Ghidra names them. Anything marked UNVERIFIED is something the bytes did not | no open value read here (1 hit in docs/re/AI.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-07 | 2. What counts as a threat | manual not cited | `pb645_threat_seat` grades it; the earlier "player's seat or the view's centre — UNVERIFIED" | no open value read here (1 hit in docs/re/AI.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-08 | 5. What the unit does on arrival | manual not cited | its own schedule in `FUN_1c0d_0656` (COMBAT.md §1, repair/entrench/flag upkeep). **UNVERIFIED**: | no open value read here (1 hit in docs/re/AI.md) | unrecorded | DISASSEMBLY | OPEN |
@@ -100,7 +100,7 @@ by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigne
 | R-90 | function tickMatch | manual not cited | // of the manual's undefined word (PORT DECISION, UNVERIFIED: docs/re/SYSTEMS.md §21 recovers the | no open value read here (1 hit in web/server/tick.mjs) | unrecorded | MANUAL | OPEN |
 | R-91 | function seenReason | manual not cited | // its value is UNVERIFIED (pb295's radius note). | no open value read here (1 hit in web/server/view.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-92 | !/usr/bin/env python3 | manual not cited | (source still carries "UNVERIFIED", so an entry-wide match stays green) | no open value read here (7 hits in 3 files) | unrecorded | DISASSEMBLY | OPEN |
-| R-93 | function run | p.31 | // ---- what this node leaves UNVERIFIED, by the doc's own marks -------------------------------- | no open value read here (66 hits in 26 files) | PB-150 | DOSBOX | OPEN |
+| R-93 | function run | p.31 | // ---- what this node leaves UNVERIFIED, by the doc's own marks -------------------------------- | no open value read here (67 hits in 27 files) | PB-150 | DOSBOX | OPEN |
 | R-94 | function eq | manual not cited | const TAG = /\b(UNVERIFIED/UNMEASURED/STAND-IN)\b/archive's (own )?note/i; | no open value read here (1 hit in web/test/nodes/pb240_shop_text.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-95 | function fail | manual not cited | const TAG = /\b(UNVERIFIED/UNMEASURED/STAND-IN)\b/archive's (own )?note/never recovered/i; | no open value read here (1 hit in web/test/nodes/pb244_plain_text.mjs) | unrecorded | DISASSEMBLY | OPEN |
 
@@ -115,11 +115,10 @@ by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigne
 - `docs/re/AI.md:287` -> R-09  | `0x1a01 + kind` | 1730-1735 | value `2` halves the candidate's distance² before it is compared | **DECODED** as arithmetic. **UNVERIFIED** what the 
 - `docs/re/AI.md:288` -> R-09  | `0xe78c`, `0xe2ae`, `0x1102`, `0xea6e`, `0x1478` | 1710-1750 | a second distance adjustment `(d²>>8) - 0xf + (local_4 - local_10)*2` and the "alread
 - `docs/re/AI.md:362` -> R-10  about where names actually live, and **where a site's name is stored in the record is UNVERIFIED**.
-- `docs/re/COMBAT.md:184` -> R-03  The per-shot effect on PACING is still **UNVERIFIED** and needs a DOSBox leg (time a tank and an
-- `docs/re/COMBAT.md:236` -> R-11  **UNVERIFIED:** whether the engine ever stores 10/11 in `0x906`. Nothing in the dump writes them and
-- `docs/re/COMBAT.md:338` -> R-12  **Aircraft are exempt - VERIFIED (PB-723, room 15185); the earlier UNVERIFIED label is RETIRED by PB-676.**
-- `docs/re/COMBAT.md:497` -> R-13  **Two circles, one reading — UNVERIFIED pending the DOSBox arm.** The function carries two different
-- `docs/re/COMBAT.md:507` -> R-13  whether a transfer reaches `:8735`, is UNVERIFIED until the DOSBox arm runs. Until then the port
+- `docs/re/COMBAT.md:241` -> R-11  **UNVERIFIED:** whether the engine ever stores 10/11 in `0x906`. Nothing in the dump writes them and
+- `docs/re/COMBAT.md:343` -> R-12  **Aircraft are exempt - VERIFIED (PB-723, room 15185); the earlier UNVERIFIED label is RETIRED by PB-676.**
+- `docs/re/COMBAT.md:502` -> R-13  **Two circles, one reading — UNVERIFIED pending the DOSBox arm.** The function carries two different
+- `docs/re/COMBAT.md:512` -> R-13  whether a transfer reaches `:8735`, is UNVERIFIED until the DOSBox arm runs. Until then the port
 - `docs/re/ECONOMY.md:6` -> R-14  **UNVERIFIED** rather than filled in.
 - `docs/re/ECONOMY.md:37` -> R-15  - DOSBox confirmation of the two-era behaviour: **UNVERIFIED** — no capture of the era<2 monitor
 - `docs/re/ECONOMY.md:90` -> R-16  reaches that charge is no longer **UNVERIFIED**: RE-E5 MEASURED it in DOSBox 1986 Blue — ordering
@@ -318,7 +317,7 @@ by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigne
 - `web/test/nodes/pb438_oil_bleed.mjs:4` -> R-53  // Manual tutorial l.117-118 (page UNVERIFIED in manual_pages.txt): when a side's oil income is less
 - `web/test/nodes/pb446_fog.mjs:16` -> R-53  // calls this "the one shipped sight radius and its value is UNVERIFIED". So the per-kind answer is
 - `web/test/nodes/pb446_fog.mjs:17` -> R-53  // "one radius, 8, UNVERIFIED as an RE figure" - said here rather than dressed up.
-- `web/test/nodes/pb446_fog.mjs:151` -> R-04  console.log("pb446: rules.sightCells = " + radius + " (Chebyshev, X wraps; CONTRACTS.md:114; UNVERIFIED as an RE figure,"
+- `web/test/nodes/pb446_fog.mjs:151` -> R-93  console.log("pb446: rules.sightCells = " + radius + " (Chebyshev, X wraps; CONTRACTS.md:114; UNVERIFIED as an RE figure,"
 - `web/test/nodes/pb456_titles.mjs:39` -> R-53  [/\bUNVERIFIED\b/, "a maintainer marker"],
 - `web/test/nodes/pb456_titles.mjs:149` -> R-93  expect(/PORT DECISION, UNVERIFIED/.test(header), "messagelevel.mjs's header lost the 'serious' note");
 - `web/test/nodes/pb458_previous_message.mjs:18` -> R-53  // CAP: the manual's "about 30" is prose, not a recovered constant (UNVERIFIED); the port uses exactly
@@ -363,29 +362,56 @@ by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigne
 - `web/test/nodes/start_money.mjs:79` -> R-93  console.log("criteria 1-2 ok: per-era player pool wired with a source; 9999 still labelled UNVERIFIED");
 - `web/test/nodes/start_money.mjs:92` -> R-93  if (!/UNVERIFIED/.test(handicapSources.range)) fail("the 0-999/1 range must be labelled UNVERIFIED (it was never clicked to either end)");
 - `web/test/nodes/start_money.mjs:102` -> R-93  console.log("criterion 3 ok: 1918 010 / 1942 030 / 1986 050 / 2023 600 (CAPTURED) / ???? 150; 0-999 step 1 labelled UNVERIFIED");
-- `web/test/nodes/t021_layers.mjs:159` -> R-05  // A transfer's round cost is config's air.transferRounds, tagged UNVERIFIED (Q50 sub-item):
-- `web/test/nodes/t021_layers.mjs:163` -> R-05  eq("a transfer costs config's transferRounds (UNVERIFIED)",
-- `web/test/nodes/t021_layers.mjs:331` -> R-93  eq("Q50(a): the source string states it is UNVERIFIED and needs a DOSBox experiment",
-- `web/test/nodes/t021_layers.mjs:333` -> R-93  "remake current behaviour, Q50(a) UNVERIFIED, needs a DOSBox experiment");
+- `web/test/nodes/t021_layers.mjs:332` -> R-93  eq("Q50(a): the source string states it is UNVERIFIED and needs a DOSBox experiment",
+- `web/test/nodes/t021_layers.mjs:334` -> R-93  "remake current behaviour, Q50(a) UNVERIFIED, needs a DOSBox experiment");
 - `web/test/nodes/territory.mjs:334` -> R-93  // choice (whether the 1990 original does the same is UNVERIFIED), not a recovered rule. Without
 
 ## Census by method
 
-- **DISASSEMBLY**: 78 rows (R-01, R-03, R-05, R-06, R-07, R-08, R-09, R-10, R-11, R-12, R-14, R-17, R-19, R-20, R-21, R-22, R-23, R-24, R-25, R-26, R-27, R-28, R-29, R-30, R-31, R-32, R-34, R-35, R-36, R-37, R-38, R-39, R-40, R-42, R-43, R-45, R-46, R-48, R-49, R-50, R-51, R-52, R-54, R-55, R-56, R-57, R-58, R-60, R-61, R-62, R-64, R-65, R-66, R-67, R-69, R-70, R-71, R-72, R-74, R-75, R-76, R-77, R-78, R-79, R-80, R-81, R-82, R-83, R-84, R-85, R-86, R-87, R-88, R-89, R-91, R-92, R-94, R-95)
+- **DISASSEMBLY**: 79 rows (R-01, R-03, R-04, R-05, R-06, R-07, R-08, R-09, R-10, R-11, R-12, R-14, R-17, R-19, R-20, R-21, R-22, R-23, R-24, R-25, R-26, R-27, R-28, R-29, R-30, R-31, R-32, R-34, R-35, R-36, R-37, R-38, R-39, R-40, R-42, R-43, R-45, R-46, R-48, R-49, R-50, R-51, R-52, R-54, R-55, R-56, R-57, R-58, R-60, R-61, R-62, R-64, R-65, R-66, R-67, R-69, R-70, R-71, R-72, R-74, R-75, R-76, R-77, R-78, R-79, R-80, R-81, R-82, R-83, R-84, R-85, R-86, R-87, R-88, R-89, R-91, R-92, R-94, R-95)
 - **DISASSEMBLY + DOSBOX**: 1 rows (R-02)
-- **DOSBOX**: 14 rows (R-04, R-13, R-15, R-16, R-18, R-33, R-41, R-47, R-53, R-59, R-63, R-68, R-73, R-93)
+- **DOSBOX**: 13 rows (R-13, R-15, R-16, R-18, R-33, R-41, R-47, R-53, R-59, R-63, R-68, R-73, R-93)
 - **MANUAL**: 2 rows (R-44, R-90)
 
-## Five cheapest to settle statically (candidate cards)
+## The five PB-719 rules, ruled (PB-728)
 
-1. **R-03** combat movement-loss size - decoded end to end already; the only work left is
-   the overrun-path wiring (PB-718's R row), one node arm + one mutant.
-2. **R-05** plane-transfer unready - already settled at 8 (FUN_1ac5_09c4 :8567); the row
-   stays only as the citation the config points at.
-3. **R-01** interception radius - settled at 101; the card's `dist2<=25` premise is what
-   needs retiring, not the code.
-4. **R-02** tank pace - the pass is settled (one step, 0x6FE); only the pass-to-round rate
-   needs the DOSBox cadence leg D-017 already owns.
-5. **R-04** sighting memory - the last purely-static gap: read the per-seat sight array's
-   clear condition in FUN_20b1/1ac5 rather than parking a plane.
+### R-01 - Interception radius: a mission is intercepted inside ten spaces
 
+- **status**: SETTLED (VERIFIED)
+- **method**: DISASSEMBLY
+- **evidence**: FUN_1ac5_0dbe :8731-8733 seeds local_e = 0x65 (101); FUN_1ac5_1206 :8863-8905 walks all 0x1e=30 air slots and keeps the least squared distance, accepting while dist^2 < 101; 101 does not count
+- **ruling**: Two functions, not one: the 101 is pushed in FUN_1ac5_0dbe (:8732 `local_e = 0x65`) and the scan is FUN_1ac5_1206 (:8882-8886 `local_8 < local_4` keeps the least, :8903 `local_a < 0x1e` bounds the 30 slots). The doubling of an unready candidate is gated by `0x19 < 101` (:8875), so at this seed it applies. The earlier cite folded both into one span.
+
+### R-02 - Tank pace: at most twice infantry per round
+
+- **status**: OPEN: needs DOSBox
+- **method**: DISASSEMBLY + DOSBOX
+- **evidence**: FUN_15f4_0002 :4517-4529 takes one land step per pass while the 0x6FE meter covers the terrain price (`uVar10 <= *(int*)(slot*2+0x6fe)`, then subtract); passes per round are speed-dependent (11.75 s/pass at speed 1)
+- **ruling**: The pass is VERIFIED (one step per pass, gated by 0x6FE; FUN_15f4_0002 :4517-4529). What is NOT read from the bytes is the pass-to-ROUND rate, which is the DOSBox cadence leg D-017 owns: 1986, Blue, speed 1, one tank on plains at 100 points ordered two cells away; DOSBox debugger `bp 15f4:4526` counting hits per round (the game's round clock is the war-room pass loop), expected one hit per pass and 0x6fe debited once per pass by the plains price; then repeat at speed 4 and at 1942. The answer is passes/round = round_seconds / pass_seconds, and 11.75 s/pass at speed 1 is the number to confirm or replace.
+
+### R-03 - Combat movement-loss size (what a shot takes off 0x6FE)
+
+- **status**: SETTLED (VERIFIED)
+- **method**: DISASSEMBLY
+- **evidence**: FUN_194c_000e :7096-7102 attacker (raw 0x18f0 byte, `uVar5 == 2` halves it, no floor, only when kind < 5); :7197-7202 target (`*0x6fe - param_3`, floored at -0x19 = -25, stored only when kind < 5)
+- **ruling**: Both stores read on decompiled.c (md5 547f99f9): attacker `uVar7 = uVar8; if (uVar5 == 2) uVar7 = bVar3 >> 1; *piVar1 -= uVar7` at :7096-7102; target `local_4 = *0x6fe - param_3; if (local_4 < -0x19) local_4 = -0x19; if (kind < 5)` at :7197-7202. The overrun path that PB-718 flagged is wired and pinned by web/test/nodes/pb725_overrun_bill.mjs (13/26, next pass 80 -> 67). The LAST open item was the pacing sentence in COMBAT.md S2.5; PB-728 retires it.
+
+### R-04 - Sighting-memory timings (how long a seen enemy stays drawn)
+
+- **status**: SETTLED (VERIFIED)
+- **method**: DISASSEMBLY
+- **evidence**: FUN_194c_061c :7307-7321 ticks every live piece's `0xc46 & 7` counter `+1 & 7` once per war-room pass and repaints on the zero/non-zero flip; FUN_194c_0832 :7500-7502 writes 1 (or 6 for a submarine); FUN_194c_0486 :7268 zeroes it on death
+- **ruling**: The timing is a 3-bit modulo-8 counter, so a sighting written in pass P is drawn through pass P+6 and is hidden on P+7: at most seven passes, which is the exe's reading of p.24's 'once spotted, they can be seen at normal scan range'. Read at :7307-7321 (`bVar2 = (bVar1 & 7) + 1 & 7`, wrapped, repaint when the zero test flips) with the writer at :7500-7502 and the death clear at :7268. No clock routine is involved, so no DOSBox leg is needed. The port's whole-match memory is a live DEVIATION (docs/re/SUB_VISIBILITY.md row 6) and stays a fog-model decision, not an RE gap.
+
+### R-05 - Plane-transfer unready duration
+
+- **status**: SETTLED (VERIFIED)
+- **method**: DISASSEMBLY
+- **evidence**: FUN_1ac5_09c4 :8567 calls FUN_1c0d_0cb4(uVar4, 8); FUN_1c0d_0cb4 :9555-9561 ADDS 8 to the low nibble of 0x13a0 and clamps at 0xF (it does not overwrite)
+- **ruling**: The push is 8 at the transfer branch (:8567, inside the `0x1478 == 0 && 0x1364 != 0` gate) and the setter stacks: `local_4 = (0x13a0 & 0xf) + param_2; if (0xf < local_4) local_4 = 0xf` (:9555-9559). So a plane already unready keeps the longer wait instead of having it shortened, which is the rule the port's config value has to mean. The 'CHQ_unpacked.EXE file 0xED39' byte in the earlier row is the same call site in the image; the decompiled line is the citation to use.
+
+R-03 and R-05 close on the decompiled lines named above (md5 547f99f9); R-01's
+old span folded the seed and the scan into one function and is corrected here;
+R-04's timing is the exe's 3-bit pass counter, not a clock, so it needs no DOSBox
+leg; R-02 is the one row that still needs the runtime cadence measurement, and its
+exact experiment is written above.

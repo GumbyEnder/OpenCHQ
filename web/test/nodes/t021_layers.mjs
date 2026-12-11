@@ -156,11 +156,12 @@ export async function run(ctx) {
     if (moved.error) fail("a transfer onto an occupied friendly base was refused: " + moved.error);
     eq("the plane rebased onto the base cell", [moved.piece.x, moved.piece.y], [60, 99]);
     eq("the tank is untouched", match.pieces.find((p) => p.id === "blue:tank:1").x, 60);
-    // A transfer's round cost is config's air.transferRounds, tagged UNVERIFIED (Q50 sub-item):
-    // the manual names the sites, never a cost. 0 is today's file value, so a check against it
-    // alone cannot tell "reads config" from "free transfer". Point config at a copy that charges
-    // 3 rounds and re-run: a module that hard-codes 0 (or a price) fails here.
-    eq("a transfer costs config's transferRounds (UNVERIFIED)",
+    // A transfer's round cost is config's air.transferRounds. VERIFIED (PB-728): FUN_1ac5_09c4
+    // :8567 pushes 8 into FUN_1c0d_0cb4, which ADDS it to the low nibble of 0x13a0 and clamps at
+    // 0xF (:9555-9561), so the charge stacks instead of overwriting. 0 is today's file value, so a
+    // check against it alone cannot tell "reads config" from "free transfer". Point config at a
+    // copy that charges 3 rounds and re-run: a module that hard-codes 0 (or a price) fails here.
+    eq("a transfer costs config's transferRounds (VERIFIED: :8567 pushes 8, :9555-9561 adds and caps)",
       Number(moved.piece.inactiveUntil) || 0, Number(rules().air.transferRounds));
     {
       const priced = JSON.parse(readFileSync(configPath(), "utf8"));
