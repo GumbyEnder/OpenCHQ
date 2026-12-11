@@ -25,6 +25,7 @@ import { matchSites, CELL_W } from "../../server/board.mjs";
 import { seedOwners } from "../../server/economy.mjs";
 import { tickMatch } from "../../server/tick.mjs";
 import { logLines } from "../../server/log.mjs";
+import { forSeat } from "../../server/view.mjs";
 import { emptyLog, appendLog, newestCrisis, paintedLines } from "../../public/logview.mjs";
 import { MESSAGE_LEVELS } from "../../public/messagelevel.mjs";
 
@@ -109,15 +110,28 @@ export async function run(ctx) {
   const stillLines = logLines(board, "blue", still.events, board.round);
   expect(spottedLines(stillLines).length === 0, "(b) a carrier that held still was re-announced: " +
     JSON.stringify(spottedLines(stillLines)));
-  board.pieces.find((unit) => unit.id === "red:carrier:460a").x = at.x + sight + 6;
-  const leaving = tickMatch(board);
-  expect(spottedLines(logLines(board, "blue", leaving.events, board.round)).length === 0,
-    "(b) a carrier that left sight still raised a spotted line");
-  board.pieces.find((unit) => unit.id === "red:carrier:460a").x = farX;
+  // PB-734: a sighting is REMEMBERED for six tick steps (view.tickSightMemory, mirrored from the
+  // exe's 0xc46&7 counter), so leaving sight for a single round no longer drops the contact: the
+  // carrier stays on the map while the counter ages. The gap this arm measures is therefore a
+  // REAL one - the carrier must stay out until the memory has expired, otherwise "the return" is
+  // a piece that was never lost and the line would rightly not fire.
+  const carrier = () => board.pieces.find((unit) => unit.id === "red:carrier:460a");
+  const onTheWire = () => (forSeat(board, "blue").pieces || []).some((unit) => unit.id === "red:carrier:460a");
+  carrier().x = at.x + sight + 6;
+  let gapRounds = 0;
+  for (let i = 0; i < 6 && onTheWire(); i += 1) {
+    const leaving = tickMatch(board);
+    gapRounds += 1;
+    expect(spottedLines(logLines(board, "blue", leaving.events, board.round)).length === 0,
+      "(b) a carrier that left sight still raised a spotted line");
+  }
+  expect(onTheWire() === false,
+    "(b) the carrier never left blue's wire in " + gapRounds + " rounds out of sight, so its return proves nothing");
+  carrier().x = farX;
   const back = tickMatch(board);
   const returned = carrierSpotted(logLines(board, "blue", back.events, board.round));
-  expect(returned.length === 1, "(b) the carrier's return raised " + returned.length +
-    " carrier lines, not one");
+  expect(returned.length === 1, "(b) the carrier's return after a " + gapRounds +
+    "-round gap raised " + returned.length + " carrier lines, not one");
 
   // ---- C. the level gate -----------------------------------------------------------------------
   const booked = emptyLog();
