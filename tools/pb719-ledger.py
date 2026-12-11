@@ -109,6 +109,103 @@ NEXT_MATCH = [
     ("R-10", r"site's name|site name|0x36cb0|name table"),
 ]
 
+# PB-733: the third bank (R-11..R-16). The task's five rows are the five lowest ids that are still OPEN
+# after R-10 - R-11, R-13, R-14, R-15 and R-16 in the sweep's numbering - so the third bank also carries
+# R-12 unchanged (the attrition page the sweep had already marked SETTLED (label RETIRED) before this
+# card opened). Carrying it keeps every existing id pointing at the same rule: re-ruling it would be a
+# rewrite of a closed row, and letting it fall through would have renumbered it to R-17.
+# Same tuple shape as FIVE.
+THIRD_FIVE = [
+    ("R-11", "2.6 The kind nibble `0x906 & 0xf` — the full 0..15 map (PB-609)", "manual not cited",
+     "creators: FUN_1ac5_008e :8183 stores `0x2e22[slot] OR side*0x40 + 0x40` (file 0x356d2 = 01 02 07 08 09); FUN_1ac5_12da :8955-8958 remaps through `0x2e21[0x1a01[kind]]` (00 01 02 07 08 09) on placement; transforms: FUN_16ee_0008 :5277-5284 (+4 only kind<5 onto terrain<3) and :5306-5308 (-4 only kind<7 onto terrain>2), FUN_194c_16a8 :8084-8089 and FUN_1c0d_0656 :9287-9290 (+2 only kind==1), FUN_15f4_0002 :4523-4525 (-2 only kind==3); dig-in `& 0xf0 OR 3` only kind==1 (:13268-13269, :15198-15200); clear-on-death FUN_194c_0486 :7269",
+     "combat.transportDamageKindByCargo {infantry:5, tank:6}; no port path writes 10/11 because the exe cannot",
+     "PB-609 / PB-733", "DISASSEMBLY", "VERIFIED",
+     "Ten of the sixteen nibble values are reachable and 10/11 are not, because each writer's gate names "
+     "the kinds it may touch. Creation copies a table byte: FUN_1ac5_008e :8183 stores `0x2e22[slot]` "
+     "(file 0x356d2 = 01 02 07 08 09) OR the side bits, and the placement remap FUN_1ac5_12da :8956 "
+     "stores `0x2e21[0x1a01[kind]]` (file 0x356d1 = 00 01 02 07 08 09), so a spawned piece can only be "
+     "1/2/7/8/9. Every later write is a literal 0 (:7269 death, and the removal clears at :8636, :11840, "
+     ":12947, :15377), a piece-to-piece copy (:9341), a high-bit side flip (`xor 0xc0`, :12182), or an "
+     "arithmetic step gated by kind: +4 only while kind<5 (:5277-5279) - 1->5, 2->6, 3->7, 4->8 - and -4 "
+     "only while kind<7 (:5306-5307) - 5->1, 6->2; +2 only while kind==1 (:8084-8086, :9287-9289) - 1->3; "
+     "-2 only while kind==3 (:4523-4524) - 3->1; and the dig-in write `& 0xf0 OR 3` only while kind==1 "
+     "(:13268-13269, :15198-15200). No step runs on 7/8/9 and none can carry past 9, so 10 and 11 need a "
+     "new store that does not exist in this image. The 0x1a01 tail (idx 10-13 = 00) sends a stray 10-13 to "
+     "class 0, i.e. through 0x2e21[0] = 0 = kind 0, the empty slot - a read of a piece that is not there, "
+     "not a unit."),
+    ("R-12", "5. Attrition and repair (Q6)", "manual not cited",
+     "**Aircraft are exempt - VERIFIED (PB-723, room 15185); the earlier UNVERIFIED label is RETIRED by PB-676.**",
+     "no open value read here (settled: the label is RETIRED; the exemption is graded by pb723_parked_aircraft)",
+     "PB-676", "DISASSEMBLY", "RETIRED",
+     "CARRIED, not re-ruled. The sweep generated this row from COMBAT.md's attrition paragraph and its own "
+     "line already reads RETIRED - PB-676 retired the label after PB-723 verified the exemption: "
+     "FUN_1c0d_00b4 :9054-9074 reads the kind nibble once and uses it only in the `bVar1 < 7` gates, with "
+     "no aircraft arm that could charge a plane. PB-733 lists it here only so the bank's ids stay contiguous "
+     "and every id after R-10 keeps the rule it already pointed at; nothing about this row changed."),
+    ("R-13", "6.1 Scramble — the air rule that runs before the strike (manual_pages 774-777, 803)",
+     "manual not cited",
+     "FUN_1ac5_0afc :8602-8606 seeds the scan at 0x65 = 101 and calls the dogfight FUN_1ac5_1156 only when the best dist^2 < 9; FUN_1ac5_1206 :8875-8903 accepts while dist^2 < seed (:8886), doubles an unready candidate (:8883-8884) and walks the 0x1e air slots (:8892); FUN_1ac5_0dbe :8735-8743 repeats the same pair; FUN_1ac5_09c4 :8565-8569 ends a transfer at the unready write and never calls the scan",
+     "air.mjs scrambles the plane nearestInterceptor returns, +4, cap 15, ready clear; a transfer routes to the FUN_1ac5_09c4 path first and never reaches the resolver",
+     "PB-576 / PB-733", "DISASSEMBLY", "VERIFIED",
+     "Both circles are on one call chain and the order is the exe's. FUN_1ac5_0afc (the air mission's "
+     "arrival) writes `local_c = 0x65` at :8602 and hands it to the scan at :8603; FUN_1ac5_1206 reads the "
+     "seed at :8876, doubles an unready candidate's distance at :8884, keeps the least while "
+     "`local_8 < local_4` (:8886) over the 0x1e air slots (:8892), writes the best distance back (:8894) "
+     "and returns the slot (:8903). Only then does the caller test `local_c < 9` (:8605) and call the "
+     "dogfight (:8606). So the ten-cell circle is the INTERCEPT attempt and the three-cell circle is the "
+     "DOGFIGHT gate on that same candidate's distance: they fire in that order, the second only when the "
+     "first found a candidate inside three cells. FUN_1ac5_0dbe repeats the identical pair (:8735-8743). A "
+     "transfer cannot reach either one: FUN_1ac5_09c4 is the transfer resolver and its last action is "
+     "`FUN_1c0d_0cb4(uVar4,8)` at :8567 before returning (:8569); the only callers of FUN_1ac5_1206 are "
+     ":8603, :8736, :2163 and :9855, none of them on the transfer path. No DOSBox arm is owed."),
+    ("R-14", "ECONOMY.md — money, oil and the per-round budget (T-033)", "manual not cited",
+     "docs/re/ECONOMY.md:6 - the page's standing rule (\"Anything the code does not settle is marked rather than filled in\") is a policy sentence, not a claim about the exe; the substance it introduces is ruled at FUN_15f4_0664 :4699-4701 (reserve), :4704-4710 (In) and :4723 (Out)",
+     "no open value read here; the money/oil slots are ported and pinned by t033_oil.mjs",
+     "PB-733", "DISASSEMBLY", "RETIRED",
+     "The hit is the page preamble, so the sweep minted a row from a sentence that states how the page "
+     "will be written, not from a question about the original. Nothing is owed: label RETIRED. The three "
+     "slots the preamble introduces are already settled and cited - the reserve rewrite "
+     "`*(undefined2 *)(local_1c*2 + 0x1446) = 10000` while `*(uint *)0x19e < 2` at :4699-4701, In at "
+     ":4704-4710, Out at :4723 - and the two questions the page left open have their own rows: the era "
+     "monitor capture is R-15 (experiment written there) and the ship charge is R-16 (:4798)."),
+    ("R-15", "Era gating — 1918 and 1942 do not run short", "manual not cited",
+     "FUN_15f4_0664 :4699-4701 rewrites each side's 0x1446 reserve to 0x2710 (10000) at the top of every round while `*(uint *)0x19e < 2`; FUN_3711_031a :30843-30845 reads 0x19e (clamped at 4) and :30855 takes the text-only branch when it is < 2, so the monitor draws no In/Out columns; no other routine gates oil on the era",
+     "oilUsesReserve(era) false for era < 2; the reserve cap makes the 5-per-order charge unable to shorten a round in 1918/1942",
+     "PB-661 / PB-733", "DOSBOX", "DOSBOX",
+     "The code reading is complete and cited; what is owed is the live picture, and this is the exact "
+     "experiment. DOSBox 0.74-3, scenario 1918 (era index 0, `DS:0x19e == 0`), side Blue, speed 1, "
+     "difficulty default. (1) At the round pass: `bp 15f4:0664`, then at each hit `d ds:1446` (two words, "
+     "the two sides' reserves) - expect BOTH words 0x2710 at the top of every round before any charge; "
+     "count 2 of 2 per round over 10 rounds = 20/20. (2) `bp 3711:031a` on the monitor redraw: expect the "
+     "branch at :30855 taken (local_4 < 2) and the frame carrying no In/Out columns; count 10 redraws, "
+     "expected 10/10. (3) Repeat at 1942 (`DS:0x19e == 1`): same 20/20 and 10/10. (4) Control at 1986 "
+     "(`0x19e >= 2`): the same two breakpoints must show the reserve NOT pinned to 0x2710 after the first "
+     "charge and the monitor taking the column branch at :30862; expected 0/20 pinned and 0/10 text-only. "
+     "If an era<2 run shows a reserve below 0x2710 at a round top, the pin is not the whole story and this "
+     "row re-opens."),
+    ("R-16", "Ships", "manual not cited",
+     "FUN_15f4_0d7e :4997-5015 is the charge: it adds the amount to 0x1452 Out unconditionally (:4998-4999) and, while `*(int *)0x1478 == 0`, debits 0x1446 and books 0x144e (:5000-5013); FUN_15f4_0664 :4797-4801 charges the 5 base for every moved piece whose meter is under 0x50, and :4788/:4802-4803 add the per-kind allowance only while kind<5, so kinds 5/6 pay the 5 and nothing more",
+     "orderedPieceCost falls through to moveCostPerCell = 5 for ships; resources.fuel.shipKinds = [] is the no-exemption state; t033_oil.mjs and pb661_order_bill.mjs pin it",
+     "PB-661 / PB-733", "DISASSEMBLY", "VERIFIED",
+     "The manual's \"ships use none\" loses to the bytes and to the measurement. Every moved piece with a "
+     "meter under 0x50 enters :4797 and pays `FUN_15f4_0d7e(5, side)` at :4798; that routine adds 5 to the "
+     "side's 0x1452 Out (:4999) and, in a normal era, debits the 0x1446 reserve (:5010) and books the "
+     "0x144e paid column (:5012). The per-kind allowance looked up in 0x19a6 at :4788 is charged only while "
+     "`uVar5 < 5` (:4802), so kinds 5/6 skip it; a sea kind under 7 on terrain 1 re-reads 0x19a2 at :4810, "
+     "which is the meter refill added back at :4814, not a second charge. RE-E5 measured the same +5 on a "
+     "live submarine leg in 1986 Blue (Out 1812 -> 1817, reserve delta cut by exactly 5). The port's "
+     "`orderedPieceCost` has no ship entry and lands on the same 5 fallback, and `resources.fuel.shipKinds: []` "
+     "is empty on purpose - it was the free-ship exemption list, so empty is the no-exemption state."),
+]
+THIRD_MATCH = [
+    ("R-11", r"ever stores 10/11|Nothing in the dump writes them|0x2e22 holds only"),
+    ("R-12", r"Aircraft are exempt"),
+    ("R-13", r"Two circles, one reading|DOSBox arm runs|Two circles, one call chain"),
+    ("R-14", r"rather than filled in\.\s*$"),
+    ("R-15", r"DOSBox confirmation of the two-era behaviour|Live monitor capture for those two eras"),
+    ("R-16", r"RE-E5 MEASURED|The live side was measured"),
+]
+
 # PB-731: two hits read like a bank row and are their own open question. They are NOT swallowed by a
 # hand-written row (that would claim a settled cite for something nobody read), and they are NOT
 # dropped: they fall through to the generated table and get their own OPEN row. Listed here so the
@@ -203,6 +300,7 @@ def main():
 
     five = {rid: [] for rid, *_ in FIVE}
     next_five = {rid: [] for rid, *_ in NEXT_FIVE}
+    third_five = {rid: [] for rid, *_ in THIRD_FIVE}
     groups = OrderedDict()
     for hit in hits:
         rid = None
@@ -222,6 +320,13 @@ def main():
                 break
         if rid:
             next_five[rid].append(hit)
+            continue
+        for candidate, pattern in THIRD_MATCH:
+            if re.search(pattern, hit["text"], re.I):
+                rid = candidate
+                break
+        if rid:
+            third_five[rid].append(hit)
             continue
         key = hit["heading"]
         groups.setdefault(key, []).append(hit)
@@ -261,8 +366,24 @@ def main():
         for hit in row_hits:
             assignment[(hit["file"], hit["line"])] = rid
 
-    # The generated rows start after both hand-written banks, so R-06..R-10 keep their ids.
-    n = len(FIVE) + len(NEXT_FIVE)
+    third_status = {}
+    for rid, rule, manual, evidence, port, card, method, ruling, detail in THIRD_FIVE:
+        row_hits = third_five[rid]
+        if ruling == "RETIRED":
+            status = "SETTLED (label RETIRED)"
+        elif ruling == "VERIFIED":
+            status = "SETTLED (VERIFIED)"
+        else:
+            status = "OPEN: needs DOSBox"
+        if row_hits:
+            status += " (%d open hit%s)" % (len(row_hits), "" if len(row_hits) == 1 else "s")
+        third_status[rid] = status
+        rows.append((rid, rule, manual, evidence, port, card, method, status))
+        for hit in row_hits:
+            assignment[(hit["file"], hit["line"])] = rid
+
+    # The generated rows start after all three hand-written banks, so R-06..R-15 keep their ids.
+    n = len(FIVE) + len(NEXT_FIVE) + len(THIRD_FIVE)
     retired_ids = set()
     for heading, group in groups.items():
         n += 1
@@ -300,6 +421,16 @@ def main():
                  "`web/test/**` is either a row below or listed in the hit map against its row. Generated\n"
                  "by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigned.\n")
     lines.append("**%d hits -> %d rows.** The five rules PB-719 names are R-01..R-05.\n" % (len(hits), len(rows)))
+    skipped = [h for h in hits if out_of_bank(h)]
+    skipped_named = []
+    for hit in skipped:
+        why = ""
+        for file_pat, text_pat, reason in NOT_IN_BANK:
+            if re.search(file_pat, hit["file"]) and re.search(text_pat, hit["text"], re.I):
+                why = reason
+        skipped_named.append("`%s:%d` (%s)" % (hit["file"], hit["line"], why))
+    lines.append("**%d hits are out of bank** - each is its own open question, named and counted and\n"
+                 "never swallowed into a ruled row: %s.\n" % (len(skipped), "; ".join(skipped_named)))
     lines.append("| id | rule | manual | Ghidra / DS | port value | last card | method | status |")
     lines.append("|---|---|---|---|---|---|---|---|")
     for rid, rule, manual, evidence, port, card, method, status in rows:
@@ -343,6 +474,24 @@ def main():
                  "measured (not code-read) link in the chain, and it is byte-pinned by\n"
                  "web/test/nodes/pb503_sitenames.mjs; web/test/nodes/pb731_ledger_rows.mjs grades the\n"
                  "five rulings and reds if any of them reopens.")
+    lines.append("")
+    lines.append("## The third bank, ruled (PB-733) - R-11..R-16\n")
+    for rid, rule, manual, evidence, port, card, method, ruling, detail in THIRD_FIVE:
+        lines.append("### %s - %s\n" % (rid, rule))
+        lines.append("- **status**: %s" % third_status[rid])
+        lines.append("- **method**: %s" % method)
+        lines.append("- **evidence**: %s" % evidence.replace("|", "/"))
+        lines.append("- **ruling**: %s\n" % detail.replace("|", "/"))
+    lines.append("The five rows this card rules are the five lowest ids that were still OPEN after R-10:\n"
+                 "R-11, R-13, R-14, R-15 and R-16 in the sweep's own numbering. R-12 sits between them\n"
+                 "because the sweep had already marked the attrition page SETTLED (label RETIRED) before this\n"
+                 "card opened; it is carried unchanged so no id moves, and re-ruling it would have been a\n"
+                 "rewrite of a closed row. Three of the five close on the bytes (R-11, R-13, R-16), R-14's\n"
+                 "label is RETIRED because its only hit is the ECONOMY.md preamble sentence, and R-15 is the\n"
+                 "one row that needs a runtime picture - the era<2 monitor capture - with its exact experiment,\n"
+                 "breakpoints, counts and expected numbers written above. web/test/nodes/pb733_ledger_rows.mjs\n"
+                 "grades the six rulings, checks every cite against decompiled.c when that file is present,\n"
+                 "keeps the two out-of-bank hits named and counted, and reds if a row reopens.")
     (root / "docs" / "re" / "UNVERIFIED_LEDGER.md").write_text("\n".join(lines) + "\n")
 
     print("PB719_LEDGER OK - %d hits, %d rows, 0 unassigned" % (len(hits), len(rows)))
@@ -351,7 +500,7 @@ def main():
     print("row status: " + ", ".join("%s=%d" % (k, v) for k, v in sorted(counts.items())))
     print("the five: " + "; ".join("%s %s" % (rid, five_status[rid]) for rid, *_ in FIVE))
     print("next five: " + "; ".join("%s %s" % (rid, next_status[rid]) for rid, *_ in NEXT_FIVE))
-    skipped = [h for h in hits if out_of_bank(h)]
+    print("third five: " + "; ".join("%s %s" % (rid, third_status[rid]) for rid, *_ in THIRD_FIVE))
     print("not in a bank: %d (%s)" % (len(skipped), "; ".join(
         "%s:%d" % (h["file"], h["line"]) for h in skipped)))
     return 0

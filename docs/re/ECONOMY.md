@@ -2,8 +2,9 @@
 
 Sources are the Ghidra export at
 `/mnt/nas/Projects/Command HQ/modern/docs/ghidra/export/decompiled.c` (line numbers below are
-that file) and the manual page numbers the PM cites. Anything the code does not settle is marked
-**UNVERIFIED** rather than filled in.
+that file) and the manual page numbers the PM cites. Anything the code does not settle is marked as
+such rather than filled in; the sweep row this sentence minted is RETIRED (PB-733, ledger R-14)
+because a policy sentence is not a claim about the exe.
 
 ## Where the numbers live (DS slots, per side, word-sized)
 
@@ -34,9 +35,11 @@ round**, before anything is charged. Together with the monitor's `local_4 < 2` b
 1918 and 1942 display no oil columns and never stall on oil.
 
 - Code reading: **1918 and 1942 do not use oil as a constraint.** MEASURED by disassembly only.
-- DOSBox confirmation of the two-era behaviour: **UNVERIFIED** — no capture of the era<2 monitor
-  screen was taken in this pass. The `DS:0x19e` value and the branch are both read from the code;
-  a live `Ctrl+Z`/`Ctrl+V` screenshot on 1918/1942 would close it.
+- Live monitor capture for those two eras: still owed, and it is the one open item on this page. The
+  exact experiment is written in the ledger (PB-733, row R-15): 1918 Blue at speed 1,
+  `bp 15f4:0664` then `d ds:1446` at each round top expecting both words `0x2710` (20/20 over ten
+  rounds), `bp 3711:031a` expecting the text-only branch at `:30855` with no In/Out columns (10/10),
+  the same at 1942, and the 1986 control that must show neither.
 
 ## The 2023 opening (PB-681 / PB-683)
 
@@ -86,11 +89,13 @@ So the order is **income → movement → aircraft**, and the effects are cumula
 
 The manual (p.36, and p.27's "ships use none") says ships use no oil. In the code every moving
 piece pays the `5` base through `0d7e(5)` at 4798, and sea kinds (5/6 in the allowance table,
-`DS:0x19a2` for their pace) take no per-kind allowance on top. Whether a live sea move order
-reaches that charge is no longer **UNVERIFIED**: RE-E5 MEASURED it in DOSBox 1986 Blue — ordering
-one submarine one leg raised the port's Out 1812 -> 1817 (the original's opening frame is
-1870/820, PB-659) and cut that round's reserve delta by exactly 5
-(capture `docs/re/evidence/re5/`, numbers in `docs/re/ECONOMY_RE.md`). The running code contradicts
+`DS:0x19a2` for their pace) take no per-kind allowance on top. The live side was measured: RE-E5 in
+DOSBox 1986 Blue ordered one submarine one leg, raised the port's Out 1812 -> 1817 (the original's
+opening frame is 1870/820, PB-659) and cut that round's reserve delta by exactly 5 (capture
+`docs/re/evidence/re5/`, numbers in `docs/re/ECONOMY_RE.md`). Code and measurement agree, and PB-733
+rules the row on the bytes (ledger R-16): `FUN_15f4_0d7e` `:4998-4999` adds the amount to Out, and
+`FUN_15f4_0664` `:4798` charges the 5 base before the `kind < 5` gate at `:4802`, so a sea kind can
+never pick up a per-kind allowance on top. The running code contradicts
 the manual, so the code wins: **the remake charges ships the 5 base.** `moveCostByKind` has no ship
 entry, so `orderedPieceCost` (`web/server/resources.mjs`) falls through to `moveCostPerCell` = 5, and
 `web/test/nodes/t033_oil.mjs` pins it (PB-661 moved the charge to one bill per ordered piece per
