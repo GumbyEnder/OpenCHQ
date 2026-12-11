@@ -101,29 +101,45 @@ Not changed, on purpose — both need a ruling before a product byte moves:
   it would flip PB-283 and PB-302, both accepted with `sightCells` as the measured-in-port number and
   the radius explicitly marked UNVERIFIED there, and it is the exact "radar range vs fire range"
   question AC2 told this card not to decide.
-- **Row 6 (the memory).** The exe keeps a decayed sighting per piece; the port keeps none. Adding it
-  is a fog-model change for every unit, not a submarine rule, and it would move pins that have
-  nothing to do with boats.
+- **Row 6 (the memory).** The exe keeps a decayed sighting per piece; the port now mirrors it
+  (PB-734: six tick steps for a surface unit, one for a submarine - see the timing below). It was
+  the fog model's last knowing deviation, and it moves sight pins, so it is graded by
+  `web/test/nodes/pb734_sight_memory.mjs` rather than tuned.
 
-### Row 6's timing, read (PB-728)
+### Row 6's timing, read (PB-728), corrected (PB-734, PM 15272)
 
 The timing is not a clock and not a per-seat array. It is a 3-bit modulo-8 counter in the unit flag
-byte, and the three lines that own it are:
+byte, and the lines that own it are:
 
 - **write** `FUN_194c_0832` `:7500-7502`: a sighted target gets `1`, a sighted submarine `6` (the
-  counter is the low three bits, so `6` starts the same decay);
-- **tick** `FUN_194c_061c` `:7307-7321`: once per war-room pass, for every live piece,
-  `bVar2 = bVar1 & 7; if (bVar2 != 0) bVar2 = bVar2 + 1 & 7;` and the cell is repainted only when
-  the zero/non-zero test flips (`:7326-7329`); when `*(int *)0x1478 != 0` the low bits are cleared
-  outright (`:7317-7318`), which is the "no memory" mode;
-- **clear** `FUN_194c_0486` `:7268`: a destroyed piece's `0xc46` byte is zeroed, so a dead unit
-  never stays drawn.
+  low three bits, so `6` starts the same decay); the write replaces the low bits, so a re-sighting
+  RE-SEEDS and never increments - continuous contact never ages out;
+- **tick, same pass** `FUN_194c_1636` `:8054`: runs AFTER the writer in the pass that painted the
+  piece, so the value a player sees in the round of the sighting is already `2` (a sub: `7`);
+- **tick, per round** `FUN_15f4_0664` `:4697`: the second call site, the same `+1 & 7`;
+  `FUN_194c_061c` `:7307-7321` is the body (`bVar2 = bVar1 & 7; if (bVar2 != 0) bVar2 = bVar2 + 1
+  & 7;`), repainting only when the zero/non-zero test flips (`:7326-7329`);
+- **clear** the wrap to zero, the `0x1478` gate (`:7323-7325`: when `*(int *)0x1478 != 0` the low bits
+  are cleared outright - the "no memory" film/setup mode), and death `FUN_194c_0486` `:7268`
+  (a destroyed piece's `0xc46` byte is zeroed).
 
-Read as a rule: a sighting written in pass P is drawn through pass P+6 and is hidden on P+7 - at most
-seven passes, the counter wrapping to zero. Manual p.24's "once spotted, they can be seen at normal
-scan range" is therefore a 7-pass memory, not a whole-match one, and the port's `seenMemory` is a
-knowing deviation rather than an unread gap. No DOSBox leg is needed for the duration; a leg would
-only be needed to prove which pass the war-room ticker runs on relative to the writer.
+Read as a rule: a sighting written in pass P is drawn for **six** tick steps - the values `2..7` -
+and is hidden on the 7th; a submarine, seeded `6`, is drawn for **one** (`7`) and gone on the next.
+The earlier reading ("drawn through P+6, hidden on P+7, at most seven passes") counted the seeded
+`1` as a drawn value and missed the same-pass tick. Manual p.24's "once spotted, they can be seen at
+normal scan range" is therefore a six-step memory for a surface unit and a one-step memory for a
+boat, not a whole-match one and not seven passes. No DOSBox leg is needed for the counter; a leg is
+needed only for how many passes an original round holds (R-02's cadence leg), because that is what
+turns tick steps into rounds.
+
+The port mirrors both call sites (`tick.mjs` calls `view.tickSightMemory` after `advance` and at the
+end of the round) and keeps the memory PER SEAT as a snapshot `{n,x,y,strength}`, so a remembered
+piece is drawn where it was last seen, never at its live cell. At this port's cadence one round is
+one pass, so the two call sites age the counter twice a round: a surface unit lasts the writing
+round plus one more and is hidden in the third - a ROUND figure that stays UNVERIFIED until R-02
+says how many passes an original round holds. `web/test/nodes/pb734_sight_memory.mjs` grades the
+counter values, the re-seed, death, and the `0x1478` gate; arm (f) grades the round arithmetic at
+this cadence and is labelled UNVERIFIED in rounds.
 
 ## PB-593b: the own-harbor half, ruled HIDDEN (PM 13798)
 
