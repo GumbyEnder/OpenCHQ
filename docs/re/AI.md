@@ -7,8 +7,8 @@ program as the project `~/agents/game/ghidra-probe/CHQ.rep`, `CHQ_unpacked.EXE`)
 at `/tmp/chq-export-backup/decompiled.c` (1,595,932 B, md5 5c7b185c) which agrees through line 1200
 and then drifts — it puts `0xe94c` at 3407/3412/3435 and the two setters at 13223/15149 — so a
 grader on the other copy must re-find each cite by content, not by number. Addresses are
-segment:offset as Ghidra names them. Anything marked UNVERIFIED is something the bytes did not
-settle — not a guess wearing a measurement's clothes.
+segment:offset as Ghidra names them. A claim the bytes do not settle is written as an open question
+with the experiment that would settle it — never as a number the remake runs on.
 
 ## 1. Where the AI acts
 
@@ -133,10 +133,10 @@ the port.
   * `0x19` = 25 for the single site in `0xe47e` (1358-1359). That site is the **acting seat's own
     home**: the turn hook writes `0xe47e` at 1147 from `0x146a` (blue) / `0x146c` (red), the seat
     table FUN_20b1_01b6 stores at 13164-13187, so the 25 belongs to Paris/Berlin at 1918
-    (0x146a = 17, 0x146c = 11) and to each seat's own capital later. PB-645 settled this and
-    `pb645_threat_seat` grades it; the earlier "player's seat or the view's centre — UNVERIFIED"
-    line here was wrong (the value is not the UI's `selected_site`, which is the same slot between
-    turns only by accident).
+    (0x146a = 17, 0x146c = 11) and to each seat's own capital later. Settled on the bytes and graded
+    by `pb645_threat_seat` (ledger R-07, PB-731): `0xe47e` is written once per AI turn at 1147 from
+    the seat table (13169) and read only in the 25 arm at 1359, so the circle is the acting seat's
+    own home site — not the player's seat, and not the view's centre.
   The test is `distance² < local_28² + 1` (`uVar5 = local_28*local_28 + 1`, 1364 and 1501), and
   `calculate_distance @ 188b:0216` returns `dx² + dy²` with X wrapping at `0xa0` (COMBAT.md §1).
 * **Which units.** `(0x906 & 0xf) < 7` — every combat kind; transports and empty slots never count
@@ -198,10 +198,14 @@ threatened site is ordered onto the site itself** — nearest, not strongest, an
 ## 5. What the unit does on arrival
 
 It stands on the site. Entrenchment is not part of either routine: a stationary piece entrenches on
-its own schedule in `FUN_1c0d_0656` (COMBAT.md §1, repair/entrench/flag upkeep). **UNVERIFIED**:
-whether standing on a site cell adds anything of its own to a defence beyond that entrench flag. The
-damage side of a fight is `docs/re/COMBAT.md`; the terrain term this task added is
-`combat.mjs:coverDamage`.
+its own schedule in `FUN_1c0d_0656` (COMBAT.md §1, repair/entrench/flag upkeep). Two effects are read
+(ledger R-08, PB-731): **(a) the damage exchange has no site term at all** — `FUN_194c_000e`
+(7030-7137) reads kind, terrain `0x836`, the `0x18f0` matrix, side parity and strength, and never
+indexes `0x1102` or `0x10ae`, so a defender on a site fights with its terrain row and its kind;
+**(b) the upkeep pass heals 10 strength** (9291-9296, cap 100 at 9303-9305) **only when the piece's
+footprint site** (`0xc478`, the site under the piece) **is owned by its own side**, and a kind-1 piece
+entrenches to kind 3 first (9287-9289). The damage side of a fight is `docs/re/COMBAT.md`; the terrain
+term this task added is `combat.mjs:coverDamage`.
 
 ## 5.1 The order word and the dispatch gates (PB-695)
 
@@ -273,19 +277,19 @@ Deliberately not ported, so nobody has to reverse-engineer the diff later:
 * the distance-score adjustments inside the unit pick (1730-1750, below), because their inputs are
   not decoded.
 
-## 7. The money and price inputs (0x148e, 0x2e16): decoded, derived, or UNVERIFIED
+## 7. The money and price inputs (0x148e, 0x2e16): decoded, derived, or left out
 
 These are the two inputs that turn the threat score into an action, so each one says here exactly
 how far the bytes go. Nothing below is ported into a number the remake runs on.
 
 | Input | Where it is read | What the bytes show | Status |
 |---|---|---|---|
-| `0x148e + side*2` | 1621, 25078 (same expression), 3264, 4145, 4776, 4963 | the acting side's cash, divided by `0x28` = 40 gives the price unit the shop uses; the writer at 11269 stores one 16-bit word per side (`byte[p+1]*0x100 + byte[p+2]`) | **DECODED** as "cash in 40-unit price steps, one word per side". **UNVERIFIED**: the Ghidra export *reads* a 32-bit `int` at a 2-byte stride, which cannot be right for a 16-bit store — read width unresolved, so no arithmetic here is ported |
+| `0x148e + side*2` | 1621, 25078 (same expression), 3264, 4145, 4776, 4963 | the acting side's cash, divided by `0x28` = 40 gives the price unit the shop uses; the writer at 11269 stores one 16-bit word per side (`byte[p+1]*0x100 + byte[p+2]`) | **DECODED** as "cash in 40-unit price steps, one word per side". **SETTLED (R-09, PB-731)**: no 32-bit read exists — Ghidra's `int` is two bytes on this 16-bit load, proved inside one function: `0x1478` is written as `*(undefined2 *)` at 11271 and read as `*(uint *)` at 11276, and the `side*2 + 0x148e` expression at 1621 is a 16-bit read. Identified, not ported |
 | `0x2e16` unindexed | 1628, the price gate of `FUN_107e_1612` | the price byte of slot 0, compared against cash/40 | **DERIVED**: slot 0 is the slot `FUN_1ac5_0008(0)` hands back on the next line, so this is the cheap infantry's price. The identity "slot 0 = infantry" is a derivation, not a read |
 | `0x2e16 + slot` | 3441 (`FUN_107e_40a8`), 3324, 8234 | `byte[0x2e16 + slot] * -0x28`, i.e. 40x the price byte per slot, charged on a successful create | **DECODED** |
-| `FUN_2dfc_1874(param_1, byte[0x2e16 + slot], ...)` | 3439, 8229 | a second call taking the same price byte | **UNVERIFIED**: what it records (a build counter? a per-kind tally?) is not settled by the call site |
-| `0x1a01 + kind` | 1730-1735 | value `2` halves the candidate's distance² before it is compared | **DECODED** as arithmetic. **UNVERIFIED** what the `2` means (a unit-class table, or a per-kind preference flag) — not ported |
-| `0xe78c`, `0xe2ae`, `0x1102`, `0xea6e`, `0x1478` | 1710-1750 | a second distance adjustment `(d²>>8) - 0xf + (local_4 - local_10)*2` and the "already busy" tests | **UNVERIFIED**: the two byte tables it reads (`0x108 + kind` twice) are not identified, so the whole adjustment is left out |
+| `FUN_2dfc_1874(param_1, byte[0x2e16 + slot], ...)` | 3439, 8229 | a second call taking the same price byte | **SETTLED (R-09, PB-731)**: `FUN_2dfc_1874` (25960-25987) is the readiness-countdown distributor, not a build counter — it sums `0x10ae` over friendly sites inside dist² < 0x191, divides a price term `(price*0x50)/3` by (subtype<3 sites + 1) and the site count, rounds up past the half, writes the per-site value back and bumps the `0x1580` cadence byte clamped `0xff` (25946-25951). Not ported |
+| `0x1a01 + kind` | 1730-1735 | value `2` halves the candidate's distance² before it is compared | **DECODED** as arithmetic. **SETTLED (R-09, PB-731)**: `0x1a01` is the kind→class table, so the `2` at 1721 is class 2 (tank / cargo tank), tested at 1721-1723 — not a per-kind preference flag. Not ported |
+| `0xe78c`, `0xe2ae`, `0x1102`, `0xea6e`, `0x1478` | 1710-1750 | a second distance adjustment `(d²>>8) - 0xf + (local_4 - local_10)*2` and the "already busy" tests | **SETTLED (R-09, PB-731)**: the two reads are ONE table, `DS:0x108`, dumped this turn from `CHQ_unpacked.EXE` (file 0x329b8): `00 04 04 02 03 01` = subtype→weight (capitals 4, base 2, city 3, oilfield 1, absent 0). 1691 takes the threatened site's weight, 1707 the weight of the site the candidate is already ordered to; `(5 - w)` is a score gate (1708) and `(w_ordered - w_threatened)*2` a distance bias (1726-1727). Identified, not ported — the adjustment stays out |
 
 The remake ports the four things that are fully decoded — the score's sign, the radius, the
 `strength/25` weight and the `8 < d²` / `0x18 < d²` distance gates — and nothing above. The buy
@@ -359,9 +363,17 @@ selection (2694, 3340) and `< 0x15` (24262, 24362); four sites clear it to 0 (12
 decaying one a round), not a latch.
 
 The rename leaves a hole rather than filling it: retiring `site_name_offset` at `0x10ae` says nothing
-about where names actually live, and **where a site's name is stored in the record is UNVERIFIED**.
-The export has no candidate site-array offset that reads as a string index, so this note offers none
-and `STRUCTS.md` carries the same open item on the `0x10ae` row.
+about where names live. That is settled and it is not a record field at all (ledger R-10, PB-731). The
+site table is four parallel arrays filled by the loader `FUN_20b1_1290` — `0xf5e` coords, `0x1006`
+type, `0x1102` owner/subtype, `0x105a` country — and `CBR-SET.DAT` carries only `cbr_x`/`cbr_y`/
+`cbr_cn`, so there is no name index to find. The name is resolved by ID at print time: the catalogue
+token `(id + 0x2e) << 8` at 17240 goes through `FUN_259b_00be` (18427) and `FUN_259b_00f8` (18450) over
+the 64-entry NUL table at file `0x36cb0` (DS:0x4400, ends 0x36ee9), ids 0-63 in id order. Ids
+`0x40`-`0x53` are oil fields with no name: token `0x2d`, the sentence "An oilfield in " at file
+`0x36ca0`, plus the country word. Cross-checks: Paris=17 and Berlin=11 in the seat table match the list
+indices, and `cbr_cn[17]`=7=France, `cbr_cn[62]`=0=USA. The id→entry step is the one measured link in
+that chain (tooltip captures, PB-503, frodo 12368 §2) and it is byte-pinned by
+`web/test/nodes/pb503_sitenames.mjs`; `web/server/sitenames.mjs` ships the 64 names.
 
 Two findings, both measured rather than assumed: **(a)** 1632 most plainly reads "the site is still
 counting down, so draw the buy's unit from another of our sites" — 0x10ae is the readiness countdown,
