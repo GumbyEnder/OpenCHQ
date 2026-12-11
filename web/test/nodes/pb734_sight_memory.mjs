@@ -270,4 +270,40 @@ export async function run(ctx = {}) {
     // The room/slot row: rooms.packMatch -> the store's own JSON -> rooms.unpackMatch.
     check("slot/room row", unpackMatch(JSON.parse(JSON.stringify(roomPackMatch(match)))));
   }
+
+  // ---- (i) peace: the seat holds no sight memory while peace is on (PB-746, frodo GAP-2) ------
+  //
+  // The memory answers with ORDINARY SIGHT's weight and sits behind the same two gates as the eye
+  // that wrote it (PB-734, view.mjs:314). Peace is one of them, and it is the wider one: the manual's
+  // p.31 keeps the opposing player's troops invisible for the whole window, so a snapshot taken
+  // BEFORE the cease fire must not be painted during it either. The 0x1478 counter may still AGE in
+  // the table - the exe's gate is at the painter, not at the tick - so this arm grades the WIRE, and
+  // says so, rather than demanding the table be cleared.
+  {
+    const match = board();
+    tickSightMemory(match);                        // a contact remembered at 108,60 (counter 2)
+    if (!rememberedAt(match, "blue", match.pieces[1])) {
+      fail("pb746: (i) setup failed - nothing was remembered before the cease fire");
+    }
+    match.pieces[1].x = OUT_OF_SIGHT_X;            // out of the eye: only the memory could draw it now
+    match.peace = { active: true };
+    tickSightMemory(match);
+    if (seenByBlue(match)) {
+      fail("pb746: (i) PEACE: blue's wire still draws the remembered contact; a seat holds no memory while peace is on");
+    }
+    if (!(forSeat(match, "blue").pieces || []).some((unit) => unit.id === "blue:scout")) {
+      fail("pb746: (i) PEACE: the seat's OWN piece left its own wire; peace hides the enemy, not the map");
+    }
+    // And nothing is seeded while peace holds, even with the enemy standing in plain sight: the eye
+    // that writes the memory is the same eye peace closes.
+    const fresh = board();
+    fresh.peace = { active: true };
+    tickSightMemory(fresh);
+    if (sightCounter(fresh, "blue", fresh.pieces[1]) !== 0) {
+      fail("pb746: (i) PEACE: a live sighting seeded a memory; peace is not a window in which an eye writes");
+    }
+    if ((forSeat(fresh, "blue").pieces || []).some((unit) => unit.id === "red:target")) {
+      fail("pb746: (i) PEACE: an enemy piece in plain sight is on the wire during the peace window");
+    }
+  }
 }
