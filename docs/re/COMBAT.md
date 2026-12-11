@@ -238,9 +238,11 @@ both), so one arm could not tell them apart. The port now maps cargo kind by nam
 `transportDamageKindFor`), and a tank cargo against infantry ashore reads **9** where it read **18**.
 Pinned nibble by nibble in `web/test/nodes/pb609_kind_map.mjs`.
 
-**UNVERIFIED:** whether the engine ever stores 10/11 in `0x906`. Nothing in the dump writes them and
-`0x2e22` holds only 1/2/7/8/9; the nibble table above records what a read would return rather than
-claiming a unit.
+**SETTLED (PB-733, ledger R-11): the engine never stores 10 or 11 in `0x906`.** Every writer is
+enumerated in the ledger row: the two creators copy a table byte (`0x2e22` = 1/2/7/8/9 at
+`FUN_1ac5_008e` 8183, `0x2e21` through the `0x1a01` class table at `FUN_1ac5_12da` 8955-8958), and
+every arithmetic step is gated by kind so the nibble cannot pass 9. The nibble table above records
+what a read would return, not a fielded unit.
 
 ## 3. Ranges (Q7, Q26)
 
@@ -499,18 +501,19 @@ code governs the port, `FUN_1ac5_0dbe @ 1ac5:0dbe`, not ported silently.
 unready one to `dist² ≤ 50` (~7.07 cells), which is where the manual's p.777 "reduced effectiveness"
 and p.803 "Inactive enemies are less likely to intercept" land in the exe.
 
-**Two circles, one reading — UNVERIFIED pending the DOSBox arm.** The function carries two different
-radii, and they are not a contradiction:
+**Two circles, one call chain - SETTLED on the bytes (PB-733, ledger R-13).** The function carries two
+different radii, and they are not a contradiction:
 
 | Circle | Literal | Where |
 |---|---|---|
 | scramble | `dist² < 101` (ten cells) | `decompiled.c:8735` |
 | dogfight | `local_e < 9` (three cells) | `decompiled.c:8741` |
 
-The manual's "ten spaces" (p.774, p.803) is the scramble circle, not the dogfight circle. That is a
-reading of the decompile, **not a runtime measurement**: whether both circles fire in this order, and
-whether a transfer reaches `:8735`, is UNVERIFIED until the DOSBox arm runs. Until then the port
-follows the exe as read here.
+The manual's "ten spaces" (p.774, p.803) is the scramble circle, not the dogfight circle. Both are
+read: `FUN_1ac5_0afc` seeds the scan at 101 (`:8602-8603`) and takes the dogfight only when the best
+candidate's `dist²` came back below 9 (`:8605-8606`); `FUN_1ac5_0dbe` repeats the same pair
+(`:8735-8743`). A transfer never reaches either - `FUN_1ac5_09c4` ends at the unready write
+(`:8565-8569`) and returns. No DOSBox arm is owed; the port follows the exe as read here.
 
 **Port status.** PB-576 ports the write-back: `web/server/air.mjs` scrambles the plane
 `nearestInterceptor` returns, with the exe's `+4`, the cap at 15 and the ready clear, and the dogfight
