@@ -21,10 +21,18 @@
 //   (f) the ledger's generator still keeps the runbook out of its own hit scan and still emits the
 //       link cell, so a regeneration cannot silently mint a second copy of each row or drop the
 //       links.
+//   (g) PB-743b: every breakpoint the book spends is named in docs/re/DOSBOX_DERIVATIONS.md, and that
+//       note names the export's md5 - a runbook address with no derivation on the record reds;
+//   (h) PB-743b: R-53 and R-92 are piles of ledger hits, so each carries a `split`: one named line
+//       per hit in the ledger's own hit map, every line marked `RUNTIME` (with the row or card that
+//       owns it) or `LABEL` (pinned in the file on the same line). A hit that is neither named nor
+//       marked - or a count below the hit map's - reds, and R-53's 2023 sub-experiment must survive
+//       in its split.
 //
 // What reds here: an open row with no entry, an entry for a row the ledger does not mark open, a
 // missing or stale link, a COMPLETE entry that lost one of its fields or one of its candidate arms,
-// a breakpoint no cite backs, and a generator that stopped skipping the book.
+// a breakpoint no cite backs or that no derivation names, a split that names fewer questions than
+// the ledger has hits, and a generator that stopped skipping the book.
 
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
@@ -35,8 +43,12 @@ export const name = "pb743_dosbox_runbook";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const LEDGER = path.join(ROOT, "docs", "re", "UNVERIFIED_LEDGER.md");
 const BOOK = path.join(ROOT, "docs", "re", "DOSBOX_RUNBOOK.md");
+const NOTE = path.join(ROOT, "docs", "re", "DOSBOX_DERIVATIONS.md");
 const GENERATOR = path.join(ROOT, "tools", "pb719-ledger.py");
 const LINK = "(DOSBOX_RUNBOOK.md#";
+
+const SPLIT_ROWS = new Set(["R-53", "R-92"]);
+const SPLIT_LINE = /^\s*-\s+(RUNTIME|LABEL)\b/;
 
 const COMPLETE = "COMPLETE";
 const DERIVE = "EXPERIMENT NOT YET DERIVED";
@@ -61,6 +73,16 @@ function ledgerRows(text) {
     rows.push({ id, line, linked: line.includes(LINK), method: cells[cells.length - 3] || "", status: cells[cells.length - 2] || "" });
   }
   return rows;
+}
+
+// ---- the ledger's hit map: one "- `file:line` -> R-xx  text" line per hit ---------------------
+function hitCounts(text) {
+  const counts = new Map();
+  for (const line of text.split("\n")) {
+    const m = /^- `[^`]+:\d+` -> (R-\d\d)\s/.exec(line);
+    if (m) counts.set(m[1], (counts.get(m[1]) || 0) + 1);
+  }
+  return counts;
 }
 
 // ---- the book: one block per `### R-xx - title`, fields as `- **name**: value` ---------------
@@ -132,6 +154,7 @@ export async function run() {
   must(existsSync(BOOK), "pb743: docs/re/DOSBOX_RUNBOOK.md is missing");
 
   const rows = ledgerRows(readFileSync(LEDGER, "utf8"));
+  const hits = hitCounts(readFileSync(LEDGER, "utf8"));
   const open = rows.filter((row) => /^OPEN/.test(row.status) && /DOSBOX/i.test(row.method));
   must(open.length > 0, "pb743: the ledger marks no row open with a DOSBOX method - the predicate or the table changed");
 
@@ -169,6 +192,10 @@ export async function run() {
 
   // (d) complete entries carry every field; the marker is accepted
   const cited = citesOf(citeCorpus(ROOT, undefined, true));
+  must(existsSync(NOTE), "pb743: docs/re/DOSBOX_DERIVATIONS.md is missing - no breakpoint has a derivation on the record");
+  const note = readFileSync(NOTE, "utf8").toLowerCase();
+  must(note.includes("547f99f9"),
+    "pb743: docs/re/DOSBOX_DERIVATIONS.md does not name the export's md5 (547f99f9), so its line numbers cannot be checked");
   let complete = 0;
   let derived = 0;
   for (const entry of entries) {
@@ -190,10 +217,42 @@ export async function run() {
     for (const seg of segs) {
       must(cited.has(seg.toLowerCase()),
         where + " breaks at " + seg + ", but no cite in the tree (docs/, web/server, tools/) backs that address");
+      must(note.includes(seg.toLowerCase()),
+        where + " breaks at " + seg + ", but docs/re/DOSBOX_DERIVATIONS.md does not derive that address");
     }
     const arms = String(entry.fields.expected).split("\n").filter((line) => /^\s*-\s+if\b/i.test(line));
     must(arms.length >= 2,
       where + " is COMPLETE but gives " + arms.length + " candidate answer(s); a run must settle the row, so at least two are needed");
+  }
+
+  // (h) PB-743b: the two pile rows are split into one named question per ledger hit
+  for (const id of openIds) {
+    if (!SPLIT_ROWS.has(id)) continue;
+    const entry = byId.get(id);
+    const want = hits.get(id) || 0;
+    const lines = String(entry.fields.split || "").split("\n").filter((line) => SPLIT_LINE.test(line));
+    must(want > 0, "pb743: " + id + " is a split row but the ledger's hit map lists no hit for it");
+    must(lines.length === want,
+      "pb743: " + id + "'s split names " + lines.length + " question(s), the ledger's hit map has " + want +
+      " - every hit gets one named line");
+    for (const line of lines) {
+      must(/^\s*-\s+(RUNTIME|LABEL)\s+\S/.test(line),
+        "pb743: " + id + "'s split has a line that names no owner: " + line.trim().slice(0, 90));
+      if (/^\s*-\s+RUNTIME\b/.test(line)) {
+        must(/^\s*-\s+RUNTIME\s+\([^)]+\)\s+\S+:\d+\s+-\s+\S/.test(line),
+          "pb743: " + id + "'s split has a RUNTIME line with no (owner) or no file:line: " + line.trim().slice(0, 90));
+      } else {
+        must(/^\s*-\s+LABEL\s+\S+:\d+\s+-\s+\S/.test(line),
+          "pb743: " + id + "'s split has a LABEL line with no file:line: " + line.trim().slice(0, 90));
+      }
+    }
+    if (id === "R-53") {
+      const text = String(entry.fields.split || "") + "\n" + String(entry.fields["sub-experiment (kept)"] || "");
+      must(/1eb5:03fb/i.test(text) && /0x157e/i.test(text),
+        "pb743: R-53 lost its 2023 one-player sub-experiment (DS:0x157e, bp 1eb5:03FB)");
+      must(/RUNTIME \(R-53 sub-experiment\)/.test(text),
+        "pb743: R-53's sub-experiment is no longer named in its split");
+    }
   }
 
   // (f) the generator still skips the book and still emits the link cell

@@ -35,6 +35,7 @@ NODE = "pb743_dosbox_runbook.mjs"
 RUNNER = "web/test/run-one-node.mjs"
 LEDGER = "docs/re/UNVERIFIED_LEDGER.md"
 BOOK = "docs/re/DOSBOX_RUNBOOK.md"
+NOTE = "docs/re/DOSBOX_DERIVATIONS.md"
 
 MUTANTS = [
     (
@@ -63,6 +64,18 @@ MUTANTS = [
         "and `3711:031a` (the monitor redraw:",
         "and `3711:0999` (the monitor redraw:",
         ("R-15 breaks at 3711:0999, but no cite",),
+    ),
+    (
+        "M-5-split-line-dropped", BOOK,
+        "  - LABEL web/test/nodes/territory.mjs:334 - pinned in that file:",
+        "  - dropped web/test/nodes/territory.mjs:334 -",
+        ("R-92's split names 72 question(s), the ledger's hit map has 73",),
+    ),
+    (
+        "M-6-derivation-md5-dropped", NOTE,
+        "**md5 547f99f9**",
+        "**md5 547f9999**",
+        ("does not name the export's md5",),
     ),
 ]
 
