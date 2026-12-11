@@ -16,7 +16,7 @@
 // the collapse (8% -> 11.9x, 36% -> 5.7x, 83% -> 6.5x). So load1 is printed for context and busy%
 // decides whether a red is trustworthy.
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -298,6 +298,124 @@ export function coreBusyVerdict(busy, threshold) {
   return { busy: value, threshold: cut, contended: Number.isFinite(value) && Number.isFinite(cut) && value > cut };
 }
 
+// ---- PB-745: the pair's SPEED CLASS, not just its quiet share --------------------------------------
+//
+// A quiet pair is not necessarily a fast pair. Measured on this host (PM 15314 / frodo 15317):
+// taskset -c 12,13 (a 6.0 GHz P-core's two threads) read 10.6x, and taskset -c 16,17 (two 4.3 GHz
+// E-cores, each single-threaded) read 5.6x on the SAME tree minutes apart, with both pairs quiet.
+// The busy share cannot see that - both pairs were idle - so a short sample on an E-core pair used to
+// read as a code regression. The fence is the pair's own model: /sys cpufreq's cpuinfo_max_freq, with
+// the topology map (physical_package_id + core_id) as the identity fallback when no frequency file
+// answers. A pair that is not the box's fastest model leaves BUSY - the same skip, never a pass,
+// because the number it would print measures the core, not the tree.
+export const SYSFS_CPU = "/sys/devices/system/cpu";
+
+export function cpuSysfsRoot(root = process.env.OPENCHQ_CPU_SYSFS || SYSFS_CPU) {
+  return root;
+}
+
+// Every logical CPU the box advertises, in numeric order.
+export function boxCpus(root = cpuSysfsRoot()) {
+  try {
+    return readdirSync(root)
+      .map((entry) => /^cpu(\d+)$/.exec(entry))
+      .filter(Boolean)
+      .map((hit) => Number(hit[1]))
+      .sort((a, b) => a - b);
+  } catch {
+    return [];
+  }
+}
+
+// A CPU's maximum clock in kHz. `cpuinfo_max_freq` is the hardware ceiling; `scaling_max_freq` is the
+// governor's, used only when the first is absent (some kernels ship one and not the other).
+export function coreMaxFreq(cpu, root = cpuSysfsRoot()) {
+  for (const name of ["cpuinfo_max_freq", "scaling_max_freq"]) {
+    try {
+      const value = Number(String(readFileSync(path.join(root, "cpu" + cpu, "cpufreq", name), "utf8")).trim());
+      if (Number.isFinite(value) && value > 0) return value;
+    } catch (err) {
+      // unreadable: try the next source
+    }
+  }
+  return null;
+}
+
+// The pair's identity from the topology map, when no frequency file answers: package and core.
+export function coreTopology(cpu, root = cpuSysfsRoot()) {
+  const read = (name) => {
+    try {
+      return String(readFileSync(path.join(root, "cpu" + cpu, "topology", name), "utf8")).trim();
+    } catch {
+      return null;
+    }
+  };
+  const pkg = read("physical_package_id");
+  const core = read("core_id");
+  if (pkg === null || core === null) return null;
+  return { package: pkg, core, siblings: read("thread_siblings_list") };
+}
+
+// What the pair is, and whether it is the box's fastest model.
+//   known    true only when the frequency files answered for the pair AND the box: that is the only
+//            state in which "not the fastest" is a claim this arm is allowed to make.
+//   fastest  true / false when known; null when the class could not be read (never guessed).
+//   priced   which source named it, so the printed row says where its number came from.
+export function corePairModel(cpus, root = cpuSysfsRoot()) {
+  const list = (cpus || []).map(Number).filter((cpu) => Number.isFinite(cpu));
+  if (!list.length) return { known: false, fastest: null, model: null, boxMax: null, priced: "no pair", cores: [] };
+  const freqs = {};
+  let boxMax = 0;
+  for (const cpu of boxCpus(root)) {
+    const freq = coreMaxFreq(cpu, root);
+    if (freq === null) continue;
+    freqs[cpu] = freq;
+    if (freq > boxMax) boxMax = freq;
+  }
+  const pairFreqs = list.map((cpu) => (cpu in freqs ? freqs[cpu] : null));
+  if (boxMax > 0 && pairFreqs.every((freq) => freq !== null)) {
+    return {
+      known: true,
+      fastest: pairFreqs.every((freq) => freq === boxMax),
+      model: pairFreqs[0],
+      boxMax,
+      priced: "cpufreq cpuinfo_max_freq",
+      cores: list,
+    };
+  }
+  const topo = list.map((cpu) => coreTopology(cpu, root));
+  if (topo.every(Boolean)) {
+    return {
+      known: false,
+      fastest: null,
+      model: topo.map((entry) => entry.package + ":" + entry.core).join(","),
+      boxMax: boxMax || null,
+      priced: "topology (package:core)",
+      cores: list,
+      topology: topo,
+    };
+  }
+  return { known: false, fastest: null, model: null, boxMax: boxMax || null, priced: "nothing readable", cores: list };
+}
+
+// The BUSY line for a slower pair: the same shape as the busy-core exit, and it says NOT a pass.
+export function pairBusyMessage(cpus, model) {
+  const pair = (cpus || []).join(",");
+  const mine = model && model.model !== null && model.model !== undefined ? model.model + " kHz" : "unpriced";
+  const top = model && model.boxMax ? model.boxMax + " kHz" : "unknown";
+  const via = (model && model.priced) || "unknown";
+  return `bench cores ${pair} priced ${mine} via ${via} - not the box's fastest model (${top}), so the PAIR ` +
+    `is BUSY: a slower core class measures the core, not this tree, and no headroom was graded on it. ` +
+    `This is NOT a pass; re-pin to the box's fastest pair (taskset -c 12,13 on this host)`;
+}
+
+// The decision, in one place so a node can grade it without running the probe.
+export function pairVerdict(cpus, root = cpuSysfsRoot()) {
+  const model = corePairModel(cpus, root);
+  const busy = Boolean(model.known && model.fastest === false);
+  return { model, busy, message: busy ? pairBusyMessage(cpus, model) : "" };
+}
+
 // The window the verdict is taken on. Returns the reading (or null when the host cannot say), never
 // a fabricated zero: an unknown reading is skipped and said so, exactly like the iowait baseline.
 async function coreWindow(cpus, ms = CORE_WINDOW_MS) {
@@ -451,6 +569,37 @@ export async function run(ctx = {}) {
     console.log("load_test: bench cores unknown (no Cpus_allowed_list), so the per-core arm is skipped");
   }
 
+  // PB-745: the pair must be the box's FASTEST model, not only a quiet one. Both pairs read quiet in
+  // the 15314 window - 12,13 (6.0 GHz P-core threads) at 10.6x and 16,17 (4.3 GHz E-cores) at 5.6x -
+  // so the busy share above cannot tell them apart and the floor would read the E-core number as a
+  // code regression. BUSY again: a skip, never a pass, and the line names the pair and where its
+  // price came from. When the class cannot be read the arm says so and does NOT claim a speed.
+  let pairModel = null;
+  if (cores && cores.length === 2) {
+    pairModel = pairVerdict(cores);
+    const model = pairModel.model;
+    const priced = model.priced === "nothing readable" || model.priced === "no pair"
+      ? model.priced
+      : `${model.model === null ? "unread" : model.model}${/cpufreq/.test(model.priced) ? " kHz" : ""} via ${model.priced}`;
+    console.log(
+      `load_test: bench pair ${cores.join(",")} priced ${priced}` +
+        (model.known
+          ? (model.fastest ? ` - the box's fastest model (${model.boxMax} kHz)` : ` - NOT the box's fastest model (${model.boxMax} kHz)`)
+          : " - speed class unknown, so no claim is made about it")
+    );
+    if (pairModel.busy) {
+      console.log("load_test: BUSY " + pairModel.message);
+      const busy = new Error("BUSY: " + pairModel.message);
+      busy.skip = true;
+      if (ctx && typeof ctx.skip === "function") return ctx.skip("BUSY: " + pairModel.message);
+      throw busy;
+    }
+  } else if (cores) {
+    // The fence is a PAIR's. An unpinned run answers with every CPU, and a whole-box affinity has no
+    // single speed class to grade: say that rather than calling a mixed list "not the fastest".
+    console.log(`load_test: bench pair not graded: affinity covers ${cores.length} cores, not a pair`);
+  }
+
   // AC1/AC5: the baseline window first, and its own line so a reader sees the number the sample
   // will be graded against. No /proc/stat means it is skipped and said so -- never invented.
   const baseline = await quietWindow();
@@ -505,6 +654,7 @@ export async function run(ctx = {}) {
       `durable ${report.durable}/1000, ${report.roundTripSteps} route steps round-tripped, ` +
       `load1 ${startedLoad1.toFixed(2)} at start (${tried}` +
       (coreReading === null ? "" : `, bench cores ${cores.join(",")} busy ${pct(coreReading)}`) +
+      (pairModel ? `, bench pair ${cores.join(",")} ${pairModel.model.model === null ? "unread" : pairModel.model.model}${/cpufreq/.test(pairModel.model.priced) ? " kHz" : ""} via ${pairModel.model.priced}` : "") +
       (taken.length > 1 ? ", best kept" : "") + ", " + best.text + ")" +
       (best.contended ? "; GREEN TAKEN ON A CONTENDED HOST (" + best.why + ") -- re-run alone to confirm the margin" : "")
   );
