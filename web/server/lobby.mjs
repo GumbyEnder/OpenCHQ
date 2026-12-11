@@ -15,7 +15,7 @@ import { friendlySites, maskBase64, placementMask } from "./placement.mjs";
 import { logLines } from "./log.mjs";
 // T-031 step 1: the War Films recorder. A film is a recording of a finished match; nothing here is
 // read by a live page, and every call is wrapped so a storage fault can never stop a match.
-import { appendFrame, armRestoredFilm, closeFilm, filmFor, forkPackedMatch, framesOf, renameFilmSeats, startFilm } from "./history.mjs";
+import { appendFrame, armRestoredFilm, closeFilm, FILM_FORK_UNKNOWN_GENERATION, filmFor, forkPackedMatch, framesOf, moneyUnitOfFork, renameFilmSeats, startFilm } from "./history.mjs";
 // T-031 step 4: the leaderboard's raw record, written at the same transition to `over`.
 import { recordResults } from "./results.mjs";
 // T-034 step 2: the rating, applied at that same transition (and repaired at boot by main.mjs).
@@ -1360,7 +1360,12 @@ export function createLobby() {
       : String(film.red_user || "") === String(username) ? "red"
         : null;
     if (!mine) return { error: "You did not hold a side in that war." };
-    const packed = forkPackedMatch(film.start, frame);
+    // PB-748 (PM 15404 C1): the seam. This op is the one place that already holds the film row
+    // (`filmFor` above) and the fork (`forkPackedMatch` below), so the row's generation is read HERE
+    // and nowhere else - no second read, and migrateMatch / the saved-war resume path stay untouched.
+    // An unknown generation is refused with a sentence rather than guessed from the purse or the date.
+    if (moneyUnitOfFork(film.start, film) === "unknown") return { error: FILM_FORK_UNKNOWN_GENERATION };
+    const packed = forkPackedMatch(film.start, frame, film);
     const match = packed ? unpackMatch(packed) : null;
     if (!match) return { error: "That film's round cannot be played." };
     // PB-741: the film row used to keep each seat's PURSE and nothing else, so this door rebuilt the

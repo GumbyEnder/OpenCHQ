@@ -192,6 +192,34 @@ export function packMatch(match) {
   };
 }
 
+// PB-748 (PM 15404): a film row written before PB-741 declares no `moneyUnit`, and the loader reads a
+// marker-less row as pre-T-001 whole billions (migrate.mjs) - so every old Film-to-Game fork opened
+// 1000x too poor. The row's own GENERATION decides the unit, and the generation is the packer's
+// `schema`, not the clock and not the purse:
+//   * the film recorder is SCHEMA 1 (this file, born 715e2f7 2026-11-25) and descends from the money
+//     flip (ee4c378, 2026-11-09), so NO row the recorder ever wrote counts billions. A marker-less
+//     row whose schema is >= FILM_SCHEMA_MILLIONS counted millions.
+//   * schema 0 is the synthetic pre-flip shape: whole billions, still x1000 (arm 3's fixture).
+//   * a row with NO schema (absent, or not an integer) has no readable generation. It is not guessed
+//     from its purse (purses move: 24 live rows sit above 1e6 and two at 0) and not from a date (that
+//     pins a deploy instant). The fork is refused, in the lobby, with the sentence below.
+// The one misreadable shape left: a hand-inserted blob carrying schema >= 1 with a billions purse.
+// No writer makes one; the fork would open 1000x too poor. Stated, not hidden (PM 15404 (c)).
+export const FILM_SCHEMA_MILLIONS = 1;
+export const FILM_FORK_UNKNOWN_GENERATION =
+  "That film is too old to open as a game: it does not record how its money was counted. It still plays as a film.";
+
+// What unit did this row's purses travel in? "millions" | "billions" | "unknown".
+// A row that DECLARES "millions" is read by its declaration whatever its schema - the marker is the
+// writer's own statement and the schema is only the fallback for rows that predate the marker
+// (PM 15404 C2: "Marked rows are unchanged whatever their schema").
+export function moneyUnitOfFork(start, film) {
+  if (start && typeof start === "object" && start.moneyUnit === "millions") return "millions";
+  const schema = film && typeof film === "object" ? film.schema : undefined;
+  if (!Number.isInteger(schema)) return "unknown";
+  return schema >= FILM_SCHEMA_MILLIONS ? "millions" : "billions";
+}
+
 // PB-305: Film to Game (manual p.38 l.1170). The original let the player press Film to Game at any
 // point in a replay and start a SOLO game from the setup on screen. A film records the start state
 // plus, per round, strengths and ownership - it does NOT record unit positions per round (see the
@@ -203,8 +231,19 @@ export function packMatch(match) {
 // A unit the frame records at strength 0 was destroyed in the film; it is not carried into the game
 // as a zero-strength ghost. The closing frame (the one carrying `state.over`) is refused by the
 // caller: there is no war left to play from the last round.
-export function forkPackedMatch(start, frame) {
+//
+// PB-748 (PM 15404 C1/C2): the fork also has to read the film row's PURSES in the unit the row was
+// written in. PB-741 made every NEW row declare `moneyUnit: "millions"`; a row written before it
+// declares nothing, and migrate.mjs reads a marker-less row as pre-T-001 whole billions and scales it
+// x1000 - which is the bug this card closes (249 of 251 live films were 1000x too poor when forked).
+// The third argument is the film row `filmFor` already answered for the caller (no second read);
+// `moneyUnitOfFork` owns the rule and the lobby names the refusal, so there is one predicate.
+export function forkPackedMatch(start, frame, film = null) {
   if (!start || typeof start !== "object" || !frame || typeof frame !== "object") return null;
+  // No readable generation is REFUSED, never guessed: a fork built from a row whose unit nobody can
+  // name would silently open 1000x too poor or 1000x too rich, and both are the same defect.
+  const moneyUnit = moneyUnitOfFork(start, film);
+  if (moneyUnit === "unknown") return null;
   const packed = JSON.parse(JSON.stringify(start));
   // PB-741: the row names the match's stored seed `seed` (PB-486), and every loader that wants the
   // match's own stream reads `capitalSeed` - so the rename was only half a mapping. Without this a
@@ -242,6 +281,10 @@ export function forkPackedMatch(start, frame) {
   packed.over = false;
   packed.winner = null;
   packed.winReason = null;
+  // PB-748: the stamp migrate.mjs reads. "millions" is declared on the fork so a modern row is never
+  // scaled; "billions" leaves the row exactly as the old build wrote it, so the legacy x1000 arm is
+  // still the loader's own migration and not a second copy of it here.
+  if (moneyUnit === "millions") packed.moneyUnit = "millions";
   return packed;
 }
 
