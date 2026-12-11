@@ -208,6 +208,106 @@ export function hostText({ busy, iowait, load1, cpus, threshold, baseline, fixed
   return head + cut + " (load1=" + Number(load1).toFixed(2) + " cpus=" + cpus + ")";
 }
 
+// PB-738: the bench's OWN cores, not the whole box. load1 is a 60 s average over every core, so
+// two windows with the same load1 can read 6.1x and 10.2x: the bench was pinned to a pair of
+// logical CPUs whose SMT siblings were already spinning (`taskset -c 24,25` while 20,21 and 24,25
+// are siblings read tick 22.32 ms -> 6.3x; the same tree at the same minute on 12,13 read
+// 12.12 ms -> 11.6x, room 15194). A whole-box average cannot see that, and neither can load1 at
+// 3.07 vs 3.08. What can is the busy share of the cores this process is ALLOWED to run on, sampled
+// over a window when the probe is not running. That number describes the cores the next sample will
+// actually get, so it gates the sample the way PB-736 gates the box.
+export const CORE_BUSY = 0.35;
+export const CORE_WINDOW_MS = 3000;
+
+// The affinity mask, because that is where the bench will run. `taskset -c 12,13` is the shape the
+// suite is pinned in; an unpinned run answers with every CPU, which is the whole-box reading the
+// arm already had. Null (no /proc) is skipped, never faked.
+export function benchCores(file = "/proc/self/status") {
+  try {
+    const line = String(readFileSync(file, "utf8")).split("\n").find((row) => row.startsWith("Cpus_allowed_list:"));
+    if (!line) return null;
+    const list = [];
+    for (const part of line.slice(line.indexOf(":") + 1).trim().split(",")) {
+      const [a, b] = part.split("-").map((value) => Number(value.trim()));
+      if (!Number.isFinite(a)) continue;
+      if (Number.isFinite(b) && b >= a) for (let cpu = a; cpu <= b; cpu += 1) list.push(cpu);
+      else list.push(a);
+    }
+    return list.length ? list : null;
+  } catch {
+    return null;
+  }
+}
+
+// Per-CPU cpu times, restricted to the cores asked for: { cpu: {total, idle, iowait} }.
+export function coreTimes(cpus, file = "/proc/stat") {
+  try {
+    const out = {};
+    for (const row of String(readFileSync(file, "utf8")).split("\n")) {
+      const hit = /^cpu(\d+)\s+(.*)$/.exec(row);
+      if (!hit) continue;
+      const cpu = Number(hit[1]);
+      if (!(cpus || []).includes(cpu)) continue;
+      const fields = hit[2].trim().split(/\s+/).map(Number);
+      // Fields 0..7 only: user nice system idle iowait irq softirq steal. `guest` and `guest_nice`
+      // (8, 9) are ALREADY counted inside user/nice, so summing all ten double-counts them and a
+      // core with guest time reads past 100% (measured 126% on this box before this line existed).
+      const total = fields.slice(0, 8).reduce((a, b) => a + b, 0);
+      out[cpu] = { total, idle: fields[3] || 0, iowait: fields[4] || 0 };
+    }
+    return Object.keys(out).length ? out : null;
+  } catch {
+    return null;
+  }
+}
+
+// Mean busy share of the allowed cores over the window. Idle and iowait are both "not this bench",
+// the same meaning `busyOver` carries for the whole box, so one number covers both arms.
+export function coreBusy(before, after, cpus) {
+  if (!before || !after) return null;
+  let sum = 0;
+  let seen = 0;
+  for (const cpu of cpus || []) {
+    const a = before[cpu];
+    const b = after[cpu];
+    if (!a || !b) continue;
+    const total = b.total - a.total;
+    if (total <= 0) continue;
+    sum += 1 - (b.idle - a.idle) / total - (b.iowait - a.iowait) / total;
+    seen += 1;
+  }
+  return seen ? sum / seen : null;
+}
+
+export function coreBusyThreshold() {
+  const n = Number(process.env.OPENCHQ_CORE_BUSY);
+  return Number.isFinite(n) && n > 0 ? n : CORE_BUSY;
+}
+
+// The fixture door, the same shape as OPENCHQ_LOAD_FIXTURE: a test may pin the reading so the arm
+// can be graded on the windows that produced the 6.1x/10.2x pair without making the box busy.
+export function coreBusyNow(sample = null) {
+  const fake = Number(process.env.OPENCHQ_CORE_FIXTURE);
+  if (Number.isFinite(fake) && fake >= 0 && process.env.OPENCHQ_CORE_FIXTURE !== "") return fake;
+  return sample;
+}
+
+export function coreBusyVerdict(busy, threshold) {
+  const value = Number(busy);
+  const cut = Number(threshold);
+  return { busy: value, threshold: cut, contended: Number.isFinite(value) && Number.isFinite(cut) && value > cut };
+}
+
+// The window the verdict is taken on. Returns the reading (or null when the host cannot say), never
+// a fabricated zero: an unknown reading is skipped and said so, exactly like the iowait baseline.
+async function coreWindow(cpus, ms = CORE_WINDOW_MS) {
+  const before = coreTimes(cpus);
+  if (!before) return null;
+  await new Promise((resolve) => setTimeout(resolve, ms));
+  const after = coreTimes(cpus);
+  return coreBusy(before, after, cpus);
+}
+
 export const name = "load_test";
 
 // One probe run. Bench-rooms exits 1 on a capacity failure but still prints BENCH_JSON, so keep
@@ -320,6 +420,37 @@ export async function run(ctx = {}) {
     );
   }
 
+  // PB-738: the cores this bench may run on, sampled over a window with no probe running. A sample
+  // taken on cores an SMT sibling is spinning on is not a measurement of this tree; it leaves BUSY,
+  // a skip, never a pass - the same rule PB-736 applies to the box, applied to the cores that matter.
+  const cores = benchCores();
+  const coreCut = coreBusyThreshold();
+  let coreReading = null;
+  if (cores) {
+    const measured = await coreWindow(cores);
+    coreReading = coreBusyNow(measured);
+    console.log(
+      `load_test: bench cores ${cores.join(",")} busy ${coreReading === null ? "unknown" : pct(coreReading)} ` +
+        `over a ${(CORE_WINDOW_MS / 1000).toFixed(1)} s window, threshold ${pct(coreCut)}`
+    );
+    if (coreReading === null) {
+      console.log("load_test: core window skipped: /proc/stat has no per-cpu rows here, so the cores' own busy share is not faked");
+    } else if (coreBusyVerdict(coreReading, coreCut).contended) {
+      const message =
+        `bench cores ${cores.join(",")} read busy ${pct(coreReading)} > ${pct(coreCut)} over the ` +
+        `${(CORE_WINDOW_MS / 1000).toFixed(1)} s window - the CORES are BUSY (an SMT sibling or another ` +
+        `process owns them), so no headroom was graded and this is NOT a pass; re-pin to quiet cores ` +
+        `(taskset -c 12,13 on this box)`;
+      console.log("load_test: BUSY " + message);
+      const busy = new Error("BUSY: " + message);
+      busy.skip = true;
+      if (ctx && typeof ctx.skip === "function") return ctx.skip("BUSY: " + message);
+      throw busy;
+    }
+  } else {
+    console.log("load_test: bench cores unknown (no Cpus_allowed_list), so the per-core arm is skipped");
+  }
+
   // AC1/AC5: the baseline window first, and its own line so a reader sees the number the sample
   // will be graded against. No /proc/stat means it is skipped and said so -- never invented.
   const baseline = await quietWindow();
@@ -373,6 +504,7 @@ export async function run(ctx = {}) {
       `round ${report.roundHeadroom}x, held ${report.heldWrites} writes, ` +
       `durable ${report.durable}/1000, ${report.roundTripSteps} route steps round-tripped, ` +
       `load1 ${startedLoad1.toFixed(2)} at start (${tried}` +
+      (coreReading === null ? "" : `, bench cores ${cores.join(",")} busy ${pct(coreReading)}`) +
       (taken.length > 1 ? ", best kept" : "") + ", " + best.text + ")" +
       (best.contended ? "; GREEN TAKEN ON A CONTENDED HOST (" + best.why + ") -- re-run alone to confirm the margin" : "")
   );
