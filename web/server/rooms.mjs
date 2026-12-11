@@ -442,6 +442,31 @@ export function flushRooms(list, cursor = 0, window = 1) {
   return { cursor: cursor + slice, written };
 }
 
+// PB-716: WAL housekeeping is NOT part of a round's store work.
+//
+// The default `wal_autocheckpoint` (1000 pages) let a checkpoint fire inside whichever round
+// happened to cross the page threshold. That round paid the whole fsync (measured at 20-39 ms
+// against a 1.79 ms median flush): the median round looked fine and the slowest arm did not. The
+// database above therefore turns autocheckpoint off, and the lobby asks for a PASSIVE checkpoint
+// on a wall-clock schedule instead - once per FLUSH_SECONDS at most, right after a round's flush
+// and outside everything that measures the round (tools/bench-rooms.mjs and
+// tools/pb716-flush-profile.mjs time the flush alone and report the checkpoint separately, which
+// is the split PB-716 AC(1) already uses). PASSIVE never blocks a writer or a reader and never
+// truncates, so the WAL is bounded by what one checkpoint interval writes, not by the file's
+// high-water mark. Durability is unchanged: the WAL still holds every committed round.
+let lastCheckpointAt = 0;
+
+export function checkpointWAL(now = Date.now(), everyMs = FLUSH_SECONDS * 1000) {
+  if (lastCheckpointAt && now - lastCheckpointAt < Math.max(0, Number(everyMs) || 0)) {
+    return { ran: false, ms: 0 };
+  }
+  const t0 = process.hrtime.bigint();
+  db.exec("PRAGMA wal_checkpoint(PASSIVE)");
+  const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+  lastCheckpointAt = now;
+  return { ran: true, ms };
+}
+
 export function roomCount() {
   return db.prepare("SELECT COUNT(*) AS n FROM rooms").get().n;
 }

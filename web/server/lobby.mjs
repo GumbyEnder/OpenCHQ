@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { deleteRoom, flushRooms, flushWindow, loadRooms, pruneRooms, saveRoom, unpackMatch } from "./rooms.mjs";
+import { deleteRoom, flushRooms, flushWindow, loadRooms, pruneRooms, saveRoom, unpackMatch, checkpointWAL } from "./rooms.mjs";
 import { tickMatch } from "./tick.mjs";
 import { forSeat, endLinesFor, resultNote, resultOf, capitalListOf } from "./view.mjs";
 import { botCeasefireAnswer, citiesHeld, ordersFor as botOrders } from "./bot.mjs";
@@ -2759,6 +2759,11 @@ export function createLobby() {
     // a couple of seconds of rounds, so a 5 s round writes everything and a 0.14 s round
     // writes a slice; no room waits longer than that to be durable.
     flushCursor = flushRooms([...rooms.values()], flushCursor, flushWindow(roundSeconds())).cursor;
+    // PB-716: the WAL's checkpoint is housekeeping on a wall-clock schedule, never a charge on
+    // whichever round crossed a page threshold. Autocheckpoint is off in db.mjs; this call is a
+    // PASSIVE checkpoint at most once per FLUSH_SECONDS, after the round's write is already
+    // committed, so the round's own store work stays the bounded slice above.
+    checkpointWAL();
     return events;
   }
 
