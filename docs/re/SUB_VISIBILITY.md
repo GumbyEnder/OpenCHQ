@@ -26,8 +26,13 @@ sentence was checked across the page break.
 
 ## How the exe does it (one mechanism, not five)
 
-The exe keeps ONE piece of state: the low three bits of the unit flag byte `0xc46`. `0` is "not on
-anyone's screen"; `1` is "seen"; `6` is "seen, and it is a submarine". The map is drawn from that
+The exe keeps ONE piece of state: the low three bits of the unit flag byte `0xc46`. It is a DRAW
+GATE and it reads in one direction: **byte `0` = erase/hidden** (the cell is repainted with the
+ground under the piece, `FUN_2c85_0798` → `FUN_2c85_0652`, 23880-23892, so no sprite appears) and
+**non-zero = the normal sprite** (the same `FUN_2c85_0144`, 23593-23620, that a live unit takes).
+Neither `1` nor `6` is a "memory" state: the writer seeds `1` for a sighted surface unit and `6` for
+a sighted submarine, and every pass ages the low bits `+1 & 7`, so what is drawn is whatever the byte
+holds while it is non-zero (`2..7` on the sighting round and after). The map is drawn from that
 byte and nothing else:
 
 - `FUN_194c_061c @ 194c:061c` (decompiled.c 7297-7333) ticks every live piece's counter `+1 & 7`
@@ -142,10 +147,11 @@ counter values, the re-seed, death, and the `0x1478` gate; arm (f) grades the ro
 this cadence and is labelled UNVERIFIED in rounds.
 
 **What the original painter does with a remembered entry: it draws it NORMALLY (PB-740).** There is
-no second style for a memory. The gate is one test on the counter and nothing else:
-`FUN_188b_027a` (6523-6538) sends a piece whose `0xc46 & 7 == 0` to `FUN_2c85_0798`, which calls
-`FUN_2c85_0652` with the piece's own cell (23880-23892) and repaints the ground under it; any
-non-zero state goes to `FUN_2c85_0144` (23593-23620), the same draw routine a live unit takes.
+no second style for a memory. The gate is one test on the byte and nothing else - **byte 0 =
+erase/hidden, non-zero = the normal sprite** (`FUN_188b_027a` :6522-6538): a piece whose
+`0xc46 & 7 == 0` goes to `FUN_2c85_0798`, which calls `FUN_2c85_0652` with the piece's own cell
+(23880-23892) and repaints the ground under it; any non-zero state goes to `FUN_2c85_0144`
+(23593-23620), the same draw routine a live unit takes.
 `FUN_188b_02be` (6542-6555) is the mirror-image caller of the same two routines. So a remembered
 unit is not dimmed, hatch-marked or otherwise marked out - it is the unit's sprite, at the unit's
 cell, for as long as the counter is non-zero (the `0xe948` Show-Who and `0xe296` reveal-all globals

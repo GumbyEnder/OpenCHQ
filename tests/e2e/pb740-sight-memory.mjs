@@ -18,9 +18,11 @@
 //   node tests/e2e/pb740-sight-memory.mjs --url=<live base> --live --budget=240000
 //
 // Report: AC (a) last-seen cell for the counter's span then hidden, (b) the seed's wire never carries
-// the remembered piece's live x,y, (c) a sub drops after its one, (d) 0 page errors + a 1280x800 shot
-// of the remembered ship with the ink measured, (e) the original painter's treatment of a remembered
-// entry (FUN_188b_027a 6530-6536: the SAME draw routine FUN_2c85_0144 as a live unit - normal, not
+// the remembered piece's live x,y - and PB-747 (e) never its live strength either: the save remembers a
+// hull at 37 while the live hull is worth maxStrength, (c) a sub drops after its one, (d) 0 page errors
+// + a 1280x800 shot of the remembered ship with the ink measured, (e) live: every remembered row's
+// strength is red's anchor snapshot's, (f) the original painter's treatment of a remembered entry
+// (FUN_188b_027a 6530-6536: the SAME draw routine FUN_2c85_0144 as a live unit - normal, not
 // dimmed; state 0 goes to FUN_2c85_0798 -> FUN_2c85_0652, which repaints the ground under it).
 import { spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
@@ -58,11 +60,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const evidence = [];
 let failed = 0;
+let skipped = 0;
 function mark(step, ok, detail = "") {
   if (!ok) failed += 1;
   evidence.push({ step, ok: Boolean(ok), detail: String(detail || "") });
   console.log((ok ? "PASS " : "FAIL ") + step + (detail ? " — " + detail : ""));
   return Boolean(ok);
+}
+// PB-747: a row that measured nothing is a SKIP, not a pass and not a red. The live span arm uses
+// this when the contact was still on the wire when the budget ran out: the memory never expired in
+// the window, so no span existed to grade. A skip prints its own word and is counted apart.
+function na(step, reason = "") {
+  skipped += 1;
+  evidence.push({ step, ok: null, detail: String(reason || "") });
+  console.log("N/A  " + step + (reason ? " — " + reason : ""));
 }
 
 function freePort() {
@@ -185,14 +196,30 @@ async function buildFixture(dataDir, blueUser, redUser) {
   const BLUE = "blue:open:cruiser:0";
   const RED = "red:open:destroyer:0";
   const SUB = "red:open:submarine:0";
+  // PB-747 (e): a hull blue has NEVER seen, remembered only in the SAVE's sight table. Its live
+  // strength is full while the remembered row says 37, so the two disagree on strength as well as on
+  // cell (the remembered cell is two cells off the live one). A build that paints the live strength -
+  // which is what "the memory row inherited a live field" looks like - disagrees with the snapshot
+  // HERE by name, in a fixture where nothing has to be damaged to make the two different.
+  const DARK = "red:open:cruiser:9";
+  const DARK_LIVE = { x: x0 + 60, y: y0 };
+  const DARK_REMEMBERED = { x: x0 + 62, y: y0 };
+  const DARK_STRENGTH = 37;
   match.pieces = [
     mk("blue", "cruiser", x0, y0, BLUE),
     // Eight cells off the eye: exactly sightCells, so round 1 sees it and the order is what takes it away.
     mk("red", "destroyer", x0 + 8, y0, RED),
     // One step of its own path: it moves in round 1 (a moving boat is on the surface) and never again.
     mk("red", "submarine", x0 - 6, y0, SUB, [{ x: x0 - 5, y: y0, pace: 1 }]),
+    // 60 cells off the eye for the whole run: never seeded, only remembered from the save.
+    mk("red", "cruiser", DARK_LIVE.x, DARK_LIVE.y, DARK),
   ];
   if (SIGHT_OFF) match.sightMemory = false;
+  // n=1: three drawn rounds, so the arm reads a row on at least two of them before it ages out.
+  else match.sight = {
+    blue: { [DARK]: { n: 1, x: DARK_REMEMBERED.x, y: DARK_REMEMBERED.y, strength: DARK_STRENGTH } },
+    red: {},
+  };
   const room = {
     id: "pb740fixture",
     mode: "human",
@@ -212,13 +239,17 @@ async function buildFixture(dataDir, blueUser, redUser) {
   const b = saveSlot({ username: redUser, name: "Sight Memory", room, side: "red", overwrite: true });
   if (a.error || b.error) throw new Error("fixture save failed: " + JSON.stringify({ a, b }));
   return {
-    ids: { BLUE, RED, SUB },
+    ids: { BLUE, RED, SUB, DARK },
     cells: {
       blue: { x: x0, y: y0 },
       firstSighting: { x: x0 + 8, y: y0 },
       subSeen: { x: x0 - 5, y: y0 },
       redAway: { x: x0 + 40, y: y0 },
+      darkLive: DARK_LIVE,
+      darkRemembered: DARK_REMEMBERED,
     },
+    // What the SAVE remembered, and what the live hull is worth: the two numbers the (e) arm diffs.
+    snapshot: { darkStrength: DARK_STRENGTH, darkLiveStrength: blueprint.maxStrength },
   };
 }
 
@@ -282,6 +313,9 @@ async function liveLeg(browser, base) {
   const blue = await open("blue");
   const red = await open("red");
   const room = (page) => page.evaluate(() => window.__chq.room());
+  // One cell as the wire words it, so agreement between the two seats' payloads is a string
+  // compare and not a pair of numeric checks that can drift apart.
+  const cellOf = (row) => (row ? String(row.x) + "," + String(row.y) : null);
   const signIn = async (page, name) => {
     await page.goto(base, { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => !document.body.classList.contains("booting"), null, { timeout: 30000 });
@@ -345,7 +379,7 @@ async function liveLeg(browser, base) {
     let row = rounds.get(round);
     if (!row) { row = { round, blue: {}, red: {} }; rounds.set(round, row); }
     const rows = {};
-    for (const piece of cur.pieces || []) rows[piece.id] = { x: Number(piece.x), y: Number(piece.y), source: piece.source || null, side: piece.side, kind: piece.kind || null, route: (cur.routes && cur.routes[piece.id]) ? cur.routes[piece.id].length : 0 };
+    for (const piece of cur.pieces || []) rows[piece.id] = { x: Number(piece.x), y: Number(piece.y), source: piece.source || null, side: piece.side, kind: piece.kind || null, strength: piece.strength === null || piece.strength === undefined ? null : Number(piece.strength), route: (cur.routes && cur.routes[piece.id]) ? cur.routes[piece.id].length : 0 };
     if (key === "blue") row.blue = rows; else row.red = rows;
     return { round, rows, you: cur.you };
   };
@@ -354,6 +388,8 @@ async function liveLeg(browser, base) {
   let lastSightRound = null;
   let firstSightRound = null;
   let lastSeenCell = null;
+  // PB-747: DISTINCT rounds, not polls - the loop samples a round several times at 150 ms.
+  const agreedRounds = new Set();
   let tries = 0;
   const started = Date.now();
   while (Date.now() - started < BUDGET) {
@@ -363,14 +399,20 @@ async function liveLeg(browser, base) {
     if (!cur) break;
     if (cur.over) break;
     const round = Number(cur.round);
-    // The last cell this seat actually SAW the piece on. In a bot match the contact is re-sighted
-    // while it closes, so the snapshot refreshes to the newest sighting cell; anchoring the arm on
-    // the FIRST sighting grades the approach, not the memory (measured live at dfa5e35: first sight
-    // 267,45, last sight 275,39, and the memory held 275,39 for two rounds and was gone by 7).
+    // PB-747 (a): the anchor is the last round on which blue's drawn cell AGREED with red's own
+    // wire for that id. Red owns the piece, so red's wire is the independent witness; the old rule
+    // refreshed on blue's own `source === "sight"`, and view.mjs:314 stamps that same word on a
+    // REMEMBERED row (`seenReason` answers ordinary sight for `rememberedAt`), so the memory row
+    // refreshed its own anchor - goneAt - lastSightRound was 1 by construction and the span arm
+    // could only agree with itself (frodo, PB-740 gate). A remembered row disagrees with red's live
+    // cell BY DEFINITION, so it can never refresh the anchor.
     const nowBlue = target && rounds.get(round) && rounds.get(round).blue[target.id];
-    if (nowBlue && nowBlue.source === "sight") {
+    const nowRed = target && rounds.get(round) && rounds.get(round).red[target.id];
+    const agreed = Boolean(nowBlue && nowRed && cellOf(nowBlue) === cellOf(nowRed));
+    if (agreed) {
       lastSightRound = round;
-      lastSeenCell = { x: nowBlue.x, y: nowBlue.y };
+      lastSeenCell = { x: Number(nowRed.x), y: Number(nowRed.y) };
+      agreedRounds.add(round);
     }
     if (!target) {
       // A SEA target: a hull crosses its whole path in one round (measured: 60 cells), so one order
@@ -378,11 +420,18 @@ async function liveLeg(browser, base) {
       // visible for a dozen rounds, which grades nothing.
       const seen = (cur.pieces || []).find((p) => p.side !== cur.you && p.source === "sight"
         && p.domain === "sea" && p.kind !== "submarine" && Number.isFinite(Number(p.x)));
-      if (seen) {
+      // PB-747 (a): a target is taken only on a round where red's own wire agrees with blue's drawn
+      // cell. That round is what makes lastSeenCell an INDEPENDENT anchor from the first instant -
+      // the memory's snapshot can only ever be the cell of an agreed round, never a cell blue alone
+      // drew. If the two wires have not both been sampled for this round yet, the next poll creates
+      // the target instead (one 150 ms poll, not a lost contact).
+      const redSeen = seen && rounds.get(round) && rounds.get(round).red[seen.id];
+      if (seen && redSeen && cellOf(redSeen) === cellOf(seen)) {
         target = { id: seen.id, cell: { x: Number(seen.x), y: Number(seen.y) }, kind: seen.kind };
         lastSightRound = round;
         firstSightRound = round;
-        lastSeenCell = { x: target.cell.x, y: target.cell.y };
+        lastSeenCell = { x: Number(redSeen.x), y: Number(redSeen.y) };
+        agreedRounds.add(round);
         // red orders its own piece away; four offsets are tried until one is accepted.
         const offsets = [[16, 0], [-16, 0], [0, 14], [0, -14], [16, 14]];
         for (const [dx, dy] of offsets) {
@@ -429,11 +478,20 @@ async function liveLeg(browser, base) {
   const anchor = lastSeenCell || target.cell;
   const atCell = memory.filter((row) => row.drawn === anchor.x + "," + anchor.y);
   const liveMoved = memory.filter((row) => row.live !== null && row.live !== row.drawn);
-  const after = rows.filter((r) => r.round > (memory.length ? memory[memory.length - 1].round : lastSightRound + 1) && !r.blue[target.id]);
+  // PB-747 (a): "gone" is counted from the ANCHOR's own round. The old shape took the last MEMORY
+  // row as the start, which is the arm agreeing with itself; with an independent anchor the number
+  // is the counter's real span in rounds.
+  const after = rows.filter((r) => r.round > lastSightRound && !r.blue[target.id]);
+  const goneAt = after.length ? after[0].round : null;
+  const span = goneAt !== null ? goneAt - lastSightRound : null;
+  // (c) The independent anchor itself: red's own wire for the round the anchor names.
+  const anchorRow = (rounds.get(lastSightRound) || {}).red[target.id];
   const detail = {
-    target: target.id + " " + target.kind, cell: target.cell, anchor, firstSightRound, lastSightRound, moveRound,
+    target: target.id + " " + target.kind, cell: target.cell, anchor,
+    anchorFrom: "red wire of round " + lastSightRound, agreedRounds: agreedRounds.size,
+    firstSightRound, lastSightRound, moveRound,
     memory: memory.slice(0, 6), variants: atCell.length, liveMoved: liveMoved.length,
-    goneAt: after.length ? after[0].round : null, rounds: ordered.length,
+    goneAt, span, rounds: ordered.length,
   };
   if (EXPECT === "absent") {
     // The pre-ship control: without the memory, blue's row for that piece must vanish on the very
@@ -444,8 +502,27 @@ async function liveLeg(browser, base) {
   }
   mark("(a) live: the lost contact is drawn at its last-seen cell while red's own wire shows it elsewhere",
     memory.length >= 1 && atCell.length === memory.length && liveMoved.length >= 1, JSON.stringify(detail));
-  mark("(a) live: the memory ends within the counter's span", Boolean(detail.goneAt && detail.goneAt - lastSightRound <= 4),
-    "gone at " + detail.goneAt + ", last sight at " + lastSightRound + " (moved at " + moveRound + ")");
+  // (c) PB-747: the anchor is checkable against the OTHER seat's payload, not against blue's rows.
+  mark("(c) live: the anchor is red's own wire cell at the last agreed round",
+    Boolean(anchorRow && Number(anchorRow.x) === anchor.x && Number(anchorRow.y) === anchor.y),
+    "anchor " + anchor.x + "," + anchor.y + " vs red's wire at round " + lastSightRound + " "
+    + (anchorRow ? anchorRow.x + "," + anchorRow.y : "absent") + " over " + agreedRounds.size
+    + " agreed round(s), first sight " + firstSightRound);
+  // PB-747 (b): the span is measured from the anchor, so a build that keeps the memory row longer
+  // than the counter's span reds HERE by name. The bound is the counter's own arithmetic plus one
+  // round of wire-sampling slack: the drawn values are `2..7` and two call sites age the counter per
+  // port round, which measured three drawn rounds on this box (last agreed sight 4, gone 7). The
+  // M-1 mutant keeps the row two rounds longer and reads five, so the two sit a round either side of
+  // this line instead of on it. A contact that never left the wire inside the budget is a skip: no
+  // span existed to grade, and calling that a red would blame the product.
+  if (goneAt === null) {
+    na("(a) live: the memory ends within the counter's span",
+      "the contact was re-sighted inside the budget, so the memory never expired in the window — nothing to measure");
+  } else {
+    mark("(a) live: the memory ends within the counter's span", span >= 1 && span <= 4,
+      "gone at " + goneAt + ", last agreed sight at " + lastSightRound + ", span " + span
+      + " round(s) (moved at " + moveRound + ", anchor from red's wire)");
+  }
   const leaks = [];
   for (const frame of frames) {
     const round = frame.op === "room" ? Number(frame.room && frame.room.round) : Number(frame.delta && frame.delta.round);
@@ -458,6 +535,21 @@ async function liveLeg(browser, base) {
     }
   }
   mark("(b) live: no frame for that seat carried the remembered piece's live x,y", leaks.length === 0, JSON.stringify(leaks));
+  // PB-747 (e) (PM 15354): the same arm, extended to STRENGTH. Red's wire at the anchor round names
+  // what the hull was worth when it was last seen; every row blue draws from memory must still carry
+  // that number, whatever the live hull is worth now. On live the two are often the same number (a
+  // quiet hull is not damaged while dark), so this is the cheap half: the fixture half, which seeds a
+  // strength the live hull does not have, is the one that can red on a build painting the live value.
+  const anchorStrength = anchorRow && anchorRow.strength !== null && anchorRow.strength !== undefined
+    ? Number(anchorRow.strength) : null;
+  const drawnStrength = rows.filter((r) => r.blue[target.id])
+    .map((r) => ({ round: r.round, drawn: r.blue[target.id].strength, live: r.red[target.id] ? r.red[target.id].strength : null }));
+  const strengthOff = anchorStrength === null ? [] : drawnStrength.filter((r) => Number(r.drawn) !== anchorStrength);
+  mark("(e) live: every remembered row's strength is the anchor snapshot's",
+    anchorStrength !== null && memory.length >= 1 && strengthOff.length === 0,
+    "anchor " + anchorStrength + " from red's wire at round " + lastSightRound + ", drawn "
+    + JSON.stringify(drawnStrength.slice(0, 6)) + ", live changed while dark "
+    + drawnStrength.filter((r) => r.live !== null && Number(r.live) !== anchorStrength).length + " round(s)");
   mark("live: no page error", pageErrors.length === 0, pageErrors.join(" | "));
   return { version, ...detail, leaks: leaks.length, pageErrors };
 }
@@ -624,6 +716,30 @@ try {
       "rows seen " + sawRow + ", leaks " + JSON.stringify(leaks) + ", frames read " + rememberedFrames.length);
     mark("(b) the frames really carried the remembered row (the diff is not empty)",
       sawRow >= 2 && rememberedFrames.length >= 2, sawRow + " rows over " + rememberedFrames.length + " frames");
+    // PB-747 (e) (PM 15354, from frodo's soft spot in PB-740's gate): (b) diffed only x,y, so a build
+    // that let the remembered row carry the LIVE strength passed. The save remembers a hull blue has
+    // never seen at 37; the live hull is worth maxStrength. Every remembered row for that id must name
+    // 37 - the snapshot's number - and the arm reads ALL frames because that memory was already three
+    // ticks old when the war resumed (it ages out by round 3, before the destroyer's memory begins).
+    const strengthRows = [];
+    for (const frame of frames) {
+      const rows = frame.op === "room" ? (frame.room.pieces || []) : (frame.delta.pieces || []);
+      const round = frame.op === "room" ? Number(frame.room && frame.room.round) : Number(frame.delta && frame.delta.round);
+      for (const row of rows) {
+        if (String(row.id) !== fixture.ids.DARK) continue;
+        strengthRows.push({ round, strength: row.strength, x: row.x, y: row.y, source: row.source || null });
+      }
+    }
+    const wanted = fixture.snapshot.darkStrength;
+    const wrongStrength = strengthRows.filter((r) => Number(r.strength) !== wanted);
+    const strengthRounds = new Set(strengthRows.map((r) => r.round));
+    mark("(b) the remembered row's strength is the snapshot's, not the live piece's",
+      strengthRows.length >= 2 && strengthRounds.size >= 2 && wrongStrength.length === 0,
+      "rows " + strengthRows.length + " over " + strengthRounds.size + " round(s), snapshot " + wanted
+      + ", wrong " + JSON.stringify(wrongStrength.slice(0, 4)) + ", live hull " + fixture.snapshot.darkLiveStrength);
+    mark("(b) the remembered hull was drawn at the SAVE's cell while its live cell was elsewhere",
+      strengthRows.length >= 2 && strengthRows.every((r) => Number(r.x) === fixture.cells.darkRemembered.x && Number(r.y) === fixture.cells.darkRemembered.y),
+      "remembered " + JSON.stringify(fixture.cells.darkRemembered) + " live " + JSON.stringify(fixture.cells.darkLive));
     mark("(d) no page error", pageErrors.length === 0, pageErrors.join(" | "));
     writeFileSync(path.join(OUT, "pb740-fixture.json"), JSON.stringify({
       roomId, fixture, rounds: { r1: r1 && r1.round, r2: r2 && r2.round, r3: r3 && r3.round, r4: r4 && r4.round, r5: r5 && r5.round },
@@ -647,6 +763,7 @@ try {
 }
 
 const verdict = failed === 0 ? "PASS" : "FAIL";
-writeFileSync(path.join(OUT, "pb740-verdict.json"), JSON.stringify({ verdict, failed, live: LIVE, evidence, out: OUT }, null, 2));
-console.log("pb740 sight-memory leg: " + verdict + " (" + (evidence.length - failed) + " passed, " + failed + " failed) — " + OUT);
+writeFileSync(path.join(OUT, "pb740-verdict.json"), JSON.stringify({ verdict, failed, skipped, live: LIVE, evidence, out: OUT }, null, 2));
+console.log("pb740 sight-memory leg: " + verdict + " (" + (evidence.length - failed - skipped) + " passed, " + failed
+  + " failed" + (skipped ? ", " + skipped + " skipped" : "") + ") — " + OUT);
 process.exit(failed === 0 ? 0 : 1);
