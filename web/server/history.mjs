@@ -194,7 +194,7 @@ export function packMatch(match) {
 
 // PB-748 (PM 15404): a film row written before PB-741 declares no `moneyUnit`, and the loader reads a
 // marker-less row as pre-T-001 whole billions (migrate.mjs) - so every old Film-to-Game fork opened
-// 1000x too poor. The row's own GENERATION decides the unit, and the generation is the packer's
+// 1000x too rich. The row's own GENERATION decides the unit, and the generation is the packer's
 // `schema`, not the clock and not the purse:
 //   * the film recorder is SCHEMA 1 (this file, born 715e2f7 2026-11-25) and descends from the money
 //     flip (ee4c378, 2026-11-09), so NO row the recorder ever wrote counts billions. A marker-less
@@ -235,7 +235,7 @@ export function moneyUnitOfFork(start, film) {
 // PB-748 (PM 15404 C1/C2): the fork also has to read the film row's PURSES in the unit the row was
 // written in. PB-741 made every NEW row declare `moneyUnit: "millions"`; a row written before it
 // declares nothing, and migrate.mjs reads a marker-less row as pre-T-001 whole billions and scales it
-// x1000 - which is the bug this card closes (249 of 251 live films were 1000x too poor when forked).
+// x1000 - which is the bug this card closes (249 of 251 live films were 1000x too rich when forked).
 // The third argument is the film row `filmFor` already answered for the caller (no second read);
 // `moneyUnitOfFork` owns the rule and the lobby names the refusal, so there is one predicate.
 export function forkPackedMatch(start, frame, film = null) {
