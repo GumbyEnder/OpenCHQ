@@ -358,6 +358,12 @@ def method_of(text):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=str(pathlib.Path(__file__).resolve().parent.parent))
+    # PB-744 (d) (frodo 15318, PM 15354): render to a temp file and diff it against the checked-in
+    # ledger, so a product change that moves a ledger row reds the suite instead of waiting for a
+    # human to remember to regenerate. Non-zero + the named diff on a stale ledger; zero on a match.
+    ap.add_argument("--check", action="store_true",
+                    help="render to a temp file and diff it against docs/re/UNVERIFIED_LEDGER.md; "
+                         "non-zero if the checked-in ledger is stale")
     args = ap.parse_args()
     root = pathlib.Path(args.root).resolve()
     hits = scan(root)
@@ -604,8 +610,33 @@ def main():
                  "web/test/nodes/pb739_ledger_rows.mjs grades the five rulings, checks every cite against\n"
                  "decompiled.c when that file is present, and reds if a row reopens.")
     lines.append("")
-    (root / "docs" / "re" / "UNVERIFIED_LEDGER.md").write_text("\n".join(lines) + "\n")
+    if args.check:
+        # Render to a TEMP file and diff (the card's own words), so the check never touches the tree it
+        # is judging. A stale ledger is named by the first changed lines, not just by an exit code.
+        import difflib
+        import tempfile
+        rendered = "\n".join(lines) + "\n"
+        target = root / "docs" / "re" / "UNVERIFIED_LEDGER.md"
+        on_disk = target.read_text() if target.exists() else ""
+        with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as fh:
+            fh.write(rendered)
+            tmp = fh.name
+        fresh = pathlib.Path(tmp).read_text()
+        pathlib.Path(tmp).unlink()
+        if on_disk != fresh:
+            diff = difflib.unified_diff(on_disk.splitlines(True), fresh.splitlines(True),
+                                        fromfile="docs/re/UNVERIFIED_LEDGER.md (checked in)",
+                                        tofile="docs/re/UNVERIFIED_LEDGER.md (rendered from the tree)")
+            sys.stdout.write("".join(list(diff)[:120]))
+            sys.stderr.write("PB719_LEDGER CHECK FAIL - the checked-in ledger is STALE: it is not what "
+                             "the tree renders (%d hits, %d rows). Run `python3 tools/pb719-ledger.py` "
+                             "and commit the regenerated file.\n" % (len(hits), len(rows)))
+            return 1
+        print("PB719_LEDGER CHECK OK - the checked-in ledger is what the tree renders (%d hits, %d rows)"
+              % (len(hits), len(rows)))
+        return 0
 
+    (root / "docs" / "re" / "UNVERIFIED_LEDGER.md").write_text("\n".join(lines) + "\n")
     print("PB719_LEDGER OK - %d hits, %d rows, 0 unassigned" % (len(hits), len(rows)))
     print("methods: " + ", ".join("%s=%d" % (k, v) for k, v in sorted(methods.items())))
     print("five: " + " ".join("%s=%d" % (rid, len(five[rid])) for rid, *_ in FIVE))
