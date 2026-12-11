@@ -27,12 +27,15 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
-import { registerLegAccount } from "./testaccount.mjs";
+import { registerLegAccount, LOCAL_TEST_TOKEN } from "./testaccount.mjs";
 import { orderFirstRouted as chooseRoutedCapital, ROUTE_REFUSAL } from "./lib/route-order.mjs";
 import { creditBuy, canAffordBuy } from "./lib/buy-credit.mjs";
 import { escortChoices, gap as boardGap, stepClause, ROUTE_REFUSAL as ESCORT_REFUSAL,
   stepRowVerdicts, releaseVerdict, LANDED_RELEASE } from "./lib/escort-order.mjs";
 
+// PB-726: the tier decision is a pure function so the suite node can grade the rule, and the leg
+// feeds it the server's own lastShotRound read instead of the cumulative `shots` counter.
+import { auditGuessRows, decideTier } from "./lib/tier-from-shots.mjs";
 import { pinAtStartup } from "./pin.mjs";
 import { cellsPerRound } from "../../web/server/rules.mjs";
 import { peaceDeadlineMs, peaceDisplayMs, peaceRate } from "./peace-deadline.mjs";
@@ -47,6 +50,9 @@ const arg = (name, fallback = "") => {
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
 };
 const BASE = (arg("url", process.env.E2E_URL || "") || "").replace(/\/+$/, "");
+// PB-726: /api/debug/room is the only door that projects lastShotRound, and it is DEBUG + a
+// test-marked account (lobby.mjs debugRoom). Same header the PB-717 capital-seed read-back uses.
+const DEBUG_HEADERS = { "x-openchq-test-account": process.env.OPENCHQ_TEST_TOKEN || LOCAL_TEST_TOKEN };
 if (!BASE) { console.error("usage: node full-match.mjs --url=<live base>"); process.exit(2); }
 const ERA = arg("era", "1942");
 const WANT_SPEED = Number(arg("speed", "1")) || 1;
@@ -1270,8 +1276,12 @@ try {
   // Nothing is added to the product: the seat frame already carries every field.
   const pb721 = { round: {}, deaths: [], lostAt: {}, tiers: { link: 0, guess: 0, unattributed: 0 } };
   summary.pb721Deaths = pb721.deaths;
+  // PB-726: the shot evidence, sampled from the server's own dump beside the seat (the PB-717
+  // contact-poll pattern). `lastShotRound` is projected only by lobby.mjs debugRoom, so the door is
+  // OPENCHQ_DEBUG=1 + a test-marked account; when it answers nothing, decideTier claims no guess.
+  const shotRounds = new Map();
+  const shotDoor = { reads: 0, misses: 0 };
   let prevAll = null;
-  const cheb = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
   const recordDeaths = (now, rn) => {
     const pieces = now.pieces || [];
     if (prevAll) {
@@ -1279,15 +1289,12 @@ try {
       const before = [...prevAll.values()];
       for (const [id, was] of prevAll) {
         if (was.side !== you || nowIds.has(id)) continue;
-        const exact = before.find((p) => p.side !== you && p.fighting === id) || null;
-        const adjacent = exact ? null : before
-          .filter((p) => p.side !== you && cheb(p, was) <= 1 && (p.shots || 0) > 0)
-          .sort((a, b) => cheb(a, was) - cheb(b, was))[0] || null;
-        const nearest = exact || adjacent ? null : before
-          .filter((p) => p.side !== you && p.domain === "land" && cheb(p, was) <= 6)
-          .sort((a, b) => cheb(a, was) - cheb(b, was))[0] || null;
-        const killer = exact || adjacent || nearest;
-        const tier = exact ? "link" : killer ? "guess" : "unattributed";
+        const verdict = decideTier({
+          victim: was, before, round: rn, you,
+          lastShot: (pid) => (shotRounds.has(pid) ? shotRounds.get(pid) : null),
+        });
+        const killer = verdict.killer;
+        const tier = verdict.tier;
         const after = killer ? pieces.find((p) => p.id === killer.id) : null;
         const row = {
           round: rn, id, kind: was.kind, domain: was.domain, x: was.x, y: was.y,
@@ -1297,6 +1304,7 @@ try {
           byStrengthBefore: killer ? killer.strength : null,
           byStrengthAfter: after ? after.strength : null,
           tier, byLink: tier === "link",
+          basis: verdict.basis, byLastShotRound: verdict.byLastShotRound, shotAge: verdict.shotAge,
         };
         pb721.deaths.push(row);
         pb721.tiers[tier] += 1;
@@ -1305,7 +1313,8 @@ try {
           + "; by " + (row.by || "(unattributed)") + (row.byKind ? " " + row.byKind : "")
           + (row.by ? " at " + row.byX + "," + row.byY + " str " + row.byStrengthBefore + " -> "
               + (after ? row.byStrengthAfter : "(gone)") : "")
-          + " [" + tier + "]");
+          + " [" + tier + (row.basis ? " " + row.basis : "") + "]"
+          + " shot=" + (row.byLastShotRound === null ? "?" : "r" + row.byLastShotRound));
       }
     }
     for (const p of pieces) {
@@ -1333,6 +1342,35 @@ try {
     while (!samplerStop) {
       try { const now = await room(); if (now) recordLand(now); } catch { /* a frame mid-reload */ }
       await sleep(150);
+    }
+  })();
+  // PB-726: the shot-round poller, the PB-717 contact-poll shape - a second loop beside the leg,
+  // reading the ROOM's own dump (not the seat's filtered frame). A piece's lastShotRound only ever
+  // increases, so the map carries the latest value per id and decideTier asks whether it is at or
+  // after the round before the death. When the door is shut this loop counts misses and no guess
+  // is claimed, which is the honest outcome, not a silent fallback to the cumulative counter.
+  const shotPoller = (async () => {
+    while (!samplerStop) {
+      try {
+        if (summary.room) {
+          const res = await fetch(BASE + "/api/debug/room?id=" + encodeURIComponent(summary.room), { headers: DEBUG_HEADERS });
+          if (res.ok) {
+            shotDoor.reads += 1;
+            const dump = await res.json();
+            for (const piece of dump.pieces || []) {
+              const shot = Number(piece.lastShotRound);
+              if (!Number.isFinite(shot)) continue;
+              const was = shotRounds.get(piece.id);
+              if (was === undefined || shot > was) shotRounds.set(piece.id, shot);
+            }
+          } else {
+            shotDoor.misses += 1;
+          }
+        }
+      } catch {
+        shotDoor.misses += 1;
+      }
+      await sleep(250);
     }
   })();
   const capitals = (r.sites || []).filter((s) => Number(s.type) === 1 || Number(s.type) === 2);
@@ -1763,6 +1801,7 @@ try {
   }
   samplerStop = true;
   await sampler.catch(() => {});
+  await shotPoller.catch(() => {});
   const final = await room();
   if (final) recordLand(final); // the cap break happens before the sampler sees the last round
   // PB-721 (PM 15170): THE DEATH TABLE. One block, printed after the match - count, tier split
@@ -1796,6 +1835,29 @@ try {
       + (top.length ? top.map(([cell, n]) => cell + " x" + n).join(", ") : "none"));
     console.log("pb721 death-table top-killers "
       + (topKillers.length ? topKillers.map(([who, n]) => who.trim() + " x" + n).join(", ") : "none"));
+  }
+  // PB-726 (PM 15187 REFILL): the AC as a row, over the finished table. Every guess must name a
+  // shot at or after the round before the death, and no tier is promoted - the audit re-derives
+  // both from the rows the leg printed, so a rule that drifts reds the leg instead of the reader.
+  {
+    const violations = auditGuessRows(pb721.deaths);
+    const guesses = pb721.deaths.filter((d) => d.tier === "guess");
+    const ages = guesses.map((d) => Number(d.shotAge)).filter((n) => Number.isFinite(n));
+    const maxAge = ages.length ? Math.max(...ages) : null;
+    summary.pb726 = {
+      tiers: { ...pb721.tiers }, violations, maxShotAge: maxAge,
+      debugShotReads: shotDoor.reads, debugShotMisses: shotDoor.misses,
+    };
+    console.log("pb726 tier-audit link=" + pb721.tiers.link + " guess=" + pb721.tiers.guess
+      + " unattributed=" + pb721.tiers.unattributed + " violations=" + violations.length
+      + " maxShotAge=" + (maxAge === null ? "n/a" : maxAge)
+      + " shotDoor reads=" + shotDoor.reads + " misses=" + shotDoor.misses);
+    for (const v of violations) console.log("pb726 VIOLATION " + v);
+    mark(violations.length === 0, "pb726 every guess fired on the round before the death or later",
+      { guess: pb721.tiers.guess, link: pb721.tiers.link, maxShotAge: maxAge, violations });
+    if (!shotDoor.reads && guesses.length === 0) {
+      na("pb726 shot evidence", "the debug shot door answered 0 times, so the leg claimed no guess");
+    }
   }
   summary.timeline = timeline;
   summary.captures = final ? (final.sites || []).filter((s) => Number(s.type) === 1 || Number(s.type) === 2).map((s) => `${s.name}:${s.owner}`) : [];
