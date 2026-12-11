@@ -206,6 +206,73 @@ THIRD_MATCH = [
     ("R-16", r"RE-E5 MEASURED|The live side was measured"),
 ]
 
+# PB-739: the fourth bank (R-17..R-21) - the five lowest ids that were still OPEN after R-16. Three of
+# them are doc fragments the sweep minted from sentences that ask no question about the original (R-18's
+# is literally R-15's owed DOSBox leg, R-19 is an umbrella, R-21 records a PM ruling), one closes on a
+# NEGATIVE read (R-20: no site in this image distinguishes subtype 1 from 2), and one (R-17) closes on
+# the per-piece meter that R-02 and R-16 already cite, leaving a PORT gap rather than an RE question.
+# Same tuple shape as FIVE.
+FOURTH_FIVE = [
+    ("R-17", "PB-661 - the charge is per ORDER, not per cell", "manual not cited",
+     "FUN_15f4_0002 :4517-4529 takes one land step per pass while the piece's OWN 0x6FE meter covers the terrain price (`uVar10 <= *(int *)(slot * 2 + 0x6fe)`, then subtract); FUN_15f4_0d7e :5000-5013 debits that same meter and halts it at the floor -25; FUN_15f4_0664 :4797-4801 charges the 5 base to a piece whose own meter is under 0x50 - there is no side-level meter anywhere in the three bodies",
+     "movementBlocked stops a WHOLE SIDE on one dry meter; that is the port's approximation, not the exe's rule, and PB-670's per-piece meters retire it",
+     "PB-661 / PB-670 / PB-739", "DISASSEMBLY", "VERIFIED",
+     "The charge and the meter are the same object, and that object belongs to the piece. FUN_15f4_0002's "
+     "land step is gated on the piece's own slot word (`slot * 2 + 0x6fe`), subtracting the country's step "
+     "cost only when it covers it (:4517-4529); FUN_15f4_0d7e is the single debit routine and it books the "
+     "amount against that meter, halting at -0x19 = -25 (:5000-5013); FUN_15f4_0664 charges the 5 base for "
+     "every moved piece whose own meter is under 0x50 (:4797-4801). So `movementBlocked`'s side-level stop is a PORT "
+     "approximation with no exe counterpart, and the row is an RE answer plus a port task: the answer is "
+     "VERIFIED here, the port change is PB-670's, and no DOSBox arm is owed for it."),
+    ("R-18", "Live 1918/1942 monitor capture (DOSBox) - the era gating's only live item", "manual not cited",
+     "the code reading is R-15's and it is complete: FUN_15f4_0664 :4699-4701 pins each side's 0x1446 reserve while `*(uint *)0x19e < 2`, and FUN_3711_031a :30843-30845 / :30855 takes the text-only branch for those eras; nothing new is read here",
+     "oilUsesReserve(era) false for era < 2; the reserve cap makes the 5-per-order charge unable to shorten an 1918/1942 round",
+     "PB-661 / PB-739", "DOSBOX", "RETIRED",
+     "This row is R-15's owed experiment under a second id - it was minted from the ECONOMY.md sentence "
+     "that names the monitor capture, not from a second question. RETIRED as a row; the experiment stays "
+     "written at R-15 with its breakpoints (bp 15f4:0664 and bp 3711:031a), its counts (20/20 pinned, "
+     "10/10 text-only, then the same at 1942) and its 1986 control (0/20, 0/10). A second copy of an "
+     "experiment is how two rows drift apart; one row, one set of counts."),
+    ("R-19", "ERA PHASE B - spec", "manual not cited",
+     "the paragraph is an umbrella and every fragment it names is ruled in its own row: ship neutrality at FUN_15f4_0664 :4797-4801 (R-16), subtype semantics at FUN_107e_0fa4 :1385 (R-20), and the LATE/OIL roster change at the opening question R-27 carries",
+     "no port value reads this row",
+     "PB-739", "DISASSEMBLY", "RETIRED",
+     "The hit is a spec sentence listing what the phase still had open, not a claim about the original. "
+     "RETIRED with its fragments re-homed: the ship charge is R-16's `:4797-4801`, the subtype byte is "
+     "R-20's `:1385`, and the roster change is the ERA_SETUP opening question (R-27). Ruling the umbrella "
+     "as VERIFIED would claim one cite for three questions; keeping it OPEN would keep a row nobody can "
+     "close."),
+    ("R-20", "4. FINDING - subtype 1 vs 2 (ERA PHASE B / ERA_SETUP)", "manual not cited",
+     "the site byte at +0x1102 is compared against a small constant exactly ONCE in the export: FUN_107e_0fa4 :1385 tests `< 3`, so subtypes 1 and 2 take the SAME branch; `grep -c '0x1102) == 1'` = 0, `'== 2'` = 0, `'== 3'` = 0. Every other read masks 0xc0 (owner, e.g. :853, :917, :972, :1030) or indexes the class table with the low bits at :1691",
+     "no port path distinguishes 1 from 2 either: the era rows carry the byte as data and the readiness rules read the SITE KIND, not the subtype",
+     "PB-739 / PB-733", "DISASSEMBLY", "VERIFIED",
+     "The distinction R-19/R-20 kept open does not exist in this image, and that is a finding rather than "
+     "a gap. 172 reads of +0x1102, and not one of them asks the byte whether it is a 1 or a 2: the only "
+     "small-constant comparison is `*(byte *)(param_1 + 0x1102) < 3` at :1385, inside FUN_107e_0fa4's "
+     "threat loop, which sends 1 and 2 down the same path; every other reader takes the owner bits "
+     "(`& 0xc0`) or feeds the low bits to the DS:0x108 class table at :1691. So subtype 1 and subtype 2 "
+     "are one thing to the original - the split the spec hoped to find is not there. If a later reader "
+     "wants the split it needs a new question, not this row."),
+    ("R-21", "The ruling - R6 (FINAL, 2026-11-11): the seats open unheld", "manual not cited",
+     "no exe byte is asked by this row: it records a ruling (room 2949) and the port path that implements it - board.mjs nulls `site.owner` for a capital, so both seats open unheld",
+     "the unheld opening is a deliberate interim deviation until B-3 names the byte the original's win check reads",
+     "PB-739", "DISASSEMBLY", "RETIRED",
+     "A row cannot be VERIFIED against a byte it never asks about. The ruling is FINAL (room 2949, "
+     "superseding 2934), it shipped at 35cf147 in place of the held pair (db30368/22d0fbb, both still "
+     "ancestors of web), and the byte that would settle held-vs-unheld is B-3's. RETIRED as a ledger row: "
+     "the decision is on record where decisions live, and this table keeps the questions. The same "
+     "page mints one more hit - 'UNVERIFIED and it is B-3's job' - which the sweep numbered R-22; it "
+     "carries this ruling and is left in place so no id moves."),
+]
+FOURTH_MATCH = [
+    ("R-17", r"movementBlocked stops a whole side|Still an APPROXIMATION, UNVERIFIED against the original"),
+    ("R-18", r"Live monitor capture for those two eras|DOSBox confirmation of the two-era behaviour|Live 1918/1942 monitor capture"),
+    ("R-19", r"UNVERIFIED; the four ship neutral"),
+    ("R-20", r"Subtype 1 vs 2 is UNVERIFIED|as capitals\. Subtype 1 vs 2"),
+    ("R-21", r"UNVERIFIED and it is B-3's job|R6 \(FINAL|deliberate interim deviation|the seats open unheld"),
+]
+
+
 # PB-731: two hits read like a bank row and are their own open question. They are NOT swallowed by a
 # hand-written row (that would claim a settled cite for something nobody read), and they are NOT
 # dropped: they fall through to the generated table and get their own OPEN row. Listed here so the
@@ -301,6 +368,7 @@ def main():
     five = {rid: [] for rid, *_ in FIVE}
     next_five = {rid: [] for rid, *_ in NEXT_FIVE}
     third_five = {rid: [] for rid, *_ in THIRD_FIVE}
+    fourth_five = {rid: [] for rid, *_ in FOURTH_FIVE}
     groups = OrderedDict()
     for hit in hits:
         rid = None
@@ -327,6 +395,13 @@ def main():
                 break
         if rid:
             third_five[rid].append(hit)
+            continue
+        for candidate, pattern in FOURTH_MATCH:
+            if re.search(pattern, hit["text"], re.I):
+                rid = candidate
+                break
+        if rid:
+            fourth_five[rid].append(hit)
             continue
         key = hit["heading"]
         groups.setdefault(key, []).append(hit)
@@ -366,6 +441,22 @@ def main():
         for hit in row_hits:
             assignment[(hit["file"], hit["line"])] = rid
 
+    fourth_status = {}
+    for rid, rule, manual, evidence, port, card, method, ruling, detail in FOURTH_FIVE:
+        row_hits = fourth_five[rid]
+        if ruling == "RETIRED":
+            status = "SETTLED (label RETIRED)"
+        elif ruling == "VERIFIED":
+            status = "SETTLED (VERIFIED)"
+        else:
+            status = "OPEN: needs DOSBox"
+        if row_hits:
+            status += " (%d open hit%s)" % (len(row_hits), "" if len(row_hits) == 1 else "s")
+        fourth_status[rid] = status
+        rows.append((rid, rule, manual, evidence, port, card, method, status))
+        for hit in row_hits:
+            assignment[(hit["file"], hit["line"])] = rid
+
     third_status = {}
     for rid, rule, manual, evidence, port, card, method, ruling, detail in THIRD_FIVE:
         row_hits = third_five[rid]
@@ -383,7 +474,7 @@ def main():
             assignment[(hit["file"], hit["line"])] = rid
 
     # The generated rows start after all three hand-written banks, so R-06..R-15 keep their ids.
-    n = len(FIVE) + len(NEXT_FIVE) + len(THIRD_FIVE)
+    n = len(FIVE) + len(NEXT_FIVE) + len(THIRD_FIVE) + len(FOURTH_FIVE)
     retired_ids = set()
     for heading, group in groups.items():
         n += 1
@@ -495,6 +586,24 @@ def main():
                  "breakpoints, counts and expected numbers written above. web/test/nodes/pb733_ledger_rows.mjs\n"
                  "grades the six rulings, checks every cite against decompiled.c when that file is present,\n"
                  "keeps the two out-of-bank hits named and counted, and reds if a row reopens.")
+    lines.append("## The fourth bank, ruled (PB-739) - R-17..R-21\n")
+    for rid, rule, manual, evidence, port, card, method, ruling, detail in FOURTH_FIVE:
+        lines.append("### %s - %s\n" % (rid, rule))
+        lines.append("- **status**: %s" % fourth_status[rid])
+        lines.append("- **method**: %s" % method)
+        lines.append("- **evidence**: %s" % evidence.replace("|", "/"))
+        lines.append("- **ruling**: %s\n" % detail.replace("|", "/"))
+    lines.append("The five rows this card rules are the five lowest ids that were still OPEN after R-16.\n"
+                 "Three of them ask the original nothing: R-18 is R-15's owed DOSBox leg under a second id,\n"
+                 "R-19 is the ERA PHASE B umbrella whose three fragments have their own rows, and R-21 records\n"
+                 "the PM's unheld-seat ruling, which is a decision and not a byte. R-17 closes on the per-piece\n"
+                 "meter R-02 and R-16 already cite, and leaves a PORT gap (PB-670) rather than an RE question.\n"
+                 "R-20 closes on a NEGATIVE: 172 reads of the subtype byte and not one asks whether it is 1 or\n"
+                 "2 - the only small-constant test is `< 3` at FUN_107e_0fa4 :1385, so the split the spec\n"
+                 "hoped for is not in this image. No DOSBox arm is owed for any of the five.\n"
+                 "web/test/nodes/pb739_ledger_rows.mjs grades the five rulings, checks every cite against\n"
+                 "decompiled.c when that file is present, and reds if a row reopens.")
+    lines.append("")
     (root / "docs" / "re" / "UNVERIFIED_LEDGER.md").write_text("\n".join(lines) + "\n")
 
     print("PB719_LEDGER OK - %d hits, %d rows, 0 unassigned" % (len(hits), len(rows)))
@@ -504,6 +613,7 @@ def main():
     print("the five: " + "; ".join("%s %s" % (rid, five_status[rid]) for rid, *_ in FIVE))
     print("next five: " + "; ".join("%s %s" % (rid, next_status[rid]) for rid, *_ in NEXT_FIVE))
     print("third five: " + "; ".join("%s %s" % (rid, third_status[rid]) for rid, *_ in THIRD_FIVE))
+    print("fourth five: " + "; ".join("%s %s" % (rid, fourth_status[rid]) for rid, *_ in FOURTH_FIVE))
     print("not in a bank: %d (%s)" % (len(skipped), "; ".join(
         "%s:%d" % (h["file"], h["line"]) for h in skipped)))
     return 0
