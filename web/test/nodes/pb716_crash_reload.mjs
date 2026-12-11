@@ -12,7 +12,9 @@
 //   2. the fresh process sees all 120 rooms (nothing vanished);
 //   3. for every completed round, every row that round committed is on disk at that round or
 //      later - no completed round is lost;
-//   4. the last completed round is exactly the newest round in the store (the last commit landed).
+//   4. the store is AT LEAST as far as the last round the child announced, and at most one flush
+//      ahead of it (PB-732: the kill can land between a flush and its progress line, so a store
+//      one round ahead of the printed log is the kill working, not a lost round).
 //
 // The WAL is the only durable copy between checkpoints (PB-716 turned the autocheckpoint off in
 // favour of a scheduled PASSIVE checkpoint), so this is also the arm that proves the new schedule
@@ -106,6 +108,31 @@ export async function run() {
     must(loaded.count === ROOMS, "the reload saw " + loaded.count + "/" + ROOMS + " rooms after " +
       (done.length >= STALE_ROUNDS ? "a full flush window" : done.length + " rounds"));
 
+    // The extent of the store comes first: the round it persisted, and whether any row is staler
+    // than one flush window. Graded BEFORE the per-row walk so a store that never reached the last
+    // announced round reports that, rather than the first row the walk happens to open.
+    //
+    // PB-732: this used to require `newest === lastPrinted` and flaked (452/1 -> 1 red in 452:
+    // "newest stored round 31 is not the last completed round 30"). The kill can land BETWEEN
+    // flushRooms() returning for round 31 and the progress line for round 31 reaching the file -
+    // a round that landed is then in the store and NOT in the printed log. That is the kill
+    // working, not a lost round, so the rule is one-sided: the store must be AT LEAST as far as
+    // the last round the child announced, and it can run at most one flush (+ one cut progress
+    // line) ahead of it. Grading now starts from the round the store actually persisted.
+    const lastPrinted = done[done.length - 1].round;
+    const stored = Object.values(loaded.rounds).filter(Number.isFinite);
+    must(stored.length > 0, "the reload saw no room with a numeric round - nothing to grade");
+    const newest = Math.max(...stored);
+    const oldest = Math.min(...stored);
+    must(newest >= lastPrinted,
+      "newest stored round " + newest + " is BEHIND the last announced round " + lastPrinted
+        + " - a completed and announced round did not land");
+    must(newest <= lastPrinted + 2,
+      "newest stored round " + newest + " is more than one flush ahead of the last announced round "
+        + lastPrinted + " - the store holds rounds the writer never committed");
+    const drift = newest - lastPrinted;
+    must(oldest >= newest - STALE_ROUNDS, "a row lags at round " + oldest + " outside the " + STALE_ROUNDS + "-round window ending at " + newest);
+
     // No completed round is lost: every row a completed round committed is at that round or newer.
     let checked = 0;
     for (const line of done) {
@@ -117,16 +144,10 @@ export async function run() {
       }
     }
 
-    // The last completed round is in the store, and no row is staler than one flush window.
-    const lastRound = done[done.length - 1].round;
-    const newest = Math.max(...Object.values(loaded.rounds).filter(Number.isFinite));
-    const oldest = Math.min(...Object.values(loaded.rounds).filter(Number.isFinite));
-    must(newest === lastRound, "newest stored round " + newest + " is not the last completed round " + lastRound);
-    must(oldest >= lastRound - STALE_ROUNDS, "a row lags at round " + oldest + " outside the " + STALE_ROUNDS + "-round window ending at " + lastRound);
-
-    console.log("pb716_crash_reload ok: " + done.length + " rounds completed, SIGKILL, fresh process read " +
+    console.log("pb716_crash_reload ok: " + done.length + " rounds announced, SIGKILL, fresh process read " +
       loaded.count + "/" + ROOMS + " rooms; " + checked + " committed (room,round) rows all present; newest " +
-      newest + " = last completed " + lastRound + ", oldest " + oldest + " within the window");
+      newest + " vs last announced " + lastPrinted + " (drift " + drift + ", window " + STALE_ROUNDS +
+      "), oldest " + oldest + " within the window");
   } finally {
     if (proc && proc.exitCode === null && proc.signalCode === null) {
       try { proc.kill("SIGKILL"); } catch { /* already gone */ }
