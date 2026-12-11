@@ -52,6 +52,62 @@ export const BASELINE_MS = 3000;
 // The floor is a calibration, not a knob: the 10x budget still describes the same `busy` number.
 export const DEFAULT_HEADROOM = 10;
 
+// PB-736: box load must never become a red OR a pass. A deploy window took the same commit to a
+// tick 6.5x read at load1 4.86 - a red that said "regression" about a machine that was merely busy -
+// and the honest answer to "was this sample taken on a quiet box?" that lands in neither column is a
+// distinct BUSY, not a retry until green and not a pass on a contended host.
+//
+// The threshold is an absolute load1, calibrated on THIS box: idle reads 2.5-3.7, and the deploy
+// window that produced the false red read 4.86. It is a gate on when a sample may start, never a
+// relaxation of the 10x/8x floor, which is untouched below.
+export const LOAD_BUSY = 4.0;
+export const QUIET_DEADLINE_MS = 90000;
+export const QUIET_POLL_MS = 5000;
+
+export function loadBusyThreshold() {
+  const n = Number(process.env.OPENCHQ_LOAD_BUSY);
+  return Number.isFinite(n) && n > 0 ? n : LOAD_BUSY;
+}
+
+// The reading, with a fixture door: OPENCHQ_LOAD_FIXTURE pins load1 so the busy self-test can drive
+// the gate without making the box busy. A fixture is a test's own input, never a shipped default.
+export function load1Now() {
+  const fake = Number(process.env.OPENCHQ_LOAD_FIXTURE);
+  if (Number.isFinite(fake) && fake >= 0 && process.env.OPENCHQ_LOAD_FIXTURE !== "") return fake;
+  return os.loadavg()[0];
+}
+
+export function busyVerdict(load1, threshold) {
+  const value = Number(load1);
+  const cut = Number(threshold);
+  return { load1: value, threshold: cut, busy: Number.isFinite(value) && Number.isFinite(cut) && value > cut };
+}
+
+function quietDeadlineMs() {
+  const n = Number(process.env.OPENCHQ_LOAD_QUIET_MS);
+  return Number.isFinite(n) && n >= 0 ? n : QUIET_DEADLINE_MS;
+}
+
+function quietPollMs() {
+  const n = Number(process.env.OPENCHQ_LOAD_POLL_MS);
+  return Number.isFinite(n) && n > 0 ? n : QUIET_POLL_MS;
+}
+
+// Wait for the box to go quiet, up to the deadline. Returns the quiet reading, or null on timeout -
+// never a fabricated "it probably settled" number.
+async function waitForQuiet(threshold) {
+  const deadline = quietDeadlineMs();
+  const poll = quietPollMs();
+  const started = Date.now();
+  for (;;) {
+    const now = load1Now();
+    if (!busyVerdict(now, threshold).busy) return { load1: now, waitedMs: Date.now() - started };
+    const left = deadline - (Date.now() - started);
+    if (left <= 0) return null;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(poll, left)));
+  }
+}
+
 const pct = (share) => (share * 100).toFixed(0) + "%";
 
 // Busy fraction of the whole host over the window it is asked about. /proc/stat is instant, so it
@@ -231,10 +287,38 @@ function assertCorrect(report) {
   }
 }
 
-export async function run() {
+export async function run(ctx = {}) {
   const floor = Number(process.env.OPENCHQ_LOAD_HEADROOM) > 0
     ? Number(process.env.OPENCHQ_LOAD_HEADROOM)
     : DEFAULT_HEADROOM;
+
+  // PB-736 AC1: the load at START is a reading in the report, so a green can be read against the
+  // box it was taken on. AC2: above the threshold, wait for quiet up to the deadline and then leave
+  // with BUSY - a skip, never a pass, because no headroom number was measured.
+  const startedLoad1 = load1Now();
+  const busyCut = loadBusyThreshold();
+  const deadlineS = (quietDeadlineMs() / 1000).toFixed(0);
+  console.log(
+    `load_test: load1 ${startedLoad1.toFixed(2)} at start, busy threshold ${busyCut.toFixed(2)} ` +
+      `(quiet wait up to ${deadlineS} s before a BUSY exit)`
+  );
+  if (busyVerdict(startedLoad1, busyCut).busy) {
+    const quiet = await waitForQuiet(busyCut);
+    if (quiet === null) {
+      const last = load1Now();
+      const message =
+        `load1 stayed above ${busyCut.toFixed(2)} (last ${last.toFixed(2)}) for the ${deadlineS} s deadline - ` +
+        `the host is BUSY, so no headroom was graded and this is NOT a pass`;
+      console.log("load_test: BUSY " + message);
+      const busy = new Error("BUSY: " + message);
+      busy.skip = true;
+      if (ctx && typeof ctx.skip === "function") return ctx.skip("BUSY: " + message);
+      throw busy;
+    }
+    console.log(
+      `load_test: quiet after ${(quiet.waitedMs / 1000).toFixed(1)} s at load1 ${quiet.load1.toFixed(2)}`
+    );
+  }
 
   // AC1/AC5: the baseline window first, and its own line so a reader sees the number the sample
   // will be graded against. No /proc/stat means it is skipped and said so -- never invented.
@@ -287,7 +371,8 @@ export async function run() {
   console.log(
     `load_test: headroom floor ${floor}x, ${report.rooms} rooms x ${report.pieces} pieces, tick ${report.tickHeadroom}x, ` +
       `round ${report.roundHeadroom}x, held ${report.heldWrites} writes, ` +
-      `durable ${report.durable}/1000, ${report.roundTripSteps} route steps round-tripped (${tried}` +
+      `durable ${report.durable}/1000, ${report.roundTripSteps} route steps round-tripped, ` +
+      `load1 ${startedLoad1.toFixed(2)} at start (${tried}` +
       (taken.length > 1 ? ", best kept" : "") + ", " + best.text + ")" +
       (best.contended ? "; GREEN TAKEN ON A CONTENDED HOST (" + best.why + ") -- re-run alone to confirm the margin" : "")
   );
