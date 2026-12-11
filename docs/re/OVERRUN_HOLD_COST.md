@@ -1,78 +1,99 @@
-# PB-718 — what a held overrun costs the attacker (RE static)
+# OVERRUN_HOLD_COST.md — what an overrun bills the two 0x6FE stores (PB-718 ruling, PB-725 fix)
 
-Manual p.9 says a tank ordered into infantry "keeps moving" and p.22 says an attack costs movement.
-Neither says what a *held* overrun costs. Read off the 1990 build (Ghidra export
-`/mnt/nas/Projects/Command HQ/modern/docs/ghidra/export/decompiled.c`, file `CHQ_unpacked.EXE`).
+Date: 2026-12-10. Ruling: PM 15187 (PB-718 deviation confirmed; PB-725 approves the fix).
+Source: `decompiled.c` Ghidra export,
+`/mnt/nas/Projects/Command HQ/modern/docs/ghidra/export/decompiled.c`:
+`FUN_194c_000e @ 194c:000e` (7020-7133) and `FUN_194c_03ba @ 194c:03ba` (7175-7223).
+Measured pair: 1942 board, `tools/pb725-pair-probe.mjs`, pinned node test
+`web/test/nodes/pb725_overrun_bill.mjs`.
 
-## The answer
+## 1. The exe has no overrun routine
 
-**The hold itself costs nothing. The exchange it is fighting costs strength and move points on both
-sides, and no readiness.**
+`FUN_15f4_0002 @ 15f4:0002` (the per-piece pass) calls `FUN_194c_000e` **once per piece** per pass
+at decompiled.c 4545. That is the whole exchange: target acquisition (`FUN_194c_0832`, 4542) writes
+the target record into `0xbde`, and `FUN_194c_000e` prices and applies one shot pair. A tank ordered
+onto an infantry cell is not a separate rule — it is this exchange, run with a target that happens to
+stand in the cell the tank wants. There is no "overrun" branch to bill differently.
 
-Three routines, in pass order:
+The port splits the same fact across two files: `web/server/move.mjs` owns the overrun arm (a tank may
+enter an infantry cell if the infantry dies, otherwise it is held one cell short and keeps its order,
+`overrun_hold`) and `web/server/combat.mjs` `resolve()` owns the same exchange for pieces that stand
+next to each other. The **hold half is faithful** (PM 15187 §2): a lockstep piece that fails to kill
+its target stops. What was not faithful was the price.
 
-1. **The step attempt** — `FUN_15f4_0002 @ 15f4:0002`, decompiled.c :4497-4531. At the top of every
-   pass the ordered bit `0x40` of `piece[0xc46]` is cleared (:4519) and re-set when the destination
-   differs from the position (:4520-4522). The step itself is
-   `local_18 = FUN_16ee_0008(piece, 0)` at :4527, and the meter debit
-   `piece[0x6fe] -= terrainPrice` is inside the `(local_18 & 1) != 0` branch (:4526-4529). **A blocked
-   step returns without that bit, so the meter is never charged for a step that did not happen.**
-   The only unconditional movement write on a land piece in that block is the one-step cap, not a
-   cost.
+## 2. The bill lives inside the exchange, not in the movement
 
-2. **Contact detection** — `FUN_194c_0832 @ 194c:0832`, called at :4542. It records the adjacent
-   enemy in `piece[0xbde]`; the pass loop then runs the exchange only when
-   `piece[0xbde] != -1 && (piece[0xc46] & 0x20) != 0` (:4544-4546).
+    :7094  if (0 < (int)local_8) {            <- the same reachability test as the strength write
+    :7096    if (uVar5 < 5) {                 <- attacker land kind only (cargo 5/6, hulls 7/8/9 pay nothing)
+    :7097      uVar7 = uVar8;                 <- uVar8 = bVar3, assigned at :7045
+    :7098      if (uVar5 == 2) {              <- attacker is a tank
+    :7099        uVar7 = (uint)(bVar3 >> 1);
+    :7101      piVar1 = (int *)(param_1 * 2 + 0x6fe);
+    :7102      *piVar1 = *piVar1 - uVar7;     <- NO floor on the attacker's store
+    :7104    if (uVar6 == 2) { uVar8 = bVar3 >> 1; }        <- target tank: same byte, halved
+    :7113    FUN_194c_03ba(uVar4, local_8, uVar8, uVar9);   <- target store, third arg = move cost
 
-3. **The exchange** — `FUN_194c_000e @ 194c:000e` (:7020-7133):
-   - **attacker's move points**: when the hit lands (`0 < local_8`), a land attacker
-     (`uVar5 < 5`) loses `0x6fe -= uVar7` at :7096-7103, where `uVar7` is the RAW matrix byte,
-     halved (`bVar3 >> 1`) when the attacker is a tank (kind 2);
-   - **defender's move points**: `FUN_194c_03ba(target, local_8, uVar8, 9)` carries the same raw
-     byte, floored at −25 (:7198-7199), written for land kinds only (:7201);
-   - **strength**: `FUN_194c_03ba` applies the resolved damage, so both sides pay strength;
-   - **readiness**: nothing. `FUN_1c0d_0cb4` (the `0x13a0` unready counter, cap 0xF) is the air
-     transfer/interception charge; it is not called from the move or exchange path, and no land
-     piece carries a readiness nibble.
+`bVar3` is `*(byte *)(uVar6 + uVar5 * 9 + 0x18f0)` (:7044): the **raw** cell of the 9×9 kind matrix,
+row = attacker kind, column = target kind. Every modifier between :7048 and :7072 (entrenchment, hull
+type, flank, rear, and the shore cap at :7082-7093) rewrites `local_8` — the damage — and leaves
+`uVar8`/`bVar3` untouched. So the movement bill is the raw matrix byte, never the covered value.
 
-So a tank held at an infantry cell for a pass pays the exchange it is already in — the same bill
-every other exchange pays (docs/re/COMBAT.md §5, PB-613) — and pays nothing extra for failing to
-enter. A pass in which the exchange beat is not due (the port's pacing, D-017) costs nothing at all.
+The target's side is `FUN_194c_03ba`:
 
-## The port: one half is faithful, one half is not
+    :7186  if (param_2 < 1) { FUN_194c_0486(param_1,0); return; }   <- a killing hit returns BEFORE the store
+    :7197  local_4 = *(int *)(param_1 * 2 + 0x6fe) - param_3;
+    :7198  if (local_4 < -0x19) local_4 = -0x19;                    <- floor -25, target only
+    :7201  if ((*(byte *)(param_1 + 0x906) & 0xf) < 5)              <- land kinds only
+    :7202    *(int *)(param_1 * 2 + 0x6fe) = local_4;
 
-Measured on the 1942 board at the first pace-1 plain pair (same staging as PB-711's `pb380` node),
-`advance()` and `tickMatch()` both:
+Three consequences the port has to reproduce:
 
-| round | events | tank str/meter | infantry str/meter |
-|---|---|---|---|
-| beat round | `shot:overrun`, `shot:overrun`, `overrun_hold` | 100/80 → 83/80 | 100/80 → 74/80 |
-| hold round (beat not due) | `overrun_hold` | 83/80 → 83/80 | 74/80 → 74/80 |
-- **Faithful**: the held beat moves nothing — no strength, no meter, no readiness. That is the
-  PB-711 row ("4 held beats with no exchange, and a staged hold moved no strength"), and it is what
-  the exe does: the blocked step never reaches the debit and no readiness routine runs.
-- **DEVIATION (reported, not fixed)**: the **overrun exchange bills no move points**.
-  `moveDebt` is `0` and `moveDebtRound` undefined on both pieces after the beat. The move-point bill
-  lives only in `combat.resolve` (`web/server/combat.mjs` :730-737), and the overrun branch in
-  `web/server/move.mjs` applies damage itself and consumes the pair's beat (`stampPair`), so
-  `resolve` never sees the pair. The exe charges through the one routine that also resolves the
-  overrun (`FUN_194c_000e` :7096-7102 / :7197-7202), so the port is short one 0x6FE debit on each
-  side of every overrun exchange.
+1. **Both stores pay on the same reachability test.** The bill block is entered whenever the damage
+   is positive, so it fires on the round the tank is *held* exactly as it does on the round the
+   infantry dies. A held overrun is not a free round.
+2. **A killing hit bills only the attacker.** `03ba` returns at :7186 before the target's store, so
+   the dead piece owes nothing; the attacker still paid at :7102.
+3. **The attacker's store is unfloored, the target's is floored at -25.** A bill larger than the
+   meter leaves the attacker's store negative; the next fill (`FUN_15f4_0664`, 4791-4813) is
+   additive, so it must climb back past the ground price before the piece can step again. The
+   target's -25 floor is the only bound, which is why `addMoveDebt` caps at `allowance + 25`.
 
-Per PB-718 AC(3) this is reported for a ruling before any fix is cut. The size, if ruled: tank
-attacker pays `rawByte >> 1` points, infantry defender pays `rawByte` floored at −25, both
-converted to cells at `allowance >> 1` exactly as PB-613 does elsewhere.
+### Why this is not a readiness charge
 
-## What pins it
+`0x6FE` is the pass budget, refilled additively once a pass (4791-4813, `pieceMeterOf` /
+`kindAllowance` in the port). "Fought this pass" is a different field — bit 3 of `0xC46`, set at
+:7095 — which the port stamps as `lastShotRound`. PB-725 bills the store only; PB-613's readiness
+notion is not involved, and no extra step is charged on the overrun round.
 
-`web/test/nodes/pb718_overrun_hold_cost.mjs` stages the pair and grades:
+## 3. The measured pair (1942 board, pace 1)
 
-- the beat round: `shot`×2 with `overrun: true`, both strengths fall, and one `overrun_hold` (both
-  survived the exchange, which is exactly the held case);
-- the hold round: exactly one `overrun_hold`, and strength, meter and `inactiveRounds` unchanged on
-  both pieces;
-- the deviation token `PB718-overrun-bill DEVIATION` with the measured `moveDebt` values, printed
-  and **not** asserted (a fix must be able to land without reding the suite).
+`tools/pb725-pair-probe.mjs 1942`: blue tank and red infantry, both 100/100, open ground, one pass,
+the tank ordered two cells past the infantry.
 
-`web/test/mutants/pb718_overrun_hold_mutants.py` reds it: M-1 writes an `inactiveUntil` on the hold
-(the readiness charge the exe does not make), M-2 takes 5 off the meter on the hold.
+| | value |
+|---|---|
+| matrix byte, tank -> infantry | 26 (infantry 100 -> **74**) |
+| return shot, infantry -> tank | 17 (tank 100 -> **83**) |
+| attacker bill (tank, kind 2) | 26 >> 1 = **13** points of its 24-point allowance |
+| target bill (infantry, kind 1) | **26** points against a 12-point allowance, capped at 12 + 25 = 37 |
+| outcome | `overrun_hold` — the infantry survives, the tank keeps its order, the round is unchanged |
+
+So an overrun that holds costs the tank more than half of one round's walking budget and costs the
+infantry its next two rounds of steps. The port billed **0 and 0**.
+
+## 4. What the port did, and what it does now
+
+* Before: `combat.resolve` billed the pair (`web/server/combat.mjs:733-737`) — attacker always, target
+  only when the hit did not kill it and it is not a transport. `move.mjs`'s overrun arm applied the
+  same `damageFor` amounts and stamped the same pair beat, but never called the bill. The overrun was
+  the one exchange in the game that cost no movement.
+* After PB-725: one implementation, `billExchangeMove(attacker, target, rawByte, round, combat,
+  targetPays)` in `combat.mjs`, used by `resolve()` and by the overrun arm. The overrun passes
+  `!footHit.dead && occupant.transport !== true` as the target gate, i.e. the :7186 early return and
+  the :7201 kind gate, nothing else. Neither path clamps the attacker at 0.
+
+Pinned by `web/test/nodes/pb725_overrun_bill.mjs`: the pair above keeps 100/100 -> tank 83 /
+infantry 74, the `overrun_hold` fires with the same round as the shots, and `piece.moveDebt` reads 13
+on the tank and 26 on the infantry — the cited bytes, converted by nothing.
+
+This document closes **PB-718**; the code it describes is **PB-725**.

@@ -13,7 +13,8 @@ Rows:
   M-1-hold-readiness    the held beat stamps an `inactiveUntil`, i.e. the walker becomes unready
                         for failing to enter                                   -> "unready"
   M-2-hold-bill         the held beat bills the walker 5 move points, which
-                        the pass spends out of the meter                     -> "meter"
+                        the pass spends out of the meter, so the pass's own
+                        debit is 5 where it must be the beat's 13           -> "13-point bill"
 
 Usage:  python3 web/test/mutants/pb718_overrun_hold_mutants.py [--worktree PATH] [--log PATH]
 The tree must be clean before and after; each mutant is restored byte-for-byte.
@@ -52,7 +53,9 @@ MUTANTS = [
     ("M-2-hold-bill",
      HOLD_HEAD + '          piece.moveDebt = 5; piece.moveDebtRound = onRound - 1; // MUTANT M-2: a held beat bills move points\n'
      '          events.push({ type: "overrun_hold", pieceId: piece.id, by: occupant.id, x: nx, y: ny, round: onRound });\n',
-     "meter"),
+     # PB-725: the node's held-pass bar now names the bill it expects (80 -> 67, the beat's 13),
+     # so a mutant that bills 5 reds with "13-point bill", not with the old "meter" token.
+     "13-point bill"),
 ]
 
 

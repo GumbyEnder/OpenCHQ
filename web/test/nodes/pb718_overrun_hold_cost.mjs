@@ -7,10 +7,11 @@
 //     FUN_194c_000e (:7096-7102 attacker, :7197-7202 target) — no readiness charge anywhere;
 //   * a pass with no exchange beat (the port's pacing, D-017) costs nothing at all.
 //
-// This node pins the half the port implements: a held beat moves no strength, no meter and no
-// readiness. The half the port does NOT implement — the exchange's move-point bill on the overrun
-// path — is measured and printed as `PB718-overrun-bill DEVIATION`, deliberately not asserted, so a
-// fix ruled on that line can land without reding the suite. PB-718 AC(3): report first.
+// PB-718 reported the second half as a deviation (the port billed no move points on the overrun
+// path); PM 15187 ruled it, PM 15198 §2 accepted it, and PB-725 fixed it. This node now asserts
+// both halves: a held beat moves no strength/meter/readiness beyond the bill it took, and the
+// exchange bills the exe's 0x6FE stores on both sides (26 >> 1 = 13 on the tank, 26 on the
+// infantry), pinned by `pb725_overrun_bill.mjs` at the pair level.
 //
 // Staging is PB-380/PB-711's: the first pace-1 plain pair on the real 1942 board, a tank ordered
 // onto adjacent infantry, so the engine itself produces the overrun exchange and the next round's
@@ -73,12 +74,14 @@ export async function run() {
   must(inactiveRounds(tank, 1) === 0 && inactiveRounds(foot, 1) === 0,
     "no readiness charge may land on an overrun exchange (FUN_194c_000e never calls FUN_1c0d_0cb4)");
 
-  // The exe's 0x6FE bill (7096-7102 / 7197-7202) is NOT in the port's overrun branch.
+  // PB-725: the exe's 0x6FE bill (7096-7102 / 7197-7202) now lands on the overrun exchange, through
+  // the same billExchangeMove combat.resolve uses: raw byte 26, attacker halved (13), target floored
+  // at -25 (26 against a 12-point allowance). A killing overrun bills the attacker only.
   const tankDebt = Number(tank.moveDebt) || 0;
   const footDebt = Number(foot.moveDebt) || 0;
-  must(tankDebt === 0 && footDebt === 0,
-    "the deviation pin moved: the overrun exchange now bills move points (" + tankDebt + "/" + footDebt +
-    "). If that was the PB-718 ruling, update this node and docs/re/OVERRUN_HOLD_COST.md together.");
+  must(tankDebt === 13 && footDebt === 26,
+    "the overrun exchange did not bill the exe's move points (tank " + tankDebt + ", infantry " + footDebt +
+    "): the exe bills 26 >> 1 on the tank and 26 on the infantry (FUN_194c_000e 7096-7102 / 7197-7202)");
 
   // ---- 2. the held round (beat not due): NOTHING moves, on either side ------------------------
   const before = { tank: Number(tank.strength), foot: Number(foot.strength), tankMeter: Number(tank.meter), footMeter: Number(foot.meter) };
@@ -90,25 +93,43 @@ export async function run() {
     "the held round must emit exactly one overrun_hold for the walker: " + JSON.stringify(holdRows));
   must(Number(tank.strength) === before.tank && Number(foot.strength) === before.foot,
     "a held beat moved strength: tank " + before.tank + "->" + tank.strength + ", infantry " + before.foot + "->" + foot.strength);
-  must(Number(tank.meter) === before.tankMeter, "a held beat charged the tank's meter: " + before.tankMeter + "->" + tank.meter);
+  // PB-725: the bill from the beat is a one-pass fact, so THIS pass takes it off the meter and no
+  // other: 80 - 13 = 67 on the walker. The infantry is not walking, so its bill is inert (its own
+  // pass expires it) and its meter does not move.
+  must(Number(tank.meter) === before.tankMeter - 13,
+    "the held pass did not debit the beat's 13-point bill: " + before.tankMeter + "->" + tank.meter);
+  must(Number(foot.meter) === before.footMeter, "a held beat charged the infantry's meter: " + before.footMeter + "->" + foot.meter);
   must(inactiveRounds(tank, 2) === 0, "a held beat made the tank unready: " + inactiveRounds(tank, 2));
-  must(Number(tank.moveDebt || 0) === 0, "a held beat billed move points it never spent");
+  must(Number(tank.moveDebt || 0) === 0, "the tank's bill survived the pass it was taken in");
 
   // ---- 3. the same held round under tickMatch (the round pass, not advance alone) -------------
-  const tickTank = { ...tank, id: "blue:pb718:tock:1", strength: 100, meter: METER_CAP, path: [{ x: flat.x + 1, y: flat.y, pace: 1 }], moveDebt: 0 };
-  const tickFoot = { ...foot, id: "red:pb718:tick:1", strength: 100, meter: METER_CAP };
-  delete tickTank.moveDebtRound; delete tickFoot.moveDebt; delete tickFoot.moveDebtRound;
+  // PB-725: a FRESH pair, not a copy of the beaten one. The pieces above carry the first pass's
+  // pair stamps (`lastShotRound`), so a copy made the round pass skip the exchange entirely and the
+  // bill assertion passed on 0/0 without measuring anything.
+  const tickTank = {
+    id: "blue:pb718:tock:1", side: "blue", domain: "land", kind: "tank",
+    x: flat.x, y: flat.y, strength: 100, meter: METER_CAP, pace: 1,
+    path: [{ x: flat.x + 1, y: flat.y, pace: 1 }],
+  };
+  const tickFoot = {
+    id: "red:pb718:tock:2", side: "red", domain: "land", kind: "infantry",
+    x: flat.x + 1, y: flat.y, strength: 100, meter: METER_CAP, pace: 1, path: [],
+  };
   const tickMatch = { era: "1942", sites: [], round: 1, clock: "running", pieces: [tickTank, tickFoot], sides: { blue: { kind: "bot" }, red: { kind: "bot" } }, pendingEvents: [] };
   const { tickMatch: tick } = await import("../../server/tick.mjs");
-  tick(tickMatch);
+  const ticked = tick(tickMatch).events || [];
+  const tickShots = ticked.filter((e) => e.type === "shot" && e.overrun === true);
+  must(tickShots.length === 2, "the round pass did not run the overrun exchange: " + JSON.stringify(ticked.map((e) => e.type)));
   must(inactiveRounds(tickTank, 1) === 0, "the round pass must not make an overrun exchange unready");
-  must(Number(tickTank.moveDebt || 0) === 0 && Number(tickFoot.moveDebt || 0) === 0,
-    "the round pass billed move points on the overrun path: " + Number(tickTank.moveDebt || 0) + "/" + Number(tickFoot.moveDebt || 0));
+  // one round: the exchange bills both sides (13/26) and the same round's bottom-of-pass take must
+  // NOT swallow a bill stamped in that round - it belongs to the next pass
+  must(Number(tickTank.moveDebt || 0) === 13 && Number(tickFoot.moveDebt || 0) === 26,
+    "the round pass did not bill the overrun exchange: " + Number(tickTank.moveDebt || 0) + "/" + Number(tickFoot.moveDebt || 0));
+  must(Number(tickTank.moveDebtRound) === Number(tickMatch.round) && Number(tickFoot.moveDebtRound) === Number(tickMatch.round),
+    "the round pass stamped the bill outside the exchange round: " + tickTank.moveDebtRound + "/" + tickFoot.moveDebtRound);
 
   console.log("pb718_overrun_hold_cost ok: exchange 100/100 -> " + afterBeat.tank + "/" + afterBeat.foot +
-    " with no readiness; held round " + before.tank + "/" + before.foot + " -> " + tank.strength + "/" + foot.strength +
-    " at meter " + tank.meter + " (unchanged); " +
-    "PB718-overrun-bill DEVIATION: the exe bills 0x6FE on both sides of this exchange (FUN_194c_000e 7096-7102 " +
-    "attacker, 7197-7202 target) and the port billed tank " + tankDebt + " / infantry " + footDebt +
-    " - reported for the ruling, not asserted");
+    " with no readiness, and the exe's 0x6FE bill on both sides (tank " + tankDebt + ", infantry " + footDebt + ");" +
+    " held round " + before.tank + "/" + before.foot + " -> " + tank.strength + "/" + foot.strength +
+    " at meter " + before.tankMeter + "->" + tank.meter + " (the beat's bill, taken once, no readiness)");
 }

@@ -227,9 +227,15 @@ export function moveDebtPointsPeek(piece, round) {
 
 export function takeMoveDebtPoints(piece, round) {
   if (!piece) return 0;
-  const points = moveDebtPointsPeek(piece, round);
+  const now = Number(round);
   const billed = Number(piece.moveDebtRound);
-  const live = points > 0 && Number.isFinite(billed) && billed === Number(round) - 1;
+  if (!Number.isFinite(billed)) { piece.moveDebt = 0; return 0; }
+  // PB-725: a bill stamped in THIS round has not had its pass yet - the overrun arm bills mid-walk
+  // and the walk takes the debt at its own bottom, in the same round. Leave it for the next pass
+  // (exe: the store is debited at the fire, and the next pass's fill has to climb back over it).
+  if (billed >= now) return 0;
+  const points = moveDebtPointsPeek(piece, round);
+  const live = points > 0 && billed === now - 1;
   delete piece.moveDebtRound;
   piece.moveDebt = 0;
   return live ? points : 0;
@@ -245,6 +251,23 @@ function addMoveDebt(piece, points, round, combat) {
   const before = Number(piece.moveDebt) || 0;
   piece.moveDebt = Math.min(before + points, cap);
   piece.moveDebtRound = round;
+}
+
+// PB-725: the exchange's move bill, in ONE call, because the overrun arm in move.mjs is the same
+// exchange (`FUN_194c_000e` :7094-7113) and was billing neither store. `targetPays` carries the two
+// gates the exe puts on the target's side only: the killing-hit return in `FUN_194c_03ba` (:7186,
+// before the store) and the kind>=5 skip (:7201). The attacker's `kind >= 5` gate is inside
+// moveLossPoints, and its store has no floor (:7099), so nothing here clamps it at 0.
+export function billExchangeMove(attacker, target, rawByte, round, combat = null, targetPays = true) {
+  const block = combat || combatRules();
+  const attackerBill = moveLossPoints(billKindCode(attacker, block), rawByte, block);
+  if (attackerBill > 0) addMoveDebt(attacker, attackerBill, round, block);
+  let targetBill = 0;
+  if (targetPays !== false && target) {
+    targetBill = moveLossPoints(billKindCode(target, block), rawByte, block);
+    if (targetBill > 0) addMoveDebt(target, targetBill, round, block);
+  }
+  return { attackerBill, targetBill };
 }
 
 // DS:0x194c maps a kind to a range class: kinds 0-4 -> 0, 5-6 -> 1, 7 -> 2, 8 -> 3, 9 -> 4,
@@ -730,12 +753,8 @@ export function resolve(match) {
       // PB-613: the move-point bill rides the landed shot. The ATTACKER always pays when its kind
       // is under 5 (raw byte, half for a tank); the TARGET pays through FUN_194c_03ba, which
       // returns before the move-point store when the hit kills it, and never writes for a kind >= 5.
-      const attackerBill = moveLossPoints(billKindCode(attacker, combat), hit.base, combat);
-      if (attackerBill > 0) addMoveDebt(attacker, attackerBill, round, combat);
-      if (!result.dead && target.transport !== true) {
-        const targetBill = moveLossPoints(billKindCode(target, combat), hit.base, combat);
-        if (targetBill > 0) addMoveDebt(target, targetBill, round, combat);
-      }
+      // PB-725: the bill is one call now, so the overrun arm in move.mjs pays the same price.
+      billExchangeMove(attacker, target, hit.base, round, combat, !result.dead && target.transport !== true);
       // PB-202: the status line reads `shots` and nothing ever wrote it, so a resolved fight and a
       // dead one both said 0. Count the shot that landed, on the piece that fired it.
       attacker.shots = Number(attacker.shots || 0) + 1;

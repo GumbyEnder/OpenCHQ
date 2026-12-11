@@ -22,7 +22,7 @@ import { pieceMeterOf, pieceMeterCap } from "./resources.mjs";
 // (manual printed p.31). The state is peace.mjs, the territory question is territory.mjs.
 import { peaceActive } from "./peace.mjs";
 import { isFriendly } from "./territory.mjs";
-import { applyDamage, damageFor, engageRange2, ensureStrength, kindOf, pairDue, rangeOf, squaredDistance, stampPair, moveDebtCredits, takeMoveDebtPoints } from "./combat.mjs";
+import { applyDamage, billExchangeMove, damageFor, engageRange2, ensureStrength, kindOf, pairDue, rangeOf, squaredDistance, stampPair, moveDebtCredits, takeMoveDebtPoints } from "./combat.mjs";
 // PB-230: a nuke's wasteland lives on the match, so the plan-time refusal has to ask the match as
 // well as the board grid. Import direction is one-way (nukestrike imports board/rules/blast only).
 import { wastelandAt } from "./nukestrike.mjs";
@@ -1554,6 +1554,13 @@ export function advance(match) {
           match.foughtRound = onRound;
           const footHit = applyDamage(occupant, foot.amount, max);
           const hullHit = applyDamage(piece, hull.amount, max);
+          // PB-725 (PB-718 ruling): the exchange bills both 0x6FE stores whatever the outcome, and
+          // the overrun arm was the one exchange in the game that charged nothing. Same call as
+          // combat.resolve, same arguments: the RAW matrix byte of the tank's own shot (`foot.base`,
+          // the :7044 cell before cover/entrench), the tank's half at :7098-7100, the target's byte
+          // floored at -25 through FUN_194c_03ba (:7197-7202). The target pays only if it survived
+          // (:7186 returns before the store) and is a land kind (:7201).
+          billExchangeMove(piece, occupant, foot.base, onRound, combat, !footHit.dead && occupant.transport !== true);
           events.push({
             type: "shot", side: piece.side, pieceId: piece.id, target: occupant.id,
             // PB-211 gate (f): the overrun is a producer too. The log reads these off the event

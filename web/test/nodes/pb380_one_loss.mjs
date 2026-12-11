@@ -134,9 +134,17 @@ function playOneRound(match) {
     if (!foe || foe.kind !== "infantry" || foe.domain !== "land") continue;
     if (reach(tank, foe) !== 1) continue;
     const beat = overrunBeat(events, tank.id);
+    // PB-725 telemetry: the bill is taken at the BOTTOM of the pass and the additive fill (+ the
+    // kind's allowance, capped at 80) lands in a later step of the same round, so a tank that fights
+    // every other round reads a saturated 80 at the START of each of them. `meterAfter` and
+    // `debtAfter` are recorded so a reader can see the pass did bill (debt 13 on an exchange round,
+    // 0 on a held one) without turning the fill into a failure.
+    const live = (match.pieces || []).find((p) => p.id === tank.id);
     contactAttempts.push({
       round, tank: tank.id, pinned: tank.pinned, meter: tank.meter, foe: foe.id,
       attempted: beat.exchanged, held: beat.held,
+      meterAfter: live ? Number(live.meter) : null,
+      debtAfter: live ? Number(live.moveDebt || 0) : null,
     });
   }
   return { round, events, before, contactAttempts, logs: { blue: logLines(match, "blue", events, round), red: logLines(match, "red", events, round) } };
@@ -295,11 +303,18 @@ function soakArms() {
     "(n1-contact-attempt) no PINNED tank attempted the step while in contact: the soak's attempts came from " +
     "unpinned tanks only, so the p.23 status word was never tested as a movement gate (" +
     JSON.stringify(contact) + ")");
-  for (const row of pinnedAttempts) {
-    must(row.meter < METER_CAP,
-      "(n1-contact-attempt) " + row.tank + " attempted at r" + row.round + " while its meter read the full " +
-      row.meter + "; a pinned tank holding a full meter is the regression, not the rule");
-  }
+  // PB-725 retires the old `row.meter < METER_CAP` bar here. It stood in for "the tank did not sit
+  // still holding a bank", and it could only read that because nothing charged the overrun. Now the
+  // exchange bills 0x6FE on both sides (PB-718/725) and the additive fill covers it inside the same
+  // round, so a tank that fights every other round legitimately STARTS every one of them at 80.
+  // What the bar was guarding is graded directly instead: a pinned tank that was HELD out of a cell
+  // on one round still ordered and fought the next, which a `if (pinned) continue` gate cannot do.
+  const heldThenFought = pinnedAttempts.filter((row) =>
+    contact.some((prev) => prev.tank === row.tank && prev.held === true &&
+      prev.round < row.round && prev.round >= row.round - 3));
+  must(heldThenFought.length > 0,
+    "(n1-contact-attempt) no PINNED tank that was held out of a cell came back and fought on a later round: " +
+    JSON.stringify(pinnedAttempts) + " over " + JSON.stringify(contact));
 
   // ---- PB-711 (a): a HELD beat is not an attempt -------------------------------------------
   // The bar above grades exchanges only. The classification is graded on both staged frames: the
@@ -384,7 +399,8 @@ function soakArms() {
     " seeded rounds, one per piece id; the overrun pair at r" + overrun.frame.round +
     " reads once; a payday re-emit and a save/resume re-emit read nothing; two real deaths on one cell still read twice" +
     "; " + attempts.length + " overrun exchanges in contact, " + pinnedAttempts.length + " of them while PINNED" +
-    " (meters " + JSON.stringify(pinnedAttempts.map((row) => row.meter)) + ")" +
+    " (meter start->after, leftover bill: " +
+      JSON.stringify(pinnedAttempts.map((row) => row.meter + "->" + row.meterAfter + "/" + row.debtAfter)) + ")" +
     "; " + holds.length + " held beats with no exchange, and a staged hold moved no strength (" +
     holdFrame.before.tank + "/" + holdFrame.before.foot + " -> " + holdFrame.after.tank + "/" + holdFrame.after.foot + ")");
 }
