@@ -293,7 +293,13 @@ def out_of_bank(hit):
 
 SCAN_DIRS = ["docs/re", "web/server", "web/test"]
 HIT = re.compile(r"UNVERIFIED|PORT DECISION")
-SKIP = {"docs/re/UNVERIFIED_LEDGER.md"}
+RUNBOOK = "docs/re/DOSBOX_RUNBOOK.md"
+RUNBOOK_ENTRY = re.compile(r"^### (R-\d\d) - ", re.M)
+# PB-743a: the runbook is the PLAN for the open needs-DOSBox rows - it repeats every one of their
+# status cells and cites the experiment each already carries. Sweeping it would mint a second copy
+# of each row under a `### R-xx` heading, so the book is skipped here on purpose and the ledger
+# says so. It is not a hit nobody assigned; it is the hit map's own index.
+SKIP = {"docs/re/UNVERIFIED_LEDGER.md", RUNBOOK}
 # PB-727: a hit whose own line says RETIRED records a label that was settled, not an open unknown.
 # It stays a row (the ledger still maps the hit) but its status is SETTLED.
 RETIRED = re.compile(r"RETIRED")
@@ -525,12 +531,25 @@ def main():
                  "never swallowed into a ruled row: %s.\n"
                  % (n_skipped, "" if n_skipped == 1 else "s", "is" if n_skipped == 1 else "are",
                     "; ".join(skipped_named)))
+    book = root / RUNBOOK
+    runbook_ids = set(RUNBOOK_ENTRY.findall(book.read_text(errors="replace"))) if book.exists() else set()
+    if runbook_ids:
+        # PB-743a: a row with an entry in the runbook links to it FROM the row, and the generator
+        # owns the cell so a regeneration cannot drop the link.
+        lines.append("**%d rows link to `docs/re/DOSBOX_RUNBOOK.md`** (the link rides in the status cell): %s. "
+                     "The runbook is not swept by this generator - it repeats these rows' status "
+                     "cells, so its own text would mint a second copy of each.\n"
+                     % (len(runbook_ids), ", ".join(sorted(runbook_ids))))
     lines.append("| id | rule | manual | Ghidra / DS | port value | last card | method | status |")
     lines.append("|---|---|---|---|---|---|---|---|")
     for rid, rule, manual, evidence, port, card, method, status in rows:
+        # PB-743a: the link rides in the STATUS cell, next to the word that owes the experiment.
+        # The id cell stays bare on purpose: four ledger banks (pb728/731/733/739) parse the table
+        # with `^\| (R-xx) \|`, so a link there would hide the row from them.
+        status_cell = status + (" [runbook](DOSBOX_RUNBOOK.md#%s)" % rid.lower() if rid in runbook_ids else "")
         lines.append("| %s | %s | %s | %s | %s | %s | %s | %s |" %
                      (rid, rule, manual, evidence.replace("|", "/"), port.replace("|", "/"), card, method,
-                      status))
+                      status_cell))
     lines.append("")
     lines.append("## Hit map\n")
     for hit in hits:
