@@ -168,6 +168,131 @@ function inOwnDock(match, side, unit) {
   return false;
 }
 
+// ---- PB-734: the sighting memory, the exe's `0xc46 & 7` counter -------------------------------
+//
+// RULING (PM 15272, PB-734 Step 1 accepted): mirror the original. A sighting is a 3-bit counter in
+// the unit's flag byte, seeded 1 (6 for a submarine) at the writer, `+1 & 7` on every tick, and the
+// piece is on the map while the value is non-zero. Because the writer and the war-room tick run in
+// the SAME pass (`FUN_194c_1636 :8054`), a value written in pass P is 2 by the time P is painted:
+//
+//   non-sub  1 -> 2 3 4 5 6 7 -> 0    six drawn values (2..7), hidden on the 7th tick
+//   sub      6 -> 7             -> 0    one drawn value (7), hidden on the next tick
+//
+// A re-sighting WRITES the seed again (`(old & 0xf8) | 1|6`, :7520) - it never increments - so
+// continuous contact never ages out. Clears are the wrap to 0, the `0x1478` gate (:7323-7325, the
+// film/setup word, where the low bits are zeroed instead of aged) and death (:7268, the whole byte).
+// The tick is reached from TWO call sites - once per pass (:8054) and once per round
+// (`FUN_15f4_0664 :4697`) - and both are mirrored here (tick.mjs calls this twice a round).
+//
+// The port keeps the fact per SEAT, not per piece: the original is one human against the machine,
+// so its single flag byte is the player's memory; two live seats need two memories or one seat's
+// eyes would paint the other seat's map. `match.sight` is { blue: {pieceId: {n,x,y,strength}},
+// red: ... } - a plain object so it survives slots.packMatch, and a SNAPSHOT, not a reference: a
+// remembered piece is drawn where it was last seen, never where it is now (shipping the live x/y
+// is the cheat the whole counter exists to prevent).
+export function sightMemoryOn(match) {
+  // DS:0x1478: 0 in a running wartime game, non-zero is film/setup mode, where :7323-7325 clears
+  // the low bits instead of aging them. The port's live path is always the 0 side; `sightMemory:
+  // false` is the knob the node test drives, so the "no memory" branch is graded rather than dead.
+  return !match || match.sightMemory !== false;
+}
+
+function sightTable(match) {
+  if (!match.sight || typeof match.sight !== "object" || Array.isArray(match.sight)) match.sight = {};
+  for (const side of SIDES) {
+    const row = match.sight[side];
+    if (!row || typeof row !== "object" || Array.isArray(row)) match.sight[side] = {};
+  }
+  return match.sight;
+}
+
+function sightKey(unit) {
+  return String(unit && unit.id !== undefined ? unit.id : "");
+}
+
+export function sightCounter(match, side, unit) {
+  if (!match || !match.sight || !match.sight[side]) return 0;
+  const entry = match.sight[side][sightKey(unit)];
+  return entry ? Number(entry.n) || 0 : 0;
+}
+
+// The snapshot of a piece this seat can no longer SEE but still remembers, or null.
+export function rememberedAt(match, side, unit) {
+  if (!sightMemoryOn(match) || !match || !match.sight || !match.sight[side]) return null;
+  const entry = match.sight[side][sightKey(unit)];
+  return entry && Number(entry.n) !== 0 ? entry : null;
+}
+
+// Ordinary sight, the one predicate both the writer and the reader use. PB-593's submarine doors
+// and PB-295's aircraft limits live here unchanged; the concealed era's `hidden` and peacetime are
+// the caller's gates, so a memory can never outlive the gate that allowed the eye.
+function liveSight(match, side, unit, ownPieces, hidden, peace) {
+  if (peace || hidden) return false;
+  // A submarine that has not moved this round and is not fighting is not on the surface to be
+  // seen - unless it is in one of this seat's own dock areas (PB-593).
+  if (unit.kind === "submarine" && !movedThisRound(unit, match) && !unit.fighting
+    && !inOwnDock(match, side, unit)) return false;
+  // PB-295 (PM 9855 section 3; manual printed p.24 and p.18): reconnaissance belongs to the
+  // WITNESS, not the target. An aircraft reveals only while it is ready - "inactive aircraft do not
+  // perform reconnaissance flights" - and it never reveals a submarine, which p.18 keeps "always
+  // hidden from air and satellite scanning". Surface sight keeps the sub rule above unchanged: the
+  // exception is the aircraft's, not a blanket one, so a cruiser still sees a moving submarine
+  // (pb295 arm (d3), the control that keeps this from passing by hiding every sub from everyone).
+  return ownPieces.some((own) => {
+    if (!withinSight(own, unit)) return false;
+    if (isAircraft(own)) {
+      if (inactiveRounds(own, match.round) > 0) return false;
+      if (unit.kind === "submarine") return false;
+    }
+    return true;
+  });
+}
+
+// One tick of the counter, from either call site: seed what this seat can see NOW, then age what it
+// remembers. Seeding before aging is the exe's order (the writer runs in the pass, :8054 ages after
+// it), and it is what makes a re-sighting re-seed instead of increment.
+export function tickSightMemory(match) {
+  if (!match || !Array.isArray(match.pieces) || !match.pieces.length) return 0;
+  const table = sightTable(match);
+  const on = sightMemoryOn(match);
+  const board = new Set(match.pieces.map(sightKey));
+  const peace = peaceActive(match);
+  let touched = 0;
+  for (const side of SIDES) {
+    const own = match.pieces.filter((unit) => unit.side === side);
+    const hidden = !capitalVisible(match, side, otherOf(side), own);
+    const memory = table[side];
+    for (const unit of match.pieces) {
+      if (unit.side === side) continue;
+      const key = sightKey(unit);
+      if (!on) {
+        // 0x1478 set: no memory mode. Anything remembered is cleared, not carried.
+        if (memory[key] !== undefined) { delete memory[key]; touched += 1; }
+        continue;
+      }
+      if (liveSight(match, side, unit, own, hidden, peace)) {
+        memory[key] = {
+          n: unit.kind === "submarine" ? 6 : 1,
+          x: Number(unit.x),
+          y: Number(unit.y),
+          strength: ensureStrength(unit, combatRules().maxStrength),
+        };
+        touched += 1;
+      }
+      const entry = memory[key];
+      if (!entry) continue;
+      entry.n = (Number(entry.n) + 1) & 7;
+      if (entry.n === 0) { delete memory[key]; touched += 1; }
+    }
+    // Death clears (:7268): an id that is no longer on the board cannot be remembered. Done on the
+    // tick, not on the removal path, so a reload or a kill from combat.mjs needs no second writer.
+    for (const key of Object.keys(memory)) {
+      if (!board.has(key)) { delete memory[key]; touched += 1; }
+    }
+  }
+  return touched;
+}
+
 function seenReason(unit, ownPieces, match, side, now, hidden) {
   // PB-245, manual printed p.31: "during peacetime, the opposing player's troops are 'invisible'."
   // A scan (or a satellite) still crosses this - the two reveal paths below answer after this
@@ -175,31 +300,11 @@ function seenReason(unit, ownPieces, match, side, now, hidden) {
   // (p.31 Intel Scan).
   const peace = peaceActive(match);
   // Ordinary sight is what the concealed era withholds: the enemy is the secret until its capital
-  // has been seen from one of this seat's own pieces.
-  // A submarine that has not moved this round and is not fighting is not on the surface to be
-  // seen - unless it is in one of this seat's own dock areas (PB-593); the reveal doors below
-  // still reach it.
-  const subHidden = unit.kind === "submarine" && !movedThisRound(unit, match) && !unit.fighting
-    && !inOwnDock(match, side, unit);
-  if (!peace && !hidden && !subHidden) {
-    // PB-295 (PM 9855 section 3; manual printed p.24 and p.18): reconnaissance belongs to the
-    // WITNESS, not the target. An aircraft reveals only while it is ready - "inactive aircraft do not
-    // perform reconnaissance flights" - and it never reveals a submarine, which p.18 keeps "always
-    // hidden from air and satellite scanning". Surface sight keeps the sub rule directly above
-    // unchanged: the exception is the aircraft's, not a blanket one, so a cruiser still sees a
-    // moving submarine (pb295 arm (d3), the control that keeps this from passing by hiding every sub
-    // from everyone). The radius is untouched: air.sightCells stays the one shipped sight radius and
-    // its value is UNVERIFIED (pb295's radius note).
-    const sighted = ownPieces.some((own) => {
-      if (!withinSight(own, unit)) return false;
-      if (isAircraft(own)) {
-        if (inactiveRounds(own, match.round) > 0) return false;
-        if (unit.kind === "submarine") return false;
-      }
-      return true;
-    });
-    if (sighted) return "sight";
-  }
+  // has been seen from one of this seat's own pieces. The sub and aircraft rules are in liveSight.
+  if (liveSight(match, side, unit, ownPieces, hidden, peace)) return "sight";
+  // PB-734: the memory answers with ORDINARY SIGHT's weight and behind the same two gates as the
+  // eye that wrote it - a remembered piece is not a fourth door, it is the first one's afterglow.
+  if (!peace && !hidden && rememberedAt(match, side, unit)) return "sight";
   // PB-223 (1986 arm, measured live 2026-11-24): the pass's lifetime is the BAR's, not the round's.
   // The reveal used to be gated on `revealedRound >= match.round`, which is true only while the
   // match is still on the round the scan was bought in - 0.6 s at speed 6, 5 s at speed 1 - while
@@ -466,10 +571,27 @@ export function forSeat(match, side, now = Date.now(), chat = null, showCommon =
   for (const unit of enemy) {
     // PB-404: one call gives both the yes/no and the reason, so the wire cannot say a piece is
     // visible for a reason the filter did not actually use.
-    const source = seenReason(unit, own, match, side, now, hidden);
+    const live = liveSight(match, side, unit, own, hidden, peaceActive(match));
+    const source = live ? "sight" : seenReason(unit, own, match, side, now, hidden);
     if (!source) continue;
-    const steps = enemyRoutes(unit);
-    pieces.push(viewPiece(unit, steps, match.round, side, source));
+    // PB-734: a piece that is on the wire only because it was SEEN earlier is drawn at the cell it
+    // was last seen on, with no route - the live coordinates are exactly what the memory exists to
+    // stop leaking. A live sighting is unchanged.
+    const memory = !live && source === "sight" ? rememberedAt(match, side, unit) : null;
+    const shown = memory
+      ? {
+        ...unit,
+        x: memory.x,
+        y: memory.y,
+        path: [],
+        fighting: null,
+        movedRound: null,
+        lastStepRound: null,
+        steppedRound: null,
+      }
+      : unit;
+    const steps = memory ? [] : enemyRoutes(unit);
+    pieces.push(viewPiece(shown, steps, match.round, side, source));
     if (steps.length) routes[unit.id] = cloneSteps(steps);
   }
 
