@@ -181,8 +181,13 @@ Three things about the table's shape matter when wiring it:
    exe refills every pass, so a bill never compounds and expires after one round. The floor is
    applied to the piece's one accumulated store (the port has no per-shot order under D-032).
    Pinned by `web/test/nodes/pb613_move_loss.mjs`; arithmetic in `notes/pb613-combat-move-loss.md`.
-   The per-shot effect on PACING is still **UNVERIFIED** and needs a DOSBox leg (time a tank and an
-   infantry over 10 plains cells after a shot).
+   The per-shot effect on PACING is settled too (PB-725): the bill comes off the NEXT round's credit
+   at one cell per `allowance >> 1` points, capped at `rate - 1`, and expires after one round because
+   the exe refills every pass - so a shot never compounds and never bills back the cell already walked.
+   The overrun path bills both stores with the same function (`web/server/move.mjs` ->
+   `billExchangeMove`), and `web/test/nodes/pb725_overrun_bill.mjs` pins the two numbers the exe
+   produces: move debt 13 (26 >> 1) on the tank and 26 on the infantry, debited 80 -> 67 on the next
+   pass. Ledger row R-03 is SETTLED on FUN_194c_000e :7096-7102 and :7197-7202.
 
 ### 2.6 The kind nibble `0x906 & 0xf` — the full 0..15 map (PB-609)
 

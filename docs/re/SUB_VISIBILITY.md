@@ -105,6 +105,26 @@ Not changed, on purpose — both need a ruling before a product byte moves:
   is a fog-model change for every unit, not a submarine rule, and it would move pins that have
   nothing to do with boats.
 
+### Row 6's timing, read (PB-728)
+
+The timing is not a clock and not a per-seat array. It is a 3-bit modulo-8 counter in the unit flag
+byte, and the three lines that own it are:
+
+- **write** `FUN_194c_0832` `:7500-7502`: a sighted target gets `1`, a sighted submarine `6` (the
+  counter is the low three bits, so `6` starts the same decay);
+- **tick** `FUN_194c_061c` `:7307-7321`: once per war-room pass, for every live piece,
+  `bVar2 = bVar1 & 7; if (bVar2 != 0) bVar2 = bVar2 + 1 & 7;` and the cell is repainted only when
+  the zero/non-zero test flips (`:7326-7329`); when `*(int *)0x1478 != 0` the low bits are cleared
+  outright (`:7317-7318`), which is the "no memory" mode;
+- **clear** `FUN_194c_0486` `:7268`: a destroyed piece's `0xc46` byte is zeroed, so a dead unit
+  never stays drawn.
+
+Read as a rule: a sighting written in pass P is drawn through pass P+6 and is hidden on P+7 - at most
+seven passes, the counter wrapping to zero. Manual p.24's "once spotted, they can be seen at normal
+scan range" is therefore a 7-pass memory, not a whole-match one, and the port's `seenMemory` is a
+knowing deviation rather than an unread gap. No DOSBox leg is needed for the duration; a leg would
+only be needed to prove which pass the war-room ticker runs on relative to the writer.
+
 ## PB-593b: the own-harbor half, ruled HIDDEN (PM 13798)
 
 The PM's live hand-check at 205b2f8 read the door from the wrong end: it bought a blue submarine at
