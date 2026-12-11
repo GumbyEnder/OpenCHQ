@@ -412,8 +412,9 @@ export function selectCombatTargets(match, side) {
 // 0x146c), and FUN_107e_0fa4 prices the 25-cell radius for that ONE site per seat - decompiled.c
 // 1358-1359, "local_28 = 0x19 for the flagged site at 0xe47e". The port keyed the 25 on
 // kind==="capital", so every capital site got the home radius for both seats, which the original
-// never does. Every other capital is scored as a city of its class (the port's own-site 20);
-// local_28's value for a non-home capital is still UNVERIFIED (AI.md §2a), so this card keeps the
+// never does. Every other capital is scored as a city of its class (the port's own-site 20), and
+// that is read, not inferred: 0xe47e is written once per AI turn from the seat table, and the 0x19
+// arm is priced for that one site only (AI.md §2, ledger R-07 / PB-731), so this card keeps the
 // existing city radius rather than inventing Paris' 0xf/0x14.
 //
 // The seat is part of the question, not a parameter with a friendly default: a side-less call has

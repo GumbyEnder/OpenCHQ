@@ -117,7 +117,8 @@ export async function run(ctx) {
   eq("red's pass at Moscow reads its home 25", siteThreat(moscow24, MOSCOW, "red"), -WEIGHT);
 
   // 19 cells out: inside 20, outside 15. Blue's non-home capital is a city of its class, not the
-  // other-site radius and not an invented 0xf/0x14 (AI.md §2a keeps local_28 UNVERIFIED).
+  // other-site radius and not an invented 0xf/0x14 (AI.md §2; the 25 is the seat's own home site
+  // only - ledger R-07 / PB-731, FUN_107e_0fa4 :1353/:1356/:1359).
   const moscow19 = match1942([piece("blue:m19", "blue", MOSCOW.x + 19, MOSCOW.y)]);
   eq("a non-home capital still scores at the class radius 20", siteThreat(moscow19, MOSCOW, "blue"), -WEIGHT);
 
