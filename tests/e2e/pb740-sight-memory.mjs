@@ -352,6 +352,8 @@ async function liveLeg(browser, base) {
   let target = null;
   let moveRound = null;
   let lastSightRound = null;
+  let firstSightRound = null;
+  let lastSeenCell = null;
   let tries = 0;
   const started = Date.now();
   while (Date.now() - started < BUDGET) {
@@ -361,6 +363,15 @@ async function liveLeg(browser, base) {
     if (!cur) break;
     if (cur.over) break;
     const round = Number(cur.round);
+    // The last cell this seat actually SAW the piece on. In a bot match the contact is re-sighted
+    // while it closes, so the snapshot refreshes to the newest sighting cell; anchoring the arm on
+    // the FIRST sighting grades the approach, not the memory (measured live at dfa5e35: first sight
+    // 267,45, last sight 275,39, and the memory held 275,39 for two rounds and was gone by 7).
+    const nowBlue = target && rounds.get(round) && rounds.get(round).blue[target.id];
+    if (nowBlue && nowBlue.source === "sight") {
+      lastSightRound = round;
+      lastSeenCell = { x: nowBlue.x, y: nowBlue.y };
+    }
     if (!target) {
       // A SEA target: a hull crosses its whole path in one round (measured: 60 cells), so one order
       // takes it out of an 8-cell sight at once. A land piece walks a cell a round and would stay
@@ -370,6 +381,8 @@ async function liveLeg(browser, base) {
       if (seen) {
         target = { id: seen.id, cell: { x: Number(seen.x), y: Number(seen.y) }, kind: seen.kind };
         lastSightRound = round;
+        firstSightRound = round;
+        lastSeenCell = { x: target.cell.x, y: target.cell.y };
         // red orders its own piece away; four offsets are tried until one is accepted.
         const offsets = [[16, 0], [-16, 0], [0, 14], [0, -14], [16, 14]];
         for (const [dx, dy] of offsets) {
@@ -413,11 +426,12 @@ async function liveLeg(browser, base) {
   const memory = rows.filter((r) => r.blue[target.id] && r.red[target.id]
       && (r.blue[target.id].x + "," + r.blue[target.id].y) !== (r.red[target.id].x + "," + r.red[target.id].y))
     .map((r) => ({ round: r.round, drawn: r.blue[target.id].x + "," + r.blue[target.id].y, live: r.red[target.id].x + "," + r.red[target.id].y, route: r.blue[target.id].route }));
-  const atCell = memory.filter((row) => row.drawn === target.cell.x + "," + target.cell.y);
+  const anchor = lastSeenCell || target.cell;
+  const atCell = memory.filter((row) => row.drawn === anchor.x + "," + anchor.y);
   const liveMoved = memory.filter((row) => row.live !== null && row.live !== row.drawn);
   const after = rows.filter((r) => r.round > (memory.length ? memory[memory.length - 1].round : lastSightRound + 1) && !r.blue[target.id]);
   const detail = {
-    target: target.id + " " + target.kind, cell: target.cell, lastSightRound, moveRound,
+    target: target.id + " " + target.kind, cell: target.cell, anchor, firstSightRound, lastSightRound, moveRound,
     memory: memory.slice(0, 6), variants: atCell.length, liveMoved: liveMoved.length,
     goneAt: after.length ? after[0].round : null, rounds: ordered.length,
   };
@@ -430,8 +444,8 @@ async function liveLeg(browser, base) {
   }
   mark("(a) live: the lost contact is drawn at its last-seen cell while red's own wire shows it elsewhere",
     memory.length >= 1 && atCell.length === memory.length && liveMoved.length >= 1, JSON.stringify(detail));
-  mark("(a) live: the memory ends within the counter's span", Boolean(detail.goneAt && detail.goneAt - moveRound <= 4),
-    "gone at " + detail.goneAt + ", moved at " + moveRound);
+  mark("(a) live: the memory ends within the counter's span", Boolean(detail.goneAt && detail.goneAt - lastSightRound <= 4),
+    "gone at " + detail.goneAt + ", last sight at " + lastSightRound + " (moved at " + moveRound + ")");
   const leaks = [];
   for (const frame of frames) {
     const round = frame.op === "room" ? Number(frame.room && frame.room.round) : Number(frame.delta && frame.delta.round);
