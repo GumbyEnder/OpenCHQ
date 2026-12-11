@@ -37,10 +37,11 @@ const FAMILIES = {
   "R-10": /site's name|site name|0x36cb0|name table/i,
 };
 
-// The two hits that belong to other rows: [file, text it is really about].
+// The hits that belong to other rows: [file, text it is really about]. PB-737 ruled the second one
+// (what the 0x10ae countdown means to the interface), so its parked hit is gone by design and the
+// list now carries only START_MONEY's ???? value. A second hit beside either is still refused.
 const OUT_OF_BANK = [
   ["docs/re/START_MONEY.md", /0x148e/i],
-  ["docs/re/STRUCTS.md", /site_readiness_countdown/i],
 ];
 
 const VERIFIED = ["R-07", "R-08", "R-09", "R-10"];
@@ -163,6 +164,6 @@ export async function run() {
 
   console.log("pb731_ledger_rows ok: R-06 SETTLED (label RETIRED) with the three defence routines,"
     + " R-07/R-08/R-09/R-10 SETTLED (VERIFIED) with FUN_ + line cites, 0 open hits naming a closed row"
-    + " across " + files.length + " files, and the 2 documented out-of-bank hits still parked"
+    + " across " + files.length + " files, and the 1 documented out-of-bank hit still parked"
     + " (" + outOfBank.join("; ") + ").");
 }

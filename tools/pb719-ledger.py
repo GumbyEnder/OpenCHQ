@@ -213,8 +213,8 @@ THIRD_MATCH = [
 NOT_IN_BANK = [
     ("docs/re/START_MONEY.md", r"0x148e",
      "the ????' era's start-money VALUE (PB-265), not the width of the 0x148e field"),
-    ("docs/re/STRUCTS.md", r"site_readiness_countdown",
-     "what the 0x10ae countdown means to the interface, not where a site's name lives"),
+    # PB-737 retired the second entry: STRUCTS now states what 0x10ae means to the interface
+    # (painter frame, click router, AI build gate), so that hit is settled rather than parked.
 ]
 
 
@@ -429,8 +429,11 @@ def main():
             if re.search(file_pat, hit["file"]) and re.search(text_pat, hit["text"], re.I):
                 why = reason
         skipped_named.append("`%s:%d` (%s)" % (hit["file"], hit["line"], why))
-    lines.append("**%d hits are out of bank** - each is its own open question, named and counted and\n"
-                 "never swallowed into a ruled row: %s.\n" % (len(skipped), "; ".join(skipped_named)))
+    n_skipped = len(skipped)
+    lines.append("**%d hit%s %s out of bank** - each is its own open question, named and counted and\n"
+                 "never swallowed into a ruled row: %s.\n"
+                 % (n_skipped, "" if n_skipped == 1 else "s", "is" if n_skipped == 1 else "are",
+                    "; ".join(skipped_named)))
     lines.append("| id | rule | manual | Ghidra / DS | port value | last card | method | status |")
     lines.append("|---|---|---|---|---|---|---|---|")
     for rid, rule, manual, evidence, port, card, method, status in rows:

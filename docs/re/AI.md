@@ -336,7 +336,7 @@ Every line number is `decompiled.c` in this document's source tree, re-read at t
 | `0xe94c` ledger | seven lines: 1649, 1650, 3410, 3415, 3438, 13232, 15158 |
 | an extra action is a repeat | 3410-3416: spend without recording while nonzero, record at zero; 3392-3400 strikes the recorded cell (0xf at 3398). The pass bounds it: 1216-1218 hands `3 - local_c` and 3417-3420 returns on `param_1 <= local_4`, so `min(e94c, 3 - spent)` repeats is the reachable figure |
 | the repeat's true owner | `ai_turn_process @ 107e:3bd0` (3230-3422), which takes the remainder at 1217 and loops to `param_1` at 3417-3420; plus the buy at 1649-1651 |
-| `FUN_2dfc_1874` | 3438, only at `e94c == 0` and `0x1478 == 0` — **STAND-IN** |
+| `FUN_2dfc_1874` | 3438, only at `e94c == 0` and `0x1478 == 0`. **SETTLED (R-09, PB-731):** the readiness-countdown distributor (25924-25993), not a counter and not a stand-in; PB-737 reads what its output means to the interface (STRUCTS `0x10ae`) |
 | `FUN_107e_1612` spans 1607-1657 | gates 1620-1629, origin branch 1632-1634, buy at 1647-1652 |
 | a level read inside the buy | 1632 `*(int *)0x1a0 < 5` — inside the branch that decides *which site's* unit the buy draws from, not whether the buy happens |
 | `FUN_107e_1750` spans 1661-1778 | no `0x1a0`, no `0xe94c` |

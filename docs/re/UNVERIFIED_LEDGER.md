@@ -4,10 +4,10 @@ Every `UNVERIFIED` / `PORT DECISION` hit in `docs/re/**/*.md`, `web/server/**` a
 `web/test/**` is either a row below or listed in the hit map against its row. Generated
 by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigned.
 
-**264 hits -> 94 rows.** The five rules PB-719 names are R-01..R-05.
+**263 hits -> 94 rows.** The five rules PB-719 names are R-01..R-05.
 
-**2 hits are out of bank** - each is its own open question, named and counted and
-never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's start-money VALUE (PB-265), not the width of the 0x148e field); `docs/re/STRUCTS.md:99` (what the 0x10ae countdown means to the interface, not where a site's name lives).
+**1 hit is out of bank** - each is its own open question, named and counted and
+never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's start-money VALUE (PB-265), not the width of the 0x148e field).
 
 | id | rule | manual | Ghidra / DS | port value | last card | method | status |
 |---|---|---|---|---|---|---|---|
@@ -51,7 +51,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 | R-38 | 3. What is still UNVERIFIED | manual not cited | ## 3. What is still UNVERIFIED | no open value read here (1 hit in docs/re/RE_E4.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-39 | Part B — what is wired, and where | manual not cited | / `????` / 50b / **UNVERIFIED**: `0x148e = 2000` from memory only; the war room was never reached / 150 / **UNVERIFIED stand-in**: the dialog showed `150` (`0_spinner_9999blue.png`) / | no open value read here (3 hits in docs/re/START_MONEY.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-40 | Not verified | manual not cited | income are **UNVERIFIED**. Its spinner showed `150`. | no open value read here (1 hit in docs/re/START_MONEY.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-41 | 3. World Map — Sites (Cities) | manual not cited | / `0x10ae` + `i` / 1 / `char` / `site_readiness_countdown` (was `site_name_offset`) / PB-155 DOSBox read: `0` -> `15` on capture, decays 1 a round. Code: 9178 writes `0xf` (`FUN_1c0d_02ce`, the capture handler); 4856-486 | no open value read here (2 hits in docs/re/STRUCTS.md) | PB-731 | DOSBOX | OPEN |
+| R-41 | 3. World Map — Sites (Cities) | manual not cited | below reads bits 7:6 owner / bits 3:0 kind; the record header no longer carries the UNVERIFIED | no open value read here (1 hit in docs/re/STRUCTS.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-42 | 6. Units | manual not cited | / `0x62e` + `i*2` / 2 / `uint` / `?` / **UNVERIFIED.** The old `unit_target_x` name is redundant next to `0x96e` (`unit_target_x`); not read in the pass. / | no open value read here (2 hits in docs/re/STRUCTS.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-43 | How the exe does it (one mechanism, not five) | manual not cited | seven values are **UNVERIFIED** — they are data, not code), and writes `1` — or `6` when the target | no open value read here (1 hit in docs/re/SUB_VISIBILITY.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-44 | The rows | p.12 | / 3 / p.12 "enters one of your cities' dock areas" / **UNVERIFIED** — no test pairing a submarine with a dock/site subtype was found in the export / was absent; added at `view.mjs:161-169`, consulted at `view.mjs:182-183 | no open value read here (2 hits in docs/re/SUB_VISIBILITY.md) | unrecorded | MANUAL | OPEN |
@@ -139,7 +139,6 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `docs/re/START_MONEY.md:31` -> R-39  - Range: **0-999, step 1, billion** — an inference from the three digit columns, **UNVERIFIED**. No
 - `docs/re/START_MONEY.md:40` -> R-39  (F4). Sub-1b balances are UNVERIFIED against a capture.
 - `docs/re/START_MONEY.md:185` -> R-40  income are **UNVERIFIED**. Its spinner showed `150`.
-- `docs/re/STRUCTS.md:99` -> R-41  | `0x10ae` + `i` | 1 | `char` | `site_readiness_countdown` (was `site_name_offset`) | PB-155 DOSBox read: `0` -> `15` on capture, decays 1 a round. Co
 - `docs/re/STRUCTS.md:117` -> R-41  below reads bits 7:6 owner / bits 3:0 kind; the record header no longer carries the UNVERIFIED
 - `docs/re/STRUCTS.md:200` -> R-42  | `0x62e` + `i*2` | 2 | `uint` | `?` | **UNVERIFIED.** The old `unit_target_x` name is redundant next to `0x96e` (`unit_target_x`); not read in the pa
 - `docs/re/STRUCTS.md:201` -> R-42  | `0x55e` + `i*2` | 2 | `uint` | `?` | **UNVERIFIED.** Old `unit_misc1`; not read in the pass. |
@@ -351,12 +350,12 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/test/nodes/pb731_ledger_rows.mjs:1` -> R-53  // Node pb731_ledger_rows — PB-731 (PM 15264 s4): the NEXT five UNVERIFIED ledger rows (R-06..R-10)
 - `web/test/nodes/pb731_ledger_rows.mjs:13` -> R-53  //   (4) no UNVERIFIED / PORT DECISION line in the tree reopens one of the five, with exactly two
 - `web/test/nodes/pb731_ledger_rows.mjs:28` -> R-53  const LEDGER = path.join(ROOT, "docs", "re", "UNVERIFIED_LEDGER.md");
-- `web/test/nodes/pb731_ledger_rows.mjs:53` -> R-53  const HIT = /UNVERIFIED|PORT DECISION/;
-- `web/test/nodes/pb731_ledger_rows.mjs:131` -> R-92  if (rel === "docs/re/UNVERIFIED_LEDGER.md") continue;
+- `web/test/nodes/pb731_ledger_rows.mjs:54` -> R-53  const HIT = /UNVERIFIED|PORT DECISION/;
+- `web/test/nodes/pb731_ledger_rows.mjs:132` -> R-92  if (rel === "docs/re/UNVERIFIED_LEDGER.md") continue;
 - `web/test/nodes/pb733_ledger_rows.mjs:1` -> R-53  // Node pb733_ledger_rows — PB-733: the third bank of UNVERIFIED ledger rows is ruled, and the ruling
 - `web/test/nodes/pb733_ledger_rows.mjs:30` -> R-53  const LEDGER = path.join(ROOT, "docs", "re", "UNVERIFIED_LEDGER.md");
-- `web/test/nodes/pb733_ledger_rows.mjs:73` -> R-53  const HIT = /UNVERIFIED|PORT DECISION/;
-- `web/test/nodes/pb733_ledger_rows.mjs:210` -> R-92  if (rel === "docs/re/UNVERIFIED_LEDGER.md") continue;
+- `web/test/nodes/pb733_ledger_rows.mjs:75` -> R-53  const HIT = /UNVERIFIED|PORT DECISION/;
+- `web/test/nodes/pb733_ledger_rows.mjs:212` -> R-92  if (rel === "docs/re/UNVERIFIED_LEDGER.md") continue;
 - `web/test/nodes/pb734_sight_memory.mjs:13` -> R-53  // port's cadence and is labelled UNVERIFIED - one port round is one pass today, so the two call
 - `web/test/nodes/pb734_sight_memory.mjs:161` -> R-92  // ---- (f) how many ROUNDS that is at this port's cadence - UNVERIFIED in rounds -----------
 - `web/test/nodes/pb734_sight_memory.mjs:163` -> R-92  // UNVERIFIED IN ROUNDS: the port runs one round as one pass, and the ruling mirrors BOTH call
@@ -375,9 +374,9 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 
 ## Census by method
 
-- **DISASSEMBLY**: 80 rows (R-01, R-03, R-04, R-05, R-06, R-07, R-08, R-09, R-11, R-12, R-13, R-14, R-16, R-17, R-19, R-20, R-21, R-22, R-23, R-24, R-25, R-26, R-27, R-28, R-29, R-30, R-31, R-32, R-34, R-35, R-36, R-37, R-38, R-39, R-40, R-42, R-43, R-45, R-46, R-47, R-48, R-49, R-50, R-51, R-52, R-54, R-55, R-56, R-57, R-58, R-60, R-61, R-62, R-64, R-65, R-66, R-68, R-69, R-70, R-71, R-73, R-74, R-75, R-76, R-77, R-78, R-79, R-80, R-81, R-82, R-83, R-84, R-85, R-86, R-87, R-88, R-90, R-91, R-93, R-94)
+- **DISASSEMBLY**: 81 rows (R-01, R-03, R-04, R-05, R-06, R-07, R-08, R-09, R-11, R-12, R-13, R-14, R-16, R-17, R-19, R-20, R-21, R-22, R-23, R-24, R-25, R-26, R-27, R-28, R-29, R-30, R-31, R-32, R-34, R-35, R-36, R-37, R-38, R-39, R-40, R-41, R-42, R-43, R-45, R-46, R-47, R-48, R-49, R-50, R-51, R-52, R-54, R-55, R-56, R-57, R-58, R-60, R-61, R-62, R-64, R-65, R-66, R-68, R-69, R-70, R-71, R-73, R-74, R-75, R-76, R-77, R-78, R-79, R-80, R-81, R-82, R-83, R-84, R-85, R-86, R-87, R-88, R-90, R-91, R-93, R-94)
 - **DISASSEMBLY + DOSBOX**: 2 rows (R-02, R-10)
-- **DOSBOX**: 11 rows (R-15, R-18, R-33, R-41, R-53, R-59, R-63, R-67, R-72, R-89, R-92)
+- **DOSBOX**: 10 rows (R-15, R-18, R-33, R-53, R-59, R-63, R-67, R-72, R-89, R-92)
 - **MANUAL**: 1 rows (R-44)
 
 ## The five PB-719 rules, ruled (PB-728)

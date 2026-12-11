@@ -16,8 +16,8 @@ Rows:
   M-5-strip-experiment      R-15 loses its speed from the DOSBox experiment (no longer exact)
   G-1-reword-prose          a prose reword that keeps every cite: must stay GREEN
 
-Snapshot and restore use shutil.copy2 (cp semantics). This script never calls git checkout / restore /
-stash on a tracked file: the only writes are the generator, the regenerated ledger, and their copies.
+Snapshot and restore use shutil.copy2 (cp semantics). This script never shells out to the git client
+at all: the only writes are the generator, the regenerated ledger, and their copies.
 
 Usage:  python3 web/test/mutants/pb733_ledger_mutants.py [--worktree PATH] [--log PATH]
 """
@@ -68,7 +68,7 @@ MUTANTS = [
     ("M-4-drop-out-of-bank",
      '("docs/re/START_MONEY.md", r"0x148e",',
      '("docs/re/START_MONEY.md", r"0x148e-NEVER",',
-     "no longer counts the 2 out-of-bank hits", True),
+     "no longer counts the 1 out-of-bank hit", True),
     ("M-5-strip-experiment",
      "side Blue, speed 1, ",
      "side Blue, ",
