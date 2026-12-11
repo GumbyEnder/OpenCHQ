@@ -12,7 +12,7 @@
 //   (2) every cite `FUN_xxxx_yyyy :a-b` in those blocks names a function that exists in the archived
 //       decompilation, with a span inside that function's own body (checked against decompiled.c when
 //       the file is present; the file is ground truth, not a fixture, so it is optional);
-//   (3) the two out-of-bank hits are still counted BY NAME, both in the ledger header and in a live
+//   (3) the out-of-bank hits are still counted BY NAME, both in the ledger header and in a live
 //       scan of the tree, and nothing in the tree reopens one of the five settled rows;
 //   (4) the generated third-bank section exists for all six ids.
 //
@@ -64,11 +64,13 @@ const FAMILIES = {
   "R-16": /RE-E5 MEASURED|The live side was measured/i,
 };
 
-// The two hits that belong to other rows: [file, text it is really about, what it is].
+// The hit that belongs to another row: [file, text it is really about, what it is]. PB-737 ruled the
+// second one (what the 0x10ae countdown means to the interface) in the next commit, so this list
+// carries only START_MONEY's ???? value; a second hit beside it is still refused.
 const OUT_OF_BANK = [
   ["docs/re/START_MONEY.md", /0x148e/i, "the ???? era's start-money VALUE"],
-  ["docs/re/STRUCTS.md", /site_readiness_countdown/i, "the 0x10ae interface meaning"],
 ];
+const OUT_OF_BANK_WORD = OUT_OF_BANK.length === 1 ? "1 hit is out of bank" : OUT_OF_BANK.length + " hits are out of bank";
 
 const HIT = /UNVERIFIED|PORT DECISION/;
 const RETIRED_LINE = /RETIRED/;
@@ -194,9 +196,9 @@ export async function run() {
     must(citedSpans >= 10, "only " + citedSpans + " cites were checkable - the ledger lost its spans");
   }
 
-  // ---- 3. the two out-of-bank hits, by name, in the ledger and in the tree ---------------------
-  must(/\*\*2 hits are out of bank\*\*/.test(ledger),
-    "the ledger header no longer counts the 2 out-of-bank hits");
+  // ---- 3. the out-of-bank hits, by name, in the ledger and in the tree -------------------------
+  must(new RegExp("\\*\\*" + OUT_OF_BANK_WORD + "\\*\\*").test(ledger),
+    "the ledger header no longer counts the " + OUT_OF_BANK.length + " out-of-bank hit(s)");
   for (const [file] of OUT_OF_BANK) {
     must(new RegExp("`" + file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ":\\d+`").test(ledger),
       "the ledger header no longer names " + file + " among the out-of-bank hits");
@@ -251,6 +253,6 @@ export async function run() {
       + " decompiled lines and every one inside its own function"
     : " (decompilation not present: spans not checked)";
   console.log(head + cites + ", 0 open hits naming a ruled row across " + files.length
-    + " files, and the 2 out-of-bank hits still counted by name ("
+    + " files, and the " + OUT_OF_BANK.length + " out-of-bank hit(s) still counted by name ("
     + OUT_OF_BANK.map(([f]) => f).join(", ") + ").");
 }
