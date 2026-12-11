@@ -49,6 +49,9 @@ FIVE_MATCH = [
 SCAN_DIRS = ["docs/re", "web/server", "web/test"]
 HIT = re.compile(r"UNVERIFIED|PORT DECISION")
 SKIP = {"docs/re/UNVERIFIED_LEDGER.md"}
+# PB-727: a hit whose own line says RETIRED records a label that was settled, not an open unknown.
+# It stays a row (the ledger still maps the hit) but its status is SETTLED.
+RETIRED = re.compile(r"RETIRED")
 
 
 def heading_of(lines, index):
@@ -144,6 +147,7 @@ def main():
             assignment[(hit["file"], hit["line"])] = rid
 
     n = 5
+    retired_ids = set()
     for heading, group in groups.items():
         n += 1
         rid = "R-%02d" % n
@@ -151,9 +155,13 @@ def main():
         blob = " ".join(h["text"] for h in group)
         files = sorted({h["file"] for h in group})
         where = files[0] if len(files) == 1 else "%d files" % len(files)
+        retired = all(RETIRED.search(h["text"]) for h in group)
+        if retired:
+            retired_ids.add(rid)
         rows.append((rid, heading, manual_of(blob), first["text"][:220],
-                     "no open value read here (%d hit%s in %s)" % (len(group), "" if len(group) == 1 else "s", where),
-                     card_of(blob), method_of(blob), False))
+                     "no open value read here (%d hit%s in %s)" % (len(group), "" if len(group) == 1 else "s", where)
+                     + (" (settled: the label is RETIRED)" if retired else ""),
+                     card_of(blob), method_of(blob), retired))
         for hit in group:
             assignment[(hit["file"], hit["line"])] = rid
 
@@ -178,7 +186,8 @@ def main():
     for rid, rule, manual, evidence, port, card, method, settled in rows:
         lines.append("| %s | %s | %s | %s | %s | %s | %s | %s |" %
                      (rid, rule, manual, evidence.replace("|", "/"), port.replace("|", "/"), card, method,
-                      "SETTLED (0 open hits)" if settled else "OPEN"))
+                      ("SETTLED (0 open hits)" if settled and rid not in retired_ids
+                       else "SETTLED (label RETIRED)" if settled else "OPEN")))
     lines.append("")
     lines.append("## Hit map\n")
     for hit in hits:

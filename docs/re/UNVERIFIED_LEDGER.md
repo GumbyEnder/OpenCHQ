@@ -4,7 +4,7 @@ Every `UNVERIFIED` / `PORT DECISION` hit in `docs/re/**/*.md`, `web/server/**` a
 `web/test/**` is either a row below or listed in the hit map against its row. Generated
 by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigned.
 
-**265 hits -> 95 rows.** The five rules PB-719 names are R-01..R-05.
+**262 hits -> 95 rows.** The five rules PB-719 names are R-01..R-05.
 
 | id | rule | manual | Ghidra / DS | port value | last card | method | status |
 |---|---|---|---|---|---|---|---|
@@ -19,7 +19,7 @@ by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigne
 | R-09 | 7. The money and price inputs (0x148e, 0x2e16): decoded, derived, or UNVERIFIED | manual not cited | ## 7. The money and price inputs (0x148e, 0x2e16): decoded, derived, or UNVERIFIED | no open value read here (5 hits in docs/re/AI.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-10 | 9.1 The citation, line by line (the one a later reader should use) | manual not cited | about where names actually live, and **where a site's name is stored in the record is UNVERIFIED**. | no open value read here (1 hit in docs/re/AI.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-11 | 2.6 The kind nibble `0x906 & 0xf` — the full 0..15 map (PB-609) | manual not cited | **UNVERIFIED:** whether the engine ever stores 10/11 in `0x906`. Nothing in the dump writes them and | no open value read here (1 hit in docs/re/COMBAT.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-12 | 5. Attrition and repair (Q6) | manual not cited | **Aircraft are exempt - UNVERIFIED (DOSBox).** `attritionStep` skips every aircraft, and no leg in | no open value read here (2 hits in docs/re/COMBAT.md) | PB-676 | DOSBOX | OPEN |
+| R-12 | 5. Attrition and repair (Q6) | manual not cited | **Aircraft are exempt - VERIFIED (PB-723, room 15185); the earlier UNVERIFIED label is RETIRED by PB-676.** | no open value read here (1 hit in docs/re/COMBAT.md) (settled: the label is RETIRED) | PB-676 | DISASSEMBLY | SETTLED (label RETIRED) |
 | R-13 | 6.1 Scramble — the air rule that runs before the strike (manual_pages 774-777, 803) | manual not cited | **Two circles, one reading — UNVERIFIED pending the DOSBox arm.** The function carries two different | no open value read here (2 hits in docs/re/COMBAT.md) | unrecorded | DOSBOX | OPEN |
 | R-14 | ECONOMY.md — money, oil and the per-round budget (T-033) | manual not cited | **UNVERIFIED** rather than filled in. | no open value read here (1 hit in docs/re/ECONOMY.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-15 | Era gating — 1918 and 1942 do not run short | manual not cited | - DOSBox confirmation of the two-era behaviour: **UNVERIFIED** — no capture of the era<2 monitor | no open value read here (1 hit in docs/re/ECONOMY.md) | unrecorded | DOSBOX | OPEN |
@@ -60,7 +60,7 @@ by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigne
 | R-50 | TODO — open RE questions | manual not cited | Date: 2026-11-12. Hand-maintained. Each entry states what is UNVERIFIED, what evidence exists in | no open value read here (1 hit in docs/re/TODO.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-51 | 1. Does the original's walker let a land unit cross a water gap without embarking? — MEASURED for a 1-cell gap; WIDTH UNVERIFIED (Q37) | manual not cited | ## 1. Does the original's walker let a land unit cross a water gap without embarking? — MEASURED for a 1-cell gap; WIDTH UNVERIFIED (Q37) | no open value read here (3 hits in docs/re/TODO.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-52 | The pin, and why this card has none | manual not cited | So this is the card's **UNVERIFIED** outcome: the arithmetic is decoded, the port fix exists as | no open value read here (1 hit in docs/re/WINTER_EDGE.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-53 | document preamble | p.31 | //   * STILL UNVERIFIED: the gate `d7e[i] < local_a` (a draw off the 100-byte walk-order permutation) | no open value read here (68 hits in 55 files) | PB-547 | DOSBOX | OPEN |
+| R-53 | document preamble | p.31 | //   * STILL UNVERIFIED: the gate `d7e[i] < local_a` (a draw off the 100-byte walk-order permutation) | no open value read here (67 hits in 54 files) | PB-547 | DOSBOX | OPEN |
 | R-54 | function sweepSlot | manual not cited | // the port reuses the last slot this match looked up and marks the read UNVERIFIED. | no open value read here (1 hit in web/server/aftermath.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-55 | function sweepBias | manual not cited | // anything else is UNVERIFIED and logged rather than swept around. | no open value read here (1 hit in web/server/aftermath.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-56 | function shiftAttitude | manual not cited | // (UNVERIFIED) in a string the server can hand a player, and this one rides the nuke_attitude | no open value read here (1 hit in web/server/aftermath.mjs) | unrecorded | DISASSEMBLY | OPEN |
@@ -100,7 +100,7 @@ by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigne
 | R-90 | function tickMatch | manual not cited | // of the manual's undefined word (PORT DECISION, UNVERIFIED: docs/re/SYSTEMS.md §21 recovers the | no open value read here (1 hit in web/server/tick.mjs) | unrecorded | MANUAL | OPEN |
 | R-91 | function seenReason | manual not cited | // its value is UNVERIFIED (pb295's radius note). | no open value read here (1 hit in web/server/view.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-92 | !/usr/bin/env python3 | manual not cited | (source still carries "UNVERIFIED", so an entry-wide match stays green) | no open value read here (7 hits in 3 files) | unrecorded | DISASSEMBLY | OPEN |
-| R-93 | function run | p.31 | // ---- what this node leaves UNVERIFIED, by the doc's own marks -------------------------------- | no open value read here (67 hits in 26 files) | PB-150 | DOSBOX | OPEN |
+| R-93 | function run | p.31 | // ---- what this node leaves UNVERIFIED, by the doc's own marks -------------------------------- | no open value read here (66 hits in 26 files) | PB-150 | DOSBOX | OPEN |
 | R-94 | function eq | manual not cited | const TAG = /\b(UNVERIFIED/UNMEASURED/STAND-IN)\b/archive's (own )?note/i; | no open value read here (1 hit in web/test/nodes/pb240_shop_text.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-95 | function fail | manual not cited | const TAG = /\b(UNVERIFIED/UNMEASURED/STAND-IN)\b/archive's (own )?note/never recovered/i; | no open value read here (1 hit in web/test/nodes/pb244_plain_text.mjs) | unrecorded | DISASSEMBLY | OPEN |
 
@@ -117,10 +117,9 @@ by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigne
 - `docs/re/AI.md:362` -> R-10  about where names actually live, and **where a site's name is stored in the record is UNVERIFIED**.
 - `docs/re/COMBAT.md:184` -> R-03  The per-shot effect on PACING is still **UNVERIFIED** and needs a DOSBox leg (time a tank and an
 - `docs/re/COMBAT.md:236` -> R-11  **UNVERIFIED:** whether the engine ever stores 10/11 in `0x906`. Nothing in the dump writes them and
-- `docs/re/COMBAT.md:338` -> R-12  **Aircraft are exempt - UNVERIFIED (DOSBox).** `attritionStep` skips every aircraft, and no leg in
-- `docs/re/COMBAT.md:342` -> R-12  the exemption and prints `PB676-aircraft UNVERIFIED`, and the open RE is a DOSBox capture - park a
-- `docs/re/COMBAT.md:493` -> R-13  **Two circles, one reading — UNVERIFIED pending the DOSBox arm.** The function carries two different
-- `docs/re/COMBAT.md:503` -> R-13  whether a transfer reaches `:8735`, is UNVERIFIED until the DOSBox arm runs. Until then the port
+- `docs/re/COMBAT.md:338` -> R-12  **Aircraft are exempt - VERIFIED (PB-723, room 15185); the earlier UNVERIFIED label is RETIRED by PB-676.**
+- `docs/re/COMBAT.md:497` -> R-13  **Two circles, one reading — UNVERIFIED pending the DOSBox arm.** The function carries two different
+- `docs/re/COMBAT.md:507` -> R-13  whether a transfer reaches `:8735`, is UNVERIFIED until the DOSBox arm runs. Until then the port
 - `docs/re/ECONOMY.md:6` -> R-14  **UNVERIFIED** rather than filled in.
 - `docs/re/ECONOMY.md:37` -> R-15  - DOSBox confirmation of the two-era behaviour: **UNVERIFIED** — no capture of the era<2 monitor
 - `docs/re/ECONOMY.md:90` -> R-16  reaches that charge is no longer **UNVERIFIED**: RE-E5 MEASURED it in DOSBox 1986 Blue — ordering
@@ -352,9 +351,7 @@ by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigne
 - `web/test/nodes/pb564_fifth_nuke_gate.mjs:9` -> R-53  // that this build does not contain stays UNVERIFIED - this arm grades only what ships.
 - `web/test/nodes/pb609_kind_map.mjs:29` -> R-53  // other data. Both reads are recorded, neither is a unit. UNVERIFIED: whether the engine ever stores
 - `web/test/nodes/pb645_threat_seat.mjs:120` -> R-93  // other-site radius and not an invented 0xf/0x14 (AI.md §2a keeps local_28 UNVERIFIED).
-- `web/test/nodes/pb676_attrition.mjs:12` -> R-53  //   C. Aircraft stay exempt. That exemption is a named UNVERIFIED skip: the manual says all units
-- `web/test/nodes/pb676_attrition.mjs:180` -> R-93  // ---- 5. C: aircraft exemption, named UNVERIFIED -------------------------------------------
-- `web/test/nodes/pb676_attrition.mjs:188` -> R-93  "own sites exempt; aircraft exempt - PB676-aircraft UNVERIFIED (DOSBox): a plane parked on desert/jungle/polar " +
+- `web/test/nodes/pb676_attrition.mjs:195` -> R-93  "desert/jungle/polar and over an enemy city. The earlier DOSBox UNVERIFIED label is RETIRED.");
 - `web/test/nodes/pb695_reinforce_arm.mjs:30` -> R-53  // PORT DECISION (stated, not hidden): the port's site ids are not a byte, so the word is a record
 - `web/test/nodes/pb701_site_march.mjs:13` -> R-53  // PORT DECISION, disclosed: the march still ORDERS a cell (the walker needs one); the site word is
 - `web/test/nodes/prices.mjs:6` -> R-53  // in billions. The sub/cruiser/carrier row order is read from the p.28 icons and is UNVERIFIED.
@@ -374,9 +371,9 @@ by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigne
 
 ## Census by method
 
-- **DISASSEMBLY**: 77 rows (R-01, R-03, R-05, R-06, R-07, R-08, R-09, R-10, R-11, R-14, R-17, R-19, R-20, R-21, R-22, R-23, R-24, R-25, R-26, R-27, R-28, R-29, R-30, R-31, R-32, R-34, R-35, R-36, R-37, R-38, R-39, R-40, R-42, R-43, R-45, R-46, R-48, R-49, R-50, R-51, R-52, R-54, R-55, R-56, R-57, R-58, R-60, R-61, R-62, R-64, R-65, R-66, R-67, R-69, R-70, R-71, R-72, R-74, R-75, R-76, R-77, R-78, R-79, R-80, R-81, R-82, R-83, R-84, R-85, R-86, R-87, R-88, R-89, R-91, R-92, R-94, R-95)
+- **DISASSEMBLY**: 78 rows (R-01, R-03, R-05, R-06, R-07, R-08, R-09, R-10, R-11, R-12, R-14, R-17, R-19, R-20, R-21, R-22, R-23, R-24, R-25, R-26, R-27, R-28, R-29, R-30, R-31, R-32, R-34, R-35, R-36, R-37, R-38, R-39, R-40, R-42, R-43, R-45, R-46, R-48, R-49, R-50, R-51, R-52, R-54, R-55, R-56, R-57, R-58, R-60, R-61, R-62, R-64, R-65, R-66, R-67, R-69, R-70, R-71, R-72, R-74, R-75, R-76, R-77, R-78, R-79, R-80, R-81, R-82, R-83, R-84, R-85, R-86, R-87, R-88, R-89, R-91, R-92, R-94, R-95)
 - **DISASSEMBLY + DOSBOX**: 1 rows (R-02)
-- **DOSBOX**: 15 rows (R-04, R-12, R-13, R-15, R-16, R-18, R-33, R-41, R-47, R-53, R-59, R-63, R-68, R-73, R-93)
+- **DOSBOX**: 14 rows (R-04, R-13, R-15, R-16, R-18, R-33, R-41, R-47, R-53, R-59, R-63, R-68, R-73, R-93)
 - **MANUAL**: 2 rows (R-44, R-90)
 
 ## Five cheapest to settle statically (candidate cards)

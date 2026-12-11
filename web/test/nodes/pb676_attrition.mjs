@@ -9,9 +9,13 @@
 //      (PB-356): an enemy or ownerless city/base/dock/capital drains through the combat path and
 //      CAN kill a weakened unit (DOSBox 25 -> 5 -> 0). This node reds at the pre-fix tree on the
 //      site row, and grades the floor still holding on desert/jungle/lake/polar.
-//   C. Aircraft stay exempt. That exemption is a named UNVERIFIED skip: the manual says all units
-//      and the port drains no plane, but a plane parked on desert/jungle/polar has no measurement
-//      in the tree (DOSBox RE open). The row below grades the exemption and prints the token.
+//   C. Aircraft stay exempt, and the exemption is VERIFIED (PB-723, room 15185; PB-727 flips this
+//      label). The routine has no aircraft arm: FUN_1c0d_00b4 reads kind `0x906 & 0xf` at :9054
+//      and uses it only in three `bVar1 < 7` gates (:9061, :9073, :9074). The reason is the record
+//      split - FUN_1ac5_0008 keeps kinds <5 in the 100 unit slots (0x906), kind 5 in the 30 air
+//      slots, kinds >5 in the nuke slots, and the pass loop at :4507 walks the 0x906 array only.
+//      The row below stays as the coarse check; node pb723_parked_aircraft grades the exemption
+//      directly (three terrains, an enemy city, and both arms of the layer test).
 //   D. The per-round amount is a labelled STAND-IN. This node pins the PER-PASS table, the floor
 //      arithmetic and the destroy branch. It does not claim a pass-to-round rate: D-017/D-024.
 //
@@ -177,7 +181,7 @@ export async function run() {
   must(burnEvents.some((event) => event.type === "destroyed" && event.by === "attrition"),
     "the removal must be a `destroyed` event with by=attrition");
 
-  // ---- 5. C: aircraft exemption, named UNVERIFIED -------------------------------------------
+  // ---- 5. C: aircraft exemption, VERIFIED by the record split (PB-723 / PB-727) ---------------
   const plane = probe("desert", { kind: "aircraft", side: "blue", strength: 100 });
   eq(plane.events.length, 0, "the port exempts aircraft from attrition (the graded rule)");
   eq(plane.strength, 100, "the exempt plane must keep its strength");
@@ -185,6 +189,8 @@ export async function run() {
   console.log("pb676_attrition ok: " + ALL_UNIT_TERRAINS.join("/") + " drain both sides at " + rates.desert + "/round; " +
     NO_ATTRITION_TERRAINS.join("/") + " and oilfield none; desert 22 -> 20 then flat; enemy/ownerless " +
     SITE_TERRAINS.join("/") + " cross 20 alive and then die (no floor); wasteland 19 -> " + below.strength + " and destroys; " +
-    "own sites exempt; aircraft exempt - PB676-aircraft UNVERIFIED (DOSBox): a plane parked on desert/jungle/polar " +
-    "has no per-pass strength reading in the tree, so only the port's exemption is graded here.");
+    "own sites exempt; aircraft exempt - PB676-aircraft VERIFIED (PB-723, room 15185): FUN_1c0d_00b4 has no " +
+    "aircraft arm (kind read :9054, only bVar1<7 gates :9061/:9073/:9074) and FUN_1ac5_0008 keeps kind 5 in the " +
+    "30 air slots, so the pass loop at :4507 never reaches a plane; node pb723_parked_aircraft grades it on " +
+    "desert/jungle/polar and over an enemy city. The earlier DOSBox UNVERIFIED label is RETIRED.");
 }

@@ -335,15 +335,19 @@ between this section and `web/server/move.mjs`:
    ownerless city/base/dock/capital could never kill a weakened unit. It can: the DOSBox leg went
    25 -> 5 -> 0. Desert 22 -> 20 then flat is the row that still shows the floor holding.
 
-**Aircraft are exempt - UNVERIFIED (DOSBox).** `attritionStep` skips every aircraft, and no leg in
-the tree measures whether the original drains a plane parked on desert, jungle or polar. Manual p.21
-says "all units", the exe branch reads a piece record with no aircraft test recovered here, and the
-port has no reading either way, so the exemption stays and is labelled: node `pb676_attrition` grades
-the exemption and prints `PB676-aircraft UNVERIFIED`, and the open RE is a DOSBox capture - park a
-plane on desert/jungle/polar, read its strength over N passes.
-
-The per-round amount is still the labelled STAND-IN (D-017/D-024). This node pins the per-PASS table,
-the floor arithmetic and the destroy branch; it does not claim a pass-to-round rate.
+**Aircraft are exempt - VERIFIED (PB-723, room 15185); the earlier UNVERIFIED label is RETIRED by PB-676.**
+`attritionStep` skips every aircraft, and the exe says why: the routine has no aircraft arm at all.
+`FUN_1c0d_00b4` reads the kind nibble `0x906 & 0xf` once (:9054) and uses it only in three
+`bVar1 < 7` gates (:9061, :9073, :9074) - there is no `== 9` branch that could charge a plane. The
+rule is a RECORD SPLIT: `FUN_1ac5_0008` keeps three pools (kinds <5 in the 100 unit slots whose kind
+byte is 0x906+slot, kind 5 in the 30 air slots at 0x1364/0x1382/0x130a, kinds >5 in the 10 nuke
+slots at 0xf54), the pass loop at :4507 iterates the 0x906 unit array only, and `FUN_1c0d_00b4`
+reads a piece's position from 0x1b6/0x286 - never the air fields. A plane parked on desert, jungle
+or polar is therefore not drained because no pass visits it. Node `pb723_parked_aircraft` grades the
+exemption on those three terrains, over an enemy city, and grades that the skip is the LAYER
+(`layerOf() === "air"`: kind "aircraft" OR domain "air") rather than a kind test. There is no pass
+left to capture, because the array the routine walks never holds a plane; `pb676_attrition` now
+prints VERIFIED.
 
 **Repair** — `FUN_1c0d_0656` at 9291-9297: `strength += 10` when all of: no destination, no fight
 this or the previous pass (`0xc46 & 0x58` clear both), `strength < 100`, the piece stands on its own
