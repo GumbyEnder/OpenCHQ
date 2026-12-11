@@ -141,6 +141,28 @@ says how many passes an original round holds. `web/test/nodes/pb734_sight_memory
 counter values, the re-seed, death, and the `0x1478` gate; arm (f) grades the round arithmetic at
 this cadence and is labelled UNVERIFIED in rounds.
 
+**What the original painter does with a remembered entry: it draws it NORMALLY (PB-740).** There is
+no second style for a memory. The gate is one test on the counter and nothing else:
+`FUN_188b_027a` (6523-6538) sends a piece whose `0xc46 & 7 == 0` to `FUN_2c85_0798`, which calls
+`FUN_2c85_0652` with the piece's own cell (23880-23892) and repaints the ground under it; any
+non-zero state goes to `FUN_2c85_0144` (23593-23620), the same draw routine a live unit takes.
+`FUN_188b_02be` (6542-6555) is the mirror-image caller of the same two routines. So a remembered
+unit is not dimmed, hatch-marked or otherwise marked out - it is the unit's sprite, at the unit's
+cell, for as long as the counter is non-zero (the `0xe948` Show-Who and `0xe296` reveal-all globals
+sit above the gate and are the only overrides). The port's page draws the payload the same way: one
+piece row is one badge, and a remembered row is a row.
+
+`tests/e2e/pb740-sight-memory.mjs` grades that end to end. Loopback: a crafted saved war puts blue's
+cruiser 8 cells off a red destroyer, both seats human; RED orders its destroyer away between rounds
+2 and 3, and the leg reads the live cell back from the server's own debug room - so "drawn at the
+last-seen cell, not the live cell" is measured against the live cell, never assumed - then requires
+the memory to end inside the counter's span and measures the ink (`getImageData`) at the remembered
+cell before and after it expires. `--sight=off` runs the same fixture with the `0x1478` branch on,
+where those arms must go red. Live (`--live`): Solo to Two-Player hands red's seat to a second leg
+account, so red's OWN wire is the witness for the live cell while blue's wire is the filtered one;
+`--expect=absent` is the pre-ship control, where a contact that is ordered away must leave blue's
+wire at once.
+
 ## PB-593b: the own-harbor half, ruled HIDDEN (PM 13798)
 
 The PM's live hand-check at 205b2f8 read the door from the wrong end: it bought a blue submarine at
