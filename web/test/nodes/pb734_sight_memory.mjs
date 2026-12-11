@@ -18,6 +18,10 @@
 import { openMatch } from "../../server/match.mjs";
 import { forSeat, rememberedAt, sightCounter, tickSightMemory } from "../../server/view.mjs";
 import { tickMatch } from "../../server/tick.mjs";
+// The two persisted shapes this file round-trips (PB-734 fix, PM 15299 item 4): the FILM row's
+// whitelist packer and the ROOM/SLOT row's packer, both read back through the one loader.
+import { packMatch as filmPackMatch } from "../../server/history.mjs";
+import { packMatch as roomPackMatch, unpackMatch } from "../../server/rooms.mjs";
 
 export const name = "pb734_sight_memory";
 
@@ -185,5 +189,85 @@ export async function run(ctx = {}) {
     if (drawn.join(",") !== "1,2") {
       fail("pb734: (f) drawn rounds read [" + drawn.join(",") + "], expected [1,2] - the writing round plus one more, hidden at 3");
     }
+  }
+
+  // ---- (g) a remembered piece paints the SNAPSHOT - cell AND strength (PM 15299 item 3) ------
+  //
+  // frodo 15298 found the strength was live: forSeat spread the unit and overrode only x/y. The
+  // snapshot stores {n,x,y,strength}; this arm moves the target out of sight, damages it, and then
+  // demands the wire still show the remembered cell and the remembered bar. It also names the live
+  // fields the fix must NOT inherit (shots, pinned, entrenched, transport, inactiveUntil,
+  // maxStrength) so a later "just spread the unit" edit reds here rather than at the gate.
+  {
+    const match = board();
+    tickSightMemory(match);                       // seen at 108,60, strength 100
+    const remembered = match.sight.blue["red:target"];
+    if (!remembered) fail("pb734: (g) setup failed - nothing was remembered");
+    const live = match.pieces[1];
+    live.x = OUT_OF_SIGHT_X;
+    live.y = 12;
+    live.strength = 3;                            // damaged while out of the eye
+    live.maxStrength = 50;
+    live.shots = 4;
+    live.pinned = true;
+    live.entrenched = true;
+    live.transport = true;
+    live.inactiveUntil = 99;
+    live.facing = "east";
+    tickSightMemory(match);
+    const painted = blueView(match);
+    if (!painted) fail("pb734: (g) the remembered target left the wire while its counter was still non-zero");
+    if (painted.x !== remembered.x || painted.y !== remembered.y) {
+      fail("pb734: (g) painted at (" + painted.x + "," + painted.y + "), expected the snapshot (" + remembered.x + "," + remembered.y + ") - the live cell is (" + live.x + "," + live.y + ")");
+    }
+    if (painted.strength !== remembered.strength) {
+      fail("pb734: (g) painted strength " + painted.strength + ", expected the remembered " + remembered.strength + " - the live strength is " + live.strength);
+    }
+    if ((painted.path || []).length !== 0) fail("pb734: (g) a remembered piece shipped a route");
+    if (painted.shots !== 0) fail("pb734: (g) live shots rode along on a remembered piece (" + painted.shots + ")");
+    if (painted.pinned !== false) fail("pb734: (g) a live pin rode along on a remembered piece");
+    if (painted.entrenched !== false) fail("pb734: (g) live entrenchment rode along on a remembered piece");
+    if (painted.transport !== false) fail("pb734: (g) a live transport flag rode along on a remembered piece");
+    if (painted.inactive !== 0) fail("pb734: (g) a live aircraft cooldown rode along on a remembered piece");
+    if (painted.maxStrength === live.maxStrength) fail("pb734: (g) the live maxStrength rode along on a remembered piece");
+  }
+
+  // ---- (h) save/reload mid-memory: the counter and the snapshot come back --------------------
+  //
+  // The view's header claimed match.sight survived the packer; frodo measured 3 before a round trip
+  // and 0 after, because the FILM packer is a whitelist. Both persisted shapes are graded here: the
+  // film row (history.packMatch, where the field was missing) and the room/slot row
+  // (rooms.packMatch, which spreads). A save taken mid-memory must read back the same counter, the
+  // same snapshot, and a piece painted from that snapshot - not from the live unit.
+  {
+    const match = board();
+    tickSightMemory(match);
+    match.pieces[1].x = OUT_OF_SIGHT_X;
+    match.pieces[1].strength = 3;
+    tickSightMemory(match);                       // counter 4, snapshot {x:108,y:60,strength:100}
+    const before = sightCounter(match, "blue", match.pieces[1]);
+    const snap = { ...match.sight.blue["red:target"] };
+    if (before === 0) fail("pb734: (h) setup failed - the counter is 0 before the save");
+    const check = (label, back) => {
+      if (!back) { fail("pb734: (h) " + label + " came back null"); return; }
+      const counter = sightCounter(back, "blue", back.pieces.find((u) => u.id === "red:target"));
+      if (counter !== before) {
+        fail("pb734: (h) " + label + " counter " + counter + " after the round trip, expected " + before + " - a save silently dropped what the seat remembers");
+      }
+      const entry = back.sight && back.sight.blue && back.sight.blue["red:target"];
+      if (!entry) { fail("pb734: (h) " + label + " lost the snapshot row"); return; }
+      if (entry.x !== snap.x || entry.y !== snap.y || entry.strength !== snap.strength) {
+        fail("pb734: (h) " + label + " snapshot changed across the reload: " + JSON.stringify(entry) + ", expected " + JSON.stringify(snap));
+      }
+      const painted = (forSeat(back, "blue").pieces || []).find((u) => u.id === "red:target");
+      if (!painted) { fail("pb734: (h) " + label + " reloaded with the remembered piece off the wire"); return; }
+      if (painted.x !== snap.x || painted.y !== snap.y || painted.strength !== snap.strength) {
+        fail("pb734: (h) " + label + " paints (" + painted.x + "," + painted.y + ") strength " + painted.strength + " after the reload, expected the snapshot");
+      }
+    };
+    // The film start/final row: the whitelist that dropped it (frodo's 3 -> 0).
+    check("film row", unpackMatch(filmPackMatch(match)));
+    // The room/slot row: rooms.packMatch -> the store's own JSON -> rooms.unpackMatch.
+    check("slot/room row", unpackMatch(JSON.parse(JSON.stringify(roomPackMatch(match)))));
   }
 }

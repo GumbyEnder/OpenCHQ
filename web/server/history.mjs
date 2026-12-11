@@ -112,6 +112,13 @@ export function packMatch(match) {
     // so or Film to Game at round 0 would start a war the film had not begun. A fork past round 0
     // clears it (history.forkPackedMatch): a round ran, so the peace was already over.
     peace: match.peace ?? null,
+    // PB-734 fix (PM 15299 item 4, frodo 15298): this packer is a WHITELIST, so it used to drop the
+    // seat's sighting memory - a match started from a stored start state came back with every
+    // remembered contact erased (counter 3 before the round trip, 0 after). The room and slot rows
+    // never had the bug because rooms.packMatch spreads every non-site field; this row does not
+    // spread, so the table is named here. JSON-cloned: the stored row must not alias the live
+    // table, and a save taken mid-memory has to read back the same counter AND the same snapshot.
+    sight: match.sight ? JSON.parse(JSON.stringify(match.sight)) : null,
   };
 }
 

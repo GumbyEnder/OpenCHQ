@@ -187,9 +187,16 @@ function inOwnDock(match, side, unit) {
 // The port keeps the fact per SEAT, not per piece: the original is one human against the machine,
 // so its single flag byte is the player's memory; two live seats need two memories or one seat's
 // eyes would paint the other seat's map. `match.sight` is { blue: {pieceId: {n,x,y,strength}},
-// red: ... } - a plain object so it survives slots.packMatch, and a SNAPSHOT, not a reference: a
-// remembered piece is drawn where it was last seen, never where it is now (shipping the live x/y
-// is the cheat the whole counter exists to prevent).
+// red: ... }. It is a SNAPSHOT, not a reference: a remembered piece is drawn where it was last
+// seen and with the strength it was last seen with, never with its live values (shipping either is
+// the cheat the whole counter exists to prevent).
+//
+// Persistence, measured rather than assumed (PB-734 fix, PM 15299 item 4): the ROOM and SLOT row
+// use rooms.packMatch, which spreads every non-site field, so `sight` already rides them; the FILM
+// start/final row uses history.packMatch, which is an explicit whitelist and used to drop it - a
+// save/reload through that packer zeroed every remembered contact. It is carried there now. A row
+// written by an older build has no `sight` and reads back as "nothing remembered", which is the
+// honest reading of that row.
 export function sightMemoryOn(match) {
   // DS:0x1478: 0 in a running wartime game, non-zero is film/setup mode, where :7323-7325 clears
   // the low bits instead of aging them. The port's live path is always the 0 side; `sightMemory:
@@ -574,20 +581,36 @@ export function forSeat(match, side, now = Date.now(), chat = null, showCommon =
     const live = liveSight(match, side, unit, own, hidden, peaceActive(match));
     const source = live ? "sight" : seenReason(unit, own, match, side, now, hidden);
     if (!source) continue;
-    // PB-734: a piece that is on the wire only because it was SEEN earlier is drawn at the cell it
-    // was last seen on, with no route - the live coordinates are exactly what the memory exists to
-    // stop leaking. A live sighting is unchanged.
+    // PB-734 fix (PM 15299 items 1-2, frodo 15298): a remembered piece is painted from the
+    // SNAPSHOT, not from a live unit with two fields overridden. The strength it was remembered
+    // with is part of the memory (the writer records it beside x/y), so it is painted; every live
+    // field that can change while the piece is out of sight - shots, pin, entrenchment, transport,
+    // aircraft cooldown, the live max - is DROPPED rather than inherited. The original's painter
+    // (FUN_188b_027a -> FUN_2c85_0144) paints a remembered contact from the remembered row; it has
+    // no second, live copy to read, so there is no cite that would let one of these ride along.
+    // `pace`/`facing` are left out too: neither is in the snapshot, and a live `facing` would say
+    // which way the piece is heading right now. Everything else `viewPiece` shows is derived from
+    // this snapshot (state, moving, inactive) or is identity/geometry that does not change.
     const memory = !live && source === "sight" ? rememberedAt(match, side, unit) : null;
     const shown = memory
       ? {
-        ...unit,
+        id: unit.id,
+        side: unit.side,
+        domain: unit.domain,
+        kind: unit.kind ?? null,
         x: memory.x,
         y: memory.y,
+        strength: memory.strength,
+        maxStrength: null,
         path: [],
+        pace: null,
+        facing: null,
         fighting: null,
-        movedRound: null,
-        lastStepRound: null,
-        steppedRound: null,
+        shots: 0,
+        transport: false,
+        entrenched: false,
+        pinned: false,
+        inactiveUntil: null,
       }
       : unit;
     const steps = memory ? [] : enemyRoutes(unit);
