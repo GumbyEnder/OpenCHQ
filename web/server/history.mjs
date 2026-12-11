@@ -34,6 +34,10 @@ import { recordResults } from "./results.mjs";
 // PB-488: a film frame is the one payload in which a seat can read the OTHER seat's mission events,
 // so the read path projects each frame for the account that asked for it (see framesFor).
 import { missionEventsForSeat } from "./air.mjs";
+// PB-741: the film row's capital list is the VIEW's projection of the match's capital set, so it is
+// asked for rather than spelled a second time here (view.mjs:746 - siteId, name, owner, and no side,
+// because a film is the one view that draws both seats).
+import { capitalListOf } from "./view.mjs";
 
 const SCHEMA = 1;
 // PB-249: frodo 9149 §5 accepted CAP_GB=10 for production; the code default follows the ruling so a
@@ -79,26 +83,48 @@ export function digestOf(value) {
   return createHash("sha256").update(canonicalJson(value)).digest("hex");
 }
 
+// PB-741 (docs/re/PACKMATCH_AUDIT.md): this packer is a WHITELIST, so every field a live match
+// object grows is silently dropped until someone remembers this function - and nothing on record
+// used to say which drops were deliberate. The audit enumerated a mid-war 1942 and 1986 object (the
+// union over 120 rounds, openMatch's own literal, and every `match.<field> =` write in web/server)
+// and ruled each field CARRIED / DERIVED ON LOAD / TRANSIENT. The ruling axis is what a film row has
+// to reproduce: the round-0 paint, a Film-to-Game fork's opening position, and - for a final row -
+// the war it records. Only the fields on that axis are carried here; the log's dedupe ledgers, the
+// per-round tallies and the seconds-long bars are named TRANSIENT in the table with their reason.
+const clone = (value) => (value === undefined || value === null ? null : JSON.parse(JSON.stringify(value)));
+
 // What a film starts from: everything a replay needs to paint round 0 without the live room.
 export function packMatch(match) {
   if (!match || typeof match !== "object") return null;
+  const capitalList = capitalListOf(match);
   return {
     era: match.era ?? null,
     mode: match.mode ?? null,
     sites: match.sites || [],
     pieces: match.pieces || [],
     capitals: match.capitals || {},
-    capitalList: match.capitalList || null,
+    // PB-741: the slot was named for the VIEW field (`capitalList`), not for the live one
+    // (`capitalSet`), and no match object carries `match.capitalList` - capitalList is a projection
+    // (view.mjs:746). So the row carried neither: the win condition was dropped AND film.mjs:100
+    // painted `capitals: []` for every film. It is the projection of the set the row now carries.
+    capitalList,
     satellites: match.satellites || [],
+    // PB-741: `sides` was reduced to {cash} - the same whitelist trap one level down, and the fork
+    // door had to rebuild the rest by hand (lobby.mjs:1364-1383). `bought` is not a report: economy
+    // mints a purchase's id from it (`<side>:<kind>:<n>`), so a fork that reset it to 0 could mint an
+    // id a piece on the board already holds. The row carries the whole seat; `resources` rides as
+    // the round's own tally and is rebuilt by the next payday (economy.mjs:717).
     sides: {
-      blue: match.sides && match.sides.blue ? { cash: match.sides.blue.cash ?? null } : null,
-      red: match.sides && match.sides.red ? { cash: match.sides.red.cash ?? null } : null,
+      blue: match.sides && match.sides.blue ? clone(match.sides.blue) : null,
+      red: match.sides && match.sides.red ? clone(match.sides.red) : null,
     },
     round: match.round ?? 0,
     clock: match.clock ?? null,
     // PB-486 (frodo 12138 item 1): the film row's seed is the MATCH's stored seed. `match.seed`
     // never existed - openMatch stores `capitalSeed` - so every film row written before this carried
     // `seed: null` and a replay of a rolled era could not reproduce the room's air/nuke streams.
+    // PB-741: the rename is only half a mapping - forkPackedMatch renames it back, or every fork
+    // mints a fresh seed in rooms.withCapitalSet and the stream derivation moves.
     seed: match.capitalSeed ?? null,
     // PB-248: a persisted room has to remember that its war is FINISHED. `packMatch` dropped the
     // three end fields, so a room saved after a resignation came back as a live match with a held
@@ -119,6 +145,50 @@ export function packMatch(match) {
     // spread, so the table is named here. JSON-cloned: the stored row must not alias the live
     // table, and a save taken mid-memory has to read back the same counter AND the same snapshot.
     sight: match.sight ? JSON.parse(JSON.stringify(match.sight)) : null,
+    // CARRIED (PB-741), each with the writer whose state it is:
+    //  - capitalSet: the WIN CONDITION (tick.checkWin, tick.mjs:111). rooms.withCapitalSet rebuilds
+    //    it only for the file years; a rolled year re-rolls "deterministically, though not
+    //    necessarily the room's original draw" (rooms.mjs:322), so it is state, not a derivation.
+    capitalSet: clone(match.capitalSet),
+    //  - attitude: world opinion. openMatch seeds it from the era table and every strike moves it
+    //    (aftermath.mjs:125); nothing rebuilds the moved values.
+    attitude: clone(match.attitude),
+    //  - seen: the concealed era's "this seat has found the enemy capital" marks (view.mjs:103).
+    //    Losing them re-hides a capital the seat already found.
+    seen: clone(match.seen),
+    //  - nukes: the counter, the per-detonation boom list and the stream state. The module's own
+    //    comment says a reload must grow the same shape (nukes.mjs:52-54); losing rngState moves
+    //    every later roll.
+    nukes: clone(match.nukes),
+    //  - airRng: the air stream's state, "kept on the match object so a reload replays the same
+    //    rolls" (air.mjs:620-622).
+    airRng: clone(match.airRng),
+    //  - wasteland: the scorched cells attrition reads every round (tick.mjs:184,
+    //    nukestrike.mjs:421). Not derivable from the pieces: the blast that painted them is gone.
+    wasteland: clone(match.wasteland),
+    //  - late / nationSway / aid / ceasefire: the 1986/2023 late-war ledgers - launches
+    //    (late.mjs:215), country sway (late.mjs:441-477), foreign aid (late.mjs:530) and the truce
+    //    the bot and the end screen read (late.mjs:786, bot.mjs:767).
+    late: clone(match.late),
+    nationSway: clone(match.nationSway),
+    aid: clone(match.aid),
+    ceasefire: clone(match.ceasefire),
+    //  - siteProvenance: which sites were TAKEN BY FORCE vs BY AID. It is a row fact, not a property
+    //    of the board (provenance.mjs:46-55), and an aid-swayable site's rules read it.
+    siteProvenance: clone(match.siteProvenance),
+    //  - world: a rolled era's generated geometry is the ROOM's, and rooms.unpackMatch rebuilds its
+    //    cells from exactly this (rooms.mjs:250). Absent on the file years, so it is conditional.
+    ...(match.world ? { world: clone(match.world) } : {}),
+    //  - opponentLevel: which difficulty the bot seat plays at is part of the seat's setup
+    //    (bot.mjs:346, lobby.mjs:489), not a label on a report. Absent unless a level was set.
+    ...(Number.isInteger(match.opponentLevel) ? { opponentLevel: match.opponentLevel } : {}),
+    //  - moneyUnit: the seat's purses are INTEGER MILLIONS in this build, and a row that does not say
+    //    so is read as a pre-T-001 row in whole billions and multiplied by 1000 on load
+    //    (migrate.mjs:14-27). rooms.packMatch has always written this marker for that reason
+    //    (rooms.mjs:172); this packer did not, so EVERY Film-to-Game fork scaled both purses by 1000.
+    //    A row written by an older build still carries none, and the loader's legacy reading of it is
+    //    the honest one - the unit is a property of the row, not of the reader.
+    moneyUnit: "millions",
   };
 }
 
@@ -136,6 +206,14 @@ export function packMatch(match) {
 export function forkPackedMatch(start, frame) {
   if (!start || typeof start !== "object" || !frame || typeof frame !== "object") return null;
   const packed = JSON.parse(JSON.stringify(start));
+  // PB-741: the row names the match's stored seed `seed` (PB-486), and every loader that wants the
+  // match's own stream reads `capitalSeed` - so the rename was only half a mapping. Without this a
+  // fork hands rooms.withCapitalSet a row with no capitalSeed in it, the loader MINTS a fresh one,
+  // and the forked war's air/nuke derivation moves off the film's own stream. `Number.isInteger`
+  // because a pre-PB-486 row carries `seed: null`, which is "no seed on record", not a seed.
+  if ((packed.capitalSeed === undefined || packed.capitalSeed === null) && Number.isInteger(start.seed)) {
+    packed.capitalSeed = start.seed;
+  }
   const strengths = frame.strengths && typeof frame.strengths === "object" ? frame.strengths : {};
   packed.pieces = (Array.isArray(packed.pieces) ? packed.pieces : [])
     .map((piece) => {

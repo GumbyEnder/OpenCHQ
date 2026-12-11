@@ -68,6 +68,27 @@ round: tests read a board by waiting for the frame that shows it, and a debugger
 A full frame is about 27 kB for a 1986 board and a delta about 4.7 kB, measured with
 `local/delta-cost.mjs` over ten rounds of the same room: 5.7x less on the wire.
 
+## Persisted match shape — the two packers, and the audit that rules them
+
+A match is stored in two shapes, and they are NOT the same function:
+
+* `rooms.packMatch` (`web/server/rooms.mjs:123`) — the room and named-slot row. It SPREADS every
+  non-site field, so a field added to `match` rides this row without anyone remembering to add it.
+* `history.packMatch` (`web/server/history.mjs`) — the film row (a war's start state and final
+  state). It is a WHITELIST, so a field added to `match` is dropped here until someone remembers
+  this function. A film row is read by the replay paint (`web/public/film.mjs`) and by the
+  Film-to-Game fork (`lobby.mjs` -> `history.forkPackedMatch` -> `rooms.unpackMatch`).
+
+Which film-row drops are deliberate is recorded in **`docs/re/PACKMATCH_AUDIT.md`**: one row per
+field found on a live mid-war match object, ruled CARRIED / DERIVED ON LOAD / TRANSIENT with the
+`file:line` evidence. The rule for a new field on `match`: **add it to that table before adding it to
+the packer**, or it will not survive a film — and nothing will go red.
+
+Lane: **PB-741** (`pb741-packmatch`) owns this section, `docs/re/PACKMATCH_AUDIT.md`,
+`web/server/history.mjs`, and the Film-to-Game fork door in `web/server/lobby.mjs` — the
+`history.forkPackedMatch` call site — until it ships. A later card that adds a field to `match`, or
+moves that fork door, names itself and its file in one line here before touching either.
+
 ## Modules, owners, and signatures
 
 Every module is pure JavaScript over `match`. No disk, no network, no sockets, no timers.

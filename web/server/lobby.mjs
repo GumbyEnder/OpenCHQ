@@ -1363,20 +1363,23 @@ export function createLobby() {
     const packed = forkPackedMatch(film.start, frame);
     const match = packed ? unpackMatch(packed) : null;
     if (!match) return { error: "That film's round cannot be played." };
-    // The film's start state keeps each seat's PURSE and nothing else about the seat (history's
-    // packMatch reduces `sides` to cash). Rebuild the rest to the shape a fresh match opens with,
-    // so the economy and the view read a whole seat instead of `undefined`; a film that recorded no
-    // purse opens on the era's pool, which is what a fresh match does.
+    // PB-741: the film row used to keep each seat's PURSE and nothing else, so this door rebuilt the
+    // rest by hand. The row carries the whole seat now (history.packMatch), and rebuilding it here
+    // would throw that away again - worse, `bought` is the serial economy mints a purchase's id from
+    // (`<side>:<kind>:<n>`), so resetting it to 0 on a fork could mint an id a piece on the board
+    // already holds. So: keep what the row carries, fill only what it does not, and a film that
+    // recorded no purse opens on the era's pool, which is what a fresh match does.
     for (const side of ["blue", "red"]) {
       const seat = (match.sides && match.sides[side]) || {};
       match.sides = match.sides || {};
       match.sides[side] = {
+        ...seat,
         cash: Number.isFinite(Number(seat.cash)) ? Number(seat.cash) : startPool(match.era),
-        fuel: null,
-        dry: false,
-        cities: [],
-        wells: [],
-        bought: 0,
+        fuel: seat.fuel === undefined ? null : seat.fuel,
+        dry: seat.dry === undefined ? false : seat.dry,
+        cities: Array.isArray(seat.cities) ? seat.cities : [],
+        wells: Array.isArray(seat.wells) ? seat.wells : [],
+        bought: Number.isInteger(seat.bought) ? seat.bought : 0,
       };
     }
     match.clock = "held";
