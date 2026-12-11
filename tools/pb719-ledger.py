@@ -60,6 +60,73 @@ FIVE_MATCH = [
     ("R-04", r"sighting.memory|seenMemory|fog memory|0xc46 & 7"),
 ]
 
+# PB-731: the next five rows (R-06..R-10), hand-written so their rulings survive regeneration.
+# Same tuple shape as FIVE: (id, rule, manual, evidence, port value, last card, method, ruling, detail).
+# ruling VERIFIED -> SETTLED (VERIFIED); ruling RETIRED -> SETTLED (label RETIRED), i.e. the sweep
+# minted the row from a sentence that is not a claim.
+NEXT_FIVE = [
+    ("R-06", "AI.md — the original's site defence, read from the disassembly (T-015 Part B)",
+     "manual not cited",
+     "FUN_107e_0bd6 :1126-1268 (site loop :1173-1204, one shared action counter, budget 3); FUN_107e_1612 :1607-1657 (buy a defender at the lowest-score site, :1620-1652); FUN_107e_1750 :1661-1778 (nearest idle combat unit onto the site cell, :1695-1773)",
+     "bot.mjs siteThreat / threatenedSites / defendSites / botBuy follow those three routines (AI.md s6)",
+     "PB-719 / PB-731", "DISASSEMBLY",
+     "RETIRED",
+     "The row's own hit is AI.md:10, the document's definition sentence, not a claim — the sweep minted a row from a preamble. The substance it names is settled: the pass walks the sites and spends at most three actions (:1173-1204), the buy happens once per pass at the threatened site (:1620-1652), and the dispatch sends the nearest idle combat unit between three and fifty cells onto the site's own cell (:1695-1773). Label RETIRED; no value is owed."),
+    ("R-07", "2. What counts as a threat (whose circle the 25 cells belong to)",
+     "manual not cited",
+     "FUN_107e_0fa4 :1304-1602: radius 20 at :1353, 15 at :1356, 25 at :1359 for the single site in 0xe47e, written at :1147 from 0x146a/0x146c; the seat table FUN_20b1_01b6 :13169 stores 17 (Paris) and 11 (Berlin)",
+     "pb645_threat_seat grades the capital's 25; the port's radii live in config bot.*",
+     "PB-645 / PB-731", "DISASSEMBLY",
+     "VERIFIED",
+     "The circle belongs to the acting seat's own home site, not to the player's seat and not to the view's centre: 0xe47e is one byte written once per AI turn (:1147) from the seat table (:13169), and the score routine reads it only in the 0x19 = 25 arm (:1359). The UI's selected_site is a different variable that holds the same slot between turns only by accident."),
+    ("R-08", "5. What the unit does on arrival (what a site cell adds beyond the entrench flag)",
+     "manual not cited",
+     "damage: FUN_194c_000e :7030-7137 reads kind, terrain 0x836, matrix 0x18f0, side 0x7ce and strength 0x89e, and no site array; upkeep: FUN_1c0d_0656 :9291-9296 adds 0xa strength (cap 100, :9303-9305) only on a footprint site (0xc478) owned by the piece's side",
+     "no port change: the port's damage row is terrain-only and repair is the readiness pass",
+     "PB-731", "DISASSEMBLY",
+     "VERIFIED",
+     "Two effects, both read. (a) The damage exchange has NO site term: FUN_194c_000e never indexes 0x1102 or 0x10ae, so a defender on a site fights with its terrain row and its kind. (b) The upkeep pass heals 10 strength (cap 100) only on a site owned by the piece's own side — 0xc478 is the site under the piece (FUN_188b_00a4, MOV [0xc478],AX at 188b:00c8, centre plus eight ring cells, COMBAT.md s5) — and a kind-1 piece entrenches to kind 3 first (:9287-9289)."),
+    ("R-09", "7. The money and price inputs (0x148e, 0x2e16): the four open sub-reads",
+     "manual not cited",
+     "0x148e width: store :11269-11270, read :1621, and 0x1478 written as undefined2 (:11271) then read as uint (:11276) — int is 2 bytes on this load; FUN_2dfc_1874 :25926-25987; 0x1a01 class table (COMBAT.md s6); DS:0x108 = 00 04 04 02 03 01 at :1691/:1707",
+     "none of the four is ported; the reason is now 'decoded, not wired', not 'unread'",
+     "PB-731", "DISASSEMBLY",
+     "VERIFIED",
+     "(1) No 32-bit read exists: Ghidra's int is two bytes on a 16-bit load, proved inside one function by 0x1478 written as *(undefined2 *) at :11271 and read as *(uint *) at :11276, with a side*2 stride at :1621. (2) FUN_2dfc_1874 is the readiness-countdown distributor (:25960-25987): it sums 0x10ae over friendly sites within dist^2 < 0x191, divides a price term (price*0x50)/3 by (subtype<3 sites + 1) and the site count, rounds up past the half, writes it back, and bumps the per-side cadence byte at 0x1580 clamped 0xff (:25946-25951); at era 4 it zeroes subtypes < 3 while that byte is under 6. Not a build counter and not a tally. (3) 0x1a01 is the kind->class table, so the 2 at :1721 is class 2 (tank / cargo tank), tested at :1721-1723. (4) DS:0x108 is the subtype->weight table 00 04 04 02 03 01 (file 0x329b8): capitals 4, base 2, city 3, oilfield 1, absent 0."),
+    ("R-10", "9.1 Where a site's name lives (the record has no name field)",
+     "manual not cited",
+     "site table = four arrays 0xf5e/0x1006/0x1102/0x105a (loader FUN_20b1_1290; CBR-SET.DAT sections cbr_x/cbr_y/cbr_cn only); token (id+0x2e)<<8 at :17240 through FUN_259b_00be :18427 and FUN_259b_00f8 :18450; the 64-name table at file 0x36cb0 (DS:0x4400, ends 0x36ee9)",
+     "web/server/sitenames.mjs ships the 64 names byte-pinned; ids 0x40-0x53 take the oilfield sentence",
+     "PB-503 / PB-731", "DISASSEMBLY + DOSBOX",
+     "VERIFIED",
+     "The record has no name field: four parallel arrays, and the era file supplies cbr_x/cbr_y/cbr_cn only. The name is resolved by ID at print time — catalogue token (id+0x2e)<<8 (:17240) -> FUN_259b_00be (:18427) -> FUN_259b_00f8 (:18450) — over the 64-entry NUL table at file 0x36cb0, ids 0-63 in id order. The id-to-entry step is the measured part (tooltip captures, PB-503 / frodo 12368 s2) and is byte-pinned by pb503_sitenames.mjs. Ids 0x40-0x53 are oil fields with no name: token 0x2d, the sentence \"An oilfield in \" at file 0x36ca0, plus the country word."),
+]
+NEXT_MATCH = [
+    ("R-06", r"site defence|T-015 Part B"),
+    ("R-07", r"player's seat|view's centre|0xe47e|local_28"),
+    ("R-08", r"on arrival|entrench flag|standing on a site"),
+    ("R-09", r"0x148e|0x2e16|0x1a01|DS:0x108"),
+    ("R-10", r"site's name|site name|0x36cb0|name table"),
+]
+
+# PB-731: two hits read like a bank row and are their own open question. They are NOT swallowed by a
+# hand-written row (that would claim a settled cite for something nobody read), and they are NOT
+# dropped: they fall through to the generated table and get their own OPEN row. Listed here so the
+# exclusion is visible in the generator and gradeable by pb731_ledger_rows.mjs.
+NOT_IN_BANK = [
+    ("docs/re/START_MONEY.md", r"0x148e",
+     "the ????' era's start-money VALUE (PB-265), not the width of the 0x148e field"),
+    ("docs/re/STRUCTS.md", r"site_readiness_countdown",
+     "what the 0x10ae countdown means to the interface, not where a site's name lives"),
+]
+
+
+def out_of_bank(hit):
+    for file_pat, text_pat, _reason in NOT_IN_BANK:
+        if re.search(file_pat, hit["file"]) and re.search(text_pat, hit["text"], re.I):
+            return True
+    return False
+
 SCAN_DIRS = ["docs/re", "web/server", "web/test"]
 HIT = re.compile(r"UNVERIFIED|PORT DECISION")
 SKIP = {"docs/re/UNVERIFIED_LEDGER.md"}
@@ -135,15 +202,26 @@ def main():
         return 1
 
     five = {rid: [] for rid, *_ in FIVE}
+    next_five = {rid: [] for rid, *_ in NEXT_FIVE}
     groups = OrderedDict()
     for hit in hits:
         rid = None
+        if out_of_bank(hit):
+            groups.setdefault(hit["heading"], []).append(hit)
+            continue
         for candidate, pattern in FIVE_MATCH:
             if re.search(pattern, hit["text"], re.I):
                 rid = candidate
                 break
         if rid:
             five[rid].append(hit)
+            continue
+        for candidate, pattern in NEXT_MATCH:
+            if re.search(pattern, hit["text"], re.I):
+                rid = candidate
+                break
+        if rid:
+            next_five[rid].append(hit)
             continue
         key = hit["heading"]
         groups.setdefault(key, []).append(hit)
@@ -167,6 +245,24 @@ def main():
             assignment[(hit["file"], hit["line"])] = rid
 
     n = 5
+    next_status = {}
+    for rid, rule, manual, evidence, port, card, method, ruling, detail in NEXT_FIVE:
+        row_hits = next_five[rid]
+        if ruling == "RETIRED":
+            status = "SETTLED (label RETIRED)"
+        elif ruling == "VERIFIED":
+            status = "SETTLED (VERIFIED)"
+        else:
+            status = "OPEN: needs DOSBox"
+        if row_hits:
+            status += " (%d open hit%s)" % (len(row_hits), "" if len(row_hits) == 1 else "s")
+        next_status[rid] = status
+        rows.append((rid, rule, manual, evidence, port, card, method, status))
+        for hit in row_hits:
+            assignment[(hit["file"], hit["line"])] = rid
+
+    # The generated rows start after both hand-written banks, so R-06..R-10 keep their ids.
+    n = len(FIVE) + len(NEXT_FIVE)
     retired_ids = set()
     for heading, group in groups.items():
         n += 1
@@ -233,6 +329,20 @@ def main():
                  "R-04's timing is the exe's 3-bit pass counter, not a clock, so it needs no DOSBox\n"
                  "leg; R-02 is the one row that still needs the runtime cadence measurement, and its\n"
                  "exact experiment is written above.")
+    lines.append("")
+    lines.append("## The next five rows, ruled (PB-731)\n")
+    for rid, rule, manual, evidence, port, card, method, ruling, detail in NEXT_FIVE:
+        lines.append("### %s - %s\n" % (rid, rule))
+        lines.append("- **status**: %s" % next_status[rid])
+        lines.append("- **method**: %s" % method)
+        lines.append("- **evidence**: %s" % evidence.replace("|", "/"))
+        lines.append("- **ruling**: %s\n" % detail.replace("|", "/"))
+    lines.append("All five close on the bytes; none of them needs a DOSBox leg. R-06's hit was a\n"
+                 "preamble sentence rather than a claim, so its label is RETIRED while the defence it\n"
+                 "names is settled at the three routines above. R-10's id-to-entry step is the one\n"
+                 "measured (not code-read) link in the chain, and it is byte-pinned by\n"
+                 "web/test/nodes/pb503_sitenames.mjs; web/test/nodes/pb731_ledger_rows.mjs grades the\n"
+                 "five rulings and reds if any of them reopens.")
     (root / "docs" / "re" / "UNVERIFIED_LEDGER.md").write_text("\n".join(lines) + "\n")
 
     print("PB719_LEDGER OK - %d hits, %d rows, 0 unassigned" % (len(hits), len(rows)))
@@ -240,6 +350,10 @@ def main():
     print("five: " + " ".join("%s=%d" % (rid, len(five[rid])) for rid, *_ in FIVE))
     print("row status: " + ", ".join("%s=%d" % (k, v) for k, v in sorted(counts.items())))
     print("the five: " + "; ".join("%s %s" % (rid, five_status[rid]) for rid, *_ in FIVE))
+    print("next five: " + "; ".join("%s %s" % (rid, next_status[rid]) for rid, *_ in NEXT_FIVE))
+    skipped = [h for h in hits if out_of_bank(h)]
+    print("not in a bank: %d (%s)" % (len(skipped), "; ".join(
+        "%s:%d" % (h["file"], h["line"]) for h in skipped)))
     return 0
 
 
