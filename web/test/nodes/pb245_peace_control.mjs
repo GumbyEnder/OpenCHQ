@@ -339,10 +339,21 @@ export async function run(ctx) {
     await fullRoom(b, (room) => room.seat && room.seat.ceasefire && room.seat.ceasefire.canAnswer === true,
       "bob's answerable offer");
     b.send({ op: "ceasefire_answer", accept: true });
-    const peaceB = await fullRoom(b, (room) => room.peace && room.peace.active === true, "bob's peace");
-    ok(/Cease fire accepted/.test(String(peaceB.room.note || "")),
+    // PB-750: the read after the accept used to match on `peace.active === true` alone, and 1986
+    // OPENS at peace (the cold war), so a room frame the server built BEFORE the accept satisfied
+    // the same predicate - measured: that frame carries `peace.active: true` and the clock-start
+    // note. The red this card chases (note = "Clock running. Pieces move one cell a round.") is
+    // exactly that frame read after the accept, not the accept's note being overwritten: the accept
+    // writes CEASEFIRE_NOTE once and no later write replaces it (PB-750 measurement).
+    // So the read names the accept's own fact - the sentence only the accept writes - and a frame
+    // built before the accept can no longer answer for it.
+    const accepted = /Cease fire accepted/;
+    const peaceB = await fullRoom(b, (room) => room.peace && room.peace.active === true
+      && accepted.test(String(room.note || "")), "bob's peace");
+    ok(accepted.test(String(peaceB.room.note || "")),
       "the accepted truce did not leave its note: " + JSON.stringify(peaceB.room.note));
-    const peaceA = await fullRoom(a, (room) => room.peace && room.peace.active === true, "alice's peace");
+    const peaceA = await fullRoom(a, (room) => room.peace && room.peace.active === true
+      && accepted.test(String(room.note || "")), "alice's peace");
     // The shipped config prints no mandatory length, so the counter is 0 here and the press is
     // legal at once; that is exactly the live case the control exists for.
     eq(peaceA.room.peace.units, 0, "an agreed cease fire still arms a window");
