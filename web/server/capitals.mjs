@@ -16,6 +16,9 @@
 // That draw runs after seedOwners, not inside openMatch - see economy.seedOwners - because the pool is
 // "sites the side already owns", and on the unseeded board every owner is still null. A literal "????"
 // string is not an era id: eraOf sends it to 1986, so only the code's own 9999 rolls.
+// PB-753: the roll is not the last word for those years - it is WRITTEN back onto the two sites it
+// drew (applyCapitalSubtypes), so a board that carries subtype 1/2 is the room's own pair and
+// capitalsFromBoard reads it back instead of rolling a second time.
 import { eraTable } from "./era.mjs";
 import { siteTypeOf } from "./sitetype.mjs";
 // One generator for the whole server (PB-156): the nuke rolls and the capital draw share it.
@@ -75,6 +78,51 @@ export function capitalsFromFile(era, sites) {
     });
   }
   return { era: String(era), source, list, missing };
+}
+
+// The room's OWN capital pair, read back off the board's subtype write (PB-753).
+//
+// The original keeps the capital set in the site byte 0x1102, and a rolled year (2023, and the
+// concealed 9999) writes the DRAW back onto the two sites it picked: `applyCapitalSubtypes` below
+// stores side+1 (1 blue, 2 red), the exe's FUN_23aa_0b46 @ 23aa:0b46. So a board that already
+// carries subtype 1/2 names the room's own pair, and for a film row written before PB-741 that mark
+// is the ONLY record of it - the row stored no `capitalSet`.
+//
+// PB-749 measured what not reading it costs: 12 of 12 marked 9999 films forked with a pair DISJOINT
+// from the room's, because `rollCapitals` admits only subtype-4 sites and the launch write had
+// already turned the room's two capitals into 1/2 - the re-roll was excluded from its own draw by
+// construction. The forked war was won by taking a neutral city the room never had, and the capital
+// panel named two cities the room never fought over.
+//
+// The read is on the SUBTYPE byte, never on `siteTypeOf`'s kind fallback. A 271-site pre-PB-607
+// board carries `kind: "capital"` on Washington/Moscow with no subtype at all; those rows are not a
+// room's draw (that pair is the archive's fixed cells, and `kind` carries no side, so a kind read
+// would hand BOTH capitals to blue). Those rows keep the old roll, or are refused at the fork door
+// when they carry no seed either (PM 15525 ruling 2, history.capitalForkRefusal).
+export function capitalsFromBoard(sites) {
+  const list = [];
+  const seen = new Set();
+  for (const site of Array.isArray(sites) ? sites : []) {
+    if (!site || site.id === undefined) continue;
+    // Number(undefined) is NaN and Number(null) is 0, so a site with no subtype byte cannot match;
+    // a "1" spelled as a string from a hand-shaped row still reads as the byte it names.
+    const type = Number(site.type);
+    if (type !== 1 && type !== 2) continue;
+    const siteId = Number(site.id);
+    if (seen.has(siteId)) continue;
+    seen.add(siteId);
+    list.push({
+      siteId,
+      name: String(site.name || ""),
+      x: Number(site.x),
+      y: Number(site.y),
+      // The subtype names the side that drew it. `drawnBy`, not `owner`: the holder is the site
+      // record (holderOf), the same split rollCapitals keeps.
+      drawnBy: type === 1 ? "blue" : "red",
+      owner: SIDES.includes(site.owner) ? site.owner : null,
+    });
+  }
+  return list;
 }
 
 // A site the draw may pick: on the map, and SUBTYPE 4, never the asset list's word.
@@ -142,7 +190,16 @@ export function rollCapitals(sites, seed) {
 // subtype 1 whatever side it belongs to, and that is the failure PB-607's M-5 pins.
 export function applyCapitalSubtypes(match) {
   const capitalSet = match && match.capitalSet;
-  if (!capitalSet || capitalSet.source !== "rolled") return [];
+  if (!capitalSet) return [];
+  // PB-753: a "board" set was READ OFF the subtypes, so this write is the identity wherever the
+  // marks survived - and it RESTORES them where a reload's rebuild dropped them. rooms.unpackMatch
+  // rebuilds a pre-PB-502 9999 row's sites from the raw asset list, which carries no subtype at all:
+  // without this the forked capitals came back type-less and readiness.capitalDivisor stopped
+  // counting them (1/1 instead of 1+Cap), i.e. the income rule and the win rule disagreed after a
+  // save and a reload. The levelled-site loop in rooms.unpackMatch runs AFTER this and wins, so a
+  // capital a strike levelled (PB-546) is not resurrected here. "generated" stays out on purpose: the
+  // generator's own two rows already carry the subtypes it wrote.
+  if (capitalSet.source !== "rolled" && capitalSet.source !== "board") return [];
   const sites = Array.isArray(match.sites) ? match.sites : [];
   const written = [];
   for (const row of capitalSet.list || []) {
@@ -157,11 +214,24 @@ export function applyCapitalSubtypes(match) {
   return written;
 }
 
-// The set the match and the win check use: the file's capitals for the measured years, two rolled
-// capitals for the years the file has none.
+// The set the match and the win check use: the file's capitals for the measured years, the board's
+// own subtype write for a row that already carries the launch draw, two rolled capitals for the
+// years the file has none.
+//
+// PB-753: the board read sits BETWEEN the file and the roll, because it is the room's own answer
+// whenever it exists - and it is the only answer a pre-PB-741 film row has (that row stored no set,
+// and a re-roll cannot return the room's pair: the draw's pool is subtype 4 and the launch write
+// already turned those two sites into 1/2). `source: "board"` is a third label on purpose:
+//   - economy.seedOwners re-draws only a "rolled" set (economy.mjs:212), so a set read back from the
+//     board is never replaced by a fresh roll on the first purchase in a forked room;
+//   - applyCapitalSubtypes rewrites a "rolled" or a "board" set, so a reload whose rebuilt sites
+//     dropped the subtypes gets them back from the set that was read off them.
+// Nothing else keys on the label; the file years never reach this branch (they return above).
 export function capitalSet(era, sites, seed) {
   const fromFile = capitalsFromFile(era, sites);
   if (fromFile.list.length) return fromFile;
+  const fromBoard = capitalsFromBoard(sites);
+  if (fromBoard.length) return { era: String(era), source: "board", list: fromBoard, missing: [] };
   const list = rollCapitals(sites, seed === undefined ? era : seed);
   return { era: String(era), source: "rolled", list, missing: [] };
 }

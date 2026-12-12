@@ -183,7 +183,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/server/bot.mjs:1160` -> R-68  // PORT DECISION: the port's site ids are not a byte (the era tables carry 84 rows, the board's asset
 - `web/server/bot.mjs:1284` -> R-69  // PORT DECISION: the port's own "moving" is the `path` the movement module writes (issueOrder), and
 - `web/server/bot.mjs:1300` -> R-70  // meaning and no port field: it stays UNVERIFIED (GROUNDWORK.md §8) and is not modelled here. The
-- `web/server/capitals.mjs:104` -> R-71  // (FUN_23aa_0e1c, FUN_23aa_054c) actually do is still UNVERIFIED. This rule is recorded here and in
+- `web/server/capitals.mjs:152` -> R-71  // (FUN_23aa_0e1c, FUN_23aa_054c) actually do is still UNVERIFIED. This rule is recorded here and in
 - `web/server/discoveries.mjs:60` -> R-53  // PORT DECISION, UNVERIFIED (PM 12033): the exe's 84-row subtype table has no ???? row to copy from,
 - `web/server/economy.mjs:577` -> R-72  // states that this is UNVERIFIED and needs a DOSBox experiment before anyone flips it.
 - `web/server/economy.mjs:610` -> R-72  // config (`loyalty.swayGifts`, UNVERIFIED - the manual prints no count).
@@ -196,9 +196,9 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/server/late.mjs:424` -> R-76  // (`loyalty.swayGifts`, shipped 1) and is labelled UNVERIFIED - it is a stand-in, not a decoded
 - `web/server/late.mjs:540` -> R-77  // enemy's hands (PORT DECISION, PM 10873 §5) - the remainder comes over, the foothold has to be
 - `web/server/late.mjs:870` -> R-78  // 20 x popcount ladder are UNVERIFIED (aftermath.mjs header); `fixedMoved` of `eligible`
-- `web/server/lobby.mjs:2060` -> R-79  // UNVERIFIED. This comment claims only what this build does; the ticket records the measurements.
-- `web/server/lobby.mjs:2631` -> R-80  // decided whether to accept is UNVERIFIED (it needs disassembly; the card records this), so
-- `web/server/lobby.mjs:2632` -> R-80  // the answer is a stated PORT DECISION - bot.mjs's botCeasefireAnswer: it accepts only when
+- `web/server/lobby.mjs:2067` -> R-79  // UNVERIFIED. This comment claims only what this build does; the ticket records the measurements.
+- `web/server/lobby.mjs:2638` -> R-80  // decided whether to accept is UNVERIFIED (it needs disassembly; the card records this), so
+- `web/server/lobby.mjs:2639` -> R-80  // the answer is a stated PORT DECISION - bot.mjs's botCeasefireAnswer: it accepts only when
 - `web/server/log.mjs:799` -> R-81  // player chose), otherwise the first city the walk moved. UNVERIFIED, as PM 12202 §4 asked
 - `web/server/log.mjs:830` -> R-81  // PORT DECISION: this REPLACES the PB-236 announcement for this one step instead of
 - `web/server/log.mjs:1046` -> R-81  // TRIGGER -- the CONDITION here is the port's own read, marked UNVERIFIED: no shipped function

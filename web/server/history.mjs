@@ -38,6 +38,9 @@ import { missionEventsForSeat } from "./air.mjs";
 // asked for rather than spelled a second time here (view.mjs:746 - siteId, name, owner, and no side,
 // because a film is the one view that draws both seats).
 import { capitalListOf } from "./view.mjs";
+// PB-753: the board's own subtype write, read by the same rule the loader uses - the fork door asks
+// this module whether the row can name its two capitals, and must not spell the read a second time.
+import { capitalsFromBoard } from "./capitals.mjs";
 
 const SCHEMA = 1;
 // PB-249: frodo 9149 §5 accepted CAP_GB=10 for production; the code default follows the ruling so a
@@ -209,6 +212,36 @@ export const FILM_SCHEMA_MILLIONS = 1;
 export const FILM_FORK_UNKNOWN_GENERATION =
   "That film is too old to open as a game: it does not record how its money was counted. It still plays as a film.";
 
+// PB-753 (PM 15525 ruling 2): the second row shape a fork cannot read. A row with no capital set of
+// its own, no subtype write on its board, and no seed is a row whose two capitals nobody can name:
+//   - no stored set  -> nothing recorded them (the film recorder only started carrying one at PB-741);
+//   - no subtype 1/2 -> the launch write (capitals.applyCapitalSubtypes) never landed on this board,
+//                       which is the 271-site pre-PB-607 world: its "capitals" are the archive's fixed
+//                       Washington/Moscow cells with `kind: "capital"` and no subtype and no side;
+//   - no seed        -> there is no draw to replay either, so the loader would MINT one and roll two
+//                       cities the room never fought over (fresh random seed, pool excluding the
+//                       capitals' own subtypes).
+// Measured live: 51 of 185 9999 rows and 42 of 272 2023 rows are this shape. They are REFUSED with a
+// sentence rather than guessed at, and refused BEFORE the loader runs, so no seed is minted onto the
+// row and no room is opened. The 15+8 seeded rows of the same vintage are NOT refused: their draw is
+// deterministic from the seed they carry (PM ruling 3).
+export const FILM_FORK_NO_CAPITALS =
+  "That film cannot be opened as a game: it does not record the war's capitals and carries no draw to rebuild them from. It still plays as a film.";
+
+// The sentence a fork of this row gets, or null when the row can be read. One predicate, both callers
+// (lobby names it, forkPackedMatch refuses on it), so the door and the builder cannot disagree.
+// It names no site, no id and no seed: the sentence is read by a player.
+export function capitalForkRefusal(start) {
+  if (!start || typeof start !== "object") return null;
+  const set = start.capitalSet;
+  if (set && Array.isArray(set.list) && set.list.length) return null; // the row's own record
+  const sites = Array.isArray(start.sites) ? start.sites : [];
+  if (capitalsFromBoard(sites).length) return null; // the board's own launch write
+  const seed = start.capitalSeed === undefined || start.capitalSeed === null ? start.seed : start.capitalSeed;
+  if (Number.isInteger(seed)) return null; // the draw the loader replays
+  return FILM_FORK_NO_CAPITALS;
+}
+
 // What unit did this row's purses travel in? "millions" | "billions" | "unknown".
 // A row that DECLARES "millions" is read by its declaration whatever its schema - the marker is the
 // writer's own statement and the schema is only the fallback for rows that predate the marker
@@ -244,6 +277,10 @@ export function forkPackedMatch(start, frame, film = null) {
   // name would silently open 1000x too poor or 1000x too rich, and both are the same defect.
   const moneyUnit = moneyUnitOfFork(start, film);
   if (moneyUnit === "unknown") return null;
+  // PB-753: a row with no capitals to read and no draw to replay has no set to open on. The lobby
+  // names the sentence before this runs; the builder refuses on its own so no other caller can open
+  // a war on a pair it invented.
+  if (capitalForkRefusal(start)) return null;
   const packed = JSON.parse(JSON.stringify(start));
   // PB-741: the row names the match's stored seed `seed` (PB-486), and every loader that wants the
   // match's own stream reads `capitalSeed` - so the rename was only half a mapping. Without this a

@@ -15,7 +15,7 @@ import { friendlySites, maskBase64, placementMask } from "./placement.mjs";
 import { logLines } from "./log.mjs";
 // T-031 step 1: the War Films recorder. A film is a recording of a finished match; nothing here is
 // read by a live page, and every call is wrapped so a storage fault can never stop a match.
-import { appendFrame, armRestoredFilm, closeFilm, FILM_FORK_UNKNOWN_GENERATION, filmFor, forkPackedMatch, framesOf, moneyUnitOfFork, renameFilmSeats, startFilm } from "./history.mjs";
+import { appendFrame, armRestoredFilm, capitalForkRefusal, closeFilm, FILM_FORK_UNKNOWN_GENERATION, filmFor, forkPackedMatch, framesOf, moneyUnitOfFork, renameFilmSeats, startFilm } from "./history.mjs";
 // T-031 step 4: the leaderboard's raw record, written at the same transition to `over`.
 import { recordResults } from "./results.mjs";
 // T-034 step 2: the rating, applied at that same transition (and repaired at boot by main.mjs).
@@ -1365,6 +1365,13 @@ export function createLobby() {
     // and nowhere else - no second read, and migrateMatch / the saved-war resume path stay untouched.
     // An unknown generation is refused with a sentence rather than guessed from the purse or the date.
     if (moneyUnitOfFork(film.start, film) === "unknown") return { error: FILM_FORK_UNKNOWN_GENERATION };
+    // PB-753 (PM 15525 ruling 2): a row with no stored capital set, no subtype write on its board and
+    // no seed cannot say which two cities the war was fought over. Refused with a sentence, the
+    // PB-748 shape, and refused HERE - before unpackMatch - so no seed is minted onto the film row and
+    // no room is created. The 51 seedless 9999 rows and the 42 seedless unmarked 2023 rows are this
+    // shape; the seeded rows of the same vintage still fork on their own deterministic draw.
+    const noCapitals = capitalForkRefusal(film.start);
+    if (noCapitals) return { error: noCapitals };
     const packed = forkPackedMatch(film.start, frame, film);
     const match = packed ? unpackMatch(packed) : null;
     if (!match) return { error: "That film's round cannot be played." };

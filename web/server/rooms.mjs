@@ -310,8 +310,10 @@ function seededOnLoad(match, decided) {
 
 // Rows written before B-3b carry no capital set, and without one the win check refuses every set and
 // the room could never be finished. Rebuild it from the board the row already carries: the file years
-// are the same join as at launch, and a rolled year re-rolls from the recorded owners with its era as
-// the seed (deterministic, though not necessarily the rooms' original draw).
+// are the same join as at launch, a board that carries the launch subtype write is the ROOM's own
+// pair (PB-753: capitals.capitalSet reads it back rather than re-rolling), and only a board with no
+// marks at all falls through to a re-roll from the recorded owners with its era/seed as the draw
+// (deterministic, though not necessarily the rooms' original draw).
 //
 // This runs on every unpack path, including the pre-T-001 one above: a legacy row hits the same wall
 // on load, and putting the rebuild after that early return left exactly the hole this guard exists

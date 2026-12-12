@@ -12,8 +12,10 @@
 //       composition the two measured launches carry {type 4:50, 5:20, 3:12, 1:1, 2:1}.
 //   (b) seedOwners treats 9999 as file-owned: exactly 1 blue + 1 red owned site, 82 neutral - and
 //       the owned pair IS the capitals. No country/region owner survives.
-//   (c) capitals.mjs takes the generator's two: capitalSet.source "generated", the list is exactly
-//       the two owned sites, one per side, and match.capitals points at those cells (no roll).
+//   (c) capitals.mjs takes the generator's two: capitalSet.source "generated" at creation and
+//       "board" at the LOADER door (PB-753: the board's own subtype write is read back before any
+//       roll), the list is exactly the two owned sites, one per side, and match.capitals points at
+//       those cells (no roll).
 //   (d) zero units: both seats open empty - the measured launch has 0x906 all zero - while a 1942
 //       control still carries the archive roster (so the arm is not vacuous).
 //   (e) the seed owns the board: same seed -> byte-identical board and capitals; two seeds -> two
@@ -165,9 +167,10 @@ export async function run() {
   must("c", distanceSquared(match.capitals.blue, match.capitals.red) > CAPITAL_MIN_DIST2,
     "the two capitals are " + distanceSquared(match.capitals.blue, match.capitals.red) +
     " squared tiles apart, at or under 0x5db = " + CAPITAL_MIN_DIST2);
-  // The generated set did not come through capitals.mjs's roll: at this seed that door answers
-  // `source: "rolled"`. A build that falls back to it reds here even when the two cells coincide.
-  eq("c", capitalSetFor(CONCEALED, match.sites, 7).source, "rolled");
+  // The generated set did not come through capitals.mjs's roll. PB-753: the door reads the BOARD's
+  // own subtype write first (`source: "board"` - the generator's two 0b46 capitals), and `"rolled"`
+  // is what only a board with no mark at all gets. A build that falls back to the roll reds here.
+  eq("c", capitalSetFor(CONCEALED, match.sites, 7).source, "board");
 
   // ---- (d) zero units, both seats, with a live control ------------------------------------------
   eq("d", match.pieces.length, 0);

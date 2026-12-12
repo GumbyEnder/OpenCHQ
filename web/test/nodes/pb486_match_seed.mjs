@@ -274,8 +274,28 @@ async function arms() {
     const repaired = unpackMatch(JSON.parse(JSON.stringify(legacy)));
     must(Number.isInteger(repaired.capitalSeed),
       "(f) a legacy row's unpack did not mint a seed: " + JSON.stringify(repaired.capitalSeed));
-    must(repaired.capitalSet && repaired.capitalSet.source === "rolled",
-      "(f) a legacy concealed row did not rebuild a rolled capital set");
+    // PB-753: a concealed room's board already carries the launch subtype write, so a row whose set
+    // was dropped is repaired from THAT - `source: "board"`, the room's own pair - never from a
+    // second roll (a roll draws only subtype-4 sites, and this board's two capitals are 1/2, so the
+    // re-roll could not return them even in principle).
+    must(repaired.capitalSet && repaired.capitalSet.source === "board",
+      "(f) a legacy concealed row did not rebuild a board capital set: "
+      + JSON.stringify(repaired.capitalSet && repaired.capitalSet.source));
+    const boardPair = (repaired.sites || [])
+      .filter((site) => site && (Number(site.type) === 1 || Number(site.type) === 2))
+      .map((site) => Number(site.id)).sort((a, b) => a - b);
+    eq("(f) the rebuilt set is the board's own subtype 1/2 pair",
+      (repaired.capitalSet.list || []).map((row) => Number(row.siteId)).sort((a, b) => a - b), boardPair);
+    // The OTHER half of the split (PM 15532 §2): a legacy row whose board carries NO subtype byte -
+    // the 271-site pre-PB-607 shape - must still rebuild as "rolled". PB-753 reads a mark; it must
+    // never turn a board with nothing to read into a pair it invented.
+    const noMarks = JSON.parse(JSON.stringify(legacy));
+    for (const site of noMarks.sites || []) delete site.type;
+    const rolled = unpackMatch(noMarks);
+    eq("(f) a legacy 9999 row with no subtype byte still rebuilds a rolled set",
+      rolled.capitalSet && rolled.capitalSet.source, "rolled");
+    eq("(f) ... and it is the draw, two distinct sites",
+      (rolled.capitalSet.list || []).length, 2);
     const repacked = packMatch(repaired);
     eq("(f) the repacked row carries the minted seed", repacked.capitalSeed, repaired.capitalSeed);
     const again = unpackMatch(JSON.parse(JSON.stringify(repacked)));
