@@ -367,8 +367,8 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/test/nodes/pb739_ledger_rows.mjs:62` -> R-19  "R-19": /UNVERIFIED; the four ship neutral/i,
 - `web/test/nodes/pb739_ledger_rows.mjs:63` -> R-20  "R-20": /Subtype 1 vs 2 is UNVERIFIED/i,
 - `web/test/nodes/pb739_ledger_rows.mjs:121` -> R-92  must(existsSync(LEDGER), "pb739: docs/re/UNVERIFIED_LEDGER.md is missing");
-- `web/test/nodes/pb743_dosbox_runbook.mjs:36` -> R-53  const LEDGER = path.join(ROOT, "docs", "re", "UNVERIFIED_LEDGER.md");
-- `web/test/nodes/pb743_dosbox_runbook.mjs:131` -> R-92  must(existsSync(LEDGER), "pb743: docs/re/UNVERIFIED_LEDGER.md is missing");
+- `web/test/nodes/pb743_dosbox_runbook.mjs:44` -> R-53  const LEDGER = path.join(ROOT, "docs", "re", "UNVERIFIED_LEDGER.md");
+- `web/test/nodes/pb743_dosbox_runbook.mjs:153` -> R-92  must(existsSync(LEDGER), "pb743: docs/re/UNVERIFIED_LEDGER.md is missing");
 - `web/test/nodes/prices.mjs:6` -> R-53  // in billions. The sub/cruiser/carrier row order is read from the p.28 icons and is UNVERIFIED.
 - `web/test/nodes/prices.mjs:95` -> R-92  if (!/row order from p\.28 icons: UNVERIFIED/.test(sourceOf("prices." + kind))) {
 - `web/test/nodes/prices.mjs:106` -> R-92  console.log("criterion 8 ok: every price, payEvery, cityIncome and the PB-150 payingCount carry their source; sub/cruiser/carrier carry the p.28 icon-
