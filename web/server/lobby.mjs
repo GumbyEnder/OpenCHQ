@@ -40,6 +40,11 @@ import { humanSeatsOf, listSlots, roomFromSlot, saveSlot, slotFor, warOf } from 
 // pregame setup, not a war body: the store keeps the side's pieces and purse, and the lobby owns
 // the sandbox room.
 import { applyLayout, layoutFor, listLayouts, saveLayout } from "./layouts.mjs";
+// PB-755: the drawn capital's subtype is written by one function at creation and re-applied from the
+// row's own capital set on the reload (rooms.unpackMatch). The fork door is the third caller - see
+// forkFilmOp - because a film row has no `siteOwners`, so unpackMatch takes its early return and the
+// write never happens there.
+import { applyCapitalSubtypes } from "./capitals.mjs";
 
 // PB-304 (d): a layout room is a setup, not a match. Nothing ticks it, no clock op starts it, and
 // therefore neither producer of money (the round income and the cold-war peace tick) can pay it.
@@ -1376,6 +1381,18 @@ export function createLobby() {
     const packed = forkPackedMatch(film.start, frame, film);
     const match = packed ? unpackMatch(packed) : null;
     if (!match) return { error: "That film's round cannot be played." };
+    // PB-755 (PM 15581: own card, cut on f28c085): the drawn capital's subtype is written at creation
+    // (economy.seedOwners -> capitals.applyCapitalSubtypes) and re-applied on a reload from the row's
+    // own capital set (rooms.unpackMatch). A film row carries no siteOwners, so unpackMatch above takes
+    // its early return and NEITHER write happens: a rolled-era film (2023, and the concealed 9999) forked
+    // with both capitals type-less, capitalDivisor 1/1, and the first reload put the marks back - 2/2 -
+    // so the side's pay rate doubled across a save while the set, checkWin and the board never moved.
+    // Same function, third caller, applied HERE - before any room is registered, and before the PB-754
+    // world snapshot below, so the state the player is served is the state the room row reloads to and
+    // the snapshot carries the marks as cells. The write is the identity on a board-set row (PB-753 wrote
+    // those marks at launch) and on a "generated" set, which is why the 2023 board rows and the 84-site
+    // group save byte-identical to the base build.
+    applyCapitalSubtypes(match);
     // PB-754 (PM 15552 ruling (d): write the world on the FORK, no film-row write, no schema change):
     // a film row written before PB-741 carries its 84 cells in `sites` but no `world`, and the room
     // save (rooms.packMatch) keeps only the ids, the owners and the flags. The reload then rebuilds
