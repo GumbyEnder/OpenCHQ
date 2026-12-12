@@ -107,14 +107,34 @@ async function focusShip() {
 // deadline expired with 0 rounds played - the leg then read as "the cruiser did not arrive" when the
 // piece had never been asked to sail. It now answers with the state it actually reached, and every
 // caller marks that answer, so a lost release reds in seconds with a named line.
+//
+// PB-756 re-cut (PM 15614, option 2): the clock is driven by the SERVER's own op, not by the page's
+// #clockBtn toggle. The toggle picks which op to send from the page's shadow of the room, so a click
+// composed against a stale "held" can still be in flight when a later "running" read confirms: the
+// client believes running, the server ends up held, and the ship never sails (15609: round 4,
+// heldReads 3 - one clean run in two). {op:"run"}/{op:"hold"} are absolute (lobby.mjs setClock(user,
+// bool)), so no read can flip the direction of the next send, and the confirmation reads the SERVER's
+// clock TWICE with a gap so a reply still crossing the wire cannot be read as the settled state.
+const CLOCK_OP = { running: "run", held: "hold" };
 async function setClock(want) {
-  for (let i = 0; i < 20; i++) {
-    const clock = String((await room()).clock);
-    if (clock === want) return { ok: true, want, clock, tries: i + 1 };
-    await page.click("#clockBtn").catch(() => {});
-    await sleep(250);
+  const op = CLOCK_OP[want];
+  if (!op) throw new Error("E_CLOCK_WANT_UNKNOWN " + JSON.stringify(want));
+  let clock = String((await room()).clock);
+  for (let tries = 1; tries <= 8; tries++) {
+    if (clock !== want) {
+      await page.evaluate((message) => window.__chq.send(message), { op });
+      await sleep(300);
+    }
+    const first = String((await room()).clock);
+    if (first !== want) {
+      clock = first;
+      continue;
+    }
+    await sleep(350); // the gap: a second, later read of the server's own clock
+    clock = String((await room()).clock);
+    if (clock === want) return { ok: true, want, op, clock, reads: 2, tries };
   }
-  return { ok: false, want, clock: String((await room()).clock), tries: 20 };
+  return { ok: false, want, op, clock, reads: 2, tries: 8 };
 }
 async function setSpeed(want) {
   for (let i = 0; i < 40; i++) {
@@ -158,7 +178,8 @@ try {
   // water and no land unit can contest it, so the crossing is a sea leg and nothing else.
   // Arm a cruiser the way a player does, retrying the click while the strip settles: the nav and
   // the Buy rows are built after the room frame, and a click that lands too early does nothing.
-  await page.click('#clockBtn').catch(() => {});
+  // PB-756 re-cut: the pre-buy start is the same asserted op path, not a bare toggle click.
+  await setClock("running");
   let armed = false;
   for (let attempt = 0; attempt < 6 && !armed; attempt++) {
     await page.waitForSelector('#nav button[data-dialog="buy"]', { timeout: 15000 }).catch(() => {});
