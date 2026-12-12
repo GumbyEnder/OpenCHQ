@@ -136,13 +136,27 @@ async function setClock(want) {
   }
   return { ok: false, want, op, clock, reads: 2, tries: 8 };
 }
+// PB-756 re-cut: the speed is an absolute op too ({op:"speed", speed:N} - lobby.mjs setSpeed reads
+// message.speed through clampSpeed), for the same reason as the clock. The old loop stepped the page's
+// #speedUp/#speedDown buttons from its own snapshot, and on the 23:55:59 clean run it settled at 5 and
+// red the leg while every clock assertion was green. Confirmed twice with a gap, like the clock.
 async function setSpeed(want) {
-  for (let i = 0; i < 40; i++) {
-    if (Number((await room()).speed) === want) break;
-    await page.click(Number((await room()).speed) < want ? "#speedUp" : "#speedDown").catch(() => {});
-    await sleep(200);
+  let speed = Number((await room()).speed);
+  for (let tries = 1; tries <= 6; tries++) {
+    if (speed !== want) {
+      await page.evaluate((message) => window.__chq.send(message), { op: "speed", speed: want });
+      await sleep(250);
+    }
+    const first = Number((await room()).speed);
+    if (first !== want) {
+      speed = first;
+      continue;
+    }
+    await sleep(300);
+    speed = Number((await room()).speed);
+    if (speed === want) return speed;
   }
-  return Number((await room()).speed);
+  return speed;
 }
 
 let shipId = null;

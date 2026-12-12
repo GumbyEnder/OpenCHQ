@@ -36,6 +36,7 @@ const argOf = (name, fallback = "") => {
 };
 const BASE = (argOf("url", process.env.CHQ_BASE || "") || "").replace(/\/+$/, "");
 const CAP_S = Number(argOf("timeout", "30")) || 30;
+const OUTDIR = argOf("outdir", "");
 if (!BASE) {
   console.error("usage: node tests/e2e/pb756-setclock-mutants.mjs --url=<live base> [--timeout=30]");
   process.exit(2);
@@ -157,7 +158,10 @@ for (const mutant of MUTANTS) {
 
 // Every FAIL line and every verdict line of each run, so the log carries the reason and not just a table.
 for (const log of logs) {
-  for (const line of log.split("\n")) {
+  const [header, ...body] = log.split("\n");
+  const id = header.replace("===== ", "").trim();
+  if (OUTDIR) writeFileSync(path.join(OUTDIR, "pb756-arm-" + id + ".log"), log);
+  for (const line of body) {
     if (/^(FAIL |LEG |BOARD |E2E summary|  served|  \d+ passed|HARNESS )/.test(line) || /E_CLOCK/.test(line)) console.log(line);
   }
 }
