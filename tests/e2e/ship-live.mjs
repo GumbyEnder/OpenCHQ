@@ -102,13 +102,19 @@ async function focusShip() {
   await page.click("#camFollow").catch(() => {});
   await sleep(400);
 }
+// PB-756: this used to be a blind toggle loop whose answer was thrown away at every call site. On the
+// 21:31 run the release after the mid-crossing screenshot was lost, the room stayed HELD, and the 240 s
+// deadline expired with 0 rounds played - the leg then read as "the cruiser did not arrive" when the
+// piece had never been asked to sail. It now answers with the state it actually reached, and every
+// caller marks that answer, so a lost release reds in seconds with a named line.
 async function setClock(want) {
   for (let i = 0; i < 20; i++) {
-    if (String((await room()).clock) === want) return true;
+    const clock = String((await room()).clock);
+    if (clock === want) return { ok: true, want, clock, tries: i + 1 };
     await page.click("#clockBtn").catch(() => {});
     await sleep(250);
   }
-  return String((await room()).clock) === want;
+  return { ok: false, want, clock: String((await room()).clock), tries: 20 };
 }
 async function setSpeed(want) {
   for (let i = 0; i < 40; i++) {
@@ -243,20 +249,39 @@ try {
   mark(jumps.length === 0, "the route never jumps a cell", jumps.slice(0, 5));
 
   // Sail it: watch until the piece arrives on the target with an empty path.
-  await setClock("running");
+  // PB-756: the release is asserted, and the loop asserts the clock it needs. A held room cannot sail,
+  // so it reds in about a second of sampling instead of burning the whole 240 s deadline.
+  const released = await setClock("running");
+  mark(released.ok, "the clock is running when the ship is ordered to sail", released);
+  if (!released.ok) throw new Error("E_CLOCK_NOT_RUNNING " + JSON.stringify(released));
   const deadline = Date.now() + 240000;
   let arrived = false;
   let midShot = false;
+  let heldReads = 0;
   while (Date.now() < deadline) {
-    const now = (await room()).pieces.find((p) => p.id === shipId);
+    const snap = await room();
+    const now = snap.pieces.find((p) => p.id === shipId);
     if (!now) break;
     if (!midShot && dist(start, { x: now.x, y: now.y }) >= 8) {
       midShot = true;
-      await setClock("held");
+      const held = await setClock("held");
+      mark(held.ok, "the clock is held for the mid-crossing shot", held);
+      if (!held.ok) throw new Error("E_CLOCK_NOT_HELD " + JSON.stringify(held));
       await focusShip();
       await shot("02-crossing.png");
-      summary.crossingAt = { x: now.x, y: now.y, round: (await room()).round, left: (now.path || []).length };
-      await setClock("running");
+      summary.crossingAt = { x: now.x, y: now.y, round: snap.round, left: (now.path || []).length };
+      const resumed = await setClock("running");
+      mark(resumed.ok, "the clock is running again after the mid-crossing shot", resumed);
+      if (!resumed.ok) throw new Error("E_CLOCK_NOT_RESUMED " + JSON.stringify(resumed));
+    }
+    if (String(snap.clock) !== "running") {
+      heldReads += 1;
+      if (heldReads >= 3) {
+        mark(false, "the clock is running while the ship sails", { clock: snap.clock, round: snap.round, heldReads });
+        throw new Error("E_CLOCK_HELD_WHILE_SAILING " + JSON.stringify({ clock: snap.clock, round: snap.round }));
+      }
+    } else {
+      heldReads = 0;
     }
     if (now.x === target.x && now.y === target.y && (!now.path || now.path.length === 0)) { arrived = true; break; }
     await sleep(300);
