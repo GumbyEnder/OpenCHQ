@@ -251,6 +251,12 @@ export function generateWorld(seed, board = boardPayload()) {
   return { sites, capitals, centres, seed };
 }
 
+// PB-754: the generated roster's size is FIXED - 054c:16808-16815 writes ids 0..0x53 (84 cells).
+// A concealed-era row is one of two shapes: this generated board (84 cells, PB-502's `world`) or the
+// 271-site asset board every concealed film recorded before PB-502. Only the generated shape has a
+// `world` to write; the 271-site boards rebuild from the asset list exactly as they always did.
+export const CONCEALED_SITE_COUNT = 84;
+
 export function isConcealedEra(era) {
   return String(era) === CONCEALED_ERA;
 }

@@ -5,6 +5,7 @@ import { forSeat, endLinesFor, resultNote, resultOf, capitalListOf } from "./vie
 import { botCeasefireAnswer, citiesHeld, ordersFor as botOrders } from "./bot.mjs";
 import { boardPayload, matchSites } from "./board.mjs";
 import { eraOf, openMatch, piecesFor } from "./match.mjs";
+import { CONCEALED_SITE_COUNT, isConcealedEra } from "./worldgen.mjs";
 import { entrench, issueOrder, launchStartingDestinations, planOrder, repair, setStartingDestination, transferPiece } from "./move.mjs";
 import { missionEventsForSeat, sendMission } from "./air.mjs";
 import { orderEscort } from "./escort.mjs";
@@ -1375,6 +1376,24 @@ export function createLobby() {
     const packed = forkPackedMatch(film.start, frame, film);
     const match = packed ? unpackMatch(packed) : null;
     if (!match) return { error: "That film's round cannot be played." };
+    // PB-754 (PM 15552 ruling (d): write the world on the FORK, no film-row write, no schema change):
+    // a film row written before PB-741 carries its 84 cells in `sites` but no `world`, and the room
+    // save (rooms.packMatch) keeps only the ids, the owners and the flags. The reload then rebuilds
+    // those ids from the 271-row asset list: every cell moves (PB-754 measured x/y/terrain/name/type/
+    // country_id 84/84, siteKind 15/84) and both capitals lose the subtype the pair and the pay rate
+    // are read from, so the war the player just opened onto becomes a different map on the first
+    // reload and capitalDivisor doubles toward 1/1. The fork is the only place that holds the film's
+    // ROUND-0 cells, so the snapshot is taken HERE, from `match.sites` (the row's own opening paint,
+    // which `forkPackedMatch` never overwrites - a frame records strengths and owners, not cells), and
+    // a fork at any round therefore still snaps round 0. `rooms.packMatch` already spreads every
+    // non-site field and `rooms.unpackMatch` already prefers `world` (rooms.mjs baseFor), so this is
+    // one write and no reader changes. A row that already carries a world (post-PB-741) keeps it.
+    // The generated board only: a concealed-era film of the 271-site vintage rebuilds from the asset
+    // list exactly as it always did (PB-754 control, 0 changes against the base build).
+    if (isConcealedEra(match.era) && !Array.isArray(match.world)
+      && Array.isArray(match.sites) && match.sites.length === CONCEALED_SITE_COUNT) {
+      match.world = forkWorldOf(match, frames);
+    }
     // PB-741: the film row used to keep each seat's PURSE and nothing else, so this door rebuilt the
     // rest by hand. The row carries the whole seat now (history.packMatch), and rebuilding it here
     // would throw that away again - worse, `bought` is the serial economy mints a purchase's id from
@@ -3073,6 +3092,31 @@ export function createLobby() {
   // PB-319: `debugCommonCensus` is read-only and answers nothing about a seat's mode - it is the
   // count the retention arm reads, not a route to the map itself.
   return { join, handle, presence, tickRooms, sweepGraces, beginDrain, flushAll, broadcast, debugRoom, debugPresence, debugSeatLog, debugCommonCensus, saveSlotOp, listSlotOp, resumeSlotOp, pendingSlotOp, cancelSlotOp, saveLayoutOp, listLayoutOp, forkFilmOp };
+}
+
+// PB-754: the cells a fork writes onto its own match, so the room save carries the board it was dealt
+// instead of a list of ids the reload re-invents. The ten fields are exactly the ones `rooms.packMatch`
+// drops (it keeps ids, owners, ready rounds, known bits and the levelled list) and the ones
+// `rooms.unpackMatch` reads back off `world` (rooms.mjs baseFor). Round 0 is the source ON PURPOSE: a
+// frame records strengths and owners, never cells, so a fork at round 5 still snaps the film's opening
+// paint - `frames` is accepted only so the wrong reading (the war's LAST recorded cells) stays a
+// one-line change a mutant battery can grade.
+function forkWorldOf(match, frames) {
+  const source = Array.isArray(match.sites) ? match.sites : [];
+  return source
+    .filter((site) => site && site.id !== undefined)
+    .map((site) => ({
+      id: site.id,
+      name: site.name,
+      x: site.x,
+      y: site.y,
+      kind: site.kind,
+      type: site.type,
+      siteKind: site.siteKind,
+      country_id: site.country_id,
+      port: site.port,
+      region: site.region,
+    }));
 }
 
 // What an era sells lives in shop.mjs; it is pure so the roster test can read it without a
