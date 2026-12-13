@@ -29,6 +29,20 @@ import {
   spareActionPassCap,
 } from "./rules.mjs";
 import { buy, seedOwners } from "./economy.mjs";
+// PB-788: the air dispatch reads the air module's own predicates and its two verbs - verb 6 is
+// transferPlane (FUN_1ac5_09c4) and verb 7 is sendMission("strike"). No second copy of either.
+import {
+  inactiveRounds,
+  isAircraft,
+  isAirStrip,
+  nearestInterceptor,
+  restrictedReach,
+  sendMission,
+  transferPlane,
+  typeNibbleOf,
+} from "./air.mjs";
+import { draw, matchSeedOf, seedOf } from "./rng.mjs";
+// PB-792 put layerOf on this import, the air track keeps placementMask on it: one module, one line.
 import { placementMask, layerOf } from "./placement.mjs";
 import { meterOf, oilFlow } from "./resources.mjs";
 import { siteTypeOf } from "./sitetype.mjs";
@@ -1690,6 +1704,229 @@ export function aiCommandProcess(match, side, piece, events = []) {
   return null;
 }
 
+// ---- PB-788: 0bd6's air dispatch (FUN_107e_1bec + FUN_107e_22ee) ------------------------------
+//
+// The literal (decompiled.c md5 547f99f9…, FUN_107e_1bec @ 107e:1bec, 1843-1947):
+//   1843-1849  collect our READY air slots: `(byte[0x1364+i] & 0xc8) == (0xe942 | 8)`, bound 0x1e;
+//   1851-1869  score our sites 0..0x3f into 0xc706: `-char[0xea6e]` when that site's own score is
+//              negative, then +5 per ENEMY plane and -5 per own plane at a NON-ZERO distance;
+//   1871-1905  pick the best own site at movement cost 0 with an air berth free (`0xe78c >> 2`),
+//              highest score wins and a negative score is clamped to 0;
+//   1906-1945  per collected plane: no home site (`0x1382 < 0x80`) or no candidate -> 22ee(slot, 2);
+//              else strike through 22ee when the best score is under 0x14, or less than 0x14 better
+//              than the plane's own site, or the two sites are within 0x41 (a SQUARED distance);
+//              the leftover arm LAUNCHES: verb 6, `render_sprite(6, slot|0x80, 0xff, x, y)`, which
+//              is `1ac5:09c4` - it writes x/y and the site, then adds 8 to the unready nibble
+//              (8551-8567).
+//   1bec returns 1 the moment ONE order is queued and 0 when none was, so its caller (0bd6, 1197)
+//   spends at most one `local_c` slot per pass and can never cross the three-action cap.
+//
+// PORT MAPPING, named because the exe's tables are not the port's:
+//   * the 30-slot air table is the port's aircraft PIECES (`air.isAircraft`): ready ones are swept in
+//     `match.pieces` order and the sweep STOPS at 0x1e, which is the same bound, so a 31st ready
+//     plane is not in the table and is never looked at;
+//   * `0xea6e` is `siteThreat` (FUN_107e_0fa4, AI.md §1); `0xc706` is computed here, not stored;
+//   * the `0x40` score bound is applied to the port's NAMED site order - `match.sites` minus docks,
+//     because a dock is not a record in the original's table (PB-320);
+//   * verb 6 is `air.transferPlane` (FUN_1ac5_09c4 itself; PB-526 measured the 8-round charge and
+//     the x/y + berth writes), and verb 7 is `air.sendMission("strike")`, which carries the
+//     interceptor scan (FUN_1ac5_1206) and the dogfight;
+//   * 22ee's target pick is ported REDUCED and said so on the card: the enemy side test, the
+//     pending-order test, the restricted circle (0xc704), the strength base (kind nibble < 5) versus
+//     0x42, the interceptor term (`local_12 >> 1`) and the two admission draws. NOT ported: the
+//     0x836/0x1996 sight byte, `modify_movement_cost`, the site-contempt branch and the
+//     kind-8+/7 threshold limbs - the port carries no field for either, so this port takes the
+//     strength base and the draws.
+//   * UNVERIFIED until DOSBox (PM 15933 §2): the 0-return slot cost, what `0xe78c >> 2` counts, and
+//     that sites 64-83 never score in play. `0xe78c` has no port field, so `siteAirBerths` reads an
+//     optional `site.berths` and is unlimited when the field is absent rather than inventing one.
+export const AIR_TABLE_SLOTS = 0x1e;      // 1843-1849: the air table's 30 slots
+export const AIR_SITE_RECORDS = 0x40;     // 1851: sites 0..0x3f score, 0x40.. never do
+export const AIR_PLANE_BONUS = 5;         // 1862 / 1866: +5 an enemy plane, -5 an own one
+export const AIR_STRIKE_GAP = 0x14;       // 1921: strike unless the best site is 20 better
+export const AIR_STRIKE_NEAR = 0x41;      // 1927: ... or the two sites are within 8 cells
+
+function isDockSite(site) {
+  const kind = String(site && site.kind);
+  return kind === "dock" || kind === "docks";
+}
+
+// 1851-1869: the per-site score row, for the sites the exe scores at all (own, index under 0x40,
+// and a NEGATIVE 0xea6e - a site the defence pass already calls threatened).
+export function airSiteScores(match, side) {
+  const rows = [];
+  const planes = (match.pieces || []).filter((piece) => piece && isAircraft(piece));
+  let index = -1;
+  for (const site of match.sites || []) {
+    if (!site) continue;
+    if (isDockSite(site)) continue;
+    index += 1;
+    if (index >= AIR_SITE_RECORDS) break;
+    if (site.owner !== side) continue;
+    const threat = siteThreat(match, site, side);
+    if (!(threat < 0)) continue;
+    let score = -threat;
+    for (const plane of planes) {
+      // 1863: `calculate_distance(...) != 0` - a plane standing ON the site does not count.
+      if (squaredDistance(site, plane) === 0) continue;
+      score += plane.side === side ? -AIR_PLANE_BONUS : AIR_PLANE_BONUS;
+    }
+    rows.push({ site, index, threat, score });
+  }
+  return rows;
+}
+
+// `0xe78c >> 2` is the site's air berth count in the exe; the port carries no such byte, so the read
+// is an optional field and ABSENT means "no gate" - never a number this file invented.
+function siteAirBerths(site) {
+  const raw = Number(site && site.berths);
+  return Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : Infinity;
+}
+
+// `0x1382`: the site a plane is based at, with the 0x80 flag stripped. In the port a plane is based
+// where it stands, and only a friendly city/base/capital/carrier is a berth; a carrier is a piece,
+// not a site record, so a carrier-based plane answers null - which is the exe's `local_8 < 0x80` arm.
+export function airHomeSite(match, side, plane) {
+  if (!plane) return null;
+  const x = Number(plane.x);
+  const y = Number(plane.y);
+  const site = (match.sites || []).find((entry) => entry && Number(entry.x) === x && Number(entry.y) === y);
+  if (!site || site.owner !== side || !isAirStrip(site.kind)) return null;
+  return site;
+}
+
+// 1871-1905: the best own site - cost 0, berth free, highest clamped score. `local_a` starts at 0 and
+// only a score ABOVE it becomes the candidate, so a site that scored nothing can never be picked.
+function airBestSite(match, side, rows) {
+  let best = null;
+  let bestScore = 0;
+  for (const row of rows) {
+    // 1877-1880 `calculate_movement_cost(&x,&y,5,0,0) == 0`: the port has no terrain cost for a site
+    // it already owns, and an own site's cell is own ground, so the cost is zero by construction.
+    if (row.threat < -10) {
+      // 1881-1892: a hard-threatened site must still have an air berth free.
+      const based = (match.pieces || []).filter((piece) => piece && isAircraft(piece)
+        && piece.side === side && airHomeSite(match, side, piece) === row.site).length;
+      if (siteAirBerths(row.site) < based + 1) continue;
+    }
+    const score = row.score < 0 ? 0 : row.score; // 1887-1888: `if (char[0xc706] < 0) -> 0`
+    if (bestScore < score) {
+      best = { site: row.site, index: row.index, threat: row.threat, score };
+      bestScore = score;
+    }
+  }
+  return best ? { ...best, bestScore } : null;
+}
+
+// FUN_2724_006f is the exe's general RNG; the port keeps no general stream, so 22ee's admission draws
+// come off their own per-match stream - the same shape air.mjs and nukes.mjs use for theirs. The
+// exe's extra draws inside branches are not reproduced: this port takes the two admission draws.
+function airDrawFor(match, base) {
+  if (!match.botAirRng || typeof match.botAirRng !== "object") match.botAirRng = {};
+  const box = match.botAirRng;
+  if (!Number.isInteger(box.state)) {
+    box.state = seedOf("botair:" + String(matchSeedOf(match) ?? "")) >>> 0;
+  }
+  const step = draw(box.state);
+  box.state = step.state;
+  return Math.floor(step.value * base);
+}
+
+// `0xc46 & 7`: the exe's pending-order bits. The port's word carries its mode in 0x80/0x100/0x200/
+// 0x400 and never packs an id into the low byte (see the ORDER_* block above), so "this unit has a
+// pending order" is the word's presence plus a live path - the same set the exe means, in this
+// port's encoding.
+function pendingOrder(unit) {
+  if (!unit) return false;
+  const order = unit.order;
+  if (order && Number.isFinite(Number(order.mode)) && Number(order.mode) !== 0) return true;
+  return hasPath(unit);
+}
+
+// FUN_107e_22ee, reduced: pick the enemy unit the strike goes to and admit it, then queue verb 7.
+// Order of the exe's own tests is kept: the enemy side, the pending order, the restricted circle,
+// the score, then the two rolls. A candidate that fails any of them falls through to the NEXT one.
+function airStrike(match, side, plane, kindArg, events) {
+  const circle = restrictedReach(match);
+  const limit = circle > 0 ? circle * circle : 0;
+  const round = Number(match.round) || 0;
+  const localC = Math.max(1, Math.floor(Number(kindArg) || 1));
+  for (const unit of match.pieces || []) {
+    if (!unit || unit.side === side) continue;
+    // The exe's scan is the 100-record UNIT table (0x906); aircraft live in the 30-slot air table.
+    if (isAircraft(unit)) continue;
+    if (!pendingOrder(unit)) continue;
+    const d2 = squaredDistance(plane, unit);
+    if (circle > 0 && d2 > limit) continue;
+    const nibble = typeNibbleOf(unit.kind);
+    // FUN_1ac5_1206 seeded 0x65: their nearest plane to the TARGET, or 101 when nothing is closer.
+    const interceptor = nearestInterceptor(match, side, { x: Number(unit.x), y: Number(unit.y) }, round);
+    const localE = interceptor ? interceptor.d2 : 101;
+    // `modify_movement_cost` is not ported (no terrain cost field in this port): the term is 0.
+    const strength = Math.max(0, Math.floor(Number(unit.strength) || 0));
+    const base = nibble < 5 ? strength : 0x42;
+    const score = base - 3 * 0 + (localE >> 1);
+    if (!(score > 0)) continue;
+    if (!(airDrawFor(match, 256) < score)) continue;
+    if (!(airDrawFor(match, 8) < localC)) continue;
+    const result = sendMission(match, side, plane.id, "strike", { x: Number(unit.x), y: Number(unit.y) });
+    if (result && result.ok) {
+      for (const event of result.events || []) events.push(event);
+      return true;
+    }
+    // A refused mission (no oil, out of the restricted circle this port recomputes, an inactive
+    // plane) is not an admission: the exe's queue would have taken it, so the refusal costs nothing
+    // and the sweep moves to the next candidate.
+    events.push(note(side, plane.id, (result && result.error) || "the strike was refused"));
+  }
+  return false;
+}
+
+// FUN_107e_1bec. Returns the number of actions it spent: 1 when one order was queued, else 0 - the
+// exe's `return 1` on the first accepted queue and `return 0` at the end.
+export function airDispatch(match, side, events = []) {
+  if (!match || !Array.isArray(match.pieces)) return 0;
+  const round = Number(match.round) || 0;
+  const ready = [];
+  for (const piece of match.pieces) {
+    if (!piece || piece.side !== side || !isAircraft(piece)) continue;
+    if (inactiveRounds(piece, round) > 0) continue;
+    ready.push(piece);
+    if (ready.length >= AIR_TABLE_SLOTS) break; // 1843-1849: the 30-slot bound
+  }
+  if (!ready.length) return 0;
+  const rows = airSiteScores(match, side);
+  const best = airBestSite(match, side, rows);
+  const homeScoreOf = (home) => {
+    const row = rows.find((entry) => entry.site === home);
+    return row ? row.score : 0;
+  };
+  for (const plane of ready) {
+    const home = airHomeSite(match, side, plane);
+    if (!home || !best) {
+      // 1909-1915: no home site or no candidate site -> 22ee(slot, 2).
+      if (airStrike(match, side, plane, 2, events)) return 1;
+      continue;
+    }
+    const homeScore = homeScoreOf(home);
+    // 1921-1932. `0x41` is a SQUARED distance (calculate_distance's return), i.e. under 8 cells.
+    const near = squaredDistance(best.site, home) < AIR_STRIKE_NEAR;
+    if (best.bestScore < AIR_STRIKE_GAP || best.bestScore - homeScore < AIR_STRIKE_GAP || near) {
+      const kindArg = home.threat < 0 ? Math.floor(-home.threat / 10) + 1 : 2;
+      if (airStrike(match, side, plane, kindArg, events)) return 1;
+      continue;
+    }
+    // 1936-1941: verb 6 - the launch/retarget to the best site's own cell, which is
+    // `transferPlane`: x/y written, the berth written, and the unready nibble +8 (air.transferRounds).
+    const launched = transferPlane(match, side, plane.id, { x: best.site.x, y: best.site.y });
+    if (launched && launched.ok) {
+      for (const event of launched.events || []) events.push(event);
+      return 1;
+    }
+  }
+  return 0;
+}
+
 // The original kind byte for a piece, off the same 9-kind matrix the combat code indexes.
 function kindByteOf(piece) {
   const name = piece && piece.transport === true ? "transport" : piece && piece.kind;
@@ -1806,6 +2043,14 @@ export function ordersFor(match, side, options = {}) {
   // facility pass, before the army pass - and out of the same three-action counter.
   const garrison = garrisonPin(match, side, events, budget - spent, claimed);
   if (garrison.actions > 0) spent += garrison.actions;
+  // PB-788 / 1197: the air dispatch, once per pass and inside the <3 cap, on the beat between the
+  // garrison hold (1194) and the era-gated steps (1207). 1bec returns 0 or 1 and the caller adds
+  // exactly that, so one pass can never spend two slots on the air arm and an empty air table
+  // costs nothing.
+  if (spent < budget) {
+    const airActions = airDispatch(match, side, events);
+    if (airActions > 0) spent += airActions;
+  }
   // One focus for the whole army: a weak point of the enemy line once there is contact, the
   // capital until then.
   const focus = focusTarget(match, side, foe, capital);
