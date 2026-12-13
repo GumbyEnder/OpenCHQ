@@ -449,8 +449,8 @@ Port: **DIFFERS.** The three-action cap is carried (`bot.mjs` `ordersFor`, `army
 budget - spent)` at the head of the army pass), but the sea/attack tail loops every idle hull with no
 remainder read. PB-787 carries the `4 - local_c` ceiling.
 
-**Q2 — what is `FUN_107e_1bec`? The AI's air dispatch, and it resolves the strike itself; it writes
-no mission-queue entry.**
+**Q2 — what is `FUN_107e_1bec`? The AI's air dispatch, and it acts by queueing the player's own
+verbs (6 launch / 7 strike); it writes no mission-queue entry.**
 It walks the 30-slot air table — `0x1364` owner (`& 0xc0`) carrying `0x40`/`0x80` and bit 3, `0x130a`
 x (word, stride 2), `0x1346` y, `0x1382` site with `0x80`, `0x13a0` unready; the plane creator writes
 exactly that at 8191-8196 (`0x1364 = side*0x40 + 0x40 | 8`) — collecting its own ready slots
@@ -461,10 +461,20 @@ because `0xe942 = 0xc350 ^ 0xc0`). The best own site reachable at movement cost 
 (`0xe78c >> 2`, 1879-1892), else the highest score (1897-1899), is the target: a plane with no home
 site or no candidate gets `FUN_107e_22ee(slot, 2)` (1909-1915); otherwise the plane is re-tasked
 through `22ee` only when the score is at least `0x14` over its home site or the two sites are within
-`0x41` (1921-1932); the leftover arm is `render_sprite(6, slot | 0x80, 0xff, x, y)` (1940), **an icon
-blit, not an order**. `FUN_107e_22ee` is the strike: enemy unit sweep (2155-2156), interception
-through `FUN_1ac5_1206` seeded `0x65` (2162-2163), score (2171), RNG (2197-2198), sprite 7 (2205),
-`0xff` on a hit. `render_sprite` is `1eb5:00d8` (rename-log line 24) — the sprite blitter.
+`0x41` (1921-1932); the leftover arm queues **verb 6** with `render_sprite(6, slot | 0x80, 0xff, x,
+y)` (1940). `render_sprite` here is `1eb5:00d8`, which is **not** a blitter despite the rename-log
+label: it pushes the 5 bytes it is handed into the 80-slot verb ring at `0xe18a` (write cursor
+`0xe424`, drain stops at `0xc8d4`) and returns 0 when the record was accepted (11112-11133). The main
+loop drains that ring at 11370-11409 into `0x1585` and dispatches through the verb table at `DS:0x1a68`
+(file `0x34318`; the stored segment is `+0x1000` relocated): **5 → `1ac5:008e`** (plane creation),
+**6 → `1ac5:09c4`** (launch/retarget: writes `0x130a`/`0x1346` at 8551-8552 and `0x1382` at 8563,
+then adds 8 to the `0x13a0` unready nibble at 8567), **7 → `1ac5:0dbe`** (the intercept/strike), **8 →
+`1ac5:0afc`** (arrival). So the 1940 arm IS the launch, and the AI acts by queueing the player's own
+verbs. `FUN_107e_22ee` is the other arm: it pre-picks an enemy unit near the plane's cell (2155-2156),
+runs the interceptor scan `FUN_1ac5_1206` seeded `0x65` (2162-2163), scores (2171) and rolls
+`FUN_2724_006f` (2197-2198) before queueing **verb 7** (2205) with the plane slot and the target
+unit's slot, then returns `0xff` so 1bec counts the action. The x bit 8 rides in the slot byte's
+`0x80` (8540-8541), which is why the callers set it when the destination cell is 0x100 or beyond.
 Port: **ABSENT, not DIFFERS.** `bot.mjs` has no air arm at all — it imports no `air.mjs`, its PB-695
 stamp is a LAND march (`stampOrder(piece, ORDER_MARCH | ORDER_MOVING, site.id)`), the attack loop skips
 every non-sea piece, and `sendMission` has one caller (`lobby.mjs`, a seat op) with `tickAir` in the
