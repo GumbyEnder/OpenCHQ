@@ -18,7 +18,7 @@
 //        A red piece nobody can see must never be on the wire.
 //
 // The one number this card was filed on: at 1918 the blue seat sees 10 of the 23 red pieces at
-// round 0. The 13 it does not see are two idle submarines and eleven land pieces beyond the sight
+// round 0. The pieces it does not see are two idle submarines and eleven land pieces beyond the sight
 // ring - legitimately off the wire, and the leak arm is what keeps them off it.
 
 // config/game.json sightCells, READ from the config the runner hands us - never assumed. The suite
@@ -183,10 +183,12 @@ export async function runArms(ctx, report = {}) {
         sock.close();
         return;
       }
-      const step = {
-        x: walker.piece.x + Math.sign(objective.x - walker.piece.x),
-        y: walker.piece.y + Math.sign(objective.y - walker.piece.y),
-      };
+      // PB-762: the sight ring is the WALKER's own class radius, which for a land piece is five cells
+      // (class 0, dist2 26) and not the retired eight. A single step toward an objective that starts
+      // nine cells off therefore lands nowhere near the ring, so the walker is ordered to the
+      // objective itself and the watch below covers the rounds it needs - the assertion is unchanged:
+      // the red piece enters view on a DELTA, not a whole frame.
+      const step = { x: objective.x, y: objective.y };
       const before = ids(board);
       sock.box.length = 0;
       sock.send({ op: "order", piece: walker.piece.id, to: step });
@@ -196,7 +198,7 @@ export async function runArms(ctx, report = {}) {
       const enteredBy = (message) => message.op === "delta" && message.delta &&
         (message.delta.pieces || []).some((piece) => piece.side === "red" && !before.has(piece.id));
       const seen = [];
-      const until = Date.now() + 25000;
+      const until = Date.now() + 60000;
       while (Date.now() < until) {
         await new Promise((resolve) => setTimeout(resolve, 100));
         for (const message of sock.box.splice(0)) {
