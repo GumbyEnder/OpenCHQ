@@ -140,17 +140,36 @@ bits 4:3 are the per-seat "known" bits, and they are the once-only memory of the
 
 ---
 
-## 4. World Map — Regions
+## 4. World Map — the 30-slot air table (was: "Regions")
 
-84 regions. Each region is a ~10-byte record accessed via index 0..83.
+**SUPERSEDED, 2026-12-13 (PB-780, room 15918/15922/15924).** This section used to read the five
+arrays below as an 84-region record run ("84 regions. Each region is a ~10-byte record accessed via
+index 0..83"). That reading is superseded and the labels were wrong: the arrays are the aircraft
+table and each one is **30 slots**, not 84. The region index is a different byte and lives in §3 —
+`0xcb46` + `i`, `site_region`, "which of 84 regions this site belongs to" — and the 84 region *names*
+come from strings, not from any record run at these offsets.
+
+Why the old reading could never be right (arithmetic on the bases, not a preference): the five bases
+are 30 slot-widths apart, and every gap is exactly the array's own stride.
+- `0x130a` x, word stride 2: `0x130a`-`0x1345` is 60 bytes = 30 words, and `0x1346` is the next array.
+- `0x1346` y: `0x1346`-`0x1363` is 30 bytes. `0x1364` owner: `0x1364`-`0x1381` is 30 bytes.
+- `0x1382` site: `0x1382`-`0x139f` is 30 bytes. `0x13a0` unready: `0x13a0`-`0x13bd` is 30 bytes.
+At index 30 the x array would land on `0x1346`, the first byte of the y array: an 84-long run would
+have the arrays overwriting each other from slot 30 up.
 
 | Offset (base + index) | Size | Type | Name | Evidence |
 |-----------------------|------|------|------|----------|
-| `0x130a` + `i*2` | 2 | `uint` | `region_coords` | FUN_1000_0000 — stored as `x*256+y` |
-| `0x1346` + `i` | 1 | `byte` | `region_type` | FUN_1000_0000 — terrain type for region |
-| `0x1382` + `i` | 1 | `byte` | `region_controller` | FUN_1000_0000 — owner of region |
-| `0x13a0` + `i` | 1 | `byte` | `region_flags` | FUN_1000_0000 — flags for region |
-| `0x1364` + `i` | 1 | `byte` | `region_active` | FUN_1000_0000 — bit 7 = active |
+| `0x1364` + `i` | 1 | `byte` | `air_slot_owner` | owner in bits 7:6 (`& 0xc0`), carrying `0x40`/`0x80` and bit 3 = ready. The plane creator (verb 5, `1ac5:008e`) writes `side*0x40 + 0x40 \| 8` at `:8191-8196`; `AI.md` §10 Q2 |
+| `0x130a` + `i*2` | 2 | `uint` | `air_slot_x` | word, stride 2 (30 words); written with the y byte by the same creator at `:8191-8196` |
+| `0x1346` + `i` | 1 | `byte` | `air_slot_y` | same writer, `:8191-8196` |
+| `0x1382` + `i` | 1 | `byte` | `air_slot_site` | site \| `0x80`: written at `:8191-8196`, and set as `site \| 0x80` by the AI's launch arm at `:1940` |
+| `0x13a0` + `i` | 1 | `byte` | `air_slot_unready` | readiness/retask nibble: the launch verb's target (`1ac5:09c4`) adds 8 at `:8567` |
+
+Consumers, both read in `AI.md` §10 Q2: the AI's air dispatch `FUN_107e_1bec` walks this table with
+its bound of `0x1e` at `:1843-1849`, and it acts by queueing the player's own verbs — verb 6 launch
+(`:1940` → `1ac5:09c4`) or verb 7 strike (queued from `FUN_107e_22ee` at `:2205` → `1ac5:0dbe`).
+The old row names (`region_coords`, `region_type`, `region_controller`, `region_flags`,
+`region_active`) are retired with the reading.
 
 ---
 

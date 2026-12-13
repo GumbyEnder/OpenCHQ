@@ -874,11 +874,11 @@ not DIFFERS. PB-455 step 4 does not open.
 - `0xe6da` + `i` = site_misc — combat modifier
 - `0xe78c` + `i` = site_misc — combat modifier
 - `0xe2bc` + `i` = site_misc — combat modifier
-- `0x130a` + `i*2` = region_coords — region position
-- `0x1346` + `i` = region_type — region terrain type
-- `0x1382` + `i` = region_controller — region owner
-- `0x13a0` + `i` = region_flags — region flags
-- `0x1364` + `i` = region_active — region active flag
+- `0x130a` + `i*2` = air_slot_x — aircraft table, x word stride 2 (30 slots; superseded label `region_coords`, see STRUCTS.md §4)
+- `0x1346` + `i` = air_slot_y — aircraft table, y byte
+- `0x1382` + `i` = air_slot_site — aircraft table, site | 0x80
+- `0x13a0` + `i` = air_slot_unready — aircraft table, readiness/retask nibble
+- `0x1364` + `i` = air_slot_owner — aircraft table, owner bits 7:6 and bit 3 = ready
 - City names: Washington, Moscow, London, Paris, Berlin, Tokyo, Beijing, Cairo, New York, Los Angeles, Chicago, Houston, Denver, Boston, Atlanta, Detroit, Seattle, St Louis, Toronto, Mexico City, Caracas, Rio de Janeiro, Havana, Buenos Aires, Madrid, Lisbon, Rome, Warsaw, Prague, Budapest, Vienna, Stockholm, Oslo, Copenhagen, Helsinki, Leningrad, Gorkiy, Novosibirsk, Kharkov, Smolensk, Sevastopol, Archangel, Istanbul, Jerusalem, Tehran, Baghdad, Riyadh, Khartoum, Johannesburg, Lagos, Nairobi, Dakar, Algiers, Casablanca, Bamako, Timbuktu, Mogadishu, Addis Ababa, Mombasa, Dar es Salaam, Kinshasa, Brazzaville, Luanda, Windhoek, Maputo, Beira, Lourenco Marques, Durban, Port Elizabeth, Cape Town, Bloemfontein, Pretoria, Salisbury, Lusaka, Ndola, Kitwe, Zanzibar, Mombasa, Nairobi, Kampala, Dodoma, Arusha, Mogadishu, Hargeisa, Berbera, Bosaso, Kismayo, Merca, Brava, Barawa, Marka, Afgooye, Beledweyne, Jowhar, Baidoa, Bardera, Kismayo, Luanda, Benguela, Lobito, Namibe, Moçâmedes, Huambo, Kuito, Cabinda, Soyo, N'zeto, M'banza-Kongo, Malanje, Uíge, Luena, Lichinga, Nampula, Quelimane, Tete, Chimoio, Manica, Beira, Inhambane, Xai-Xai, Matola, Marracuene, Boane, Manhiça, Moamba, Namaacha, Matutuíne, Chókwè, Govuro, Machanga, Pebane, Chókwè
 - Region names: USA, USSR, W Germany, E Germany, Poland, Czechoslovakia, Hungary, Romania, Bulgaria, Yugoslavia, Albania, Greece, Turkey, Iran, Iraq, Saudi Arabia, Libya, Egypt, Syria, Israel, Jordan, Lebanon, Yemen, Oman, UAE, Qatar, Bahrain, Kuwait, Pakistan, India, Bangladesh, Burma, Thailand, Vietnam, Laos, Cambodia, Malaysia, Indonesia, Philippines, Japan, South Korea, North Korea, China, Mongolia, Afghanistan, Nepal, Bhutan, Sri Lanka, Maldives, Myanmar, Papua New Guinea, Australia, New Zealand, Canada, Mexico, Cuba, Haiti, Dominican Republic, Jamaica, Trinidad, Barbados, Guyana, Suriname, French Guiana, Ecuador, Peru, Bolivia, Paraguay, Uruguay, Chile, Argentina, Brazil, Venezuela, Colombia, Panama, Costa Rica, Nicaragua, Honduras, El Salvador, Guatemala, Belize, Honduras, El Salvador, Guatemala, Belize
 - `capital` string, `city` string, `oilfield` string, `docks` string, `base` string, `ocean` string, `plain` string, `forest` string, `mountain` string, `desert` string, `jungle` string, `polar` string, `wasteland` string
