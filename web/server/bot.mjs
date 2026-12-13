@@ -1737,9 +1737,6 @@ export function aiCommandProcess(match, side, piece, events = []) {
 //     0x836/0x1996 sight byte, `modify_movement_cost`, the site-contempt branch and the
 //     kind-8+/7 threshold limbs - the port carries no field for either, so this port takes the
 //     strength base and the draws.
-//   * UNVERIFIED until DOSBox (PM 15933 §2): the 0-return slot cost, what `0xe78c >> 2` counts, and
-//     that sites 64-83 never score in play. `0xe78c` has no port field, so `siteAirBerths` reads an
-//     optional `site.berths` and is unlimited when the field is absent rather than inventing one.
 export const AIR_TABLE_SLOTS = 0x1e;      // 1843-1849: the air table's 30 slots
 export const AIR_SITE_RECORDS = 0x40;     // 1851: sites 0..0x3f score, 0x40.. never do
 export const AIR_PLANE_BONUS = 5;         // 1862 / 1866: +5 an enemy plane, -5 an own one
@@ -1847,7 +1844,11 @@ function pendingOrder(unit) {
 // Order of the exe's own tests is kept: the enemy side, the pending order, the restricted circle,
 // the score, then the two rolls. A candidate that fails any of them falls through to the NEXT one.
 function airStrike(match, side, plane, kindArg, events) {
-  const circle = restrictedReach(match);
+  // `0xc704` is config, and this port's config is era-keyed - so the read throws on a match carrying
+  // no era. A bot pass must not be the place that throws: a synthetic match (t032's ring fixture is
+  // one) carries no era and no circle either, and `airCircle`'s own no-gate meaning is 0. An UNKNOWN
+  // era still throws, because that is a malformed room and not a fixture.
+  const circle = match.era === undefined || match.era === null ? 0 : restrictedReach(match);
   const limit = circle > 0 ? circle * circle : 0;
   const round = Number(match.round) || 0;
   const localC = Math.max(1, Math.floor(Number(kindArg) || 1));
@@ -1885,6 +1886,11 @@ function airStrike(match, side, plane, kindArg, events) {
 // FUN_107e_1bec. Returns the number of actions it spent: 1 when one order was queued, else 0 - the
 // exe's `return 1` on the first accepted queue and `return 0` at the end.
 export function airDispatch(match, side, events = []) {
+  // UNVERIFIED until DOSBox (PM 15933 §2): the 0-return slot cost, what `0xe78c >> 2` counts, and
+  // that sites 64-83 never score in play. The port spends nothing on a 0 return and `0xe78c` has no
+  // field at all, so `siteAirBerths` reads an optional `site.berths` and is unlimited when absent
+  // rather than inventing a number; the 0x40 bound above is the method cell's reading, unmeasured
+  // in play. PB-788 §3 and §5 carry the same three items; the runbook entry derives the read.
   if (!match || !Array.isArray(match.pieces)) return 0;
   const round = Number(match.round) || 0;
   const ready = [];
