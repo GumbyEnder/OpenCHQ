@@ -737,3 +737,99 @@ only thing that moves. Node `web/test/nodes/pb671_facility_pass.mjs`
 (eleven tokens, including `PB671-claim`, `PB671-claim-null`, `PB671-headroom`, `PB671-in-floor`,
 `PB671-out-1246` and `PB671-clock`); mutants
 `web/test/mutants/pb671_facility_pass_mutants.py` (9/9 red).
+
+## The class-pair matrix at DS:0x1956 — what the two reads do (PB-763, research)
+
+**Correction to §3 above, in place of an edit there** (an edit mid-file renumbers every hit in the
+generated ledger's hit map, so this section is append-only): the class map at `0x194c` is TEN bytes
+(kinds 0-9), not twelve. §3's "`0 0 0 0 0 1 1 2 3 4 5 5` for kinds 0-11 · 10-11 → 5" is a byte
+coincidence, not a map entry: kinds 10-11 read past the end of the map and land on the matrix's own
+first row, which happens to hold 5, 5. No writer stores a kind above 9 (`0x2e22` = 1/2/7/8/9,
+`FUN_1ac5_008e` @ 8183; PB-733, ledger R-11), so the sixth row of the matrix has no reader and the sixth
+column is not a pair column at all.
+
+Card: "find what columns 0-4 of the 6x6 matrix at `DS:0x1956` govern at the 7450 and 7533 reads (the
+viewer-class x target-class pair). Say whether the port models it, with cites." Read at
+`decompiled.c` md5 `547f99f909c3e6dc737f71219cefc207`, `FUN_194c_0832` (`194c:0832`, header 7395, size
+965); the matrix bytes are the ones PB-752/762 pinned out of `CHQ_unpacked.EXE` (file 0x34206, column 5
+at stride 6 from file 0x3421b) and are the same six rows `config/game.json`
+`combat.measured.value.rangeMatrix.classes` already carries, byte for byte.
+
+**Orientation, from the address arithmetic itself.** Both reads are
+`byte[ classmap[local_1a] + classmap[local_22]*6 + 0x1956 ]`. `local_22` is the OBSERVER's kind —
+`(uint)*(byte *)(param_1 + 0x906) & 0xf` at :7426 — and it is the term multiplied by 6, so the observer
+is the ROW. `local_1a` is the OTHER piece's kind: the held target at :7429
+(`*(byte *)(local_26 + 0x906) & 0xf`) or the swept candidate at :7488 (`local_1a = local_1a & 0xf`), so
+the target is the COLUMN. Class 5 is a column value nothing reaches: `0x194c` is ten bytes (kinds 0-9 →
+classes 0-4), so no piece can be class 5 as observer or as target, and the sixth ROW of the matrix is a
+table row with no reader. Column 5 is not a pair column at all — it is the observer's own contact radius
+read at :7463/:7494 (PB-762).
+
+**Read at 7450 is the HOLD, and its verb is RE-VALIDATE.** It runs only when a target is already
+designated: `local_26 = *(byte *)(param_1 + 0xbde)` (:7427) serves the slot back to `local_1a` (:7429), and the
+`0xff` sentinel skips the block. `local_a = FUN_188b_0216(held.x, held.y, obs.x, obs.y)` is the SQUARED
+distance to that target, `local_6 = M[observer][held]`, and
+
+```
+if (local_6 < local_a) { local_a = 65000; local_26 = 0xff; }        // :7451-7453
+else                    { FUN_194c_15c6(param_1, dx, dy); }          // :7456
+```
+
+`local_6 < local_a` is the negation of `dist2 <= M`, so the designation written last pass survives only
+while the held target is still inside the pair's range; outside it the slot is cleared to the `0xff`
+sentinel and the facing helper is not called. `FUN_194c_15c6` (109 bytes) only turns `(dx, dy)` into an
+octant byte (2/3/5/…), so the pair value gates the piece's aim record as well as the slot. Nothing here
+compares with a second table: one matrix, and the same number decides hold-or-release.
+
+**Read at 7533 is the ACQUIRE, inside the 100-record piece sweep (`0x906`), and it carries a bias.**
+The candidate has already passed the contact test — `local_c <= local_10`, where `local_10` is the
+observer's own radius from column 5 and, for a submarine with `0x40` clear on the candidate, is forced
+to 10 (`:7495-7497`) — before the pair byte is read at all:
+
+```
+local_6 = M[observer][candidate];
+if ((local_c <= local_6) && (local_c < local_a)) {          // :7534
+  uVar1 = local_c;
+  if ((6 < local_22) && (((4 < local_1a && (uVar1 = local_c - 1, local_22 == 7)) && (local_1a < 7)))) {
+    uVar1 = local_c - 2;                                     // :7536-7540
+  }
+  local_a = uVar1; local_26 = local_1e; FUN_194c_15c6(...);   // :7541-7543
+}
+```
+
+So the same byte is the acquisition range for the slot, and the winner is scored at `dist2` with a
+preference: **−1** when both sides are sea classes (`6 < local_22`, `4 < local_1a`), and **−2** when the
+observer is a submarine (`local_22 == 7`) and the target is cargo (`local_1a < 7`, i.e. kinds 5/6). The
+bias is applied to the STORED best, not to the candidate's test, so it makes the incumbent harder to
+displace by 1 or 2 dist² — it changes who wins only when two candidates sit within that distance. The
+`0` entries are the other half of the semantics: `M[class2][class0] = 0` means a submarine never acquires
+a class-0 (land/air) target, which is the "a submarine never designates land" row of the table above,
+and `M[class5][*]`/`M[*][class5]` are unreachable rather than zero.
+
+**So the table answers three questions with one byte, per pass, per observer:** can I acquire this at all
+(`7533`), do I keep what I acquired (`7450`), and — in the damage pass — may I fire at it
+(`FUN_194c_000e`, which reads the same `0xbde` slot). The three are not separate tables.
+
+**Does the port model it? Yes for the table, the orientation, the metric and the hold; no for the bias.**
+
+- The table and its orientation: `web/server/combat.mjs:290-301` `engageRange2` reads
+  `combat.measured.value.rangeMatrix`, `row = rangeClassOf(attacker)`, `col = rangeClassOf(target)`, and
+  returns `0` for a target class `>= 5` so column 5 is never read as a target threshold. `rangeClassOf`
+  (`combat.mjs:276-285`) folds a transport to cargo class 1 and maps kinds with the same cuts the exe's
+  `0x194c` makes for kinds 0-9.
+- The metric and the inclusive compare: `squaredDistance` (`combat.mjs:130`) with `<=` at
+  `combat.mjs:383-384` (`candidatesFor`) and `combat.mjs:408-411` (`chooseTarget`) — the same
+  `FUN_188b_0216` distance and the same `<=` the exe uses at :7470/:7519.
+- The HOLD: `chooseTarget` keeps `piece.fighting` while it is still in reach (`other.id === piece.fighting`
+  sets `held`, and the `distanceTo > reach2` guard is the same `dist2 <= M` re-validation 7450 performs),
+  switching only when a strictly closer enemy arrives. That is the exe's slot semantics, re-expressed.
+- The sight half of the same matrix is PB-762's `rules.sightRadiusClasses()` (`rules.mjs:551-562`), which
+  reads column 5 rather than duplicating the six numbers.
+- **NOT modelled: the −1/−2 preference.** `chooseTarget` scores raw `dist2` with a lower-id tie-break, so
+  where the exe prefers a sea target (or cargo, for a sub) within 1-2 dist², the port can designate the
+  other candidate. It is a tie-break difference, not a range difference — no engagement that the exe
+  allows is refused by the port, or the reverse. It is not built here: a behaviour change goes on its own
+  card, as the card says.
+- Also not the exe's shape, and unreachable rather than wrong: `rangeClassOf` returns a literal `5` for a
+  `damageKind` above 9, which matches what the exe reads only for kinds 10-11 (the matrix's own first row,
+  5/5); kinds 10+ are never stored in `0x906` (PB-733, ledger R-11), so no room can reach the branch.
