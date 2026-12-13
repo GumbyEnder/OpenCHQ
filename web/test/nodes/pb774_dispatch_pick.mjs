@@ -65,7 +65,7 @@ function match(round, pieces, botSide = "red") {
 }
 
 export async function run(ctx) {
-  const { dispatchPicks, dispatchForSeat, dispatchEligible, DISPATCH_QUIET_VISITS, SUBMARINE_KIND } =
+  const { dispatchPicks, dispatchPicksOf, dispatchForSeat, dispatchEligible, DISPATCH_QUIET_VISITS, SUBMARINE_KIND } =
     await import(pathToFileURL(server).href);
   const { dispatchMarker, DISPATCH_MARKER_LEVEL } = await import(pathToFileURL(client).href);
 
@@ -147,15 +147,21 @@ export async function run(ctx) {
   ]);
   eq(dispatchPicks(tieAgain).blue.pieceId, "tie-a", "d. a fresh board of the same shape takes the same slot");
 
-  // (e) the view names only the computer's side.
-  const viewMatch = { round: 11, botSide: "red", dispatch: { round: 11,
-    blue: { side: "blue", pieceId: "tie-a", x: 80, y: 80, round: 11 },
-    red: { side: "red", pieceId: "tie-red", x: 82, y: 80, round: 11 } } };
-  eq(dispatchForSeat(viewMatch, "blue"), { side: "red", x: 82, y: 80, round: 11 },
+  // (e) the view names only the computer's side. The pick is derived data held off the match, so the
+  // board below is the same fixture the tie arm used, run through the pass for real.
+  const viewBoard = match(11, [
+    piece("tie-a", "blue", "tank", 80, 80),
+    piece("tie-b", "blue", "tank", 81, 80),
+    piece("tie-red", "red", "infantry", 82, 80),
+  ]);
+  const recorded = dispatchPicks(viewBoard);
+  must(dispatchPicksOf(viewBoard) === recorded, "e. the pick is recorded for the view to read");
+  must(!("dispatch" in viewBoard), "e. the pick was written onto the match - it would be saved with the room");
+  eq(dispatchForSeat(viewBoard, "blue"), { side: "red", x: 82, y: 80, round: 11 },
     "e. the blue seat is handed the computer's (red) pick");
-  must(dispatchForSeat(viewMatch, "red") === null, "e. the red seat is not handed its own pick");
-  const humanMatch = { round: 11, dispatch: viewMatch.dispatch };
-  must(dispatchForSeat(humanMatch, "blue") === null,
+  must(dispatchForSeat(viewBoard, "red") === null, "e. the red seat is not handed its own pick");
+  viewBoard.botSide = null; // a two-human room: neither far seat is the computer's
+  must(dispatchForSeat(viewBoard, "blue") === null,
     "e. a two-human room names no pick at all (the far seat is not the computer's)");
 
   // (f) the marker gate.

@@ -17,11 +17,16 @@
 //   * largest kind, STRICT, so of two equal kinds the earlier slot wins. The port's slot order is
 //     `match.pieces` order - the array is append-only for the life of a match, so index order is
 //     the exe's scan order.
-//   * the stamp is `reportQuiet = 10` and NOTHING else. `log.mjs`'s `stampReport` also writes
-//     `reportRound`, which would let the piece report in THIS round - the exe's quiet stamp must not
-//     do that, so this is a separate writer rather than a call into the log module.
+//   * the stamp is `reportQuiet = 10` plus `reportRound` and NOTHING else (see stampDispatch).
 //   * one pick per side per round. The exe runs this at the end of a sweep that ended idle; the port
 //     has no sweep, so the honest mapping is one pass per round (PB-773 §5).
+//
+// COST: the pick is DERIVED and never enters the saved room. It lives in a WeakMap keyed by the
+// match object, the shape tick.mjs already uses for the city index, because a field on `match` is
+// packed, JSON-stringified and bound into SQLite on every save. On the 1000-room bench that field
+// priced the round arm's headroom at 10.6x -> 9.7x over four interleaved A/B pairs, under the 10x
+// floor, for a marker that lasts one round. A reloaded room simply has no pick until its next
+// round, which is also what a round-scoped draw does.
 //
 // The exe's kind nibble is read through combat.mjs's `numericKindOf`, which is the port's one
 // reading of `0x906 & 0xf` (PB-202/PB-608/PB-762 all fold a transport's cargo kind the same way).
@@ -38,22 +43,28 @@ export const SUBMARINE_KIND = 7;
 // The level word's floor for the DRAW (`3 <= *(int*)0x1552`, 9534). The stamp ignores it.
 export const DISPATCH_MARKER_LEVEL = 3;
 
-const SIDES = ["blue", "red"];
+// match -> { round, blue: record|null, red: record|null }. Derived, in memory, never saved.
+const PICKS = new WeakMap();
 
 function sideOf(piece) {
   return piece && (piece.side === "blue" || piece.side === "red") ? piece.side : null;
 }
 
-// The four tests of 9496-9497, in the exe's order. A piece that fails any of them is not a
-// candidate at all.
-export function dispatchEligible(piece, round) {
+// The four tests of 9496-9497: occupied, `reportQuiet === 0` (its own settle counter is idle), not
+// a submarine (the exe's `& 0xf != 7`), and moved this round (`0xc46 & 7`). A piece that fails any
+// of them is not a candidate. The ORDER here is cheapest-first, not the exe's: all four are
+// required, none of them mutates anything, and reading the kind only for a piece that moved keeps
+// the per-round walk off the kind table for the pieces standing still (most of them). `kind` is
+// passed in when the caller already read it (one read per piece).
+export function dispatchEligible(piece, round, kind = null) {
   if (!piece) return false;
   if (!sideOf(piece)) return false; // occupied
   if (Number(piece.reportQuiet) > 0) return false; // 0xd16 idle
-  const kind = numericKindOf(piece);
-  if (kind === SUBMARINE_KIND) return false; // never a submarine
-  if (kind <= 0) return false; // not a slotted kind (see the header)
-  return Number(piece.movedRound) === Number(round); // moved this pass
+  if (Number(piece.movedRound) !== Number(round)) return false; // moved this pass
+  const code = kind === null ? numericKindOf(piece) : kind;
+  if (code === SUBMARINE_KIND) return false; // never a submarine
+  if (code <= 0) return false; // not a slotted kind (see the header)
+  return true;
 }
 
 // One side's pick, as a slot index, or null. Strict `>` keeps the EARLIER slot on a tie, which is
@@ -64,8 +75,8 @@ export function dispatchSlot(match, side, round) {
   let bestKind = -1;
   for (let slot = 0; slot < match.pieces.length; slot++) {
     const piece = match.pieces[slot];
-    if (!dispatchEligible(piece, round)) continue;
     if (sideOf(piece) !== side) continue;
+    if (!dispatchEligible(piece, round)) continue;
     const kind = numericKindOf(piece);
     if (bestKind < kind) {
       bestKind = kind;
@@ -100,33 +111,65 @@ export function stampDispatch(match, side, round, slot) {
   };
 }
 
-// The whole pass: at most one pick per side per round, stamped and recorded on the match so the
-// seat's view can draw the marker for the side that is not the human's. Nothing is pushed into the
-// round's events: the exe prints no line for this, and a line would invent a report the original
-// never shows (PB-773 §5).
+// The whole pass: at most one pick per side per round, stamped, recorded OFF the match. ONE walk of
+// the piece list (the exe's sweep is one walk too), with the kind read once per piece. Nothing is
+// pushed into the round's events: the exe prints no line for this, and a line would invent a report
+// the original never shows (PB-773 §5).
 export function dispatchPicks(match) {
   if (!match || !Array.isArray(match.pieces)) return null;
   const round = Number(match.round) || 0;
+  const pieces = match.pieces;
   const picks = { round, blue: null, red: null };
-  for (const side of SIDES) {
-    const slot = dispatchSlot(match, side, round);
+  let bestBlue = -1;
+  let bestRed = -1;
+  for (let slot = 0; slot < pieces.length; slot += 1) {
+    const piece = pieces[slot];
+    const side = sideOf(piece);
+    if (!side) continue;
+    if (Number(piece.reportQuiet) > 0) continue;
+    // Moved first: on a board of eight pieces one or two moved, so the kind table is read a couple
+    // of times per round instead of eight. Same four tests, no observable difference.
+    if (Number(piece.movedRound) !== round) continue;
+    const kind = numericKindOf(piece);
+    if (kind === SUBMARINE_KIND) continue;
+    if (kind <= 0) continue;
+    if (side === "blue") {
+      if (bestBlue < kind) {
+        bestBlue = kind;
+        picks.blue = slot;
+      }
+    } else if (bestRed < kind) {
+      bestRed = kind;
+      picks.red = slot;
+    }
+  }
+  // Stamp after the walk, so a stamp can never be re-read as a candidate.
+  for (const side of ["blue", "red"]) {
+    const slot = picks[side];
     if (slot === null) continue;
     picks[side] = stampDispatch(match, side, round, slot);
   }
-  match.dispatch = picks;
+  PICKS.set(match, picks);
   return picks;
+}
+
+// The pick recorded for this match, or null. Read-only: the view calls this per beat.
+export function dispatchPicksOf(match) {
+  return (match && PICKS.get(match)) || null;
 }
 
 // What the seat's view may draw: the ENEMY side's pick, and only when that side is the computer's.
 // A human opponent's pick is never named - the exe's own gate is "the owner bits are not the human"
 // (0xc350), and in a two-human room every seat is a human. Shape it here so the wire carries one
-// object, not the whole match.dispatch record.
+// object, not the whole match's record.
 export function dispatchForSeat(match, side) {
-  if (!match || !match.dispatch) return null;
+  if (!match) return null;
   if (side !== "blue" && side !== "red") return null;
-  const pick = match.dispatch[side === "blue" ? "red" : "blue"];
-  if (!pick) return null;
+  const picks = PICKS.get(match);
+  if (!picks) return null;
   const far = side === "blue" ? "red" : "blue";
+  const pick = picks[far];
+  if (!pick) return null;
   // `botSide` is how the server already spells "this seat is the computer's" (bot.mjs's seatKind).
   if (match.botSide !== far) return null;
   return { side: far, x: pick.x, y: pick.y, round: pick.round };

@@ -904,7 +904,11 @@ round's own reports, so the pick holds the NEXT ten visits and never the round i
 port builds a round's log once, after the tick, through `reportReady`, so `reportRound === round` is
 the one fact that keeps that round's line. Kind is read through
 `combat.mjs`'s `numericKindOf` (the port's one reading of `0x906 & 0xf`); kind 0 is not a slotted
-kind (aircraft carry 0 here) and never wins. The pick is recorded on the match and the seat's view
+kind (aircraft carry 0 here) and never wins. The pick is DERIVED and held in a WeakMap keyed by the
+match, never written onto it: a field on `match` is packed and bound into SQLite on every save, and
+the 1000-room bench priced that at 10.6x -> 9.7x of the round arm's headroom for a one-round marker;
+the entry point `dispatchPicks` is one walk of the piece list with the kind read only for a piece
+that moved. The seat's view
 carries the far side's pick only when that side is the computer's (`dispatchForSeat`, gated on
 `botSide`), because a room here is one human per seat and the exe's own gate is "not the human".
 The page gates the DRAW on its Message Level (`web/public/dispatch.mjs`, level 3 only) and paints a

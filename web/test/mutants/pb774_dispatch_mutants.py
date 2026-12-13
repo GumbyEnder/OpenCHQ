@@ -35,14 +35,14 @@ RUNNER = "web/test/run-one-node.mjs"
 MUTANTS = [
     (
         "M-1-picks-a-sub", "web/server/dispatch.mjs",
-        "  if (kind === SUBMARINE_KIND) return false; // never a submarine",
-        "  if (false) return false; // MUTANT M-1",
+        "    if (kind === SUBMARINE_KIND) continue;",
+        "    if (false) continue; // MUTANT M-1",
         "c. a moving submarine",
     ),
     (
         "M-2-picks-the-smallest", "web/server/dispatch.mjs",
-        "    if (bestKind < kind) {",
-        "    if (best === null || bestKind > kind) {  // MUTANT M-2",
+        "      if (bestBlue < kind) {",
+        "      if (bestBlue === -1 || bestBlue > kind) {  // MUTANT M-2",
         "a. blue's pick is the largest kind",
     ),
     (
