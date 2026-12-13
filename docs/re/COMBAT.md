@@ -867,3 +867,42 @@ Graded by `web/test/nodes/pb771_hold_tie.mjs` (arms a-f, arm (a) now PB771-TIE-E
 `web/test/mutants/pb772_hold_kind_mutants.py` 4/4 rows: clean, M-1 every observer holds -> (a), M-2
 no observer holds -> (d), M-3 the room pass holds always -> (e). `pb767_acquire_bias` is unchanged
 and still green: the score, its bar and the sea hold are what that leg pins.
+
+## PB-773 — the round-end dispatch pick: `FUN_1c0d_0b8a` / `FUN_1c0d_0c40` (2026-12-13)
+
+PB-761's card carried this as a GAP row. It is NOT a target pick: nothing is acquired and no `0xbde`
+is written anywhere in the window. It is a per-side MARKER plus a silent settle stamp.
+
+`FUN_1c0d_0b8a @ 1c0d:0b8a` (decompiled.c 9478-9523, size 181) sweeps slots 0..99 and a slot
+qualifies when all four hold: `byte[0x906+i] != 0` (occupied), `byte[0xd16+i] == 0` (its own settle
+counter idle), `(byte[0x906+i] & 0xf) != 7` (NOT a submarine), and `(byte[0xc46+i] & 7) != 0` (it
+moved this pass - the same low-3 move mask 7116 and 7525 read). It keeps, per owner side
+(`(byte[0x906+i] & 0xc0) == 0x80` is side 1), the piece with the LARGEST kind nibble, strict
+(`local_e[side] < local_c`), so of two equal kinds the earlier slot wins; the slot index lands in
+`local_6[side]`.
+
+Then for side 0 and side 1 it calls `FUN_1c0d_0c40 @ 1c0d:0c40` (9526-9545): **`byte[0xd16] = 10`**
+first, then, when the owner bits are not the human (`0xc350`) and `3 <= *(int*)0x1552`, two draws -
+`FUN_3711_0fb2(x, y, 7, owner == 0x80)` and the `0xfb` printer `FUN_259b_055e(0xfb, 0, 0, 0xe, 4, 1)`
+(the printer PB-761's card left as an Open RE Question).
+
+Call site: decompiled.c 4596-4603, at the END of a full sweep (`99 < *(int*)0x147c`), immediately
+after `FUN_15f4_0664()` (the per-round settle decrement the port already mirrors). Guard
+`*(char*)0x1582 == 0 && *(int*)0x154e == 0`, then it bumps `0x154e` and clears `0x1582`, so it runs
+at most once per sweep that ended idle. `0x1552` is the order/level word (set 2 at 13148 and 3 at
+13200, clamped to 3 at 10215-10216) and it gates only the DRAW - the `0xd16 = 10` stamp is
+unconditional. Not walked: the rest of the `0x154e`/`0x1582` account (4422-4490, 4980-4981), read as
+the sweep's busy/pending counter and not traced to a call graph.
+
+**Port.** No equivalent. `piece.reportQuiet` is written in exactly two places -
+`log.mjs:40` (`stampReport`, only when a line is emitted) and `log.mjs:49-50` (one decrement per
+round). There is no per-side pick, no marker draw, and no silent stamp.
+
+| delta | exe | port | verdict |
+| --- | --- | --- | --- |
+| the round-end dispatch pick | `FUN_1c0d_0b8a` picks one moving, non-submarine, non-quiet piece per side (largest kind) and `FUN_1c0d_0c40` stamps its `0xd16 = 10`, then draws a marker for the non-human side at level >= 3 | absent: nothing picks a per-side unit, nothing stamps quiet without a line, no marker | **DIFFERS, not built** |
+
+The stamp is the half that matters: in the original one unit PER SIDE has its quiet period reset
+every qualifying sweep even though it emitted no line, so its next engaged or acquisition report is
+held for up to ten visits; the port lets that unit report at once. The marker is the cosmetic half.
+A fix is its own card (level gate on the draw only, and the stamp must not print a log line).
