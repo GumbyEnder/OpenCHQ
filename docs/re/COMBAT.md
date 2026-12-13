@@ -868,7 +868,7 @@ Graded by `web/test/nodes/pb771_hold_tie.mjs` (arms a-f, arm (a) now PB771-TIE-E
 no observer holds -> (d), M-3 the room pass holds always -> (e). `pb767_acquire_bias` is unchanged
 and still green: the score, its bar and the sea hold are what that leg pins.
 
-## PB-773 — the round-end dispatch pick: `FUN_1c0d_0b8a` / `FUN_1c0d_0c40` (2026-12-13)
+## PB-773 / PB-774 — the round-end dispatch pick: `FUN_1c0d_0b8a` / `FUN_1c0d_0c40` (read 2026-12-13, built PB-774)
 
 PB-761's card carried this as a GAP row. It is NOT a target pick: nothing is acquired and no `0xbde`
 is written anywhere in the window. It is a per-side MARKER plus a silent settle stamp.
@@ -894,15 +894,27 @@ at most once per sweep that ended idle. `0x1552` is the order/level word (set 2 
 unconditional. Not walked: the rest of the `0x154e`/`0x1582` account (4422-4490, 4980-4981), read as
 the sweep's busy/pending counter and not traced to a call graph.
 
-**Port.** No equivalent. `piece.reportQuiet` is written in exactly two places -
-`log.mjs:40` (`stampReport`, only when a line is emitted) and `log.mjs:49-50` (one decrement per
-round). There is no per-side pick, no marker draw, and no silent stamp.
+**Port (PB-774).** `web/server/dispatch.mjs` is the port, called once per round from `tick.mjs`
+immediately after `tickReportQuiet` (the settle decrement above). It applies the four tests in the
+exe's order (`dispatchEligible`), keeps the largest kind per side with the strict `<` that makes an
+earlier slot win a tie (`dispatchSlot`), and stamps the winner with `reportQuiet = 10` and NOTHING
+else (`stampDispatch`) - deliberately not through `log.mjs`'s `stampReport`, which also writes
+`reportRound` and would let the piece report in the round it was silenced. Kind is read through
+`combat.mjs`'s `numericKindOf` (the port's one reading of `0x906 & 0xf`); kind 0 is not a slotted
+kind (aircraft carry 0 here) and never wins. The pick is recorded on the match and the seat's view
+carries the far side's pick only when that side is the computer's (`dispatchForSeat`, gated on
+`botSide`), because a room here is one human per seat and the exe's own gate is "not the human".
+The page gates the DRAW on its Message Level (`web/public/dispatch.mjs`, level 3 only) and paints a
+one-cell ring (`render.mjs`'s `dispatch` layer). One call per round is the port's mapping of the
+exe's once-per-idle-sweep guard, as PB-773 §5 required. Two consequences are carried, not hidden:
+the marker does not consult sight (the exe's draw does not either, so in the concealed era it can
+name a bot unit the seat has not found), and the stamp is a round-end event the port has no sweep
+for, so it lands on the round boundary rather than mid-pass.
 
 | delta | exe | port | verdict |
 | --- | --- | --- | --- |
-| the round-end dispatch pick | `FUN_1c0d_0b8a` picks one moving, non-submarine, non-quiet piece per side (largest kind) and `FUN_1c0d_0c40` stamps its `0xd16 = 10`, then draws a marker for the non-human side at level >= 3 | absent: nothing picks a per-side unit, nothing stamps quiet without a line, no marker | **DIFFERS, not built** |
+| the round-end dispatch pick | `FUN_1c0d_0b8a` picks one moving, non-submarine, non-quiet piece per side (largest kind) and `FUN_1c0d_0c40` stamps its `0xd16 = 10`, then draws a marker for the non-human side at level >= 3 | `dispatch.mjs` picks by the same four tests and stamps `reportQuiet = 10` silently; the page rings the computer side's pick at message level 3 | **PASS** (PB-774, node arm `pb774_dispatch_pick`, mutants 4/4) |
 
 The stamp is the half that matters: in the original one unit PER SIDE has its quiet period reset
 every qualifying sweep even though it emitted no line, so its next engaged or acquisition report is
-held for up to ten visits; the port lets that unit report at once. The marker is the cosmetic half.
-A fix is its own card (level gate on the draw only, and the stamp must not print a log line).
+held for up to ten visits; before PB-774 the port let that unit report at once.

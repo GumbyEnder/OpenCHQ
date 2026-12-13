@@ -27,6 +27,8 @@ import { peaceActive, peaceOf } from "./peace.mjs";
 // and the discovery sweep cannot disagree about whether a seat has found a site.
 import { siteKnownTo } from "./discoveries.mjs";
 import { ensureStrength } from "./combat.mjs";
+// PB-774: the round-end dispatch pick's marker, for the side that is not the human's.
+import { dispatchForSeat } from "./dispatch.mjs";
 import { holderOf as capitalHolder } from "./capitals.mjs";
 import { ownershipOf } from "./territory.mjs";
 // PB-375 (manual L485): the nation a `country_id` names, so a held pointer can put the name in
@@ -681,6 +683,14 @@ export function forSeat(match, side, now = Date.now(), chat = null, showCommon =
   // without the server having to keep a second channel for it.
   const alarm = (match.alarm && match.alarm[side]) || null;
 
+  // PB-774: the round-end dispatch pick, for the COMPUTER's side only. The exe stamps every side's
+  // pick and draws the marker whenever the pick is not the human's (decompiled.c 9534-9541); a seat
+  // here is one human, so the pick that may be drawn is the far side's, and only when the far side
+  // is the computer's (`botSide`). A human opponent's pick is never named - two humans in one room
+  // are both "the human". The page gates the DRAW on its own message level (>= 3), which lives in
+  // the browser, so this ships the cell and the level test stays client-side.
+  const dispatch = dispatchForSeat(match, side);
+
   // The result is part of the view. Without it a served page saw the clock stop and never learned
   // that the match was over, or who won — a harness played on for ten minutes past the end.
   const over = Boolean(match.over);
@@ -707,6 +717,9 @@ export function forSeat(match, side, now = Date.now(), chat = null, showCommon =
   // keeps its own copy of the round length is a second source of truth for a tunable.
   return {
     pieces, routes, sites, capitals, capitalList, seat, opponent, notes, alarm, over, winner, result, unscreened,
+    // PB-774: the computer side's round-end dispatch pick (a cell and a side), or null. The page
+    // draws it at message level 3 and above, and never for its own side.
+    dispatch,
     // PB-465: the seat's own end sentences (exe literals), first the resignation if this war ended by
     // one, then the outcome. Empty while the war runs.
     end: endLinesFor(match, side),

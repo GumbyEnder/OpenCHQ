@@ -219,8 +219,8 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/server/rules.mjs:444` -> R-86  // them is invented here. PB-507 replaced the UNVERIFIED round count with the MEASURED wall clock:
 - `web/server/satellite.mjs:94` -> R-87  // the archive never printed a rate and Q53 is still open, so this is a PORT DECISION in config
 - `web/server/territory.mjs:99` -> R-88  // choice: whether the 1990 original plays the hidden year on the 2023 map is UNVERIFIED.
-- `web/server/tick.mjs:252` -> R-89  // of the manual's undefined word (PORT DECISION, UNVERIFIED: docs/re/SYSTEMS.md §21 recovers the
-- `web/server/tick.mjs:352` -> R-89  // docs/re/SUB_VISIBILITY.md and its round figure is UNVERIFIED until R-02's DOSBox cadence leg
+- `web/server/tick.mjs:260` -> R-89  // of the manual's undefined word (PORT DECISION, UNVERIFIED: docs/re/SYSTEMS.md §21 recovers the
+- `web/server/tick.mjs:360` -> R-89  // docs/re/SUB_VISIBILITY.md and its round figure is UNVERIFIED until R-02's DOSBox cadence leg
 - `web/server/worldgen.mjs:82` -> R-53  // no table for, so it is not applied (PB-502 report, UNVERIFIED mapping).
 - `web/test/mutants/pb530_deviation_pin_mutants.py:15` -> R-90  (source still carries "UNVERIFIED", so an entry-wide match stays green)
 - `web/test/mutants/pb530_deviation_pin_mutants.py:37` -> R-90  EXPECT = "config.combat.deviations no longer records the UNVERIFIED head-on outcome"

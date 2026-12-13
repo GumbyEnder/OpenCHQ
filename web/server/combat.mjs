@@ -303,7 +303,10 @@ export function engageRange2(attacker, target, combat = null) {
 // The numeric kind the original tests: `0x906 & 0xf` (decompiled.c 7426 viewer, 7488 candidate). A
 // transport keeps its land kind in the port, so it reads as the sea cargo code here for the same
 // reason PB-202 folds it for damage and PB-762 folds it for the range class.
-function numericKindOf(piece, block) {
+//
+// PB-774: exported for the round-end dispatch pick (server/dispatch.mjs), which ranks candidates by
+// this same nibble. One reading of `0x906 & 0xf` in the tree, not two.
+export function numericKindOf(piece, block = combatRules()) {
   if (!piece) return 0;
   const kind = piece.transport === true ? transportDamageKindFor(piece, block) : piece.kind;
   return damageCodeOf(kind, block);

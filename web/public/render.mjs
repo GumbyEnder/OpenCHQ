@@ -2580,6 +2580,16 @@ export function paintMatch(ctx, board, room, opts = {}) {
     crisis = 1;
     layers.push("crisis");
   }
+  // PB-774: the round-end dispatch pick's marker. One cell, ringed the way the crisis jump rings one
+  // (the same painter, radius 1), for the computer side's pick and only at message level 3 - the page
+  // has already applied both gates (web/public/dispatch.mjs) and hands this a cell or null. The exe's
+  // own draw is `FUN_3711_0fb2(x, y, 7, side)` plus the `0xfb` printer at decompiled.c 9534-9541;
+  // what it draws is a mark on one cell, which is what this is.
+  let dispatch = 0;
+  if (opts.dispatch && Number.isFinite(Number(opts.dispatch.x)) && Number.isFinite(Number(opts.dispatch.y))) {
+    dispatch = paintSightRing(ctx, opts.dispatch, view, 1, opts.dispatchInk || DISPATCH_INK) ? 1 : 0;
+    if (dispatch) layers.push("dispatch");
+  }
   // PB-537 R2: the blast flash, drawn from the nuke event's own list for one frame (the page clears
   // it on the next repaint). Under the paths and the badges, over the ground.
   let blastFlash = 0;
@@ -2685,7 +2695,7 @@ export function paintMatch(ctx, board, room, opts = {}) {
     // PB-641: the capital names this frame put on the map, so a leg or a test can read the drawn
     // set instead of a pixel (the canvas cannot be read back).
     capitalNames: capLabels.map((label) => label.name),
-    political, tally, preview, pending, hoverPath, hoverCaption, selection, crisis, layers, theme: theme.id, message: "", view,
+    political, tally, preview, pending, hoverPath, hoverCaption, selection, crisis, dispatch, layers, theme: theme.id, message: "", view,
     satelliteRings, satellites, blastFlash };
 }
 
@@ -2729,6 +2739,10 @@ export function paintSatelliteRings(ctx, sats, view, opts = {}) {
 // the cells come from the event, and the burst sits on ground zero. It is painted under the paths so
 // a route or a badge is never buried by decoration.
 export const BLAST_FLASH_INK = "#ffd27a";
+
+// PB-774: the round-end dispatch pick's marker ink. Amber, so it reads as a dispatch note rather
+// than as the crisis ring's selection ink or the blast flash's paler gold.
+export const DISPATCH_INK = "#ffb454";
 
 export function paintBlastFlash(ctx, flash, view, opts = {}) {
   if (!flash || !view) return 0;

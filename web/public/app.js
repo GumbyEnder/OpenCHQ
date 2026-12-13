@@ -8,6 +8,8 @@ import {
 import { BADGE_MIN_PX, badgeGroups, badgeHoverText, badgeLegendRows, badgeSvg } from "./badges.mjs";
 import { THEMES, DEFAULT_THEME, isThemeId, nextThemeId, resolveTheme, themeById } from "./themes.mjs";
 import { createFlashLine } from "./flash.mjs";
+// PB-774: the round-end dispatch pick's marker gate (message level and the human's own side).
+import { dispatchMarker } from "./dispatch.mjs";
 import { toastSeat } from "./anchor.mjs";
 import { MACRO_HELP, MACRO_PRESETS, createMacroBook, macroKeyAction } from "./macros.mjs";
 import { unitLabel } from "./units.mjs";
@@ -1307,6 +1309,9 @@ function drawMatch() {
     viewMode,
     // PB-378: the ring a crisis jump leaves on the cell the message names, until its timer runs out.
     crisisAt: crisisMark && crisisMark.until > Date.now() ? { x: crisisMark.x, y: crisisMark.y } : null,
+    // PB-774: the computer side's round-end dispatch pick, drawn only at message level 3 and never
+    // for this page's own side. `dispatchMarker` is the one gate; the painter draws what it returns.
+    dispatch: dispatchMarker(room && !film ? room : null, messageLevel),
     // PB-537 R2: the blast's one-frame flash. Page state only; nothing in `room` moves for it.
     blastFlash,
     // The map theme: a table of inks the painter reads (T-019). Cosmetic, per player, never sent to
@@ -1339,6 +1344,8 @@ function drawMatch() {
     // PB-378: the crisis ring the frame painted (0 or 1), so a leg can say the mark was drawn
     // rather than infer it from a screenshot.
     crisis: result.crisis || 0,
+    // PB-774: the dispatch pick's marker this frame (0 or 1), so a leg reads the layer, not pixels.
+    dispatch: result.dispatch || 0,
     // PB-537 R2: the cells the blast flash painted this frame (0 when no strike is showing).
     blastFlash: result.blastFlash || 0,
     // PB-641: the capital names the frame drew (the canvas cannot be read back, so the page reports
@@ -1479,6 +1486,9 @@ function cycleMessageLevel() {
   // page never contradicts the setting it just announced.
   paintCrisisStrip();
   paintAlarm();
+  // PB-774: the dispatch pick's marker is a level-3 surface too. The board does not run a frame loop,
+  // so the level change has to repaint it or the marker would wait for the next input.
+  if (room) drawMatch();
   // PB-466: the ack toasts but never enters the ring - four clicks used to add four messages and
   // push real warnings out of the 30 (PM 11872).
   say("Message level " + messageLevel + ": " + MESSAGE_LEVEL_MEANING[messageLevel] + ".", { noRing: true });
