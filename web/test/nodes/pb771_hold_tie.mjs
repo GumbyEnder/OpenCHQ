@@ -18,10 +18,10 @@
 // 5/6. `acquireScore` is read here as that table, including the boundary that must NOT discount.
 //
 // Arms:
-//   a  LAND observer, held target TIED with a lower-id rival at the same d2: the port returns the
-//      HELD target. The original clears the slot (:7430) and would take the first candidate in scan
-//      order - the tie is a real, named divergence, and this arm pins the shipped side of it so a
-//      later fix flips this arm rather than passing silently.
+//   a  LAND observer, held target TIED with a lower-id rival at the same d2: the port takes the
+//      FIRST candidate in scan order - the same answer a fresh acquire gives, and the exe's own
+//      (:7430 clears a land observer's slot every pass). PB-772 flipped this arm from a pinned
+//      divergence to an equality; the token is PB771-TIE-EQUALS.
 //   b  LAND observer, a STRICTLY closer rival: the port switches. That is the always-re-acquire
 //      answer on every non-tie, so land observers agree with the original except on ties.
 //   c  LAND observer whose held id is now on its OWN side: the hold cannot fire (the port never
@@ -70,10 +70,10 @@ export async function run(ctx) {
       ", not the first-tier lowest id - the fixture no longer sets up the tie");
     tank.fighting = heldFoe.id;
     const picked = chooseTarget(tank, table, block);
-    expect(picked && picked.id === heldFoe.id, "(a) PB771-TIE-DIVERGES: a land observer's tied held " +
-      "target must keep the slot in this build; the pick was " + (picked && picked.id) + ". The " +
-      "original clears a land observer's slot every pass (:7430) and would take " + rival.id +
-      " - if this arm reds, the tie was fixed and this pin must move with it.");
+    expect(picked && picked.id === rival.id, "(a) PB771-TIE-EQUALS: a land observer's tied held target " +
+      "must LOSE the slot to the first candidate in scan order (:7430 clears a land slot every pass); " +
+      "the pick was " + (picked && picked.id) + ", expected " + rival.id + ". A red here means the " +
+      "kinds-5-9 hold leaked back into a land observer.");
     tank.fighting = null;
   }
 
@@ -144,8 +144,8 @@ export async function run(ctx) {
     expect(landPick && landNumeric && landPick.id === landNumeric.id,
       "(e) the land tie disagrees between the pickers: " + (landPick && landPick.id) + " vs " +
       (landNumeric && landNumeric.id));
-    expect(landPick && landPick.id === heldE.id, "(e) the land tie's parity arm did not reproduce " +
-      "the hold: the pick was " + (landPick && landPick.id));
+    expect(landPick && landPick.id === rivalE.id, "(e) the land tie's parity arm no longer reproduces " +
+      "the fresh-scan answer: the pick was " + (landPick && landPick.id) + ", expected " + rivalE.id);
   }
 
   // ---- F. the bias is a KIND test, not a range class -------------------------------------------

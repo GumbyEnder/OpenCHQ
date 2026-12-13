@@ -815,13 +815,14 @@ On a tie the port returns the held target (the `>=`), while a fresh scan takes t
 in slot order and the port's own tie-break is the lower id - so when the held target carries the
 higher id, a land observer that tied would keep its old target where the exe would switch. Every
 strictly-nearer and strictly-farther candidate agrees, and the own-side clearing (:7432-7436) is
-matched by construction, because the port never scans a friendly piece as a candidate. The finding
-is pinned, not fixed, in `web/test/nodes/pb771_hold_tie.mjs`: arm (a) holds the shipped side of the
-tie and carries the PB771-TIE-DIVERGES token, (b) a strictly closer rival displaces, (c) a held id
-on the observer's own side falls back to the enemy candidate, (d) a sea observer's tied hold stands
-(the exe's own kinds 5-9 rule), (e) both pickers agree, and (f) the score is read as kind tests -
-carrier/cruiser vs cargo -1, submarine vs cargo -2, submarine vs a hull -1, a sea viewer against a
-land kind -0, a cargo viewer against a hull -0. Filed as PB-772; no product byte moves here.
+matched by construction, because the port never scans a friendly piece as a candidate. PB-771 pinned
+that finding without touching a product byte; **PB-772 shipped the fix** (see its section below), so
+`web/test/nodes/pb771_hold_tie.mjs` arm (a) now carries the equality token PB771-TIE-EQUALS and
+expects the first candidate in scan order. The rest of the leg is unchanged: (b) a strictly closer
+rival displaces, (c) a held id on the observer's own side falls back to the enemy candidate, (d) a
+sea observer's tied hold stands (the exe's own kinds 5-9 rule), (e) both pickers agree, and (f) the
+score is read as kind tests - carrier/cruiser vs cargo -1, submarine vs cargo -2, submarine vs a
+hull -1, a sea viewer against a land kind -0, a cargo viewer against a hull -0.
 
 ## PB-770 — the 7525 acquisition report gates on the ACQUIRED piece (2026-12-13)
 
@@ -847,3 +848,22 @@ submarine that moves every round stays silent through the window and speaks the 
 `web/test/mutants/pb761_report_mutants.py` 6/6 rows: the clean tree plus M-1 proximity, M-2 moving
 boat announces, M-3 no settle counter, M-4 the viewer-still gate put back, M-5 the acquired piece's
 still gate dropped, each red by its own arm.
+
+## PB-772 — the hold is a kinds-5-9 rule (2026-12-13)
+
+The acquisition slot is cleared for a land or air observer on every pass (`:7430`, observer kind
+nibble 0-4), so such an observer has no stickiness at all: it re-acquires and keeps the FIRST
+candidate the scan meets, because the win test is strict (`local_c < local_a`, :7534) and a tie
+therefore stays with the earlier slot. Only kinds 5-9 carry a slot across passes, and there the held
+target's raw distance is the bar (:7447), so a tie is the hold. The port ran one `>= heldDistance`
+rule for every observer until this card, which kept a land observer's tied target where the original
+switches (PB-771's check, arm (a)).
+
+| delta | exe | port | verdict |
+| --- | --- | --- | --- |
+| the held-target slot, by observer kind | `:7430` clears it every pass for observer nibbles 0-4; kinds 5-9 keep it, and `:7432-7436` clears it when the held target is own-side; `:7447` + `:7534` make a tie the hold for 5-9 and the earlier slot for 0-4 | `web/server/combat.mjs`: `holds = numericKindOf(piece) > 4` gates the `bestDistance >= heldDistance` line in BOTH pickers (`chooseTarget` and the `computeTargets` pass `resolve()` walks); the tie-break stays the lower id, which is the port's stand-in for slot order | **PASS** |
+
+Graded by `web/test/nodes/pb771_hold_tie.mjs` (arms a-f, arm (a) now PB771-TIE-EQUALS) with mutants
+`web/test/mutants/pb772_hold_kind_mutants.py` 4/4 rows: clean, M-1 every observer holds -> (a), M-2
+no observer holds -> (d), M-3 the room pass holds always -> (e). `pb767_acquire_bias` is unchanged
+and still green: the score, its bar and the sea hold are what that leg pins.

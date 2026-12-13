@@ -440,6 +440,13 @@ export function chooseTarget(piece, pieces, combat = null) {
   let bestDistance = Infinity;
   let held = null;
   let heldDistance = Infinity;
+  // PB-772: the HOLD is a kinds-5-9 rule. `:7430` clears the acquisition slot every pass when the
+  // observer's kind nibble is 0-4, so a land or air observer re-acquires from scratch and keeps
+  // whichever candidate the scan meets first (`local_c < local_a` is strict, so a tie keeps the
+  // earlier slot). Only a sea observer (kinds 5-9) carries a slot across passes, and there
+  // `:7447` stores the held target's raw distance as the bar, so a tie is the hold.
+  const viewerKind = numericKindOf(piece, block);
+  const holds = viewerKind > 4;
   for (const other of pieces || []) {
     if (!other || other.id === piece.id) continue;
     if (other.side === piece.side) continue;
@@ -468,7 +475,7 @@ export function chooseTarget(piece, pieces, combat = null) {
       bestDistance = score;
     }
   }
-  if (held && bestDistance >= heldDistance) return held;
+  if (holds && held && bestDistance >= heldDistance) return held;
   return best;
 }
 
@@ -694,6 +701,9 @@ export function computeTargets(pieces) {
     let bestDistance = Infinity;
     let held = -1;
     let heldDistance = Infinity;
+    // PB-772: same kinds-5-9 hold as `chooseTarget` - `:7430` clears a land or air observer's slot
+    // every pass, so the numeric pass `resolve()` walks must not keep one for them either.
+    const holds = numericKindOf(piece, combat) > 4;
     for (let j = 0; j < n; j++) {
       if (j === i || !armed[j]) continue;
       if (sides[j] === sides[i]) continue;
@@ -724,7 +734,7 @@ export function computeTargets(pieces) {
         bestDistance = score;
       }
     }
-    if (held >= 0 && bestDistance >= heldDistance) targets[i] = pieces[held];
+    if (holds && held >= 0 && bestDistance >= heldDistance) targets[i] = pieces[held];
     else if (best >= 0) targets[i] = pieces[best];
   }
   return targets;
