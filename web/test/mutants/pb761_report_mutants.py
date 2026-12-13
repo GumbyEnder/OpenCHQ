@@ -8,16 +8,19 @@ web/test/nodes/pb761_report.mjs grades the producer on real 1942 boards:
   (d) a stationary submarine that fires reports (7116)
   (e) a submarine that MOVED this pass stays silent (7116's `bVar2 & 7`)
   (f/g) the acquisition report (7525) re-announces on the tenth visit, not before
-  (h) a moving viewer never re-announces
+  (h) a fully MOVING viewer still re-announces a still, quiet-expired contact (PB-770)
   (i) the settle counter gives one report per ten visits, not one per exchange
   (j) the counter survives a save/reload
   (k) no damage or cadence delta
+  (l) a MOVING acquired submarine stays silent, and speaks the round it stops
 
 Mutants:
   M-1-proximity-restored        any enemy submarine in range re-raises the carrier line -> (c) red
   M-2-sub-moving-allowed        a moving boat announces itself                     -> (e) red
   M-3-no-settle-counter         every exchange reports again                       -> (i) red
-  M-4-acquirer-movement-ignored a viewer under way still re-announces              -> (h) red
+  M-4-viewer-still-gate-restored the PB-761 narrowing put back: a moving viewer is
+                                silent again                                        -> (h) red
+  M-5-acquired-still-gate-dropped the acquired piece's own move state dropped      -> (l) red
 
 "red as required" means rc != 0 AND the output carries the arm's own sentence. The clean tree is
 graded first; each mutant is restored byte-for-byte.
@@ -57,10 +60,16 @@ MUTANTS = [
         "(i)",
     ),
     (
-        "M-4-acquirer-movement-ignored", "web/server/log.mjs",
-        "  const watchers = (match.pieces || []).filter((unit) => unit && unit.side === side && Number(unit.movedRound) !== turn);",
-        "  const watchers = (match.pieces || []).filter((unit) => unit && unit.side === side);  // MUTANT M-4",
+        "M-4-viewer-still-gate-restored", "web/server/log.mjs",
+        "  const watchers = (match.pieces || []).filter((unit) => unit && unit.side === side);",
+        "  const watchers = (match.pieces || []).filter((unit) => unit && unit.side === side && Number(unit.movedRound) !== turn);  // MUTANT M-4",
         "(h)",
+    ),
+    (
+        "M-5-acquired-still-gate-dropped", "web/server/log.mjs",
+        "      if (Number(target.movedRound) === turn) continue;",
+        "      // MUTANT M-5: the acquired piece's own move state dropped",
+        "(l)",
     ),
 ]
 

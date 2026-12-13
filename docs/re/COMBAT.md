@@ -783,3 +783,28 @@ untouched: row 2 col 0 is still 0, so a submarine still never acquires land. Nod
 score table's boundaries, the untouched range matrix, picker parity, and the held target's raw bar);
 mutants `web/test/mutants/pb767_bias_mutants.py` (5/5 red: no bias, the viewer gate dropped, the
 target gate dropped, the -2 flattened to -1, and the room pass left unscored).
+
+## PB-770 — the 7525 acquisition report gates on the ACQUIRED piece (2026-12-13)
+
+PB-761 (c) shipped the re-announcement with two stillness tests: the acquired piece's (correct) and
+a still VIEWER (a port narrowing). PB-768 read the window and ruled the second one out: the state
+7525 checks belongs to the acquired record - `local_8 = byte[local_1e + 0xc46]` (:7498), its kind
+read off that same record at :7488 and compared at :7526 - and the acquirer never appears anywhere
+in `FUN_194c_1636`'s window (:8026-8057). PB-770 therefore retires the viewer test: the report is
+gated by the acquired piece's own still state and its own `0xd16` quiet window, and by nothing on
+the observer.
+
+| delta | exe | port | verdict |
+| --- | --- | --- | --- |
+| the 7525 re-announcement | the ACQUIRED piece's `(0xc46 & 7) == 0` (:7498) and its own `0xd16`; target kinds 7 and 9 (:7488, :7526); the acquirer is not in the window | `web/server/log.mjs` acquisition block: target still (`movedRound !== turn`), target kind submarine/carrier, target `reportQuiet` expired; `insideSight` only says this seat can see the contact, which is the entry rule's own test | **PASS** |
+
+The narrowing PB-761 carried is what this row used to hide: with a still-viewer test, a player's
+piece under way never re-announced a contact it was holding, and the same condition that silences
+our own line also silenced a boat that was sitting still in plain sight. Both cases are now graded
+in `web/test/nodes/pb761_report.mjs`: arm (f) kind 7 and arm (g) kind 9 on the tenth visit, arm (h)
+re-cut so a FULLY moving viewer re-announces once at round 11, and arm (l) new - an acquired
+submarine that moves every round stays silent through the window and speaks the round it stops, so
+(l)'s silence cannot be a dead fixture. Mutants
+`web/test/mutants/pb761_report_mutants.py` 6/6 rows: the clean tree plus M-1 proximity, M-2 moving
+boat announces, M-3 no settle counter, M-4 the viewer-still gate put back, M-5 the acquired piece's
+still gate dropped, each red by its own arm.
