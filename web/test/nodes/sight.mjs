@@ -172,7 +172,11 @@ export async function run(ctx) {
   // "Opponent resigned" then "We triumphed over villainy!" / "Our noble quest was lost!". It is empty
   // while the war runs, it never carries the other seat's line, and the non-seat branch has no such
   // key at all (pb465_end_sentences arm (e) pins that half).
-  expect(fail, topKeys === "alarm,capitalList,capitals,chat,countries,end,notes,opponent,over,ownership,peace,pieces,result,roundSeconds,routes,satellites,seat,sites,unscreened,wasteland,winner", "the view shape changed: " + topKeys);
+  // dispatch (PB-774) is the round-end dispatch pick for the side the COMPUTER plays: one object
+  // {side, x, y, round}, or null when the far seat is a human's. It is the exe's own marker draw
+  // (FUN_1c0d_0c40, decompiled.c 9534-9541), gated to message level 3 by the page and never shown for
+  // the page's own side; it names one cell of a computer unit, never a human opponent's.
+  expect(fail, topKeys === "alarm,capitalList,capitals,chat,countries,dispatch,end,notes,opponent,over,ownership,peace,pieces,result,roundSeconds,routes,satellites,seat,sites,unscreened,wasteland,winner", "the view shape changed: " + topKeys);
   for (const piece of reachView.pieces) {
     for (const key of ["hidden", "visible", "concealed", "seen"]) {
       expect(fail, !(key in piece), "a piece carries a '" + key + "' flag: " + JSON.stringify(piece));

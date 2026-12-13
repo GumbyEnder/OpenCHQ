@@ -77,9 +77,18 @@ export function dispatchSlot(match, side, round) {
 
 // Stamp one side's pick. `0xd16 = 10` and no log line: this mutates the piece and reports the pick,
 // nothing else. Returns the record the view reads, or null when the side had no candidate.
+//
+// The stamp also writes `reportRound`. That is not a report: the exe runs this at the END of the
+// sweep (4596-4603), AFTER the pass in which the unit's own acquisition/engagement reports were
+// printed, so the pick silences the NEXT ten visits and never the round it was made in. The port
+// builds a round's log once, after the tick, so `reportReady` (`log.mjs`) is what would hold this
+// round's line - and `reportRound === round` is exactly its "this piece has already reported this
+// round" fact. Without it a carrier picked in round 1 lost the "spotted" line it had earned, which
+// `pb460_carrier_spotted` reddened. `stampReport` is still not called: nothing printed.
 export function stampDispatch(match, side, round, slot) {
   const piece = match.pieces[slot];
   piece.reportQuiet = DISPATCH_QUIET_VISITS;
+  piece.reportRound = Number(round) || 0;
   return {
     side,
     slot,

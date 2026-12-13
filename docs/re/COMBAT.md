@@ -897,9 +897,12 @@ the sweep's busy/pending counter and not traced to a call graph.
 **Port (PB-774).** `web/server/dispatch.mjs` is the port, called once per round from `tick.mjs`
 immediately after `tickReportQuiet` (the settle decrement above). It applies the four tests in the
 exe's order (`dispatchEligible`), keeps the largest kind per side with the strict `<` that makes an
-earlier slot win a tie (`dispatchSlot`), and stamps the winner with `reportQuiet = 10` and NOTHING
-else (`stampDispatch`) - deliberately not through `log.mjs`'s `stampReport`, which also writes
-`reportRound` and would let the piece report in the round it was silenced. Kind is read through
+earlier slot win a tie (`dispatchSlot`), and stamps the winner with `reportQuiet = 10`
+(`stampDispatch`). It does not go through `log.mjs`'s `stampReport` because nothing printed - but it
+does write `reportRound`, which is not a report: the exe stamps at the END of the sweep, after that
+round's own reports, so the pick holds the NEXT ten visits and never the round it was made in. The
+port builds a round's log once, after the tick, through `reportReady`, so `reportRound === round` is
+the one fact that keeps that round's line. Kind is read through
 `combat.mjs`'s `numericKindOf` (the port's one reading of `0x906 & 0xf`); kind 0 is not a slotted
 kind (aircraft carry 0 here) and never wins. The pick is recorded on the match and the seat's view
 carries the far side's pick only when that side is the computer's (`dispatchForSeat`, gated on

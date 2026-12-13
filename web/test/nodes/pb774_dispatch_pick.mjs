@@ -91,12 +91,11 @@ export async function run(ctx) {
   const quiet = board.pieces.filter((unit) => Number(unit.reportQuiet) > 0).map((unit) => unit.id).sort();
   eq(quiet, ["b-carrier", "r-cruiser"], "a. exactly one piece per side took the stamp");
 
-  // (b) the stamp is 10 and nothing else: no reportRound (which would make it report-ready this
-  // round), and the record is not an event - the exe prints no line for this, and `log.mjs`'s
-  // `stampReport` (the only writer that prints) is never reached from here.
+  // (b) the stamp is 10, it does not PRINT, and it does not hold the round it was made in: the exe
+  // stamps at the end of the sweep, after that round's reports, so `reportRound` says the piece has
+  // already reported this round and the ten visits start from the next one.
   eq(board.pieces[2].reportQuiet, 10, "b. the picked piece's 0xd16 is 10");
-  must(board.pieces[2].reportRound === undefined,
-    "b. the stamp wrote reportRound - the picked piece would report in the round it was silenced");
+  eq(board.pieces[2].reportRound, 5, "b. the stamp does not hold the round it was made in (exe: end of sweep)");
   must(!Object.hasOwn(picks.blue, "type"),
     "b. the pick record carries an event `type` - something could render it as a log line");
 
