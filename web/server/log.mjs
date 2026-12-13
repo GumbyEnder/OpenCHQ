@@ -1171,13 +1171,24 @@ export function logLines(match, side, events, round) {
   // strings, not a second "engaged" pair: `0xb + 0xbb = 0xc6` "Enemy sub spotted in the " and
   // `0x44 + 0xbb = 0xff` "Enemy carrier spotted in the " (docs/re/COMBAT.md's id table). The entry
   // rule above already prints those on a first sighting, so this block owns the RE-report: a target
-  // still in sight, still, and quiet-expired after ten visits. Both members are required to be
-  // still: the card's AC names the acquiring piece, and 7525's own `(local_8 & 7) == 0` is the
-  // acquired one - with the port's per-seat sight union there is no other honest way to name a
-  // viewer. One counter, the same `0xd16`, governs this report and the two above (COMBAT.md: "one
+  // still in sight, STILL, and quiet-expired after ten visits.
+  //
+  // PB-770: the state 7525 tests is the ACQUIRED piece's own, never the acquirer's. `local_8` is
+  // `byte[local_1e + 0xc46]` for the target record (`local_1e`, :7498), and the kind beside it is
+  // read off the same record at :7488 and again at :7526; the piece that did the acquiring never
+  // appears in the window (FUN_194c_1636 :8026-8057, PB-768's research). So `(local_8 & 7) == 0` is
+  // the TARGET's move state and the TARGET's `0xd16` is the quiet gate - both kept below - and the
+  // viewer is not a condition at all: a piece under way that holds a still, quiet-expired enemy
+  // kind 7 or kind 9 in sight re-announces it. PB-761 shipped a still-VIEWER gate as well, which
+  // read the port's per-seat sight union as if it were one observer; that narrowing is retired here
+  // (PM 15737). `insideSight` is still asked because the port has no exe-local viewer to test - it
+  // is the same "this seat can see it" test the entry rule above already made.
+  // One counter, the same `0xd16`, governs this report and the two above (COMBAT.md: "one
   // byte per piece, gates every report that piece makes").
   const seenNow = new Set((Array.isArray(match.sightSeen[side]) ? match.sightSeen[side] : []).map(String));
-  const watchers = (match.pieces || []).filter((unit) => unit && unit.side === side && Number(unit.movedRound) !== turn);
+  // NOT a stillness test: "this seat still has a piece that can see", so a side whose pieces are
+  // gone cannot report on a contact its own sight union no longer carries.
+  const watchers = (match.pieces || []).filter((unit) => unit && unit.side === side);
   if (watchers.length) {
     for (const id of seenNow) {
       const target = pieceById.get(id);

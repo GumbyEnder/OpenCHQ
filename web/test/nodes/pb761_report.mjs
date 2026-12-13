@@ -23,12 +23,16 @@
 //   F  acquisition, kind 7: a still enemy submarine held by a still piece re-announces on the
 //      tenth visit and not before
 //   G  acquisition, kind 9: the same for a carrier, and the wording is the spotted string
-//   H  acquisition with a MOVING viewer: no re-announcement (the card's "stationary acquirer")
+//   H  acquisition with a MOVING VIEWER: the still, quiet-expired target IS re-announced once per
+//      quiet window - 7525 tests the ACQUIRED piece's state, not the acquirer's (PB-770)
 //   I  the counter itself: an exchange every other round reports once per ten visits, not once per
 //      exchange
 //   J  save/reload: the remaining quiet visits survive a JSON round-trip of the match
 //   K  no damage or cadence delta: the exchange still lands its damage, and `shotEveryRounds` is
 //      still the owner-kept D-017 value
+//   L  acquisition with a MOVING ACQUIRED piece: silent while the boat is under way, and the same
+//      boat speaks the round it stops - the control that keeps (l)'s silence from being a dead
+//      fixture (7525's `(local_8 & 7) == 0` is the target's own move state)
 import { warMatch } from "../wartime.mjs";
 import { matchSites, CELL_W } from "../../server/board.mjs";
 import { seedOwners } from "../../server/economy.mjs";
@@ -233,7 +237,7 @@ export async function run(ctx) {
       roundOf + " - expected once, at round 11");
   }
 
-  // ---- H. acquisition with a MOVING viewer: no re-announcement --------------------------------
+  // ---- H. acquisition with a MOVING VIEWER: it still re-announces (PB-770) ---------------------
   {
     const board = boardAt();
     const watcher = seaPiece("blue:carrier:761h", "blue", "carrier", at.x, at.y, { lastShotRound: 9999 });
@@ -247,16 +251,19 @@ export async function run(ctx) {
     const atRounds = [];
     for (let round = 2; round <= 12; round += 1) {
       const tick = tickMatch(board);
-      // The viewer is under way in the rounds where the counter expires, so the acquisition report
-      // has no still acquirer to name even though the contact holds. `movedRound` is the round the
-      // piece moved in, which is the round the tick just landed on.
-      if (round >= 10) watcher.movedRound = board.round;
+      // The viewer is under way in every round of the window. PB-770: 7525's move state is the
+      // ACQUIRED piece's (`local_8` is `byte[local_1e + 0xc46]`, :7498), so a moving viewer holding
+      // a still, quiet-expired contact re-announces it exactly as a still one does.
+      watcher.movedRound = board.round;
       const found = carrierSpotted(logLines(board, "blue", tick.events, board.round));
       if (found.length) atRounds.push(board.round);
       count += found.length;
     }
-    expect(count === 0, "(h) a moving viewer re-announced the contact " + count + " times at " +
-      JSON.stringify(atRounds));
+    expect(count === 1, "(h) a moving viewer re-announced the contact " + count + " times at " +
+      JSON.stringify(atRounds) + ", not once");
+    expect(atRounds[0] === 11, "(h) the moving viewer's re-announcement landed at round " + atRounds[0] +
+      ", not on the tenth visit after the entry (round 11)");
+    expect(Number(foe.movedRound || 0) !== 11, "(h) the acquired piece moved in the round it reported");
   }
 
   // ---- I. the counter: one report per ten visits, not one per exchange ------------------------
@@ -319,5 +326,37 @@ export async function run(ctx) {
     tickMatch(board);
     expect(Number(foe.strength) < 9999 && Number(ours.strength) < 9999,
       "(k) the exchange lands no damage: ours " + ours.strength + ", theirs " + foe.strength);
+  }
+
+  // ---- L. acquisition with a MOVING ACQUIRED piece: silent while it runs, and it speaks once it
+  // stops ---------------------------------------------------------------------------------------
+  // The mirror of (h): the same geometry as (f)'s proven still-boat contact, so the silence below
+  // can only be the acquired piece's own move state. The counter expires at round 11 either way.
+  {
+    const board = boardAt();
+    const watcher = seaPiece("blue:cruiser:761l", "blue", "cruiser", at.x, at.y, { lastShotRound: 9999 });
+    const boat = seaPiece("red:sub:761l", "red", "submarine", at.x + 2, at.y, { lastShotRound: 9999 });
+    board.pieces = [watcher, boat];
+    const first = tickMatch(board);
+    const entry = subSpotted(logLines(board, "blue", first.events, board.round));
+    expect(entry.length === 1, "(l) the entry round produced " + entry.length +
+      " spotted lines, so the arm measured nothing");
+    let whileMoving = 0;
+    for (let round = 2; round <= 12; round += 1) {
+      const tick = tickMatch(board);
+      // Under way in every round, including the round the counter reaches zero: 7525's
+      // `(local_8 & 7) == 0` is read off the acquired record (:7498), and a boat that moved this
+      // pass is not still.
+      boat.movedRound = board.round;
+      whileMoving += subSpotted(logLines(board, "blue", tick.events, board.round)).length;
+    }
+    expect(whileMoving === 0, "(l) a MOVING acquired submarine re-announced itself " + whileMoving +
+      " times - the still gate belongs to the acquired piece, not the viewer");
+    // Control: the same boat, now stopped, speaks on the next round. Without this, (l) would pass on
+    // a fixture where nothing was ever visible.
+    const stopped = tickMatch(board);
+    const after = subSpotted(logLines(board, "blue", stopped.events, board.round));
+    expect(after.length === 1, "(l) the control failed: a stopped, quiet-expired submarine produced " +
+      after.length + " lines instead of one, so (l)'s silence proves nothing");
   }
 }
