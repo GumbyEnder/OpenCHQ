@@ -119,14 +119,24 @@ export async function run(ctx) {
   const leaving = tickMatch(board);
   const away = logLines(board, "blue", leaving.events, board.round);
   expect(engagedLines(away).length === 0, "(b) a sub 20 cells away still raised the carrier warning");
-  // Come back: a new detection, so the warning returns.
+  // Come back. PB-761 (b): the settle counter (`0xd16`, ten visits) now gates the report, so a
+  // return INSIDE the window is silent - the original's own shape, and the reason the old
+  // "a return is a new detection" arm had to be re-cut. The arm proves both halves: nothing at the
+  // return, and one line at the first exchange after the counter expires.
   sub.x = at.x + 2;
   sub.movedRound = board.round;
-  carrier.strength = 100;
-  sub.strength = 100;
+  for (const unit of [carrier, sub]) { unit.strength = 9999; unit.maxStrength = 9999; }
   const back = tickMatch(board);
   const returned = engagedLines(logLines(board, "blue", back.events, board.round));
-  expect(returned.length === 1, "(b) the sub's return raised " + returned.length + " carrier lines, not one");
+  expect(returned.length === 0, "(b) a return inside the quiet window raised " + returned.length +
+    " carrier lines: " + JSON.stringify(returned));
+  let late = [];
+  for (let i = 0; i < 12 && !late.length; i += 1) {
+    const tick = tickMatch(board);
+    late = engagedLines(logLines(board, "blue", tick.events, board.round));
+  }
+  expect(late.length === 1, "(b) the carrier never reported again after the quiet window (got " +
+    late.length + " lines in 12 rounds)");
 
   // ---- C. the control: a cruiser is not a carrier ----------------------------------------------
   const control = warMatch("1942", matchSites("1942"));

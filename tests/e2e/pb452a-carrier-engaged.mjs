@@ -18,9 +18,10 @@
 //
 // The staging half is PB-283's: a two-human 1942 room is created through the invite/accept flow,
 // the server is stopped, and the stored match gets one blue carrier and one red submarine two cells
-// apart (inside the sub's own fire range). Both pieces carry lastShotRound 9999, so the pair is in
-// contact - which is what the warning reads - without an exchange that would sink one of them and
-// end the war mid-leg.
+// apart (inside the sub's own fire range). Both pieces carry `lastShotRound: -1`, so the pair is DUE
+// and the first tick is a real exchange - PB-761 moved the carrier warning onto the exchange trigger
+// (decompiled.c 7123/7126), so contact alone no longer raises it. Their 9999 strength keeps the
+// exchange from sinking either piece while the leg runs.
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
@@ -123,8 +124,11 @@ async function waitForSeat(page, roomId) {
   await sleep(300);
 }
 
-// One carrier and one sub, two cells apart, in contact but with the pair's shot clock parked so the
-// exchange never happens. Anything else in the stored match (sites, seats, lanes) is left alone.
+// One carrier and one sub, two cells apart, with the pair's shot clock DUE (`lastShotRound: -1`), so
+// the first tick after the restart is a real exchange: PB-761 made the warning an exchange, not
+// proximity, so a parked clock would now stage a silent room. Both pieces carry 9999 strength so the
+// room can keep ticking at speed 6 through the whole leg without sinking either of them. Anything
+// else in the stored match (sites, seats, lanes) is left alone.
 function stageRoom(dataDir, roomId) {
   const db = new DatabaseSync(path.join(dataDir, "openchq.sqlite"));
   try {
@@ -134,7 +138,7 @@ function stageRoom(dataDir, roomId) {
     if (!state.match) throw new Error("the room row has no match to stage");
     const piece = (id, side, kind, x, y) => ({
       id, side, domain: "sea", kind, x, y, path: [], pace: 1, facing: null, fighting: null,
-      shots: 0, strength: 100, maxStrength: 100, credit: 0, transport: false, lastShotRound: 9999,
+      shots: 0, strength: 9999, maxStrength: 9999, credit: 0, transport: false, lastShotRound: -1,
     });
     state.match.pieces = [
       piece(CARRIER, "blue", "carrier", CARRIER_CELL.x, CARRIER_CELL.y),
@@ -142,7 +146,6 @@ function stageRoom(dataDir, roomId) {
     ];
     state.match.round = 0;
     state.match.sightSeen = {};
-    state.match.carrierSeen = {};
     state.match.over = false;
     state.clock = "running";
     state.speed = 6;

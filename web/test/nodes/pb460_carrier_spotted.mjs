@@ -133,8 +133,18 @@ export async function run(ctx) {
   carrier().x = farX;
   const back = tickMatch(board);
   const returned = carrierSpotted(logLines(board, "blue", back.events, board.round));
-  expect(returned.length === 1, "(b) the carrier's return after a " + gapRounds +
-    "-round gap raised " + returned.length + " carrier lines, not one");
+  // PB-761 (b): the settle counter (`0xd16`, ten visits) gates the report, so the return inside
+  // the window is silent - the original's shape, and a re-cut of the old "a return always
+  // re-announces" arm. The line comes back at the first round after the counter expires.
+  expect(returned.length === 0, "(b) a return inside the quiet window raised " + returned.length +
+    " carrier lines: " + JSON.stringify(returned));
+  let late = [];
+  for (let i = 0; i < 12 && !late.length; i += 1) {
+    const tick = tickMatch(board);
+    late = carrierSpotted(logLines(board, "blue", tick.events, board.round));
+  }
+  expect(late.length === 1, "(b) the carrier never re-announced after the quiet window (got " +
+    late.length + " lines in 12 rounds)");
 
   // ---- C. the level gate -----------------------------------------------------------------------
   const booked = emptyLog();

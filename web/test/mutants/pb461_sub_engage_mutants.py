@@ -51,14 +51,14 @@ MUTANTS = [
     ),
     (
         "M-2-untagged", "web/server/log.mjs",
-        '        tag: "engaged",\n        x: wrapX(first.x),\n        y: Number(first.y),\n      });\n    }\n    match.subSeen[side] = [...engagedNow];',
-        '        // MUTANT M-2: no warning tag, so every level paints it\n        x: wrapX(first.x),\n        y: Number(first.y),\n      });\n    }\n    match.subSeen[side] = [...engagedNow];',
+        '        tag: "engaged",\n        x: wrapX(first.x),\n        y: Number(first.y),\n      });\n      for (const sub of engagedSubs) stampReport(sub, turn);',
+        '        // MUTANT M-2: no warning tag, so every level paints it\n        x: wrapX(first.x),\n        y: Number(first.y),\n      });\n      for (const sub of engagedSubs) stampReport(sub, turn);',
         "(d)",
     ),
     (
-        "M-3-no-engagement-memory", "web/server/log.mjs",
-        "        if (subsWarnedPairs.has(pair)) continue;",
-        "        // MUTANT M-3: every round warns again",
+        "M-3-no-settle-counter", "web/server/log.mjs",
+        "      (sub) => reportReady(sub, turn) && Number(sub.movedRound) !== turn && firedIn(sub.id)",
+        "      (sub) => Number(sub.movedRound) !== turn && firedIn(sub.id)  // MUTANT M-3: no settle counter",
         "(b)",
     ),
     (
@@ -69,8 +69,8 @@ MUTANTS = [
     ),
     (
         "M-5-cell-from-the-enemy", "web/server/log.mjs",
-        '        tag: "engaged",\n        x: wrapX(first.x),\n        y: Number(first.y),\n      });\n    }\n    match.subSeen[side] = [...engagedNow];',
-        '        tag: "engaged",\n        x: wrapX((match.pieces.find((u) => u.side !== side) || first).x),  // MUTANT M-5\n        y: Number(first.y),\n      });\n    }\n    match.subSeen[side] = [...engagedNow];',
+        '        tag: "engaged",\n        x: wrapX(first.x),\n        y: Number(first.y),\n      });\n      for (const sub of engagedSubs) stampReport(sub, turn);',
+        '        tag: "engaged",\n        x: wrapX((match.pieces.find((u) => u.side !== side) || first).x),  // MUTANT M-5\n        y: Number(first.y),\n      });\n      for (const sub of engagedSubs) stampReport(sub, turn);',
         "(a)",
     ),
     (
@@ -86,10 +86,10 @@ MUTANTS = [
         "(f)",
     ),
     (
-        "M-8-one-line-per-boat", "web/server/log.mjs",
-        "    const engagedSubs = [...engaged.values()];\n    if (engagedSubs.length) {\n      const first = engagedSubs[0];",
-        "    const engagedSubs = [...engaged.values()];\n    for (const one of engagedSubs) {  // MUTANT M-8\n      const first = one;",
-        "(g)",
+        "M-8-range-counts-as-fire", "web/server/log.mjs",
+        "      (sub) => reportReady(sub, turn) && Number(sub.movedRound) !== turn && firedIn(sub.id)",
+        "      (sub) => reportReady(sub, turn) && Number(sub.movedRound) !== turn  // MUTANT M-8: contact counts as fire",
+        "(l)",
     ),
 ]
 

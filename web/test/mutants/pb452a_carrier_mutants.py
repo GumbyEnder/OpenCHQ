@@ -44,14 +44,14 @@ MUTANTS = [
     ),
     (
         "M-2-carrier-untagged", "web/server/log.mjs",
-        '        tag: "engaged",',
-        "        // MUTANT M-2: no warning tag, so every level paints it",
+        '        tag: "engaged",\n        x: wrapX(first.x),\n        y: Number(first.y),\n      });\n      for (const carrier of engaged) stampReport(carrier, turn);',
+        '        // MUTANT M-2: no warning tag, so every level paints it\n        x: wrapX(first.x),\n        y: Number(first.y),\n      });\n      for (const carrier of engaged) stampReport(carrier, turn);',
         "(d)",
     ),
     (
-        "M-3-no-detection-memory", "web/server/log.mjs",
-        "        if (warnedPairs.has(pair)) continue;",
-        "        // MUTANT M-3: every round warns again",
+        "M-3-no-settle-counter", "web/server/log.mjs",
+        "      (carrier) => reportReady(carrier, turn) && (firedIn(carrier.id) || hitIn(carrier.id, side))",
+        "      (carrier) => (firedIn(carrier.id) || hitIn(carrier.id, side))  // MUTANT M-3: no settle counter",
         "(b)",
     ),
     (
@@ -62,8 +62,8 @@ MUTANTS = [
     ),
     (
         "M-5-cell-from-the-sub", "web/server/log.mjs",
-        "        x: wrapX(first.x),",
-        "        x: (match.pieces.find((u) => u.side !== side && u.kind === \"submarine\") || first).x,  // MUTANT M-5",
+        '        tag: "engaged",\n        x: wrapX(first.x),\n        y: Number(first.y),\n      });\n      for (const carrier of engaged) stampReport(carrier, turn);',
+        '        tag: "engaged",\n        x: (match.pieces.find((u) => u.side !== side && u.kind === "submarine") || first).x,  // MUTANT M-5\n        y: Number(first.y),\n      });\n      for (const carrier of engaged) stampReport(carrier, turn);',
         "(a)",
     ),
 ]

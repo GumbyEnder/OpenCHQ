@@ -98,11 +98,20 @@ export async function run(ctx) {
     "(b) a sub 20 cells from the carrier still raised the sub warning");
   sub.x = at.x;
   sub.movedRound = board.round;
-  sub.strength = 100;
-  carrier.strength = 100;
+  for (const unit of [sub, carrier]) { unit.strength = 9999; unit.maxStrength = 9999; }
+  // PB-761 (b): the settle counter gates the report, so the return inside the ten-visit window is
+  // silent; the line comes back at the first exchange after the counter expires.
   const back = tickMatch(board);
   const returned = engagedLines(logLines(board, "blue", back.events, board.round));
-  expect(returned.length === 1, "(b) the sub's return raised " + returned.length + " sub lines, not one");
+  expect(returned.length === 0, "(b) a return inside the quiet window raised " + returned.length +
+    " sub lines: " + JSON.stringify(returned));
+  let late = [];
+  for (let i = 0; i < 12 && !late.length; i += 1) {
+    const tick = tickMatch(board);
+    late = engagedLines(logLines(board, "blue", tick.events, board.round));
+  }
+  expect(late.length === 1, "(b) the sub never reported again after the quiet window (got " +
+    late.length + " lines in 12 rounds)");
 
   // ---- C. the control: a cruiser is not a submarine --------------------------------------------
   const control = warMatch("1942", matchSites("1942"));
@@ -150,7 +159,15 @@ export async function run(ctx) {
     seaPiece("blue:sub:461f", "blue", "submarine", at.x, at.y),
     seaPiece("red:carrier:461f", "red", "carrier", at.x + 2, at.y),
   ];
-  const coldLines = logLines(cold, "blue", [], cold.round);
+  const coldTick = tickMatch(cold);
+  // PB-761: the trigger is the Exchange, so a gate arm that passes no events tests nothing. The
+  // pass's own events plus one constructed exchange event (the shape resolve() emits) put a real
+  // trigger in front of the gate; with peace ignored the line would appear from either.
+  const coldEvent = {
+    type: "shot", side: "blue", pieceId: "blue:sub:461f", target: "red:carrier:461f",
+    targetSide: "red", attackerKind: "submarine", targetKind: "carrier", amount: 5, round: cold.round,
+  };
+  const coldLines = logLines(cold, "blue", [...coldTick.events, coldEvent], cold.round);
   expect(engagedLines(coldLines).length === 0, "(f) a peacetime sub beside a carrier raised an engagement warning");
 
   // ---- G. two of our boats engage in one round: ONE line, exactly the singular ------------------
@@ -192,6 +209,25 @@ export async function run(ctx) {
     " lines, not one: " + JSON.stringify(swarmLines));
   expect(String(swarmLines[0].text) === "Our sub engaged",
     "(h) one sub in range of two enemies reads " + JSON.stringify(swarmLines[0].text) + ", not the singular");
+
+  // ---- L. contact WITHOUT an exchange: silent, for twelve rounds ---------------------------------
+  // PB-761: 7116 is an attacker's gate. A still submarine that sits inside an enemy's reach and
+  // never fires raises nothing, however long the contact holds - the case the old proximity reading
+  // got wrong. `lastShotRound` 9999 keeps the pair in contact with its shot clock parked.
+  const parked = warMatch("1942", matchSites("1942"));
+  seedOwners(parked);
+  parked.clock = "running";
+  parked.pieces = [
+    seaPiece("blue:sub:461l", "blue", "submarine", at.x, at.y, { lastShotRound: 9999 }),
+    seaPiece("red:cruiser:461l", "red", "cruiser", at.x + 2, at.y, { lastShotRound: 9999 }),
+  ];
+  let quiet = 0;
+  for (let round = 1; round <= 12; round += 1) {
+    const tick = tickMatch(parked);
+    quiet += engagedLines(logLines(parked, "blue", tick.events, parked.round)).length;
+    expect(Number(parked.round) === round, "(l) the parked fixture left the round sequence at " + parked.round);
+  }
+  expect(quiet === 0, "(l) a submarine in contact that never fired reported " + quiet + " times in 12 rounds");
 
   console.log(
     "pb461_sub_engage: \"" + engaged1[0].text + "\" once on cell " + engaged1[0].x + "," + engaged1[0].y +
