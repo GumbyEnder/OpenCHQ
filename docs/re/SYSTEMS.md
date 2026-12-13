@@ -701,6 +701,44 @@
 | Address | Size | Evidence |
 |---------|------|----------|
 | `FUN_107e_xxxx` | — | Message system |
+| *unnamed* | — | the cell→sea name index (PB-781) — **UNRESOLVED**, see below |
+
+### The "in the `<sea>`" clause — the index is computed, the function is not named (PB-781, 2026-12-13)
+
+The four crisis strings end mid-sentence and the original appends a sea name: 216 `Our sub engaged in the `,
+217 `Enemy sub spotted in the `, 273 `Our carrier engaged in the `, 274 `Enemy carrier spotted in the `,
+all offset entries of the DS:0x502C pool, and the name comes from the 27-entry block ids **177..203** of that
+same pool (PB-455 measured the block; 204 is the string `" "`, so the sea range ends exactly at 203; 179 and
+201 are two separate `Mediteranean` copies and the ids are kept, not renumbered to 1..27).
+
+**Verdict: UNRESOLVED — no function can be named from the export, and none of the obvious derivations holds.**
+
+| reading | test | result |
+| --- | --- | --- |
+| a pool reader/emitter exists in the decompiled code | every `0x502c` reference in `decompiled.c` | exactly three (lines 13112, 13347, 13457), all the era/player resource setup call `FUN_23aa_012e`; none reads an entry to print it |
+| the id is `region_byte + 0xb1` | every `0xb1` in `decompiled.c` | three, none arithmetic on a cell or region: a call argument (`FUN_259b_009e(0xb1)`), an `out 0x40`, and a pointer subtraction |
+| 203 is a bounds check on the table | the six `0xcb` hits in code | four are `int 0xcd` trampolines (41365, 41370, 41846, 41851), one a selector on `0xe4ba` (19286), one a call argument (10256); no `cmp` against 0xcb |
+| `REGIONS.DAT` is the sea map | 3,680 B read at 184 x 20, 92 x 40 and 46 x 80, first record checked against `sites.json` | 0/84 records begins on a site coordinate, and no site's `(x,y)` byte pair occurs anywhere in the file. PB-455's ten measured sea cells fall inside none of the candidate polygons either. It is land-region geometry, not the sea grid |
+
+The 184 x 20 shape is a coincidence of 3,680 bytes: the site coordinates reach x=292, which a single
+byte cannot hold, so no 20-byte record layout can carry a site coordinate in both axes. Do not bake a table.
+
+**DOSBox trace that settles it** (`/usr/bin/dosbox-debug`, whose debugger has a *memory-change* breakpoint,
+`BPM [segment]:[offset]` — it has no read watchpoint, so watch the buffer, not the pool):
+
+1. `cd "Command HQ" && dosbox-debug -c "mount c /mnt/nas/Projects/Command HQ" -c "c:" -c "cd COMMAND" -c "CHQ.EXE"`,
+   start a 1942 war, and let a contact print.
+2. `BPM ds:4750` — DS:0x4750 is the current-message buffer PB-455 stamped with a sentinel, so the break lands on
+   the composer's first write of any message.
+3. At the break, `D DS:5000` to see the pool, then `TC` (trace into) and log the index register on each read of the
+   pool. The entry index used for the string *after* 216/217/273/274 is the sea id (177..203).
+4. Repeat with the named unit in a second ocean. The register holds 177 then 182/185/..., and the instruction that
+   produced it is the cell→sea function; its caller is what this card asked for.
+
+Until that run exists the port stays as it is: `web/server/log.mjs` prints `Enemy sub spotted` and
+`Enemy carrier spotted` with no sea clause, which PB-452a made a rule (a city-relative landmark would be a
+guessed region). **Port verdict: ABSENT** — there is no cell→sea pick to compare, so this is not MATCHES and
+not DIFFERS. PB-455 step 4 does not open.
 
 **Evidence:**
 - `MSG` string
