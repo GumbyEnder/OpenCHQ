@@ -18,6 +18,9 @@ import { forSeat } from "./view.mjs";
 // (the exchange routine's `:7121` class and the acquisition's `:7520` class).
 import { settleOf, stampSpotted } from "./view.mjs";
 import { activityOf, stampActivity } from "./activity.mjs";
+// PB-784: `stampExchangeWriters` uses the same wrapped squared distance the reach tests use.
+import { squaredDistance } from "./combat.mjs";
+import { layerOf } from "./placement.mjs";
 import { peaceActive } from "./peace.mjs";
 import { discoverSites } from "./discoveries.mjs";
 import { actKey } from "../public/acts.mjs";
@@ -57,6 +60,82 @@ export function tickReportQuiet(match) {
     if (!piece) continue;
     const quiet = reportQuietOf(piece);
     if (quiet > 0) piece.reportQuiet = quiet - 1;
+  }
+}
+
+// PB-784: the two writes the port did not have, and WHERE they run.
+//
+// `FUN_194c_000e` stamps the ATTACKER's own byte when damage lands (`194c:02a7`), taking its class
+// from `194c:0274`/:027f: 1, or 6 when the attacker is a submarine. `FUN_194c_141c` (`194c:14a2`)
+// stamps class 1 on a piece that is NOT a submarine and has an enemy aircraft inside `d^2 < 0x191`.
+//
+// Both run AFTER the round's lines are built, never inside `logLines`. The exe reads the byte to gate
+// the report (`194c:0284`, `:7525`) and writes it BELOW that read (`:7121` sits under the emitter
+// branch of FUN_194c_000e), so a writer that ran before the lines were decided would silence the very
+// round it belongs to - a submarine's own shot would clear its `activityOf` gate before "Our sub
+// engaged" was built. One call per round, from lobby.mjs's round end after `deliverSeatLog` and before
+// `dispatchRoundEnd`: the pick's fence is the report count, not this byte.
+//
+// The aircraft radius: the exe's aircraft live on a HALF-CELL grid (the coordinate is a byte and is
+// doubled at the comparison, `<< 1`), so `d^2 < 0x191` in those units is `4 * d^2 < 401` on the port's
+// cell grid - d^2 <= 100, ten cells.
+export const AIRCRAFT_OVERFLOW_D2 = 100;
+
+// The settle pair, written WITH the activity byte by both writers below.
+//
+// The exe has ONE settle byte (`0xD16`) and stamps it 10 the moment a piece is acted upon
+// (`194c:1685` tests the activity low bits, `194c:168c` writes `0xD16 = 10`); the port keeps that one
+// byte as two fields - `reportQuiet` (the report gate) and `settleQuiet` (the spotted stamp the pick
+// reads). Every existing writer in this file writes BOTH (`stampReport` + `stampSpotted` at the
+// emitter and at the acquisition), so the two fields have never disagreed. A new writer that wrote
+// only the activity byte would break that: a piece fired at would be free to report next round while
+// the pick still saw it as settled-free. frodo 15834 section 2 said any new writer must write both or
+// the pick must be taught to read both; this is the first horn.
+//
+// `reportsThisRound` is deliberately NOT bumped. A stamp is not a report, and the round-end pick's
+// fence counts reports (`dispatchRoundEnd` reads that counter), so a silent stamp - an enemy aircraft
+// in range with nothing printed - must not fence the pick. The shot path is already fenced by the
+// line the shot printed.
+function stampActedUpon(piece, turn) {
+  piece.reportQuiet = REPORT_QUIET_VISITS;
+  piece.reportRound = Number(turn) || 0;
+  stampSpotted(piece, turn);
+}
+
+export function stampExchangeWriters(match, events, turn) {
+  if (!match || !Array.isArray(match.pieces)) return;
+  const round = Number(turn) || 0;
+  const shots = (Array.isArray(events) ? events : []).filter(
+    (event) => event && event.type === "shot" && event.militia !== true
+  );
+  if (shots.length) {
+    const byId = new Map(match.pieces.filter(Boolean).map((piece) => [String(piece.id), piece]));
+    const stamped = new Set();
+    for (const shot of shots) {
+      const key = String(shot.pieceId);
+      if (stamped.has(key)) continue;
+      const attacker = byId.get(key);
+      // A militia producer has no record, and a piece the exchange killed has lost its byte.
+      if (!attacker) continue;
+      stamped.add(key);
+      stampActivity(attacker, round, attacker.kind === "submarine" ? 6 : 1);
+      stampActedUpon(attacker, round);
+    }
+  }
+  const aircraft = match.pieces.filter((piece) => piece && layerOf(piece) === "air");
+  if (!aircraft.length) return;
+  for (const piece of match.pieces) {
+    if (!piece) continue;
+    if (layerOf(piece) === "air") continue; // the exe's 0xf54 aircraft slots are never stamped
+    if (piece.kind === "submarine") continue; // `(byte[0x906] & 0xf) != 7`
+    for (const plane of aircraft) {
+      if (plane.side === piece.side) continue;
+      if (squaredDistance(piece, plane) <= AIRCRAFT_OVERFLOW_D2) {
+        stampActivity(piece, round, 1);
+        stampActedUpon(piece, round);
+        break;
+      }
+    }
   }
 }
 

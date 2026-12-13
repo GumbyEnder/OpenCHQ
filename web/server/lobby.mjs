@@ -13,7 +13,7 @@ import { AID_HELD_MID_WAR, answerCeasefire, CEASEFIRE_NOTE, nukeStatus, toolOpen
 import { peaceActive, peaceOf, resumeWar, stepPeace } from "./peace.mjs";
 import { buy, peacePay, seedOwners } from "./economy.mjs";
 import { friendlySites, maskBase64, placementMask } from "./placement.mjs";
-import { logLines } from "./log.mjs";
+import { logLines, stampExchangeWriters } from "./log.mjs";
 // PB-774: the round-end dispatch pick. It is called from the round end below, AFTER the seat logs,
 // because its idle fence counts the reports those logs stamp.
 import { dispatchRoundEnd } from "./dispatch.mjs";
@@ -2786,6 +2786,11 @@ export function createLobby() {
       tellRoom(room);
       if (result.events && result.events.length) events.push({ roomId: room.id, events: result.events });
       deliverSeatLog(room, result.events || []);
+      // PB-784: the round's two event writers land HERE - after both seats' lines were built (the
+      // report gates read the byte, the exe writes it below that read) and before the pick, whose
+      // fence is the report count. The attacker stamp (`194c:02a7`) and the aircraft overflow
+      // (`194c:14a2`) are no-ops on a round with neither a shot nor an enemy aircraft in range.
+      stampExchangeWriters(room.match, result.events || [], room.match.round);
       // PB-774: the round end. The exe calls the pick at the end of a sweep that ended idle, i.e.
       // after any report that sweep printed; the port has just printed this round's lines, so this
       // is the one place `reportsThisRound` means what the exe's gate means. It reads-and-zeroes the
