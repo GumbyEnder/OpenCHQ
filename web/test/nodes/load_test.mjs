@@ -398,6 +398,13 @@ export function corePairModel(cpus, root = cpuSysfsRoot()) {
   return { known: false, fastest: null, model: null, boxMax: boxMax || null, priced: "nothing readable", cores: list };
 }
 
+// PB-757 (a): the BUSY texts name the CLASS, not one pair. Hard-coding `taskset -c 12,13` in the
+// advice is what put a resident browser's pair in front of the sample in the first place. The class is
+// every sibling pair inside cpu0-15 (the 6.0 GHz P-core threads on this box); the quietest one is
+// printed by the host script, which is not in the tree and is not meant to be.
+export const QUIET_PAIR_HELP =
+  "any sibling pair inside cpu0-15, the 6.0 GHz model - /mnt/nas/host-ops/openchq/pb736-quiet-pair.sh prints the quietest pair there";
+
 // The BUSY line for a slower pair: the same shape as the busy-core exit, and it says NOT a pass.
 export function pairBusyMessage(cpus, model) {
   const pair = (cpus || []).join(",");
@@ -406,7 +413,7 @@ export function pairBusyMessage(cpus, model) {
   const via = (model && model.priced) || "unknown";
   return `bench cores ${pair} priced ${mine} via ${via} - not the box's fastest model (${top}), so the PAIR ` +
     `is BUSY: a slower core class measures the core, not this tree, and no headroom was graded on it. ` +
-    `This is NOT a pass; re-pin to the box's fastest pair (taskset -c 12,13 on this host)`;
+    `This is NOT a pass; re-pin to the box's fastest class (${QUIET_PAIR_HELP});`;
 }
 
 // The decision, in one place so a node can grade it without running the probe.
@@ -428,15 +435,71 @@ async function coreWindow(cpus, ms = CORE_WINDOW_MS) {
 
 export const name = "load_test";
 
+// PB-757 (b): the pair the suite's runner holds is not a pair the bench can be graded on. The suite
+// runs under `taskset -c 12,13`, the load node inherits that affinity, its own work is then what the
+// core window measures (60% busy at a59d294, and the sample can never grade), and the pair is also
+// where a resident browser sits. So the load leg picks its OWN pin: candidates are sibling pairs
+// (N, N+1) inside the box's fastest class (cpu0-15 here - the 6.0 GHz P-core threads), with every
+// pair touching the runner's affinity SUBTRACTED from the set. Subtracted, not swapped for a
+// hard-coded replacement: nproc=32, so one named pair is never the whole window.
+// The first candidate that reads quiet is the pair the child is pinned to.
+export const PAIR_SCAN_MS = 1000;
+
+// The cpus whose maximum clock IS the box maximum, or null when no frequency file answers (never a
+// guess: an unreadable class falls back to the inherited affinity and the old refusal).
+export function fastestClassCpus(root = cpuSysfsRoot()) {
+  const cpus = boxCpus(root);
+  if (!cpus.length) return null;
+  const freqs = cpus.map((cpu) => coreMaxFreq(cpu, root));
+  if (freqs.some((freq) => freq === null)) return null;
+  const boxMax = Math.max(...freqs);
+  if (!(boxMax > 0)) return null;
+  const fast = cpus.filter((cpu, i) => freqs[i] === boxMax);
+  return fast.length >= 2 ? fast : null;
+}
+
+export function candidatePairs(window, taken) {
+  const held = new Set((taken || []).map(Number));
+  const list = (window || []).map(Number).slice().sort((a, b) => a - b);
+  const out = [];
+  // Sibling threads are (N, N+1) with N even: step by two, so the list gives 0,1 2,3 4,5 ... and each
+  // cpu appears in at most one candidate.
+  for (let i = 0; i < list.length - 1; i += 2) {
+    const a = list[i];
+    const b = list[i + 1];
+    if (b !== a + 1) continue; // a gap in the class (an offline core) breaks the sibling pair
+    if (held.has(a) || held.has(b)) continue; // the runner's own pair is subtracted, never graded
+    out.push([a, b]);
+  }
+  return out;
+}
+
+// Sample each candidate with no probe running, and keep the first that clears the same cut the graded
+// window uses. The pairs passed over are returned with their reading, so the log names them.
+export async function quietPair(candidates, cut, ms = PAIR_SCAN_MS) {
+  const skipped = [];
+  for (const pair of candidates) {
+    const reading = coreBusyNow(await coreWindow(pair, ms));
+    if (reading !== null && !coreBusyVerdict(reading, cut).contended) return { pair, busy: reading, skipped };
+    skipped.push({ pair, busy: reading });
+  }
+  return { pair: null, busy: null, skipped };
+}
+
 // One probe run. Bench-rooms exits 1 on a capacity failure but still prints BENCH_JSON, so keep
 // the numbers: that lets the assertions name the exact budget instead of dying on the exit code.
-function probe(baseline) {
+function probe(baseline, pair = null) {
   const before = cpuTimes();
-  const bench = spawnSync(process.execPath, ["tools/bench-rooms.mjs", "1000", "8"], {
-    cwd: root,
-    encoding: "utf8",
-    timeout: 180000,
-  });
+  // PB-757 (b): the child is pinned to the pair the load leg chose, not to whatever affinity the
+  // suite's runner handed down. A box without taskset is not a reason to refuse: run unpinned, say so.
+  const pin = Array.isArray(pair) && pair.length === 2 && process.platform === "linux";
+  const benchArgs = ["tools/bench-rooms.mjs", "1000", "8"];
+  let bench = pin
+    ? spawnSync("taskset", ["-c", pair.join(","), process.execPath, ...benchArgs], { cwd: root, encoding: "utf8", timeout: 180000 })
+    : spawnSync(process.execPath, benchArgs, { cwd: root, encoding: "utf8", timeout: 180000 });
+  if (pin && bench.error && bench.error.code === "ENOENT") {
+    bench = spawnSync(process.execPath, benchArgs, { cwd: root, encoding: "utf8", timeout: 180000 });
+  }
   const after = cpuTimes();
   const output = String(bench.stdout || "");
   const line = output.split("\n").find((row) => row.startsWith("BENCH_JSON "));
@@ -541,8 +604,43 @@ export async function run(ctx = {}) {
   // PB-738: the cores this bench may run on, sampled over a window with no probe running. A sample
   // taken on cores an SMT sibling is spinning on is not a measurement of this tree; it leaves BUSY,
   // a skip, never a pass - the same rule PB-736 applies to the box, applied to the cores that matter.
-  const cores = benchCores();
+  const held = benchCores();
   const coreCut = coreBusyThreshold();
+  // PB-757 (b): pick the load leg's own pair before anything is measured. When the box's fastest class
+  // is readable, the candidates are its sibling pairs minus the runner's affinity; the first quiet one
+  // is pinned for the child. When no candidate clears, that is the BUSY skip, named with every reading.
+  const window = fastestClassCpus();
+  // Only a PAIR-shaped affinity is "the runner's pair" to subtract. A suite run that was not pinned
+  // hands down 32 cpus; no single pair is the runner's then, so the leg picks from the whole class and
+  // the child still gets its own pin - the pinned-pair collision this card exists for needs a pin.
+  const runnerPair = held && held.length === 2 ? held : null;
+  const candidates = window ? candidatePairs(window, runnerPair) : [];
+  let cores = held;
+  if (candidates.length) {
+    const pick = await quietPair(candidates, coreCut);
+    if (pick.pair) {
+      cores = pick.pair;
+      console.log(
+        `load_test: bench pair ${cores.join(",")} chosen by the load leg (its own pin; runner holds ` +
+          `${held ? held.join(",") : "unread"}${runnerPair ? "" : " - wider than a pair, so nothing is subtracted"}) ` +
+          `from ${candidates.map((p) => p.join(",")).join(" ")} - the box's fastest class is ${window.length} cpus` +
+          (pick.skipped.length
+            ? `; skipped ${pick.skipped.map((s) => s.pair.join(",") + " busy " + (s.busy === null ? "unknown" : pct(s.busy))).join(", ")}`
+            : "")
+      );
+    } else {
+      const message =
+        `every candidate pair inside the box's fastest class read busy over a ${(PAIR_SCAN_MS / 1000).toFixed(1)} s window ` +
+        `(${pick.skipped.map((s) => s.pair.join(",") + " " + (s.busy === null ? "unknown" : pct(s.busy))).join(", ")}), and the ` +
+        `runner's own affinity (${held ? held.join(",") : "unread"}) is subtracted from the set - so no headroom was graded ` +
+        `and this is NOT a pass; ${QUIET_PAIR_HELP}`;
+      console.log("load_test: BUSY " + message);
+      const busy = new Error("BUSY: " + message);
+      busy.skip = true;
+      if (ctx && typeof ctx.skip === "function") return ctx.skip("BUSY: " + message);
+      throw busy;
+    }
+  }
   let coreReading = null;
   if (cores) {
     const measured = await coreWindow(cores);
@@ -557,8 +655,8 @@ export async function run(ctx = {}) {
       const message =
         `bench cores ${cores.join(",")} read busy ${pct(coreReading)} > ${pct(coreCut)} over the ` +
         `${(CORE_WINDOW_MS / 1000).toFixed(1)} s window - the CORES are BUSY (an SMT sibling or another ` +
-        `process owns them), so no headroom was graded and this is NOT a pass; re-pin to quiet cores ` +
-        `(taskset -c 12,13 on this box)`;
+        `process owns them), so no headroom was graded and this is NOT a pass; re-pin to quiet cores in ` +
+        `the box's fastest class (${QUIET_PAIR_HELP})`;
       console.log("load_test: BUSY " + message);
       const busy = new Error("BUSY: " + message);
       busy.skip = true;
@@ -618,7 +716,7 @@ export async function run(ctx = {}) {
   // short one pays for the re-takes that tell a spike apart from a slowdown.
   const taken = [];
   for (let i = 1; i <= SAMPLES; i++) {
-    const sample = probe(baseline);
+    const sample = probe(baseline, cores);
     sample.score = Math.min(sample.report.tickHeadroom, sample.report.roundHeadroom);
     taken.push(sample);
     const budgetS = Number(sample.report.budgetMs) > 0 ? (Number(sample.report.budgetMs) / 1000).toFixed(2) : "the";
