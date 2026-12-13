@@ -45,7 +45,25 @@ export async function run(ctx = {}) {
 
   // A cache-busted import: the suite has already imported load_test.mjs without the env fixture.
   const mod = await import(pathToFileURL(target).href + "?pb757=" + Date.now());
-  const { pairBusyMessage, candidatePairs, fastestClassCpus, quietPair, QUIET_PAIR_HELP } = mod;
+  const { pairBusyMessage, candidatePairs, fastestClassCpus, quietPair, ownPinEnabled, QUIET_PAIR_HELP } = mod;
+
+  // ---- the own-pin door -----------------------------------------------------------------------
+  {
+    const savedPin = process.env.OPENCHQ_LOAD_OWN_PIN;
+    try {
+      delete process.env.OPENCHQ_LOAD_OWN_PIN;
+      if (ownPinEnabled() !== true) fail("pb757: the own pin is not on by default - the suite would grade its own pair again");
+      for (const off of ["0", "off", "false", "FALSE"]) {
+        process.env.OPENCHQ_LOAD_OWN_PIN = off;
+        if (ownPinEnabled() !== false) fail("pb757: OPENCHQ_LOAD_OWN_PIN=" + off + " did not turn the own pin off");
+      }
+      process.env.OPENCHQ_LOAD_OWN_PIN = "1";
+      if (ownPinEnabled() !== true) fail("pb757: OPENCHQ_LOAD_OWN_PIN=1 did not turn the own pin on");
+    } finally {
+      if (savedPin === undefined) delete process.env.OPENCHQ_LOAD_OWN_PIN;
+      else process.env.OPENCHQ_LOAD_OWN_PIN = savedPin;
+    }
+  }
 
   // ---- (a) the slower-pair BUSY text names the class, never one pair ---------------------------
   const slowPair = pairBusyMessage([16, 17], { model: 4300000, boxMax: 6000000, priced: "cpufreq cpuinfo_max_freq" });

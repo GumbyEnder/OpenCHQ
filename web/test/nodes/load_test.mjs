@@ -445,6 +445,14 @@ export const name = "load_test";
 // The first candidate that reads quiet is the pair the child is pinned to.
 export const PAIR_SCAN_MS = 1000;
 
+// The own-pin door. Default on; `OPENCHQ_LOAD_OWN_PIN=0` makes the leg grade the affinity it inherited,
+// which is how the PB-745 fence arm still proves end to end that a non-fastest pair leaves BUSY - that
+// arm prices a slow pair in a sysfs fixture, and a fixture cannot also hide the class from the chooser.
+export function ownPinEnabled() {
+  const flag = String(process.env.OPENCHQ_LOAD_OWN_PIN || "").trim().toLowerCase();
+  return !(flag === "0" || flag === "off" || flag === "false");
+}
+
 // The cpus whose maximum clock IS the box maximum, or null when no frequency file answers (never a
 // guess: an unreadable class falls back to the inherited affinity and the old refusal).
 export function fastestClassCpus(root = cpuSysfsRoot()) {
@@ -609,7 +617,7 @@ export async function run(ctx = {}) {
   // PB-757 (b): pick the load leg's own pair before anything is measured. When the box's fastest class
   // is readable, the candidates are its sibling pairs minus the runner's affinity; the first quiet one
   // is pinned for the child. When no candidate clears, that is the BUSY skip, named with every reading.
-  const window = fastestClassCpus();
+  const window = ownPinEnabled() ? fastestClassCpus() : null;
   // Only a PAIR-shaped affinity is "the runner's pair" to subtract. A suite run that was not pinned
   // hands down 32 cpus; no single pair is the runner's then, so the leg picks from the whole class and
   // the child still gets its own pin - the pinned-pair collision this card exists for needs a pin.
@@ -630,7 +638,7 @@ export async function run(ctx = {}) {
       );
     } else {
       const message =
-        `every candidate pair inside the box's fastest class read busy over a ${(PAIR_SCAN_MS / 1000).toFixed(1)} s window ` +
+        `bench cores ${candidates.map((p) => p.join(",")).join(" ")} each read busy over a ${(PAIR_SCAN_MS / 1000).toFixed(1)} s window ` +
         `(${pick.skipped.map((s) => s.pair.join(",") + " " + (s.busy === null ? "unknown" : pct(s.busy))).join(", ")}), and the ` +
         `runner's own affinity (${held ? held.join(",") : "unread"}) is subtracted from the set - so no headroom was graded ` +
         `and this is NOT a pass; ${QUIET_PAIR_HELP}`;

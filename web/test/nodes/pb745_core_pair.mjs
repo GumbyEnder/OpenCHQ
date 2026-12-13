@@ -143,6 +143,7 @@ export async function run(ctx = {}) {
     core: process.env.OPENCHQ_CORE_FIXTURE,
     quiet: process.env.OPENCHQ_LOAD_QUIET_MS,
     poll: process.env.OPENCHQ_LOAD_POLL_MS,
+    ownPin: process.env.OPENCHQ_LOAD_OWN_PIN,
   };
   const lines = [];
   const realLog = console.log;
@@ -157,6 +158,10 @@ export async function run(ctx = {}) {
     process.env.OPENCHQ_CORE_FIXTURE = "0";      // the cores are quiet: the busy-share arm must not fire
     process.env.OPENCHQ_LOAD_QUIET_MS = "0";
     process.env.OPENCHQ_LOAD_POLL_MS = "1";
+    // PB-757 (b): the load leg now picks its own quiet pair from the box's fastest class, so this arm
+    // would never grade the pinned slow pair. The own-pin door puts run() back on the affinity it
+    // inherited, which is what the fence is about; the chooser itself is graded in pb757_quiet_pair.
+    process.env.OPENCHQ_LOAD_OWN_PIN = "0";
     const fresh = await import(pathToFileURL(target).href + "?pb745run=" + Date.now());
     console.log = (...args) => { lines.push(args.join(" ")); };
     let threw = null;
@@ -186,6 +191,7 @@ export async function run(ctx = {}) {
       OPENCHQ_CORE_FIXTURE: saved.core,
       OPENCHQ_LOAD_QUIET_MS: saved.quiet,
       OPENCHQ_LOAD_POLL_MS: saved.poll,
+      OPENCHQ_LOAD_OWN_PIN: saved.ownPin,
     })) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
