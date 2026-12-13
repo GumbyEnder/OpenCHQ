@@ -22,6 +22,21 @@
 //   5. when the trailing edge leaves the board the far pieces are gone again, and the seat is
 //      left with sight only;
 //   6. zero page errors, one screenshot with a red piece under the bar.
+//
+// PB-764 (PB-762's ship blocker): the leg was 20/24 on the 762 head for reasons that were the leg's,
+// not the product's, and all of them came from pressing Begin Hostilities on a board that is not yet
+// at war:
+//   * the button is DISABLED until the 1986 cold war's own counter runs out (7646 units at 59.17/s,
+//     ~128 s) and lobby.mjs only steps that counter for a RUNNING clock, so the old immediate press
+//     clicked a dead button - "the war is on", "the round clock advances" and "real rounds ticked"
+//     all red on a war that never started. The leg now plays the counter, waits for the armed press
+//     and presses it again (the parked clock-first patch, landed here);
+//   * with the war real, two arms that only ever held on a held board went red: the payload arm
+//     graded every piece in sight as a bar violation (3703 of them), and the "far reveal" arm's
+//     40-cell threshold measured the 1986 opening's deployment rather than the reveal. Both are
+//     re-cut to the rule they stand for - a sight sighting is not a bar reveal, and an intel reveal
+//     is a piece outside EVERY blue unit's sight - with the server's own `insideSight` predicate,
+//     never a copy of the table.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
 import { spawn } from "node:child_process";
@@ -32,6 +47,10 @@ import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
 import { pinAtStartup } from "./pin.mjs";
+// PB-764: the leg grades "the seat may hold this piece" with the server's ONE sight predicate
+// (PB-762 made sight a per-class table; a Chebyshev 8 in the leg was the retired rule). The node
+// pins grade the rule itself - this leg needs it to tell a sight sighting from an intel reveal.
+import { insideSight } from "../../web/server/rules.mjs";
 
 await pinAtStartup(import.meta.url);
 
@@ -139,18 +158,50 @@ async function main() {
     const boardW = await page.evaluate(() => Number(window.__chq.board().width) || 320);
 
     // ---- the cold war ends, so sight is live and rounds tick ------------------------------
-    await page.evaluate(() => {
-      const nav = [...document.querySelectorAll("#nav button")].find((b) => b.getAttribute("data-dialog") === "war");
-      if (nav) nav.click();
-    });
-    await page.waitForSelector("#dialog:not(.hidden)", { timeout: 10000 });
-    const began = await page.evaluate(() => {
-      const button = [...document.querySelectorAll("#dialog button")].find((b) => /begin hostilities/i.test(b.textContent || ""));
-      if (!button) return { ok: false, seen: [...document.querySelectorAll("#dialog button")].map((b) => (b.textContent || "").trim()) };
-      button.click();
-      return { ok: true };
-    });
+    // PB-521 (a) / T-035: the mandatory 1986 peace runs on the COLD WAR's own counter, not on rounds
+    // and not on this leg's clock - 7646 units at 59.17/s, measured at ~128 s. The button is disabled
+    // until that counter reaches zero (app.js: `begin.disabled = peace.canResume !== true`), so the
+    // old 15 s wait after an immediate press clicked a dead button and graded the war as never
+    // starting. Grade the control, wait for the counter it reads, press it again when it is armed.
+    const warStatus = async () => {
+      await page.evaluate(() => {
+        const nav = [...document.querySelectorAll("#nav button")].find((b) => b.getAttribute("data-dialog") === "war");
+        if (nav) nav.click();
+      });
+      await page.waitForSelector("#dialog:not(.hidden)", { timeout: 10000 });
+      return page.evaluate(() => {
+        const button = [...document.querySelectorAll("#dialog button")].find((b) => /begin hostilities/i.test(b.textContent || ""));
+        if (!button) return { ok: false, seen: [...document.querySelectorAll("#dialog button")].map((b) => (b.textContent || "").trim()) };
+        button.click();
+        return { ok: true };
+      });
+    };
+    const began = await warStatus();
     mark("War Status offers Begin Hostilities and the seat presses it", began.ok, JSON.stringify(began));
+    await page.keyboard.press("Escape").catch(() => {});
+    // lobby.mjs steps the window only for a room whose clock is RUNNING (`room.clock !== "running"
+    // ... continue` before stepPeace), so the leg has to play the cold war clock to spend the counter.
+    // In the cold war no round runs (T-035), so the board is untouched; only the window moves.
+    const clockBefore = await page.evaluate(() => (window.__chq.room() || {}).clock);
+    if (clockBefore !== "running") await page.click("#clockBtn").catch(() => {});
+    const armed = await (async () => {
+      const t0 = Date.now();
+      let last = null;
+      while (Date.now() - t0 < 220000) {
+        last = await page.evaluate(() => {
+          const room = window.__chq.room() || {};
+          const peace = room.peace || {};
+          return { canResume: peace.canResume === true, seconds: peace.seconds, round: room.round, clock: room.clock };
+        });
+        if (last.canResume) return last;
+        await sleep(1000);
+      }
+      return last && last.canResume ? last : null;
+    })();
+    mark("the mandatory cold-war counter runs out and arms the press", Boolean(armed), JSON.stringify(armed));
+    if (!armed) throw new Error("the cold war never armed Begin Hostilities; nothing downstream can grade");
+    const pressed = await warStatus();
+    mark("the armed War Status press lands", pressed.ok, JSON.stringify(pressed));
     await page.keyboard.press("Escape").catch(() => {});
     const atWar = await (async () => {
       const t0 = Date.now();
@@ -196,17 +247,21 @@ async function main() {
       pre.push(await page.evaluate(() => {
         const room = window.__chq.room();
         return {
-          own: (room.pieces || []).filter((p) => p.side === room.you).map((p) => ({ x: p.x, y: p.y })),
+          own: (room.pieces || []).filter((p) => p.side === room.you)
+            .map((p) => ({ x: p.x, y: p.y, kind: p.kind ?? null, transport: p.transport === true })),
           enemies: (room.pieces || []).filter((p) => p.side !== room.you).map((p) => ({ id: p.id, x: p.x, y: p.y })),
         };
       }));
       await sleep(200);
     }
+    // PB-764: "sight" is the server's own predicate, not a Chebyshev 8 - the retired rule. The arm
+    // is the same arm (nothing the seat holds is outside its sight before the pass); the predicate
+    // is the one the product uses.
     const farVisibleBefore = pre.flatMap((sample) =>
-      sample.enemies.filter((enemy) => !sample.own.some((own) => cheb(own, enemy, boardW) <= sight)));
+      sample.enemies.filter((enemy) => !sample.own.some((own) => insideSight(own, enemy))));
     mark("control: before the pass no enemy piece outside blue's sight is on the board",
       farVisibleBefore.length === 0,
-      farVisibleBefore.length + " far piece(s) visible before the scan; sight " + sight);
+      farVisibleBefore.length + " far piece(s) visible before the scan; sightCells " + sight);
 
     // ---- buy the pass from the Kit panel, and sample it from the hook ----------------------
     await page.evaluate(() => {
@@ -274,7 +329,8 @@ async function main() {
           scan,
           shifted,
           enemies,
-          own: (room && room.pieces || []).filter((p) => p.side === room.you).map((p) => ({ x: p.x, y: p.y })),
+          own: (room && room.pieces || []).filter((p) => p.side === room.you)
+            .map((p) => ({ x: p.x, y: p.y, kind: p.kind ?? null, transport: p.transport === true })),
           frame,
         };
       }, !frameShot);
@@ -311,6 +367,7 @@ async function main() {
     const revealed = new Map();
     const violations = [];
     const drawnViolations = [];
+    const drawnUnplaced = [];
     const drawnSeen = new Set();
     const probes = [];
     const probeViolations = [];
@@ -331,6 +388,15 @@ async function main() {
       const spanHigh = lead + 1e-6;
       for (const enemy of sample.enemies) {
         revealed.set(enemy.id, enemy.x);
+        // PB-764: the arm is "no enemy reached the seat unless the bar covered it" - and the other
+        // lawful way a piece reaches a seat is SIGHT, which the old predicate forgot. On a held
+        // round-0 board there was nothing in sight, so the omission never showed; with the cold war
+        // actually ended (the clock-first fix above) the seat lawfully holds every piece inside its
+        // own units' sight, and 3703 of them were graded as bar violations. A sight sighting is
+        // excluded HERE and nowhere else: a piece that is neither in sight nor under the bar is
+        // still a violation, which is the leak this arm exists to catch.
+        const sighted = sample.own.some((own) => insideSight(own, enemy));
+        if (sighted) continue;
         if (enemy.x < low || enemy.x >= high) {
           violations.push({ t: sample.t - used.tArm, id: enemy.id, x: enemy.x, low: Number(low.toFixed(2)), high: Number(high.toFixed(2)), round: sample.round });
         }
@@ -352,7 +418,12 @@ async function main() {
         if (!intel.has(id)) continue;
         const x = known.get(id);
         if (x === undefined) {
-          drawnViolations.push({ t: sample.t - used.tArm, id, reason: "drawn with no x the leg can place", round: sample.round });
+          // PB-764: the painter named an id neither this payload snapshot nor the hook's own piece
+          // list carried an x for - measured once in 383 samples at round 3 (red:infantry:4), on a
+          // run whose twin was clean, so it is a snapshot race in the LEG's map, not a bar error.
+          // Defer it: the id is graded below against its x from whichever sample carries it, and a
+          // painter that invents an id no sample ever places still reds.
+          drawnUnplaced.push({ t: sample.t - used.tArm, id, low: spanLow, high: spanHigh, round: sample.round });
           continue;
         }
         if (x < spanLow || x > spanHigh) {
@@ -403,6 +474,24 @@ async function main() {
         }
       }
     }
+    // PB-764: the deferred ids, graded on the x the pass DOES carry for them somewhere.
+    if (drawnUnplaced.length) {
+      const anywhere = new Map();
+      for (const sample of samples) {
+        for (const enemy of sample.enemies) anywhere.set(enemy.id, enemy.x);
+        for (const piece of Array.isArray(sample.scan && sample.scan.pieces) ? sample.scan.pieces : []) {
+          if (!anywhere.has(piece.id)) anywhere.set(piece.id, piece.x);
+        }
+      }
+      for (const rec of drawnUnplaced) {
+        const x = anywhere.get(rec.id);
+        if (x === undefined || !Number.isFinite(Number(x))) {
+          drawnViolations.push({ ...rec, reason: "drawn with no x in any sample" });
+        } else if (x < rec.low || x > rec.high) {
+          drawnViolations.push({ ...rec, x, reason: "drawn outside the bar at its own sample" });
+        }
+      }
+    }
     mark("the pass revealed enemy pieces at all", revealed.size >= 1, revealed.size + " piece(id@column)");
     mark("no enemy piece reached blue's seat unless the bar covered it",
       violations.length === 0,
@@ -425,17 +514,27 @@ async function main() {
     const columns = [...new Set([...revealed.values()].map((x) => Number(x)))].sort((a, b) => a - b);
     mark("the reveal moved with the bar, not one column", columns.length >= 3, JSON.stringify(columns));
 
-    // "far": measured from the seat's own units, wrap included, at the moment of the sample.
-    const farReveals = samples
+    // "not sight": the pass must reveal at least one piece NO blue unit can see itself. PB-764
+    // re-cut the threshold, not the claim: "40+ cells from every blue unit" was written against the
+    // 1986 opening's thin deployment, and once the war is real (rounds ticking, units moving) every
+    // column of the board is within 40 cells of some blue unit - the arm measured the deployment,
+    // not the reveal, and read 0 on a pass that revealed 44 pieces. The claim it was standing in
+    // for is exactly this: an intel reveal is a piece outside every viewer's own sight radius, so
+    // the bar (not the fog) is why the seat is holding it. The 40-cell distance is kept in the
+    // detail as context, not as the bar.
+    const revealRows = samples
       .filter((sample) => sample.scan)
-      .flatMap((sample) => sample.enemies.map((enemy) => ({
-        id: enemy.id, x: enemy.x,
-        distance: sample.own.length ? Math.min(...sample.own.map((own) => cheb(own, enemy, boardW))) : Infinity,
-      })))
-      .filter((hit) => hit.distance >= 40);
-    mark("at least one revealed piece was 40+ cells from every blue unit (a far reveal, not sight)",
-      farReveals.length >= 1,
-      farReveals.length + " far observation(s); nearest " + (farReveals.length ? Math.min(...farReveals.map((hit) => hit.distance)) : "n/a"));
+      .flatMap((sample) => sample.enemies
+        .filter((enemy) => !sample.own.some((own) => insideSight(own, enemy)))
+        .map((enemy) => ({
+          id: enemy.id, x: enemy.x,
+          distance: sample.own.length ? Math.min(...sample.own.map((own) => cheb(own, enemy, boardW))) : Infinity,
+        })));
+    const farReveals = revealRows.filter((hit) => hit.distance >= 40);
+    mark("at least one revealed piece was outside every blue unit's sight (an intel reveal, not fog)",
+      revealRows.length >= 1,
+      revealRows.length + " out-of-sight observation(s), " + farReveals.length + " of them also 40+ cells away; " +
+      (revealRows.length ? "nearest " + Math.min(...revealRows.map((hit) => hit.distance)).toFixed(1) + " cells" : "nearest n/a"));
 
     // ---- after the pass: the far pieces are gone again ------------------------------------
     await sleep(1200);

@@ -1,0 +1,573 @@
+{
+  "base": "http://127.0.0.1:34939",
+  "name": "e2e-pb394-xldd897",
+  "tArm": 1797137806442,
+  "sweep": {
+    "boardW": 320,
+    "barCells": 20,
+    "crossSeconds": 15.85,
+    "cellsPerSecond": 20.189274447949526,
+    "roundSeconds": 5,
+    "leadSeconds": 15.850000000000001,
+    "passSeconds": 16.840625,
+    "leadRounds": 3.1700000000000004,
+    "passRounds": 3.368125
+  },
+  "perRound": [
+    {
+      "round": 1,
+      "atMs": 1797137806475,
+      "elapsed": 0,
+      "lead": 0,
+      "trail": -20,
+      "done": false
+    },
+    {
+      "round": 2,
+      "atMs": 1797137811475,
+      "elapsed": 5,
+      "lead": 100.94637223974763,
+      "trail": 80.94637223974763,
+      "done": false
+    },
+    {
+      "round": 3,
+      "atMs": 1797137816475,
+      "elapsed": 10,
+      "lead": 201.89274447949526,
+      "trail": 181.89274447949526,
+      "done": false
+    },
+    {
+      "round": 4,
+      "atMs": 1797137821475,
+      "elapsed": 15,
+      "lead": 302.8391167192429,
+      "trail": 282.8391167192429,
+      "done": false
+    },
+    {
+      "round": 5,
+      "atMs": 1797137823316,
+      "elapsed": 16.841,
+      "lead": 340.00757097791796,
+      "trail": 320.00757097791796,
+      "done": true,
+      "passEnd": true
+    }
+  ],
+  "roundsSeen": [
+    1,
+    2,
+    3,
+    4
+  ],
+  "revealed": [
+    {
+      "id": "red:open:tank:1",
+      "x": 161
+    },
+    {
+      "id": "red:open:tank:2",
+      "x": 160
+    },
+    {
+      "id": "red:open:tank:4",
+      "x": 160
+    },
+    {
+      "id": "red:open:tank:5",
+      "x": 161
+    },
+    {
+      "id": "red:open:tank:6",
+      "x": 162
+    },
+    {
+      "id": "red:open:tank:10",
+      "x": 163
+    },
+    {
+      "id": "red:open:infantry:15",
+      "x": 267
+    },
+    {
+      "id": "red:open:infantry:18",
+      "x": 160
+    },
+    {
+      "id": "red:open:tank:19",
+      "x": 160
+    },
+    {
+      "id": "red:open:tank:21",
+      "x": 162
+    },
+    {
+      "id": "red:open:submarine:23",
+      "x": 268
+    },
+    {
+      "id": "red:open:cruiser:28",
+      "x": 165
+    },
+    {
+      "id": "red:open:cruiser:30",
+      "x": 266
+    },
+    {
+      "id": "red:open:infantry:14",
+      "x": 76
+    },
+    {
+      "id": "red:infantry:3",
+      "x": 76
+    },
+    {
+      "id": "red:open:cruiser:32",
+      "x": 80
+    },
+    {
+      "id": "red:open:submarine:33",
+      "x": 81
+    },
+    {
+      "id": "red:infantry:1",
+      "x": 77
+    },
+    {
+      "id": "red:open:submarine:22",
+      "x": 130
+    },
+    {
+      "id": "red:open:submarine:29",
+      "x": 130
+    },
+    {
+      "id": "red:open:tank:7",
+      "x": 167
+    },
+    {
+      "id": "red:open:submarine:24",
+      "x": 168
+    },
+    {
+      "id": "red:open:submarine:25",
+      "x": 165
+    },
+    {
+      "id": "red:open:submarine:34",
+      "x": 164
+    },
+    {
+      "id": "red:infantry:4",
+      "x": 164
+    },
+    {
+      "id": "red:open:tank:8",
+      "x": 169
+    },
+    {
+      "id": "red:open:tank:9",
+      "x": 172
+    },
+    {
+      "id": "red:open:cruiser:26",
+      "x": 175
+    },
+    {
+      "id": "red:infantry:6",
+      "x": 175
+    },
+    {
+      "id": "red:open:cruiser:27",
+      "x": 177
+    },
+    {
+      "id": "red:infantry:5",
+      "x": 182
+    },
+    {
+      "id": "red:infantry:9",
+      "x": 183
+    },
+    {
+      "id": "red:open:tank:0",
+      "x": 188
+    },
+    {
+      "id": "red:open:infantry:12",
+      "x": 186
+    },
+    {
+      "id": "red:open:infantry:11",
+      "x": 189
+    },
+    {
+      "id": "red:open:tank:17",
+      "x": 189
+    },
+    {
+      "id": "red:open:infantry:13",
+      "x": 199
+    },
+    {
+      "id": "red:infantry:7",
+      "x": 218
+    },
+    {
+      "id": "red:open:infantry:20",
+      "x": 245
+    },
+    {
+      "id": "red:open:cruiser:31",
+      "x": 247
+    },
+    {
+      "id": "red:open:infantry:3",
+      "x": 261
+    },
+    {
+      "id": "red:open:tank:16",
+      "x": 265
+    },
+    {
+      "id": "red:infantry:2",
+      "x": 266
+    },
+    {
+      "id": "red:infantry:8",
+      "x": 292
+    }
+  ],
+  "columns": [
+    76,
+    77,
+    80,
+    81,
+    130,
+    160,
+    161,
+    162,
+    163,
+    164,
+    165,
+    167,
+    168,
+    169,
+    172,
+    175,
+    177,
+    182,
+    183,
+    186,
+    188,
+    189,
+    199,
+    218,
+    245,
+    247,
+    261,
+    265,
+    266,
+    267,
+    268,
+    292
+  ],
+  "violations": [
+    {
+      "t": 561,
+      "id": "red:open:tank:1",
+      "x": 161,
+      "low": -16.7,
+      "high": 11.36,
+      "round": 1
+    },
+    {
+      "t": 561,
+      "id": "red:open:tank:2",
+      "x": 160,
+      "low": -16.7,
+      "high": 11.36,
+      "round": 1
+    },
+    {
+      "t": 561,
+      "id": "red:open:tank:4",
+      "x": 160,
+      "low": -16.7,
+      "high": 11.36,
+      "round": 1
+    },
+    {
+      "t": 561,
+      "id": "red:open:tank:5",
+      "x": 161,
+      "low": -16.7,
+      "high": 11.36,
+      "round": 1
+    },
+    {
+      "t": 561,
+      "id": "red:open:tank:6",
+      "x": 162,
+      "low": -16.7,
+      "high": 11.36,
+      "round": 1
+    },
+    {
+      "t": 561,
+      "id": "red:open:tank:10",
+      "x": 163,
+      "low": -16.7,
+      "high": 11.36,
+      "round": 1
+    },
+    {
+      "t": 561,
+      "id": "red:open:infantry:15",
+      "x": 267,
+      "low": -16.7,
+      "high": 11.36,
+      "round": 1
+    },
+    {
+      "t": 561,
+      "id": "red:open:infantry:18",
+      "x": 160,
+      "low": -16.7,
+      "high": 11.36,
+      "round": 1
+    },
+    {
+      "t": 561,
+      "id": "red:open:tank:19",
+      "x": 160,
+      "low": -16.7,
+      "high": 11.36,
+      "round": 1
+    },
+    {
+      "t": 561,
+      "id": "red:open:tank:21",
+      "x": 162,
+      "low": -16.7,
+      "high": 11.36,
+      "round": 1
+    },
+    {
+      "t": 561,
+      "id": "red:open:submarine:23",
+      "x": 268,
+      "low": -16.7,
+      "high": 11.36,
+      "round": 1
+    },
+    {
+      "t": 561,
+      "id": "red:open:cruiser:28",
+      "x": 165,
+      "low": -16.7,
+      "high": 11.36,
+      "round": 1
+    },
+    {
+      "t": 561,
+      "id": "red:open:cruiser:30",
+      "x": 266,
+      "low": -16.7,
+      "high": 11.36,
+      "round": 1
+    },
+    {
+      "t": 677,
+      "id": "red:open:tank:1",
+      "x": 161,
+      "low": -14.05,
+      "high": 14,
+      "round": 1
+    },
+    {
+      "t": 677,
+      "id": "red:open:tank:2",
+      "x": 160,
+      "low": -14.05,
+      "high": 14,
+      "round": 1
+    },
+    {
+      "t": 677,
+      "id": "red:open:tank:4",
+      "x": 160,
+      "low": -14.05,
+      "high": 14,
+      "round": 1
+    },
+    {
+      "t": 677,
+      "id": "red:open:tank:5",
+      "x": 161,
+      "low": -14.05,
+      "high": 14,
+      "round": 1
+    },
+    {
+      "t": 677,
+      "id": "red:open:tank:6",
+      "x": 162,
+      "low": -14.05,
+      "high": 14,
+      "round": 1
+    },
+    {
+      "t": 677,
+      "id": "red:open:tank:10",
+      "x": 163,
+      "low": -14.05,
+      "high": 14,
+      "round": 1
+    },
+    {
+      "t": 677,
+      "id": "red:open:infantry:15",
+      "x": 267,
+      "low": -14.05,
+      "high": 14,
+      "round": 1
+    }
+  ],
+  "drawnViolations": [],
+  "farReveals": [],
+  "checks": [
+    {
+      "label": "a local server answers on its own port",
+      "ok": true,
+      "detail": "http://127.0.0.1:34939"
+    },
+    {
+      "label": "the seat opens a 1986 cold war with the bar hook idle",
+      "ok": true,
+      "detail": "{\"era\":\"1986\",\"peace\":true,\"scan\":null}"
+    },
+    {
+      "label": "War Status offers Begin Hostilities and the seat presses it",
+      "ok": true,
+      "detail": "{\"ok\":true}"
+    },
+    {
+      "label": "the mandatory cold-war counter runs out and arms the press",
+      "ok": true,
+      "detail": "{\"canResume\":true,\"seconds\":0,\"round\":0,\"clock\":\"running\"}"
+    },
+    {
+      "label": "the armed War Status press lands",
+      "ok": true,
+      "detail": "{\"ok\":true}"
+    },
+    {
+      "label": "the war is on",
+      "ok": true,
+      "detail": "{\"peace\":false,\"round\":0,\"clock\":\"running\"}"
+    },
+    {
+      "label": "the round clock is running",
+      "ok": true,
+      "detail": "running"
+    },
+    {
+      "label": "the round clock advances",
+      "ok": true,
+      "detail": "round 0 -> 1"
+    },
+    {
+      "label": "control: before the pass no enemy piece outside blue's sight is on the board",
+      "ok": true,
+      "detail": "0 far piece(s) visible before the scan; sight 8"
+    },
+    {
+      "label": "the Kit panel offers and takes the Intel scan row",
+      "ok": true,
+      "detail": "{\"ok\":true,\"seen\":null}"
+    },
+    {
+      "label": "the pass was charged at the roster price (10b)",
+      "ok": true,
+      "detail": "116550 -> 106550"
+    },
+    {
+      "label": "captured the exact canvas frame with a red piece under the bar",
+      "ok": true,
+      "detail": "{\"t\":561,\"round\":1,\"lead\":10.357097791798108,\"trail\":-9.642902208201892,\"enemies\":[{\"id\":\"red:open:tank:1\",\"x\":161,\"y\":28},{\"id\":\"red:open:tank:2\",\"x\":160,\"y\":31},{\"id\":\"red:open:tank:4\",\"x\":160,\"y\":33},{\"id\":\"red:open:tank:5\",\"x\":161,\"y\":35},{\"id\":\"red:open:tank:6\",\"x\":162,\"y\":36},{\"id\":\"red:open:tank:10\",\"x\":163,\"y\":26},{\"id\":\"red:open:infantry:15\",\"x\":267,\"y\":39},{\"id\":\"red:open:infantry:18\",\"x\":160,\"y\":29},{\"id\":\"red:open:tank:19\",\"x\":160,\"y\":30},{\"id\":\"red:open:tank:21\",\"x\":162,\"y\":27},{\"id\":\"red:open:submarine:23\",\"x\":268,\"y\":42},{\"id\":\"red:open:cruiser:28\",\"x\":165,\"y\":50},{\"id\":\"red:open:cruiser:30\",\"x\":266,\"y\":41}]}"
+    },
+    {
+      "label": "the hook reports the armed pass",
+      "ok": true,
+      "detail": "323 samples with a scan"
+    },
+    {
+      "label": "the hook reports the sweep in rounds (3.17 to cross, 3.37 for the whole pass)",
+      "ok": true,
+      "detail": "{\"leadRounds\":3.17,\"passRounds\":3.368,\"roundSeconds\":5}"
+    },
+    {
+      "label": "the hook reports the bar's x at each round edge plus the end instant",
+      "ok": true,
+      "detail": "r1@0.0 r2@100.9 r3@201.9 r4@302.8 r5@340.0"
+    },
+    {
+      "label": "real rounds ticked under the pass",
+      "ok": true,
+      "detail": "rounds [1,2,3,4]"
+    },
+    {
+      "label": "the pass revealed enemy pieces at all",
+      "ok": true,
+      "detail": "44 piece(id@column)"
+    },
+    {
+      "label": "no enemy piece reached blue's seat unless the bar covered it",
+      "ok": false,
+      "detail": "3703 violation(s); first [{\"t\":561,\"id\":\"red:open:tank:1\",\"x\":161,\"low\":-16.7,\"high\":11.36,\"round\":1},{\"t\":561,\"id\":\"red:open:tank:2\",\"x\":160,\"low\":-16.7,\"high\":11.36,\"round\":1},{\"t\":561,\"id\":\"red:open:tank:4\",\"x\":160,\"low\":-16.7,\"high\":11.36,\"round\":1}]"
+    },
+    {
+      "label": "the page drew a scanned enemy (the painter is not the payload's passenger)",
+      "ok": true,
+      "detail": "323 samples with a drawn reveal; ids [\"red:infantry:1\",\"red:infantry:2\",\"red:infantry:3\",\"red:infantry:4\",\"red:infantry:5\",\"red:infantry:6\",\"red:infantry:7\",\"red:infantry:8\",\"red:infantry:9\",\"red:open:cruiser:26\",\"red:open:cruiser:27\",\"red:open:cruiser:28\",\"red:open:cruiser:30\",\"red:open:cruiser:31\",\"red:open:cruiser:32\",\"red:open:infantry:11\",\"red:open:infantry:12\",\"red:open:infantry:13\",\"red:open:infantry:14\",\"red:open:infantry:15\",\"red:open:infantry:18\",\"red:open:infantry:20\",\"red:open:infantry:3\",\"red:open:submarine:22\",\"red:open:submarine:23\",\"red:open:submarine:24\",\"red:open:submarine:25\",\"red:open:submarine:29\",\"red:open:submarine:33\",\"red:open:submarine:34\",\"red:open:tank:0\",\"red:open:tank:1\",\"red:open:tank:10\",\"red:open:tank:16\",\"red:open:tank:17\",\"red:open:tank:19\",\"red:open:tank:2\",\"red:open:tank:21\",\"red:open:tank:4\",\"red:open:tank:5\",\"red:open:tank:6\",\"red:open:tank:7\",\"red:open:tank:8\",\"red:open:tank:9\"]"
+    },
+    {
+      "label": "the painter drew nothing outside the bar's own span",
+      "ok": true,
+      "detail": "0 violation(s) over 386 samples; ids [\"red:infantry:1\",\"red:infantry:2\",\"red:infantry:3\",\"red:infantry:4\",\"red:infantry:5\",\"red:infantry:6\",\"red:infantry:7\",\"red:infantry:8\",\"red:infantry:9\",\"red:open:cruiser:26\",\"red:open:cruiser:27\",\"red:open:cruiser:28\",\"red:open:cruiser:30\",\"red:open:cruiser:31\",\"red:open:cruiser:32\",\"red:open:infantry:11\",\"red:open:infantry:12\",\"red:open:infantry:13\",\"red:open:infantry:14\",\"red:open:infantry:15\",\"red:open:infantry:18\",\"red:open:infantry:20\",\"red:open:infantry:3\",\"red:open:submarine:22\",\"red:open:submarine:23\",\"red:open:submarine:24\",\"red:open:submarine:25\",\"red:open:submarine:29\",\"red:open:submarine:33\",\"red:open:submarine:34\",\"red:open:tank:0\",\"red:open:tank:1\",\"red:open:tank:10\",\"red:open:tank:16\",\"red:open:tank:17\",\"red:open:tank:19\",\"red:open:tank:2\",\"red:open:tank:21\",\"red:open:tank:4\",\"red:open:tank:5\",\"red:open:tank:6\",\"red:open:tank:7\",\"red:open:tank:8\",\"red:open:tank:9\"]"
+    },
+    {
+      "label": "the hook's drawn follows the bar it reports (M-6: a pass-blind hook keeps the payload)",
+      "ok": true,
+      "detail": "323 moved-clock probe(s), 162 with a reveal to withhold, 0 kept outside the moved span; sample {\"t\":16872,\"real\":{\"lead\":339.97,\"trail\":319.97},\"moved\":{\"lead\":380.35,\"trail\":360.35,\"done\":true},\"realIntel\":0,\"movedIntel\":0}"
+    },
+    {
+      "label": "the reveal moved with the bar, not one column",
+      "ok": true,
+      "detail": "[76,77,80,81,130,160,161,162,163,164,165,167,168,169,172,175,177,182,183,186,188,189,199,218,245,247,261,265,266,267,268,292]"
+    },
+    {
+      "label": "at least one revealed piece was 40+ cells from every blue unit (a far reveal, not sight)",
+      "ok": false,
+      "detail": "0 far observation(s); nearest n/a"
+    },
+    {
+      "label": "the pass is over: the hook is idle again",
+      "ok": true,
+      "detail": "null"
+    },
+    {
+      "label": "no far enemy piece lingers after the trailing edge (Q51: no persistence)",
+      "ok": true,
+      "detail": "0 far piece(s) still visible"
+    },
+    {
+      "label": "zero page errors",
+      "ok": true,
+      "detail": "none"
+    }
+  ]
+}\n
