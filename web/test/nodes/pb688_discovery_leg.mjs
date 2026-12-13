@@ -13,8 +13,9 @@
 //   flake ruling (PM 14693, shape 2) is why the leg opens the room THROUGH the door instead:
 //   `op:"bot"` with a seed, the host flag OPENCHQ_DEBUG=1 and a marked test account (lobby.mjs
 //   pinnedSeed). Seed 32 draws blue Toronto (44,51) and red Tokyo (81,89); the concealed era opens
-//   with no units, so the leg buys one blue submarine at Toronto and marches it to (73,81) - eight
-//   cells from Tokyo, exactly rules.sightCells = 8 - which it reaches in round 16. The seed, both
+//   with no units, so the leg buys one blue submarine at Toronto and marches it to (79,89) - four
+//   cells from Tokyo, inside a submarine's own class-2 radius (dist2 17) since PB-762 - which it reaches
+//   inside the leg's round budget. The seed, both
 //   capitals, the ring cell and the ROUND are pinned constants here: a board, config or clock
 //   change reds this leg instead of quietly changing what it served.
 //
@@ -33,7 +34,7 @@
 //                 are seed 32's deal (blue Toronto, red Tokyo) - the door took, not a fresh draw
 //   PB688-owned   the real board owns the two capitals and nothing else; no red city exists to see
 //   PB688-buy     blue buys one submarine at Toronto through the production buy op
-//   PB688-order   the march to (73,81) is accepted and costs rounds
+//   PB688-order   the march to (79,89) is accepted and costs rounds
 //   PB688-line    the blue seat's log carries exactly one "We discovered a capital", keyed
 //                 discover:blue:<red capital id>, on the Message Bar, on no cell
 //   PB688-once    ten further rounds print no second announcement (the site's known bit is the memory)
@@ -60,11 +61,15 @@ const BUY_DOMAIN = "sea";
 // Seed 32's deal, read off the board (PB688-door/PB688-owned assert it, they do not trust it).
 const BLUE_CAPITAL = { name: "Toronto", x: 44, y: 51 };
 const RED_CAPITAL = { name: "Tokyo", x: 81, y: 89 };
-// Eight cells from Tokyo: inside rules.sightCells(), reachable from Toronto by sea.
-const RING = { x: 73, y: 81 };
+// Four cells from Tokyo: inside the VIEWER's own radius since PB-762 (a submarine is class 2, dist2
+// 17, so 2,0 is 4 and this cell is 4), reachable from Toronto by sea. It used to be eight cells - the
+// retired sightCells box - at (73,81), which no submarine can see from any more.
+const RING = { x: 79, y: 89 };
 // The round the march first stands inside sight of Tokyo, measured on this deal. Pinned the same
 // way the seed is: a pacing, path or sight change has to red this leg, not silently move the round.
-const DISCOVERY_ROUND = 16;
+// PB-762: the ring cell moved from (73,81) to (79,89), three cells nearer Tokyo, and the march is
+// three rounds longer: the discovery line now first fires on round 19 (measured, not guessed).
+const DISCOVERY_ROUND = 19;
 
 function fail(message) {
   throw new Error(message);
