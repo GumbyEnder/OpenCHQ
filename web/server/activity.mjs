@@ -1,19 +1,29 @@
 // The exe's activity counter, `(byte[0xC46+i] & 7)`. Owner: A1.
 //
 // PB-777 (PM 15765 item (a''), frodo 15770): the report gates at `194c:0284` and `:7525` test this
-// byte's low three bits, and it is NOT a move state and NOT a per-pass mark. It is written only by
-// events, and it ages: a value written in pass P reads 2 at the end of P, 3..7 over the next five,
-// and 0 on the seventh (`194c:0632-0657`, `+1 & 7` over every record, cleared instead of aged under
-// the `0x1478` film gate). So `(0xC46 & 7) == 0` reads "nothing has happened to this piece in the
-// last six tick steps".
+// byte's low three bits, and it is NOT a move state and NOT a per-pass mark. PB-782 corrected the
+// writers: ORDINARY SIGHT writes it (`194c:09b5`, seed 1, or 6 for a submarine target, for every enemy
+// record inside the observer's spot radius) as well as the event paths below; the draw only reads it.
+// It ages `(v+1) & 7` per pass (`194c:0632-0657`, cleared instead of aged under the `0x1478` film gate),
+// so seed 1 reads 1..7 then 0, seed 5 reads 5,6,7 then 0, and seed 6 reads 6,7 then 0.
 //
-// The four writers, all named by the byte in docs/re/COMBAT.md's PB-776 section:
-//   `194c:0274/027f`  a class of 1, or 6 when the ATTACKER is a submarine, stamped by the exchange
-//                     routine `FUN_194c_000e` right after the shot (`:7121`) - "a boat that fires is
-//                     now visible", the submarine SIGHTING seed;
-//   `194c:149a`       class 1 when an enemy aircraft sits inside d^2 <= 0x190 (400);
-//   `:7479`           class 5 on a region-flag claim;
-//   `:7520`           class 6 on the candidate an acquisition just took (a submarine sighting).
+// WHAT THIS FILE MODELS, AND WHAT IT DOES NOT. `activityOf` is the EVENT half only - the port reads
+// sight from `view.mjs` (`sightCounterUnion`) - and its window is the PORT's CALIBRATION, not the
+// byte's arithmetic: `ACTIVITY_TICKS = 6` for every class, where the byte holds a class-5 stamp three
+// steps and a class-6 stamp two. `actClass` is carried so a probe can print what wrote the counter, but
+// nothing reads it. That six is what PB-761's closed 11 is calibrated on; PB-783 owns putting the class
+// back, gated on a DOSBox read of `0xD16` and of the six-step collapse. Do not "fix" the constant inside
+// a card that is not that one.
+//
+// The writers, all named by the byte in docs/re/COMBAT.md's PB-776/777 section:
+//   `194c:0274/027f`  class 1, or 6 when the piece is a submarine, stamped by the exchange routine
+//                     `FUN_194c_000e` right after the shot (`:7121`) - the submarine SIGHTING seed;
+//   `194c:14a2`       class 1 when an enemy aircraft sits inside d^2 < 0x191;
+//   `194c:0be0`       class 5 on the observer's own byte when a spotted enemy SITE is in range;
+//   `194c:09b5`       the sight seed (`:7520`), which is what an "acquisition" stamps.
+// The port writes TWO of these: the reporting submarine's own exchange stamp (log.mjs, class 6) and the
+// acquisition target's stamp (6 for a submarine, 5 otherwise). The attacker-side general exchange write
+// and the aircraft overflow are not written yet; the writer card is filed behind PB-778.
 //
 // WHY NOT `view.mjs`'s sight table. The card's first mapping was "gate on the sight-counter UNION",
 // and that reader cannot serve this gate: the port's `match.sight` entry is written by ORDINARY SIGHT

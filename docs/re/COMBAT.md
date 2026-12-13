@@ -876,7 +876,8 @@ is written anywhere in the window. It is a per-side MARKER plus a silent settle 
 `FUN_1c0d_0b8a @ 1c0d:0b8a` (decompiled.c 9478-9523, size 181) sweeps slots 0..99 and a slot
 qualifies when all four hold: `byte[0x906+i] != 0` (occupied), `byte[0xd16+i] == 0` (its own settle
 counter idle), `(byte[0x906+i] & 0xf) != 7` (NOT a submarine), and `(byte[0xc46+i] & 7) != 0` (the
-piece is **seen or active within six tick steps** - the same low-3 counter 7116 and 7525 read, which
+piece is **seen or active within six tick steps** (six is the PORT's window, not the byte's arithmetic -
+see the calibration note in the PB-776/777 section) - the same low-3 counter 7116 and 7525 read, which
 PB-734 grades and PB-742 rules on; it is an ACTIVITY counter, not movement, and the mover never
 writes it). It keeps, per owner side
 (`(byte[0x906+i] & 0xc0) == 0x80` is side 1), the piece with the LARGEST kind nibble, strict
@@ -959,15 +960,93 @@ carry `0xD16 == 0` and no third test, so a carrier's report is spaced by the set
 
 ### `0xC46` bits 2:0 age; they are not a per-pass mark
 
-`FUN_194c_1636` runs one pass in this order (`:8024-8057`): `194c:166e` acquisition sweep →
-`194c:1685 test byte [bx+0xc46],7` → `194c:168c mov byte [bx+0xd16],0x0a` (the settle is stamped by being
-acted upon) → `194c:169b` the aging loop (`:7297-7333`, `+1 & 7`, cleared only under the `0x1478` film
-gate). Seed 1 reads 2 at the end of the writing pass, 3..7 over five more, 0 on the seventh; seed 6 (a
-submarine) reads 7 and then 0. So `(0xC46 & 7) == 0` means "nothing has happened to this piece in the last
-six tick steps". The writers are events only: the exchange (`:7121`), an enemy aircraft inside d² <= 400
-(`194c:149a`), a region claim (`:7479`), an acquisition (`:7520`). The mover `FUN_16ee_0008` never touches
-the byte, so PB-776's "per-pass once-only" wording is withdrawn here: it is the aging sight/activity
-counter, one byte with two readers (the draw gate and this report gate).
+The live pass runs the sweep once per PIECE (`FUN_15f4_0002`'s visit, call at `:4542`) and the aging once
+per ROUND (`15f4:0664` → `194c:061c`, calls at `:4597`/`:4697`). `FUN_194c_1636` (`:8024-8057`) is the
+same sweep written as one batch — sweep (`194c:166e`) → `194c:1685 test byte [bx+0xc46],7` →
+`194c:168c mov byte [bx+0xd16],0x0a` → aging (`194c:169b`) — but its ONLY call site is `:11273`, inside
+the `0x1478 != 0` film branch (MOVEMENT.md: film_mode), so that function describes playback, not live
+play. The aging itself is `194c:061c`: `+1 & 7` per pass (`:7317-7322`), cleared instead of aged while
+`0x1478` is set (`:7323-7325`). Seed 1 reads 2 at the end of the writing pass, 3..7 over five more, 0 on
+the seventh; seed 6 (a submarine's own shot) reads 7 and then 0.
+
+### Who writes bits 2:0 — PB-782's audit of every assignment to `[x+0xc46]`
+
+Export `decompiled.c` md5 `547f99f9`; addresses from the load image by disassembly of each function.
+
+| at | line | function | writes |
+|---|---|---|---|
+| 194c:09b5 | :7520 | FUN_194c_0832 | `& 0xf8 \| 1`, or `\| 6` when the TARGET is a submarine — ORDINARY SIGHT: every enemy record inside the observer's spot radius |
+| 194c:0be0 | :7479 | FUN_194c_0832 | `& 0xf8 \| 5` — the observer's own byte when a spotted enemy SITE is inside `*0xc704` |
+| 194c:02a7 | :7121 | FUN_194c_000e | `& 0xd8 \| 1`, `\| 6` when the piece is a submarine — the exchange |
+| 194c:14a2 | :7911 | FUN_194c_141c | `& 0xf8 \| 1` — an enemy aircraft inside d² < 0x191 |
+| 194c:0657 | :7322 | FUN_194c_061c | `& 0xf8 \| (n+1)&7` — aging |
+| 194c:0665 | :7324 | FUN_194c_061c | `& 0xf8` — the `0x1478` clear |
+| 194c:0581 | :7268 | FUN_194c_0486 | whole byte 0 — the record is destroyed |
+| 1ac5:13b9 | :8950 | FUN_1ac5_12da | whole byte 0x20 — placement |
+| 1ac5:145f | :8966 | FUN_1ac5_12da | `\| 6` — placement onto a concealed enemy cell under `0x1478` |
+| 1ac5:1480 | :8971 | FUN_1ac5_12da | `\| 1` — placement onto a cell whose owner differs |
+| 1c0d:02a9 | :9103 | FUN_1c0d_00b4 | `& 0xf8 \| 1` — entry into an enemy-held cell |
+| 391f:0304 | :32522 | FUN_391f_02de | `\| param_2` then `& 0xf8` (`:32524`) — a one-cell set/clear pulse; no caller in the export |
+
+Writers of the same byte that never touch bits 2:0: the order bit 6 (`15f4:0301`, `15f4:0322`,
+`194c:0f56`, `194c:0f7f`, `194c:1708`, `20b1:ee1`); the fired bit 3 (`194c:0210`); the damage bit 4
+(`194c:03cf`); the active bit 5 (`1c0d:0691`); `1c0d:075c`'s `& 0x5f`; the whole-record copy
+(`1c0d:089d`); `FUN_1ac5_0afc :8635` and `FUN_194c_0486 :7268` clearing the byte.
+
+**So ordinary sight WRITES it and the draw does NOT.** The painters (`FUN_188b_027a :6530`,
+`FUN_188b_02be :6549`) only READ bits 2:0 to choose ground repaint vs the live-unit paint; no paint path
+assigns the byte. The mover `FUN_16ee_0008` never touches it either, so PB-776's "per-pass once-only"
+wording is withdrawn: it is the aging sight/activity counter.
+
+### The exe has one byte; the port reads it two ways
+
+Plainly: the exe has ONE byte per piece here and the port reads two fields in its place.
+
+In the exe that byte is written by ordinary sight (`194c:09b5` — seed 1, or 6 for a submarine target,
+for every enemy record inside the observer's spot radius) and by the event paths above; it ages `+1 & 7`;
+and it is READ three times over — by the painter, by the report gate (`194c:0284`) and by the round-end
+pick (`1c0d:0bab`).
+
+Why the port cannot use one reader: its sight table is PB-734's per-seat draw memory, and `liveSight`
+re-seeds a submarine at the observer's FULL class radius (`rules.mjs insideSight`, DS:0x195b = 26/10/17
+in dist²). The exe's sweep collapses the radius for a SUBMARINE TARGET: once that target's counter is
+live, a surface observer re-spots it only inside d² <= 2 (`:7512-7515`), so a boat three cells away ages
+out to 0 in six steps and its report can fire. Ported straight, the union reader answers 2 for that boat
+in every round, and the submarine arm and the acquisition re-report would never fire — PB-761's
+(f)(g)(h) measured exactly that on arm G (`sightCounterUnion` = 2, rounds 1..14). So the port keeps two
+readers: `sightCounterUnion` for the pick and the draw, `activityOf` + `settleQuiet` for the report gates.
+The deviation is the missing sub-target collapse in `tickSightMemory`, not a difference in what the exe
+writes.
+
+### Port calibrations, stated as calibrations (PB-777, ruled at frodo 15834)
+
+Two numbers in the rows above are the PORT's, not the byte's:
+
+- **The six-round activity window.** The byte seeds the event's class and ages `(v+1) & 7` per pass, so seed
+  1 reads 1..7 then 0, seed 5 reads 5,6,7 then 0, and seed 6 (a submarine sighting, or a submarine's own
+  shot) reads 6,7 then 0. `activityOf` returns `elapsed + 1` for every class and `actClass` is written but
+  never read, so a class-5 or class-6 stamp is held six rounds here where the byte holds it three or two.
+  That is a CALIBRATION, not a port of the arithmetic: PB-761's closed arm grades 11 (six rounds plus ten
+  visits at two per round) and the byte's own arithmetic would land the re-report one pass later. The
+  behaviour is frozen; PB-783 owns the fix, gated on the DOSBox read.
+- **The settle's rate.** 15772's literal is "minus 1 per round, cleared at 1"; the port spends one per
+  `tickSightMemory` call (two per port round) and floors at 0 (`view.mjs`). Both numbers are declared here
+  because the eleven depends on them.
+
+Which of the four event writers the port actually writes: **two**. The reporting submarine's own exchange
+stamp (`log.mjs`, class 6) and the acquisition target's stamp (class 6 for a submarine, 5 otherwise). The
+attacker-side general exchange write (`194c:02a7` for a non-submarine shooter) and the aircraft overflow
+(`194c:14a2`) are NOT written; today that shows up only as over-reporting on a surface or carrier piece that
+has just fired, because the settle dominates. The writer card is filed behind PB-778.
+
+Arm (l) now proves a narrower thing than its name. With `movedRound` out of the gate its "moving" fixture
+sets a field no reader consults, so (l) is a regression guard against a gate reintroducing `movedRound`, not
+a moving-contact control. Its 11 stands.
+
+Both probes ship in the tree they grade and run from a clone (`web/test/probes/`, rc 0):
+`probe_pb777_union.mjs` prints "rounds where the ACQUIRED piece reads union === 0: []" with union 2 at
+r1..r14; `probe_pb777_cadence.mjs` prints act 1,2,3,4,5,6 then 0 at r7, and settle
+10,10,10,10,10,10,8,6,4,2,0 with 0 at r11.
 
 ### The order bit is bit 6, and it is ORDER cell vs POSITION cell
 
@@ -991,14 +1070,22 @@ Two port deviations, carried rather than hidden:
   and that reader cannot serve this gate: `match.sight` is written by ORDINARY SIGHT (PB-734's draw
   memory), so a piece standing inside an enemy's radius reads a constant 2 and is never quiet. Measured on
   PB-761's arm-G fixture: `sightCounterUnion` = 2 in every round 1..14
-  (`web/test/mutants/probes/probe_pb777_union.mjs`). A union gate would retire the acquisition re-report
+  (`web/test/probes/probe_pb777_union.mjs`). A union gate would retire the acquisition re-report
   outright. So the port keeps two readers: `sightCounterUnion` for the pick and the draw, `activityOf`
-  (`web/server/activity.mjs`) for the report gates. In the exe these are the same byte because the exe
-  writes it by events; the port's draw memory writes it by sight.
-- **Two fields for one byte.** The exe's `0xD16` has three writers (the report emitter at `:7169`, the
-  spotted stamp at `194c:168c`, the dispatch pick at `9532`) and one visit (`15f4:04ea`). The port keeps
+  (`web/server/activity.mjs`) for the report gates. The exe reaches one byte because its sweep collapses
+  the re-spot radius for a submarine target (`:7512-7515`); the port's `tickSightMemory` does not, which
+  is the deviation — see "The exe has one byte; the port reads it two ways" above (PB-782).
+- **Two fields for one byte.** The exe's `0xD16` has two live writers — the report emitter (`194c:3b1`, line
+  `:7169`) and the dispatch pick (`1c0d:0c49`, line `:9534`) — read at `15f4:04c2`, decremented once per
+  visit at `15f4:04ea`, zeroed at `15f4:04e0`. The
+  "spotted" stamp at `194c:168c` sits in `FUN_194c_1636`, whose only call site is the `0x1478 != 0` film
+  branch (`:11273`), so it is a playback write, not a live one — PB-782 owes a live DOSBox read of
+  `0xD16` after a sighting before that stamp is called live. The port keeps
   the piece's own report quiet on `reportQuiet` (PB-761's graded field, read by the dispatch pick) and the
   spotted stamp on `settleQuiet` + `settleRound`. Folding them would re-price PB-774's arms inside this
-  card. The settle is a per-VISIT clock, and the port's visit is the `tickSightMemory` call - two per port
+  card. It is safe today only because every spotted writer the port implements also calls `stampReport`, so
+  the two fields are written together; the day the defender-side exchange writer or the aircraft-overflow
+  writer lands, that card must either write BOTH fields or teach the pick to read both (frodo 15834 §2).
+  The settle is a per-VISIT clock, and the port's visit is the `tickSightMemory` call - two per port
   round (PB-734's documented deviation), so its ten visits are five rounds. That is what puts the
   acquisition re-report at round 11, the number PB-761's closed arm already measured.
