@@ -244,20 +244,23 @@ export async function run(ctx) {
   // (a5) the 0x1e bound: a plane past index 30 is not in the table and never acts.
   {
     const home = siteRow(0, HOME.x, HOME.y, BOT);
-    const prey = landPiece("prey", FOE, "infantry", PREY.x, PREY.y, { path: [{ x: PREY.x, y: PREY.y - 1 }] });
+    // A FRESH prey per board: the control's strike damages the enemy unit, and a shared piece would
+    // hand the bound's board a 49-strength target whose admission fails for a reason that has nothing
+    // to do with the 30-slot table (the mutant survived on exactly that, 2026-12-13).
+    const preyAt = () => landPiece("prey", FOE, "infantry", PREY.x, PREY.y, { path: [{ x: PREY.x, y: PREY.y - 1 }] });
     const state = admittingState(100 + (101 >> 1), 2);
     expect(state !== null, "the fixture found no stream state that admits the bound arm's strike");
     // 30 dead planes far east: no berth under them and nothing to strike within the restricted
     // circle, so they act on nothing. The 31st sits on the strip with the prey three cells away.
     const dead = [];
     for (let i = 0; i < 30; i += 1) dead.push(plane(i, 200 + i, 20));
-    const inside = airMatch([home], dead.slice(1).concat([plane(99, HOME.x, HOME.y), prey]));
+    const inside = airMatch([home], dead.slice(1).concat([plane(99, HOME.x, HOME.y), preyAt()]));
     inside.botAirRng = { state };
     const insideEvents = [];
     const insideActions = airDispatch(inside, BOT, insideEvents);
     expect(insideActions === 1, "the control board did not strike with the live plane inside the 30 slots: " +
       JSON.stringify(airOrders(insideEvents).map((e) => e.pieceId)));
-    const past = airMatch([home], dead.concat([plane(99, HOME.x, HOME.y), prey]));
+    const past = airMatch([home], dead.concat([plane(99, HOME.x, HOME.y), preyAt()]));
     past.botAirRng = { state };
     const pastEvents = [];
     const pastActions = airDispatch(past, BOT, pastEvents);
@@ -279,8 +282,11 @@ export async function run(ctx) {
     const inside = airMatch([home].concat(filler, [watched]), pieces);
     expect(airSiteScores(inside, BOT).length === 1, "the site at named index 63 did not score: the control is not measuring the bound");
     const insideEvents = [];
-    const insideActions = airDispatch(inside, BOT, insideEvents);
-    expect(insideActions === 1, "the site at named index 63 did not launch: the coverage control is not measuring the bound");
+    airDispatch(inside, BOT, insideEvents);
+    // The arm grades the BOUND, not 1bec's return: a mutant that carries on past its one order still
+    // queues this launch, and it must be (a7) - not this arm - that names it (2026-12-13).
+    expect(transfers(insideEvents).length === 1, "the site at named index 63 did not launch: the coverage control is not measuring the bound (" +
+      JSON.stringify(airOrders(insideEvents).map((e) => e.pieceId)) + ")");
     // index 64 -> unscored, so no candidate site and no order.
     const outside = airMatch([home].concat(filler, [siteRow(201, 10, 10, BOT), watched]), pieces);
     const rows = airSiteScores(outside, BOT);
@@ -296,15 +302,22 @@ export async function run(ctx) {
   {
     const home = siteRow(0, HOME.x, HOME.y, BOT);
     const best = siteRow(1, BEST.x, BEST.y, BOT);
+    // The second plane needs a strip of its OWN: a plane at (HOME.x + 1, HOME.y) stands on no site, so
+    // `airHomeSite` answers null and it takes 22ee's no-home arm - it could never launch, and a mutant
+    // that carries on past its one order left it a one-transfer board (2026-12-13).
+    const second = siteRow(2, HOME.x + 1, HOME.y, BOT);
     // 8 enemy units = 32 of threat; two ready planes are -10, so the site reads 22 = over 0x14.
-    const match = airMatch([home, best], enemyStack(best, 8).concat([plane(0, HOME.x, HOME.y), plane(1, HOME.x + 1, HOME.y)]));
+    const match = airMatch([home, best, second],
+      enemyStack(best, 8).concat([plane(0, HOME.x, HOME.y), plane(1, second.x, second.y)]));
     const events = [];
     const actions = airDispatch(match, BOT, events);
-    expect(actions === 1, "two launchable planes spent " + actions + " actions, not the one 1bec allows");
+    // The QUEUE first: the exe's `return 1` is what stops a second order, so the mutant that carries
+    // on is named by the transfers it queued, not by the counter it forgot to add.
     expect(transfers(events).length === 1, "two launchable planes queued " + transfers(events).length + " orders, not one");
-    const second = match.pieces.find((piece) => piece.id === BOT + ":plane:1");
-    expect(second.x === HOME.x + 1 && second.y === HOME.y,
-      "the second plane moved to " + second.x + "," + second.y + " in the same pass");
+    expect(actions === 1, "two launchable planes spent " + actions + " actions, not the one 1bec allows");
+    const home2 = match.pieces.find((piece) => piece.id === BOT + ":plane:1");
+    expect(home2.x === second.x && home2.y === second.y,
+      "the second plane moved to " + home2.x + "," + home2.y + " in the same pass");
   }
 
   // (a8) the <3 cap: the air arm is inside the same counter as the buy and the site defence.
