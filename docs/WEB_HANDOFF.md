@@ -96,7 +96,8 @@ Reference-tree checks read the extract only when it exists:
 - `OPENCHQ_DATA` or `OPENCHQ_EXTRACT` — the extracted data root.
 - `OPENCHQ_REFERENCE` — the reference tree root (the directory holding `tools/`, `docs/`,
   `extracted/`). Defaults to the sibling of the extract.
-- `OPENCHQ_LOAD_HEADROOM` — the headroom multiple the load test must clear (default 10).
+- `OPENCHQ_LOAD_HEADROOM` — the headroom multiple the load test must clear (default 10). A leg is
+  graded best-of-2 and its summary line names the sample it kept (PB-779, PM 15889 (i)).
 
 With no extract, board-dependent modules report as skipped, not passed. `node tools/check_renames.mjs`
 checks the 23 Ghidra rename rows against `functions.txt` (`107e:3bd0` = `ai_turn_process`).
