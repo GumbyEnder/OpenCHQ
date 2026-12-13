@@ -428,3 +428,49 @@ none; the only lever is `0xe94c`, and only 0/2 of it is reachable through the th
 and no config "peace multiplier" (RE-E4
 ruled against inventing one). The remake's production cap and the default lobby level are listed as
 DELIBERATE DEVIATIONs on the T-032 card and in `bot.deviations`, not here as fidelity.
+
+## 10. PB-780: the three PB-636 open questions, answered against the port
+
+One row per question. `decompiled.c` is the pinned export (md5 `547f99f9`); "port" cites are
+`web/server/*.mjs` at this branch's head. A row that the tree already answered is marked ALREADY
+ANSWERED with the section that answered it, not re-derived.
+
+| Q | answer | verdict vs the port |
+|---|---|---|
+| Q1 attack dispatch vs the 3-action cap | **NOT the cap: the same counter, ceiling 4.** `execute_combat(4 - local_c)` at `1220-1223`, `select_combat_targets()` at `1224-1227`, `FUN_107e_1f38()` at `1228-1231` (gated, and adds nothing) and `resolve_combat` at `1256-1265` all test `local_c < 4` on the SAME `local_c` that the site pass tests against 3, and each adds the sub-call's own return (`local_c = local_c + iVar4`), so a call that returns 0 costs no slot. A full buy + defence + army pass (`local_c == 3`) leaves exactly one combat slot; `local_c == 4` skips the whole tail. RE half ALREADY ANSWERED: §1a (38-72). | **DIFFERS.** `web/server/bot.mjs` budgets the site pass and the army pass (`bot.mjs:1533-1600`, `armyBudget` at `:1595`), but the attack side has no remainder gate at all: `selectCombatTargets` (`bot.mjs:393-406`) is consumed by an UNCAPPED per-ship loop (`bot.mjs:1655-1686`), and land combat is resolved by contact inside the tick rather than as an AI verb, so there is no 4-action ceiling to hit and no shared counter. Product card proposed below. |
+| Q2a `FUN_107e_1ace` | The **garrison pin**: first piece of the acting side with the order bit (`0xc46 & 0x40`), not moving (`[i*2-0x3650] & 0x400 == 0`), standing on its ordered cell (`0x96e == 0x55e`, `0xa3e == 0x62e`), whose record at that cell is ours and idle (`0xc46 & 0x58 == 0`) with `0x4f < 0x89e` or `0xc46 & 0x80`; kind != 2 unless `3 < 0x836 < 7`; `render_sprite(2, slot, ...) == 0`. On the first match `0xcae |= 4`, return 1 (`decompiled.c:1785-1817`). ALREADY ANSWERED: DOSBOX_DERIVATIONS R-67 (82-99). | **MATCHES**, with the documented premise: `garrisonPin` (`bot.mjs:1104-1130`, called on 1194's beat at `:1563`) reads "own site under the piece" per PM 14707 where the exe looks up the piece's own record; the site byte `0x80` disjunct and the `0x58` flags are not modelled and stay open, and §10.2 names the reading for each (14707). |
+| Q2b `FUN_107e_1bec` | The **air dispatch** (`decompiled.c:1822-1944`). Collects the acting side's READY aircraft — `(0x1364 & 0xc8) == (0xe942 \| 8)`, 30 slots (`:1844-1847`) — then scores each own site with a negative score (`0xea6e < 0`, `:1854-1855`) into `0xc706`: **+5** per friendly aircraft and **-5** per enemy one within `calculate_distance` (`:1858-1866`). Picks the site that is reachable by `calculate_movement_cost` (`:1879`), scored below -10 and not already covered by `0xe78c >> 2` planes (`:1881-1892`, the cover test), else the largest `0xc706` (`:1897-1899`). Then launches each collected plane at it through `FUN_107e_22ee` (`:1907-1914`), or RE-TARGETS a plane already up when `local_a >= 0x14` and the chosen site is not within `0x14` of its own threat, or `calculate_distance < 0x41` (`:1921-1925`), else `render_sprite(6, ...)` (`:1940`); returns 1 on the first success, 0 otherwise (`:1944`). Sibling `FUN_107e_1ede` (`:1956-1970`) launches the first ready plane at kind 2. The call costs one action and advances the clock one minute (`1197-1202`), and `bVar2 = true` makes it once per pass. | **DIFFERS.** The port files no aircraft from the AI at all: `web/server/bot.mjs` has no `1bec` / `1ede` / `22ee` counterpart (0 hits), and its only air references are `selectCombatTargets`' sea-target filter (`:390-400`) and `domain === "air"` in the piece walk. An AI seat must be handed a plane by the player or never flies one, so the whole "defend a threatened site with aircraft" arm is absent. Product card proposed below. |
+| Q3 site `0xe47e`, the 25-cell radius | **The acting seat's own home.** Written once per AI turn at `1147` from `0x146a` (blue) / `0x146c` (red) — the seat table `FUN_20b1_01b6` stores at `13164-13187` — and read only in the radius arm at `1358-1359` (`local_28 = 0x19`), inside `FUN_107e_0fa4`; the test is `distance² < local_28² + 1` (`1364`, `1501`). ALREADY ANSWERED: §2 (130-139), ledger R-07, graded by `pb645_threat_seat`. | **MATCHES.** `threatRadius` (`bot.mjs:431-440`) prices `DEFEND_RADIUS_CAPITAL` (25, `:326`) off `homeSeat` (`:418-427`), which reads `match.capitals[side]`, and every other site takes the own-city 20 or the 15; the side-less call cannot take the 25, which is the PB-645 mutant. |
+
+### 10.1 The two product cards these rows propose (not written here)
+
+- **PB-784's sibling: the AI attack ceiling.** Give the attack side the exe's remainder: one shared
+  per-turn counter with the site pass, `execute_combat(4 - local_c)`-shaped, with the sea loop and the
+  land contact resolution both debited from it, and an arm that a turn holding four contacts engages
+  four and not five. Cite `1220-1231`, `1256-1265`.
+- **The AI air dispatch.** `FUN_107e_1bec`'s three pieces: collect ready aircraft, score the threatened
+  sites (`-ea6e`, +5/-5 per aircraft, the `0xe78c >> 2` cover test), launch or re-target through the
+  mission call, one action, once per pass; plus `FUN_107e_1ede`'s single-plane arm. Arms: a threat with
+  no cover gets a plane; a site already covered by `0xe78c >> 2` planes does not; a plane already up
+  re-targets only past the 20/65 distance tests.
+
+### 10.2 What the export does NOT settle, and the experiment for each
+
+Each of the three is unverified, and each carries the DOSBox leg that would close it. The word is
+spelled in lower case on purpose: every all-caps token in `docs/re/**` mints a ledger row, and a new
+row renumbers every auto id (`R-22` and up) - which would silently repoint every citation of those
+ids in the cards and the room. The three belong to one row if one is ever minted: the AI's open
+readings.
+
+- **Q1, whether an action that returns 0 costs a slot** is read here as "no" (`local_c = local_c +
+  iVar4`, `1222/1226/1265`), but `execute_combat`'s return is not decoded. DOSBox: 1986 war room, five
+  idle combat units on one side, five enemy units adjacent, one AI turn; breakpoint at `107e:0e86`
+  (the `local_c < 4` test at `1220`) and read `local_c` before and after the call at `1221`. What it
+  settles: whether five contacts engage five times or stop at the counter.
+- **Q2b, `0xe78c >> 2`** is read here as "planes already committed to this site", from its use as the
+  cover test at `1892` and its byte in the site record. It is not proven: DOSBox, 1986, two planes
+  based on one threatened site and four enemy hulls beside it; read `DS:0xe78c+site` before and after
+  `1bec` returns 1. What it settles: whether the shift counts planes AT the site or planes TARGETING it.
+- **Q2b, `render_sprite(6, ...)` at `1940`/`1942`** is the launch door on the strength of its arguments
+  (the plane slot and a direction byte); it has no second caller in the export, so the mapping stays
+  unproven until a DOSBox launch leg shows the sprite call firing.
