@@ -1714,6 +1714,20 @@ export function plateBox(box) {
   return { ...box, x: box.x - 2, y: box.y - 1, width: box.width + 4, height: box.height + 2 };
 }
 
+// PB-765: the box a placed capital label leaves behind for the next capital: the drawn plate plus a
+// 3 px clear band. The finer search samples plates a couple of pixels apart, and two plates whose
+// ink touches read as one name (pb138 caught Rome/Paris sharing ink at 1918 @2). `collides` allows a
+// one-pixel touch, so plate + 3 px is the smallest reservation that keeps two plates' ink apart.
+const LABEL_CLEARANCE = 3;
+export function labelReserve(box) {
+  return {
+    x: box.x - (PLATE_BLEED_X + LABEL_CLEARANCE),
+    y: box.y - (PLATE_BLEED_Y + LABEL_CLEARANCE),
+    width: box.width + (PLATE_BLEED_X + LABEL_CLEARANCE) * 2,
+    height: box.height + (PLATE_BLEED_Y + LABEL_CLEARANCE) * 2,
+  };
+}
+
 export function capitalLabels(markers, view, opts = {}) {
   const out = [];
   if (!view) return out;
@@ -1777,7 +1791,13 @@ export function capitalLabels(markers, view, opts = {}) {
       if (near && near.ownGap < box.ownGap) box = near;
     }
     if (!box) continue;
-    occupied.push(box);
+    // PB-765: the reservation left for the next capital is the PLATE the page draws plus a small
+    // clear band, not the text box. With the fine sweep two plates can be sampled a couple of pixels
+    // apart, and two plates whose ink touches read as one name (pb138 caught Rome/Paris sharing ink
+    // at 1918 @2). PB-643 already made rings and city squares reserve their plate; labels do the
+    // same now, and `collides`' one-pixel slack is why the band is 3 px: the drawn plate is the text
+    // box bled by (2,1), so plate + 3 px is the smallest box that keeps two plates' ink apart.
+    occupied.push(labelReserve(box));
     entry.placed = true;
     out.push({ ...box, name: entry.name, x: box.x, y: box.y, fontPx, at: entry.at, ring: r, marker: entry.marker });
   }
@@ -1795,7 +1815,7 @@ export function capitalLabels(markers, view, opts = {}) {
     const box = rescueTextLabel(entry.name, perChar, fontPx, { x: entry.at.x, y: entry.at.y, r },
       view, occupied, rings, badge);
     if (!box) continue;
-    occupied.push(box);
+    occupied.push(labelReserve(box));
     out.push({ ...box, name: entry.name, x: box.x, y: box.y, fontPx, at: entry.at, ring: r, marker: entry.marker });
   }
   return out;
@@ -1832,6 +1852,33 @@ function labelCandidates(text, perChar, height, x, y, r, spread = []) {
 
 // A plate that leaves the canvas is not a plate: the page never clips a name, so the candidate is
 // rejected and the next one tried (PB-138's AC3 ruling: no clamp path).
+// PB-765: the eight anchors are a COARSE lattice. Berlin's nearest free plate on the 1918 round-0
+// frame is 12.5 px from its ring at 17 px above it, but that spot sits 16 px right of the "above"
+// anchor, so the fixed eight never sampled it and the placer took the second rung (19.5 px) - which
+// is what forced pb641's slack to 3r. "Beside the ring" means the free slot nearest the ring, so
+// this sweep samples the ring finely - every 10 degrees, every pixel of radius out to the farthest
+// rung - and the scorer below picks the least gap among the free boxes, which is the closest free
+// slot by construction. The eight anchors keep their order, so an exact tie still resolves to the
+// shipped habit (right, left, above, below, then the diagonals); the sweep only ever wins with a
+// strictly smaller gap. The sweep is bounded by the same outer rung, so it cannot park a name
+// further out than the fixed lattice already could.
+function closestSlotCandidates(text, perChar, height, x, y, r, outer) {
+  const width = String(text).length * perChar;
+  const boxH = Math.round(height * 1.15);
+  const out = [];
+  for (let radius = r + 3; radius <= outer; radius += 1) {
+    for (let deg = 0; deg < 360; deg += 10) {
+      const a = (deg * Math.PI) / 180;
+      out.push({
+        x: Math.round(x + Math.cos(a) * radius - width / 2),
+        y: Math.round(y + Math.sin(a) * radius - boxH / 2),
+        width, height: boxH,
+      });
+    }
+  }
+  return out;
+}
+
 function outside(box, view) {
   return box.x < 2 || box.y < 2
     || box.x + box.width > view.viewW - 2 || box.y + box.height > view.viewH - 2;
@@ -1855,6 +1902,10 @@ function placeTextLabel(text, perChar, height, { x, y, r, spread = [], badge = B
   const width = String(text).length * perChar;
   if (width + 4 > view.viewW) return null;
   const candidates = labelCandidates(text, perChar, height, x, y, r, spread);
+  // PB-765: the fine sweep is appended after the eight anchors, so scoring can pick the same slot
+  // the anchors pick (equal gap, anchors first by order) or a nearer one the anchors never sample.
+  candidates.push(...closestSlotCandidates(text, perChar, height, x, y, r,
+    spread.length ? spread[spread.length - 1] : r + 3 + badge * 1.4));
   const free = [];
   candidates.forEach((box, order) => {
     if (outside(box, view)) return;

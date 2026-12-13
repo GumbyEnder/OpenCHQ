@@ -241,17 +241,29 @@ export async function run(ctx) {
   // A capital boxed into one free spot that is nearer its neighbour's ring than its own must carry
   // a leader line, and paintCapitals must stroke it from the plate's edge to the ring in that
   // capital's ink. Geometry found by sweeping two-capital layouts; nothing here reads the frame.
+  //
+  // PB-765 re-cut the geometry, not the pin. The old pair (Alpha 10,10 / Beta 12,15) was a case the
+  // COARSE eight anchors could not solve for Beta, so Beta's only free plate happened to be nearer
+  // Alpha's ring; the fine sweep now finds Beta a plate on its own side (own 17.0, Alpha 18.4) and
+  // correctly draws no leader. The pin is "when the only free plate IS nearer the neighbour, the
+  // line is drawn", so the pair was re-swept on the new placer for a layout that still holds it:
+  // Alpha 10,10 / Beta 14,13 puts Beta's plate at 17.72 px from Beta's ring and 17.03 px from
+  // Alpha's - nearer the neighbour, which is exactly the condition this arm pins.
   {
     const view = ladderView(4);
     view.viewW = 80; view.viewH = 80;
     const markers = [
       { name: "Alpha", x: 10, y: 10, color: "#c4473a" },
-      { name: "Beta", x: 12, y: 15, color: "#3a6ec4" },
+      { name: "Beta", x: 14, y: 13, color: "#3a6ec4" },
     ];
     const labels = capitalLabels(markers, view, {});
     const beta = labels.find((label) => label.name === "Beta");
     if (!beta) fail("leader case: Beta was dropped instead of leader-lined");
     if (!beta.leader) fail("leader case: Beta's only free spot is nearer Alpha's ring, but it carries no leader flag");
+    if (!(beta.otherGap < beta.ownGap)) {
+      fail("leader case: Beta's plate is " + beta.ownGap + " px from its own ring and " + beta.otherGap +
+        " px from Alpha's, which is not the condition this arm pins; the fixture is stale");
+    }
     const strokes = [];
     const ctx = {
       strokeStyle: null, lineWidth: 0, font: "", textAlign: "", textBaseline: "", fillStyle: null,
@@ -267,7 +279,7 @@ export async function run(ctx) {
     const leader = strokes.find((segment) => segment.ink === "#3a6ec4");
     if (!leader) fail("leader case: paintCapitals stroked no segment in Beta's ink (" + JSON.stringify(strokes.map((s) => s.ink)) + ")");
     // Plate edge at one end, the ring's circumference at the other.
-    const at = cellToPixel(12, 15, view);
+    const at = cellToPixel(14, 13, view);
     const r = Math.max(3, view.scale * 2.4);
     const endGap = Math.hypot(leader.to.x - at.x, leader.to.y - at.y);
     if (Math.abs(endGap - r) > 0.6) {
