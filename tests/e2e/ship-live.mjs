@@ -48,6 +48,32 @@ const context = await browser.newContext({ viewport: { width: 1600, height: 900 
 const page = await context.newPage();
 const errors = [];
 page.on("pageerror", (err) => errors.push(String(err.message)));
+// PB-756b (frodo 15622 defect 2, PM 15625): the server's own replies, read off the page's socket by
+// the TEST's ear (page.on("websocket")), not by a product hook - no web/server or web/public byte.
+// When a speed window exhausts, the red has to distinguish "the wire never answered the op" from "the
+// client's read had not caught up", and only the inbound frame tells them apart.
+const wire = [];
+page.on("websocket", (ws) => {
+  ws.on("framereceived", (frame) => {
+    const text = String(frame.payload || "");
+    if (!text.startsWith("{")) return;
+    try {
+      wire.push({ at: Date.now(), msg: JSON.parse(text) });
+      while (wire.length > 60) wire.shift();
+    } catch {
+      // not a JSON frame: the room sends none, and a malformed one is not evidence either way
+    }
+  });
+});
+const lastOpReply = (op) => {
+  for (let i = wire.length - 1; i >= 0; i--) {
+    const msg = wire[i].msg;
+    if (String(msg.op || "") === op) {
+      return { at: wire[i].at, op, speed: msg.speed ?? null, roundSeconds: msg.roundSeconds ?? null, round: msg.round ?? null, clock: msg.clock ?? null };
+    }
+  }
+  return null;
+};
 const room = () => page.evaluate(() => window.__chq.room());
 async function shot(name) {
   const file = path.join(OUT, name);
@@ -140,23 +166,35 @@ async function setClock(want) {
 // message.speed through clampSpeed), for the same reason as the clock. The old loop stepped the page's
 // #speedUp/#speedDown buttons from its own snapshot, and on the 23:55:59 clean run it settled at 5 and
 // red the leg while every clock assertion was green. Confirmed twice with a gap, like the clock.
+// PB-756b (frodo 15622 defect 2, PM 15625): this row red once in 14 invocations with no diagnostic -
+// "FAIL speed 6 — 1" - while the op had in fact landed (that run played 41 rounds in 47.3 s, and speed
+// 1 is 5 s a round, so the room was at 6). The client's own room read simply had not caught up inside
+// the old 6-try / ~3.6 s window. So: a ~10 s window (12 tries x 400 + 450 ms), each send's server reply
+// kept, and on exhaustion the socket state, the last speed reply and one late re-read are reported. A
+// late arrival earns the row (the room really is at the speed the op asked for) instead of a false red.
 async function setSpeed(want) {
   let speed = Number((await room()).speed);
-  for (let tries = 1; tries <= 6; tries++) {
+  const sends = [];
+  for (let tries = 1; tries <= 12; tries++) {
     if (speed !== want) {
+      sends.push(tries);
       await page.evaluate((message) => window.__chq.send(message), { op: "speed", speed: want });
-      await sleep(250);
+      await sleep(400);
     }
     const first = Number((await room()).speed);
     if (first !== want) {
       speed = first;
       continue;
     }
-    await sleep(300);
+    await sleep(450);
     speed = Number((await room()).speed);
-    if (speed === want) return speed;
+    if (speed === want) return { ok: true, want, speed, tries, sends: sends.length, late: false };
   }
-  return speed;
+  const socketState = await page.evaluate(() => window.__chq.socketState()).catch(() => "unreadable");
+  const lastReply = lastOpReply("speed");
+  await sleep(900);
+  const lateReRead = Number((await room()).speed);
+  return { ok: lateReRead === want, want, speed, tries: 12, sends: sends.length, socketState, lastOpReply: lastReply, lateReRead, late: true };
 }
 
 let shipId = null;
@@ -185,8 +223,8 @@ try {
   await page.click('#launch button[type=submit]');
   await page.waitForFunction((e) => window.__chq.room() && String(window.__chq.room().era) === e, ERA, { timeout: 30000, polling: 100 });
   await page.click("#camFit").catch(() => {});
-  await setSpeed(6);
-  mark(Number((await room()).speed) === 6, "speed 6", Number((await room()).speed));
+  const speedSet = await setSpeed(6);
+  mark(speedSet.ok, "speed 6", speedSet);
 
   // Buy a cruiser as near the open Atlantic as the mask allows: the western third of the board is
   // water and no land unit can contest it, so the crossing is a sea leg and nothing else.
