@@ -1138,6 +1138,23 @@ const GARRISON_TANK_KIND = 2;   // 1809: `(bVar1 & 0xf) != 2`, kind 2 in the dam
 // SPENDS is its return value (`local_c = local_c + iVar4`), so a call that returns 0 costs no slot:
 // a ship with no enemy hull, no route, or a refused order leaves the allowance where it was.
 export const ATTACK_TAIL_CAP = 4;
+// PB-787: `0x157e < 2000` gates the last two arms (1224, 1228) and is the one clause of the tail the
+// port has no model for. `0x157e` is the round clock in 1/64 s (STRUCTS.md:79): `0x1dde` = 2:00.0 is
+// 7646, `-1` is stopped, and the load is compared SIGNED (decompiled.c 10027/30742), so `-1 < 2000`
+// is true and a stopped clock leaves the tail open. The port's rounds are turn-based and keep no
+// clock, so the live shape is an ABSENT field: the pass runs at the round end, when the clock has
+// run out. Present, it is honoured - 2000 units is 31.25 s left, and a tail reached with more than
+// that on the clock refuses and names the byte. That makes the clause a TRIPWIRE rather than a
+// comment: a future early-end door that hands this pass a running clock is refused here instead of
+// dispatching under a round that has not run out.
+export const ROUND_CLOCK_GATE = 2000;
+export function roundClockOpen(match) {
+  const clock = match ? match.roundClock : null;
+  if (clock === null || clock === undefined) return true; // no model: the round-end shape
+  const value = Number(clock);
+  if (!Number.isFinite(value)) return true;
+  return value < ROUND_CLOCK_GATE;
+}
 
 export function garrisonPin(match, side, events, allow = 0, claimed = null) {
   const pinned = new Set();
@@ -1695,9 +1712,23 @@ export function ordersFor(match, side, options = {}) {
   // which is the whole point of the ceiling being 4 and not 3.
   let attackBudget = Math.max(0, ATTACK_TAIL_CAP - spent);
   let attackStopped = false;
+  // PB-787: `0x157e < 2000` gates the two arms below (1224, 1228). An absent clock is the port's
+  // round-end shape and leaves the tail open; a present one over the gate refuses it and names the
+  // byte, so an early-end door can never dispatch under a round that has not run out.
+  const clockOpen = roundClockOpen(match);
+  if (!clockOpen) {
+    events.push({
+      type: "bot_skip",
+      side,
+      reason: "0bd6's tail is gated on `0x157e < 2000` (1224, 1228) and the round clock is still above it",
+      clockGate: ROUND_CLOCK_GATE,
+      clock: Number(match.roundClock),
+    });
+  }
   for (const piece of mine) {
     if (piece.domain !== "sea") continue;
     if (hasPath(piece)) continue;
+    if (!clockOpen) break;
     // A hull already sailing is not an attack this pass and does not touch the counter; a hull left
     // unordered because the tail is full is the ceiling biting, and the pass says so below.
     if (attackBudget <= 0) {

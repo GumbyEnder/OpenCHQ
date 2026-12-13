@@ -22,16 +22,27 @@
 //   (a2) the same board with the three-action cap already spent (three land marches this pass):
 //        the tail still dispatches ONE. The tail is the arm that reads 4, not 3.
 //   (a3) a refusal spends nothing: a hull whose route is refused leaves the allowance for the hull
-//        behind it, so the same five hulls still land three orders.
+//        behind it, so the same five hulls still land three orders - and hull:1, the one BEHIND the
+//        refused hull, is asserted ordered by id, because a `break`-instead-of-`continue` would
+//        leave the count right on some boards and this hull unordered on all of them.
 //   (a4) a hull already under way does not touch the counter (it is not an attack this pass).
-//   (a5) the clock gate: the pass the port runs is at the round end, clock spent, gate open - the
-//        tail dispatches; the arm names `0x157e < 2000` so a future early-end door has to read it.
+//   (a5) the ceiling is not a skip: with two hulls and one action spent both are ordered and no
+//        bot_skip claims a full tail.
+//   (a6) six hulls, nothing else spending: exactly FOUR of six, and two hulls left unordered.
+//   (a7) AC (a) on a 100-RECORD fixture - the board's real size, not a six-piece toy - and still
+//        exactly four of six, two idle and skipped at cap 4.
+//   (a8) the LIVE shape on that same 100-record field: a funded seat buys first, so the tail has
+//        three of six. This is the arm that would have caught a fixture tuned to pass at 4/6 only
+//        while every real pass runs 3/6.
+//   (a9) the real `0x157e` tripwire: a clock above 2000 refuses the tail and names the byte, 0 and
+//        -1 both leave it open (the signed compare), and an absent clock - the port's own shape -
+//        leaves it open too.
 import { warMatch } from "../wartime.mjs";
 import { boardPayload, matchSites, CELL_W, CELL_H, resolveDataRoot } from "../../server/board.mjs";
 import { seedOwners } from "../../server/economy.mjs";
 import { millionsPerBillion, priceOf, spareActionPassCap } from "../../server/rules.mjs";
 import { seaRoute, resetLaneCache } from "../../server/lanes.mjs";
-import { ordersFor, ATTACK_TAIL_CAP } from "../../server/bot.mjs";
+import { ordersFor, ATTACK_TAIL_CAP, ROUND_CLOCK_GATE, roundClockOpen } from "../../server/bot.mjs";
 
 export const name = "pb787_attack_tail";
 
@@ -166,6 +177,36 @@ function landSpenders(match, board, count) {
   return spots;
 }
 
+// frodo 15949 item 1: AC (a) is graded on a 100-RECORD match. A six-piece toy can pass while the
+// record walk the tail lives in is wrong, so the fixture is padded to the board's real size and the
+// arm asserts the count. The padding is BLUE land infantry on land cells away from the action: it
+// never enters the red `mine` walk the tail dispatches from, and blue land is not a sea target, so
+// the only thing it changes is how long `match.pieces` is.
+function padTo(match, board, total) {
+  const want = total - (match.pieces || []).length;
+  if (want <= 0) return (match.pieces || []).length;
+  const key = (x, y) => String(x) + ":" + String(y);
+  const taken = new Set((match.pieces || []).map((p) => key(p.x, p.y)));
+  const capitals = Object.values(match.capitals || {}).filter((c) => c && Number.isInteger(c.x));
+  let placed = 0;
+  // The far band, x = 150..300, y = 90..130: the fixture's action is at (37,50), both capitals are
+  // north of y = 45, and this band holds no site close enough to a red-owned one to raise a
+  // threatened-site defence - so padding it moves the RECORD COUNT and nothing else. (Measured: the
+  // same band at y = 10..126 makes the site defence fire and `spent` reads 2.)
+  for (let y = 90; y < CELL_H - 6 && placed < want; y += 2) {
+    for (let x = 150; x < 300 && placed < want; x += 2) {
+      const id = board.cells[y * CELL_W + x];
+      if (id === null || id === undefined || id < 3) continue; // water is not a land seat
+      if (taken.has(key(x, y))) continue;
+      if (capitals.some((c) => Math.max(Math.abs(c.x - x), Math.abs(c.y - y)) < 4)) continue;
+      taken.add(key(x, y));
+      match.pieces.push(landPiece(FOE + ":pad:" + placed, FOE, "infantry", x, y));
+      placed += 1;
+    }
+  }
+  return (match.pieces || []).length;
+}
+
 const orders = (events) => events.filter((e) => e && e.type === "bot_order");
 const seaOrders = (events) => orders(events).filter((e) => /:hull:/.test(String(e.pieceId)));
 const skips = (events) => events.filter((e) => e && e.type === "bot_skip" && e.attackCap !== undefined);
@@ -191,7 +232,8 @@ export async function run(ctx) {
     const sea = seaOrders(events);
     const skip = skips(events)[0] || null;
     expect(buys(events).length === 1, "the fixture spent " + buys(events).length + " buys, not one - `spent` is not pinned");
-    expect(sea.length === 3, "the tail dispatched " + sea.length + " of five idle hulls, not 4 - local_c = 3 with one buy");
+    expect(sea.length === 3, "the tail dispatched " + sea.length + " of five idle hulls, not the three" +
+      " `4 - local_c` leaves with one buy spent");
     expect(skip && skip.attackLeft === 0, "the pass left no bot_skip naming the full tail: " + JSON.stringify(skip));
     expect(orders(events).length <= 4, "the pass issued " + orders(events).length + " orders plus a buy, over the 4 ceiling");
   }
@@ -224,6 +266,12 @@ export async function run(ctx) {
     const sea = seaOrders(events);
     expect(sea.length === 3, "a refused hull cost a slot: " + sea.length + " orders, not the three the allowance leaves");
     expect(!sea.some((e) => e.pieceId === BOT + ":hull:0"), "the hugging hull was ordered anyway");
+    // frodo 15949 item 1: the hull BEHIND the refused one must still be ordered, by id. A break in
+    // place of the continue would leave hull:0 and hull:1 both unordered while the count could still
+    // read three on a board where the sweep has more routable hulls than the allowance.
+    expect(sea.some((e) => e.pieceId === BOT + ":hull:1"),
+      "hull:1 was not ordered: the refusal stopped the sweep instead of costing nothing - " +
+      JSON.stringify(sea.map((e) => e.pieceId)));
     const notes = events.filter((e) => e && e.type === "bot_skip" && e.pieceId === BOT + ":hull:0");
     expect(notes.length === 1, "the refused hull left " + notes.length + " notes, not the one refusal");
     expect(/holds that cell/.test(String(notes[0] && notes[0].reason)), "the refusal was not the occupancy one: " + JSON.stringify(notes[0]));
@@ -262,6 +310,98 @@ export async function run(ctx) {
     const ordered = new Set(sea.map((e) => String(e.pieceId)));
     const idle = (match.pieces || []).filter((p) => p.side === BOT && p.domain === "sea" && !ordered.has(String(p.id)));
     expect(idle.length === 2, idle.length + " hulls were left unordered, not the two the ceiling leaves");
+  }
+
+  // (a7) frodo 15949 item 1 - AC (a) on a 100-RECORD match. Same board as (a6) - six idle hulls, an
+  // engagement cell each, nothing else spending - but carried on the record count the real board has,
+  // so the arm grades the sweep inside a piece table of the size it actually walks. Exactly FOUR of
+  // six, two left unordered, and the skip names cap 4 with nothing left.
+  {
+    const match = baseMatch();
+    match.sites = [];
+    const { cells } = seaBoard(match, board, 6);
+    expect(cells.length === 6, "the six-hull fixture found " + cells.length + " routable water cells, not 6");
+    const records = padTo(match, board, 100);
+    expect(records === 100, "the 100-record fixture carries " + records + " piece records, not 100");
+    const events = ordersFor(match, BOT, {});
+    const sea = seaOrders(events);
+    const skip = skips(events)[0] || null;
+    expect(buys(events).length === 0, "the fixture bought " + buys(events).length + " units, so `spent` is not zero");
+    // WHY `spent` is zero, asserted rather than assumed: 100 records is the exe's own table bound
+    // (UNIT_RECORDS, the 0x906 scan at 8115-8133), so the buy refuses at 1629 and the tail reads
+    // local_c = 0. If a future change lets a buy through on a full table, this arm says so here.
+    const slotNote = events.find((e) => e && e.type === "bot_skip" && /no free unit slot/.test(String(e.reason)));
+    expect(slotNote && /1629/.test(String(slotNote.reason)),
+      "the 100-record fixture's buy was not refused by the free-slot gate (1629): " + JSON.stringify(slotNote));
+    expect(sea.length === 4, "the tail dispatched " + sea.length + " of six idle hulls, not the four 4 - local_c leaves" +
+      " on the 100-record fixture");
+    expect(skip && skip.attackCap === ATTACK_TAIL_CAP && skip.attackLeft === 0,
+      "the pass did not name a full tail at cap " + ATTACK_TAIL_CAP + ": " + JSON.stringify(skip));
+    const ordered = new Set(sea.map((e) => String(e.pieceId)));
+    const idle = (match.pieces || []).filter((p) => p.side === BOT && p.domain === "sea" && !ordered.has(String(p.id)));
+    expect(idle.length === 2, idle.length + " hulls were left unordered, not the two the ceiling leaves");
+  }
+
+  // (a8) frodo 15949 item 1 - the LIVE shape on the same 100 records: a FUNDED seat buys first, and
+  // the buy is on the shared counter, so the tail has three of six. This is the arm that keeps the
+  // fixture honest: a board tuned to pass at 4/6 while every real pass runs 3/6 would be a fixture
+  // measuring itself.
+  {
+    const match = baseMatch(); // real sites, bank at the era floor: the buy fires and spends one
+    const { cells } = seaBoard(match, board, 6);
+    expect(cells.length === 6, "the funded fixture found " + cells.length + " routable water cells, not 6");
+    // The live shape is the opening's record count: 60 records on the field, a free slot, and no
+    // threatened site - so the buy is the only thing on the counter before the tail.
+    const records = padTo(match, board, 60);
+    expect(records === 60, "the funded fixture carries " + records + " piece records, not the 60 the opening holds");
+    const events = ordersFor(match, BOT, {});
+    const sea = seaOrders(events);
+    expect(buys(events).length === 1, "the funded fixture spent " + buys(events).length + " buys, not one");
+    const defends = events.filter((e) => e && e.type === "bot_defend").length;
+    expect(defends === 0, "the funded fixture raised " + defends + " site defences, so `spent` is not one");
+    expect(sea.length === 3, "the funded pass dispatched " + sea.length + " of six idle hulls, not the three" +
+      " a buy leaves on the 4 ceiling");
+  }
+
+  // (a9) frodo 15949 item 1 - the REAL `0x157e < 2000` tripwire, graded three ways on one board.
+  // The port keeps no round clock, so an ABSENT field is its live shape and the tail runs; a clock
+  // still above the gate refuses the whole tail and names the byte; 0 (run out) and -1 (stopped, and
+  // the compare is SIGNED at 10027/30742) both leave it open. This arm is what makes the clause a
+  // wire rather than a comment: an early-end door that hands this pass a running clock is refused.
+  {
+    const six = () => {
+      const match = baseMatch();
+      match.sites = [];
+      seaBoard(match, board, 6);
+      return match;
+    };
+    expect(ROUND_CLOCK_GATE === 2000, "the tail's clock gate is " + ROUND_CLOCK_GATE + ", not the exe's 2000");
+    // absent: the port's own shape
+    const absent = six();
+    expect(roundClockOpen(absent) === true, "an absent round clock closed the tail");
+    const openSea = seaOrders(ordersFor(absent, BOT, {})).length;
+    expect(openSea === 4, "with no clock the tail dispatched " + openSea + " of six, not four");
+    // running: the round has not run out, so the tail does not
+    const running = six();
+    running.roundClock = 7646; // 0x1dde, the panel's 2:00.0
+    expect(roundClockOpen(running) === false, "a clock of 7646 units left the 0x157e gate open");
+    const runningEvents = ordersFor(running, BOT, {});
+    const runningSea = seaOrders(runningEvents);
+    expect(runningSea.length === 0, "the tail dispatched " + runningSea.length + " hulls with 0x157e still above 2000");
+    const gateNote = runningEvents.find((e) => e && e.type === "bot_skip" && e.clockGate !== undefined);
+    expect(gateNote && gateNote.clockGate === ROUND_CLOCK_GATE,
+      "the refused tail did not name the 0x157e gate: " + JSON.stringify(runningEvents.filter((e) => e.type === "bot_skip")));
+    expect(/0x157e < 2000/.test(String(gateNote && gateNote.reason)),
+      "the gate note does not name `0x157e < 2000`: " + JSON.stringify(gateNote));
+    // expired and stopped: both open the gate, the second through the SIGNED compare
+    const expired = six();
+    expired.roundClock = 0;
+    expect(roundClockOpen(expired) === true, "a run-out clock (0) closed the tail");
+    expect(seaOrders(ordersFor(expired, BOT, {})).length === 4, "a run-out clock left the tail under four");
+    const stopped = six();
+    stopped.roundClock = -1;
+    expect(roundClockOpen(stopped) === true, "-1 (stopped) closed the tail: the compare must be SIGNED");
+    expect(seaOrders(ordersFor(stopped, BOT, {})).length === 4, "-1 left the tail under four");
   }
 
   // (a5) the ceiling is not a skip: with two hulls and one action spent, both are ordered and no

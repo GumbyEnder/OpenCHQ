@@ -13,7 +13,12 @@ Mutants:
   M-4-aim-at-the-enemy-cell      engagementCell dropped                -> (a1) red
   M-5-own-cell-not-excluded      the "already on that cell" case kept  -> (a3) red
   M-6-sailing-hull-counted       `hasPath` skip deleted                -> (a4) red
-  M-7-ceiling-five               ATTACK_TAIL_CAP to 5                  -> (a0) red
+  M-7-clock-gate-removed         the 0x157e gate forced open           -> (a9) red
+  M-8-ceiling-five-off-by-one    the allowance granted one too many    -> (a1) red, on its COUNT
+
+M-8 is the off-by-one at the point of use, not in the constant: the constant stays the exe's 4, so
+(a0) is still satisfied, and the arm that reds is a count arm (five idle hulls with one action
+already spent: four dispatched where 4 - local_c leaves three).
 
 "red as required" means rc != 0 AND the output carries the arm's own sentence. The clean tree
 is graded first; each mutant is restored byte-for-byte.
@@ -43,13 +48,22 @@ MUTANTS = [
         "export const ATTACK_TAIL_CAP = 3; // MUTANT M-1",
         "the tail's ceiling is 3, not the exe's 4",
     ),
-    # The ceiling read one too high: 5 is not `local_c < 4`. (a0) names the constant, so that is the
-    # sentence this one reds with.
+    # The ceiling read one too high AT THE POINT OF USE: the constant stays 4, so (a0) still holds,
+    # and the arm that reds is the count - five idle hulls with the buy already spent dispatch four
+    # where `4 - local_c` leaves three.
     (
-        "M-7-ceiling-five", BOT,
-        "export const ATTACK_TAIL_CAP = 4;",
-        "export const ATTACK_TAIL_CAP = 5; // MUTANT M-7",
-        "the tail's ceiling is 5, not the exe's 4",
+        "M-8-ceiling-five-off-by-one", BOT,
+        "let attackBudget = Math.max(0, ATTACK_TAIL_CAP - spent);",
+        "let attackBudget = Math.max(0, ATTACK_TAIL_CAP - spent + 1); // MUTANT M-8",
+        "of five idle hulls, not the three",
+    ),
+    # `0x157e < 2000` (1224, 1228): with the gate forced open the tail dispatches under a round that
+    # has not run out, which is the one thing the tripwire exists to refuse.
+    (
+        "M-7-clock-gate-removed", BOT,
+        "  const clockOpen = roundClockOpen(match);",
+        "  const clockOpen = true; // MUTANT M-7",
+        "with 0x157e still above 2000",
     ),
     # `local_c = local_c + iVar4`: a routine that refuses returns 0 and costs no slot.
     (
