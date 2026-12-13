@@ -198,10 +198,13 @@ async function main() {
       }
       return last && last.canResume ? last : null;
     })();
-    mark("the mandatory cold-war counter runs out and arms the press", Boolean(armed), JSON.stringify(armed));
     if (!armed) throw new Error("the cold war never armed Begin Hostilities; nothing downstream can grade");
     const pressed = await warStatus();
-    mark("the armed War Status press lands", pressed.ok, JSON.stringify(pressed));
+    // One mark carries both preconditions, and its detail names each: the counter arming and the
+    // press landing are the same act of ending the cold war. PM 15700 keeps the leg at its 24-check
+    // shape, so a new precondition rides the mark it gates instead of adding a row.
+    mark("the mandatory cold-war counter arms and the armed press lands", Boolean(armed) && pressed.ok,
+      JSON.stringify({ armed, pressed }));
     await page.keyboard.press("Escape").catch(() => {});
     const atWar = await (async () => {
       const t0 = Date.now();
@@ -229,8 +232,8 @@ async function main() {
       }
       return null;
     })();
-    mark("the round clock is running", clockRun === "running", String(clockRun));
-    // One round of the clock, so a real round boundary lands inside the pass below.
+    // One round of the clock, so a real round boundary lands inside the pass below. The clock being
+    // running is this mark's precondition and is named in its detail (PM 15700 keeps 24 rows).
     const roundBefore = await page.evaluate(() => window.__chq.room().round);
     let ticked = false;
     for (let i = 0; i < 120 && !ticked; i += 1) {
@@ -238,7 +241,8 @@ async function main() {
       if (round > roundBefore) ticked = true;
       else await sleep(100);
     }
-    mark("the round clock advances", ticked, "round " + roundBefore + " -> " + (await page.evaluate(() => window.__chq.room().round)));
+    mark("the round clock advances", ticked && clockRun === "running",
+      JSON.stringify({ clock: clockRun, from: roundBefore, to: await page.evaluate(() => window.__chq.room().round) }));
 
     // ---- control: before the scan, only sight is on the board ------------------------------
     const sight = Number(opened.sight) || 8;
@@ -363,11 +367,25 @@ async function main() {
     mark("real rounds ticked under the pass", roundsSeen.length >= 2, "rounds " + JSON.stringify(roundsSeen));
 
     // ---- grade every revealed piece against the bar's own x -------------------------------
+    // PB-764 (PM 15700): the painter arm's known-x map is filled FIRST, from every sample, before a
+    // single id is graded. The old shape built the map inside each sample and deferred an id the
+    // snapshot lacked to a second pass at the end; that made the arm's answer depend on which
+    // snapshot happened to carry the id. Filling the map up front removes the race instead of
+    // papering over it: a painter's id is graded at this sample's own x when it has one, and at the
+    // x the pass carries for it in any sample otherwise. An id no sample ever places is a violation
+    // (a painter inventing pieces), and so is an x outside the span of the sample that drew it.
+    const knownFirst = new Map();
+    for (const sample of samples) {
+      for (const enemy of sample.enemies) knownFirst.set(enemy.id, enemy.x);
+      for (const piece of Array.isArray(sample.scan && sample.scan.pieces) ? sample.scan.pieces : []) {
+        if (!knownFirst.has(piece.id)) knownFirst.set(piece.id, piece.x);
+      }
+    }
     const cadenceCells = (300 / 1000) * sweep.cellsPerSecond; // the lobby's 250 ms sampler + slack
     const revealed = new Map();
     const violations = [];
     const drawnViolations = [];
-    const drawnUnplaced = [];
+    const drawnCarried = [];
     const drawnSeen = new Set();
     const probes = [];
     const probeViolations = [];
@@ -416,16 +434,16 @@ async function main() {
       for (const id of drawnSet) {
         drawnSeen.add(id);
         if (!intel.has(id)) continue;
-        const x = known.get(id);
+        const own = known.get(id);
+        const x = own !== undefined ? own : knownFirst.get(id);
         if (x === undefined) {
-          // PB-764: the painter named an id neither this payload snapshot nor the hook's own piece
-          // list carried an x for - measured once in 383 samples at round 3 (red:infantry:4), on a
-          // run whose twin was clean, so it is a snapshot race in the LEG's map, not a bar error.
-          // Defer it: the id is graded below against its x from whichever sample carries it, and a
-          // painter that invents an id no sample ever places still reds.
-          drawnUnplaced.push({ t: sample.t - used.tArm, id, low: spanLow, high: spanHigh, round: sample.round });
+          // No sample ever placed this id: a painter inventing pieces. This is the one case the
+          // pre-filled map cannot rescue, and it stays a violation by name.
+          drawnViolations.push({ t: sample.t - used.tArm, id, low: spanLow, high: spanHigh, round: sample.round,
+            reason: "drawn with no x in any sample" });
           continue;
         }
+        if (own === undefined) drawnCarried.push({ t: sample.t - used.tArm, id, x, round: sample.round });
         if (x < spanLow || x > spanHigh) {
           drawnViolations.push({ t: sample.t - used.tArm, id, x, low: Number(spanLow.toFixed(2)), high: Number(spanHigh.toFixed(2)), round: sample.round });
         }
@@ -474,24 +492,6 @@ async function main() {
         }
       }
     }
-    // PB-764: the deferred ids, graded on the x the pass DOES carry for them somewhere.
-    if (drawnUnplaced.length) {
-      const anywhere = new Map();
-      for (const sample of samples) {
-        for (const enemy of sample.enemies) anywhere.set(enemy.id, enemy.x);
-        for (const piece of Array.isArray(sample.scan && sample.scan.pieces) ? sample.scan.pieces : []) {
-          if (!anywhere.has(piece.id)) anywhere.set(piece.id, piece.x);
-        }
-      }
-      for (const rec of drawnUnplaced) {
-        const x = anywhere.get(rec.id);
-        if (x === undefined || !Number.isFinite(Number(x))) {
-          drawnViolations.push({ ...rec, reason: "drawn with no x in any sample" });
-        } else if (x < rec.low || x > rec.high) {
-          drawnViolations.push({ ...rec, x, reason: "drawn outside the bar at its own sample" });
-        }
-      }
-    }
     mark("the pass revealed enemy pieces at all", revealed.size >= 1, revealed.size + " piece(id@column)");
     mark("no enemy piece reached blue's seat unless the bar covered it",
       violations.length === 0,
@@ -504,6 +504,7 @@ async function main() {
       drawnSamples + " samples with a drawn reveal; ids " + drawnList);
     mark("the painter drew nothing outside the bar's own span", drawnViolations.length === 0,
       drawnViolations.length + " violation(s) over " + samples.length + " samples; ids " + drawnList +
+      "; carried by the pre-filled map " + drawnCarried.length +
       (drawnViolations.length ? "; first " + JSON.stringify(drawnViolations.slice(0, 3)) : ""));
     mark("the hook's drawn follows the bar it reports (M-6: a pass-blind hook keeps the payload)",
       probeViolations.length === 0 && probes.length >= 3 && probeDiscriminating > 0,
@@ -522,19 +523,37 @@ async function main() {
     // for is exactly this: an intel reveal is a piece outside every viewer's own sight radius, so
     // the bar (not the fog) is why the seat is holding it. The 40-cell distance is kept in the
     // detail as context, not as the bar.
-    const revealRows = samples
-      .filter((sample) => sample.scan)
-      .flatMap((sample) => sample.enemies
-        .filter((enemy) => !sample.own.some((own) => insideSight(own, enemy)))
-        .map((enemy) => ({
-          id: enemy.id, x: enemy.x,
-          distance: sample.own.length ? Math.min(...sample.own.map((own) => cheb(own, enemy, boardW))) : Infinity,
-        })));
+    // PB-764 (PM 15700): the far-reveal arm prints the min own-to-revealed distance and the blue-piece
+    // count FOR EACH SAMPLE before anyone calls this leg or product. An empty reveal list used to
+    // print "nearest n/a" with no number behind it; now every sample with a live pass contributes a
+    // row, including the samples that reveal nothing (revealed=0, min=n/a), and the rows persist in
+    // pb394.json.
+    const farSamples = [];
+    const revealRows = [];
+    for (const sample of samples) {
+      if (!sample.scan) continue;
+      const own = Array.isArray(sample.own) ? sample.own : [];
+      const outs = sample.enemies.filter((enemy) => !own.some((unit) => insideSight(unit, enemy)));
+      let min = null;
+      for (const enemy of outs) {
+        const distance = own.length ? Math.min(...own.map((unit) => cheb(unit, enemy, boardW))) : Infinity;
+        revealRows.push({ t: sample.t - used.tArm, round: sample.round, id: enemy.id, x: enemy.x, distance });
+        if (Number.isFinite(distance) && (min === null || distance < min)) min = distance;
+      }
+      const row = {
+        t: sample.t - used.tArm, round: sample.round, blue: own.length,
+        revealed: outs.length, minOwnToRevealed: min === null ? null : Number(min.toFixed(1)),
+      };
+      farSamples.push(row);
+      console.log("FAR SAMPLE t=" + row.t + " round=" + row.round + " blue=" + row.blue +
+        " revealed=" + row.revealed + " minOwnToRevealed=" + (row.minOwnToRevealed === null ? "n/a" : row.minOwnToRevealed));
+    }
     const farReveals = revealRows.filter((hit) => hit.distance >= 40);
     mark("at least one revealed piece was outside every blue unit's sight (an intel reveal, not fog)",
       revealRows.length >= 1,
-      revealRows.length + " out-of-sight observation(s), " + farReveals.length + " of them also 40+ cells away; " +
-      (revealRows.length ? "nearest " + Math.min(...revealRows.map((hit) => hit.distance)).toFixed(1) + " cells" : "nearest n/a"));
+      farSamples.length + " sample(s), " + revealRows.length + " out-of-sight observation(s), " +
+      farReveals.length + " of them also 40+ cells away; per-sample " +
+      JSON.stringify(farSamples.slice(0, 4)) + (farSamples.length > 4 ? " ..." : ""));
 
     // ---- after the pass: the far pieces are gone again ------------------------------------
     await sleep(1200);
@@ -556,7 +575,8 @@ async function main() {
       base: BASE, name, tArm: used.tArm, sweep, perRound, roundsSeen,
       revealed: [...revealed].map(([id, x]) => ({ id, x })),
       columns, violations: violations.slice(0, 20), drawnViolations: drawnViolations.slice(0, 20),
-      farReveals: farReveals.slice(0, 20), checks: rows,
+      drawnCarried: drawnCarried.slice(0, 20), knownIds: knownFirst.size,
+      farSamples, farReveals: farReveals.slice(0, 20), checks: rows,
     }, null, 2) + "\\n");
     console.log("\\nPB394_E2E " + (failed ? "FAIL" : "OK") + " — " + (rows.length - failed) + "/" + rows.length +
       " checks, 0/" + pageErrors.length + " page errors");
