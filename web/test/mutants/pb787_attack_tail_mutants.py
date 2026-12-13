@@ -13,6 +13,7 @@ Mutants:
   M-4-aim-at-the-enemy-cell      engagementCell dropped                -> (a1) red
   M-5-own-cell-not-excluded      the "already on that cell" case kept  -> (a3) red
   M-6-sailing-hull-counted       `hasPath` skip deleted                -> (a4) red
+  M-7-ceiling-five               ATTACK_TAIL_CAP to 5                  -> (a0) red
 
 "red as required" means rc != 0 AND the output carries the arm's own sentence. The clean tree
 is graded first; each mutant is restored byte-for-byte.
@@ -41,6 +42,14 @@ MUTANTS = [
         "export const ATTACK_TAIL_CAP = 4;",
         "export const ATTACK_TAIL_CAP = 3; // MUTANT M-1",
         "the tail's ceiling is 3, not the exe's 4",
+    ),
+    # The ceiling read one too high: 5 is not `local_c < 4`. (a0) names the constant, so that is the
+    # sentence this one reds with.
+    (
+        "M-7-ceiling-five", BOT,
+        "export const ATTACK_TAIL_CAP = 4;",
+        "export const ATTACK_TAIL_CAP = 5; // MUTANT M-7",
+        "the tail's ceiling is 5, not the exe's 4",
     ),
     # `local_c = local_c + iVar4`: a routine that refuses returns 0 and costs no slot.
     (

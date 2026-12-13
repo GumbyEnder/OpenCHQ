@@ -240,6 +240,30 @@ export async function run(ctx) {
     expect(sea.length === 3, "a hull under way cost a slot: " + sea.length + " orders, not three");
   }
 
+  // (a6) PM 15944 AC(a): six idle hulls that each have a reachable engagement cell, and NOTHING else
+  // spending this pass (no owned site, so the buy, the site defence and the facility pass all refuse),
+  // dispatch exactly FOUR and the other two are skipped with attackCap 4. This is the ceiling read at
+  // its own value: `4 - local_c` with local_c = 0.
+  {
+    const match = baseMatch();
+    // No owned site: the buy has no anchor, the site defence and the facility pass have nothing to
+    // act on, so `spent` is 0 when the tail is reached. The bank stays AT the floor - a seat under it
+    // returns at :3257 and the tail is never reached at all.
+    match.sites = [];
+    const { cells } = seaBoard(match, board, 6);
+    expect(cells.length === 6, "the six-hull fixture found " + cells.length + " routable water cells, not 6");
+    const events = ordersFor(match, BOT, {});
+    const sea = seaOrders(events);
+    const skip = skips(events)[0] || null;
+    expect(buys(events).length === 0, "the fixture bought " + buys(events).length + " units, so `spent` is not zero");
+    expect(sea.length === 4, "the tail dispatched " + sea.length + " of six idle hulls, not the four 4 - local_c leaves");
+    expect(skip && skip.attackCap === ATTACK_TAIL_CAP && skip.attackLeft === 0,
+      "the pass did not name a full tail at cap " + ATTACK_TAIL_CAP + ": " + JSON.stringify(skip));
+    const ordered = new Set(sea.map((e) => String(e.pieceId)));
+    const idle = (match.pieces || []).filter((p) => p.side === BOT && p.domain === "sea" && !ordered.has(String(p.id)));
+    expect(idle.length === 2, idle.length + " hulls were left unordered, not the two the ceiling leaves");
+  }
+
   // (a5) the ceiling is not a skip: with two hulls and one action spent, both are ordered and no
   // bot_skip claims a full tail. A `<= 0` test written one comparison too tight reads as a red here.
   {
