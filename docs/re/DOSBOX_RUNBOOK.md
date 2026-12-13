@@ -196,6 +196,65 @@ the marker is deliberately outside the `RUNTIME`/`LABEL` pair so no split count 
   so the expected reading is `0x4AAB` (19115) if the era branch ran and `0x1DDE` (7646) if the
   hardcoded one-player write wins (`web/server/peace.mjs:25-30`). That is a complete experiment for
   one hit of this row; it is named in the split below as `RUNTIME (R-53 sub-experiment)`.
+- **sub-experiment (radii, derived)**: the sight radius that `pb446_fog.mjs:151` asks about. PB-752
+  derived it from the export: there is no single radius, and the port's 8 is one of the candidate
+  answers this run decides between.
+  - **era/side/speed**: 1986, Blue, speed 1; repeat once in 1942, Blue, speed 1.
+  - **setup**: New 1986 game, one human seat, difficulty default, war room reached (`DS:0x1478` = 0,
+    `DS:0x147c` advancing). Place one Blue infantry (kind 1) on plains at a known cell and order
+    nothing else. Place ONE Red infantry at exactly 5 cells straight east of it, on plains, with no
+    site, no order and no other Red piece within ten cells. Run one pass. Then move the Red piece to 6
+    cells straight east and run one more pass. Repeat the pair of passes with a Blue carrier (kind 9)
+    as the viewer instead of the infantry, and once in 1942.
+  - **breakpoint**: `194c:7463` (the site sweep's viewer radius) and `194c:7494` (the piece sweep's
+    viewer radius), both inside `FUN_194c_0832` (:7397-:7560). Both read
+    `DS:[DS:[DS:0x194c + (0x906 & 0xf)] * 6 + 0x195b]`; the compare is
+    `FUN_188b_0216(target, viewer) <= that byte`, and the write on a hit is `0xc46 = (old & 0xf8) | 1`
+    (`| 6` for a submarine target, :7510).
+  - **read**: at each hit, the viewer's slot, `DS:0x906 + slot` (kind nibble), the class byte
+    `DS:0x194c + kind`, the radius byte, the target's squared distance `local_c`, and the target's
+    `0xc46` low three bits before and after. Read them for both distances (5 and 6 cells) and both
+    viewers.
+  - **expected**:
+    - if the table is the rule (the code reading): a Blue infantry (class 0) reads 26 and marks the Red
+      piece at 5 cells (dist2 25) on that pass while 6 cells (dist2 36) is NOT marked; a Blue carrier
+      (class 4) reads 37 and marks at 6 cells (36) but not at 7 (49); the marks are the low three bits
+      going to 1, and no other piece's byte moves. The port's 8 Chebyshev is then a stand-in, not the
+      original's figure, and R-53's radii half is answered in the original's own unit (dist2).
+    - if the port's 8 is right (the port arm): the mark appears at 8 cells straight (dist2 64) and not
+      at 9 (81) for BOTH viewers, i.e. the radius byte reads 8 or the compare is not dist2 at all.
+    - if the radius byte reads 20, 37 or a value the class map cannot produce for that kind: the class
+      index or the +5 lane is being misread, R-53 re-opens on the radii half, and the evidence is the
+      dump of the 12 class bytes at `DS:0x194c` and the 36 matrix bytes at `DS:0x1956`.
+- **sub-experiment (recon, derivation missing)**: the air recon radius that
+  `pb295_air_recon.mjs:188` asks about. The export does not settle it, and PB-752 is not inventing a
+  routine for it.
+  - **what is missing**: a read site. The export's only radius table is `DS:0x1956`/`0x195b`, and all
+    five reads of it (5045, 7463, 7494, 9148, 9151) index it with a PIECE's kind nibble
+    (`0x906 & 0xf`). Aircraft are not pieces: they live in their own array (x word `0xf5e`, y byte
+    `0x1006`, type/owner `0x1102`, 84 slots), so no air viewer ever reaches that read. Class 5's 20 is
+    not the answer either: it is unreachable because the engine never stores 10 or 11 in a piece's
+    nibble (PB-733, ledger R-11).
+  - **era/side/speed**: 1986, Blue, speed 1; repeat once in 2023, Blue, speed 1.
+  - **setup**: New 1986 game, one human seat, difficulty default, war room reached. Put ONE Blue
+    aircraft on station (CAP, no strike), and ONE Red infantry at 8 cells straight from it with no
+    Blue ground piece within twelve cells and no Red site nearby. Run three passes. Then send the Red
+    piece to 12 cells and run three more. Control: repeat with the aircraft landed (inactive), so the
+    same Red piece sits at the same distances with no plane aloft.
+  - **breakpoint**: `194c:7494` (does any pass mark the Red piece at all) and `1c0d:02ce` (:9146-:9152,
+    the only other reader of the same table; it is era-gated on `3 < DS:0x19e`, so it must NOT fire in
+    a 1986 run and must fire in 2023).
+  - **read**: the Red piece's `0xc46` low three bits at each pass, the list of slots whose byte changed
+    that pass, `DS:0x19e`, and the plane's own entry (`DS:0xf5e`/`DS:0x1006`, `DS:0x1102`).
+  - **expected**:
+    - if a plane reveals within a radius: at least one pass marks the Red piece while no Blue ground
+      piece is within twelve cells, the mark clears when the plane lands, and the distance at which it
+      stops marks is the original's recon radius - recorded here and in R-53's ruling.
+    - if no pass ever marks the Red piece while the plane is aloft and no Blue ground piece is in
+      range: the original has no air-viewer radius, the port's reveal at `sightCells` is a labelled
+      deviation, and this row's recon half stays open with this run as its evidence.
+    - if EVERY Red piece on the map is marked while any plane is aloft: the reveal is a global flag,
+      not a radius, and the port's radius is wrong in kind rather than in value.
 - **split**: 83 named questions, one per ledger hit (the hit map at this tree): 64 `LABEL` lines are
   port labels already pinned by the file named on the line, and 19 `RUNTIME` lines are questions only
   a run settles, each with the row or card that owns it. The row's own sentence is the first
@@ -285,10 +344,12 @@ the marker is deliberately outside the `RUNTIME`/`LABEL` pair so no split count 
   - LABEL web/test/nodes/start_money.mjs:28 - pinned in that file: md5 fb777c52); ???? showed 150 on the dialog and is UNVERIFIED (never reached the war room).
 
 
-  - REHOMED (R-92) web/test/nodes/pb295_air_recon.mjs:188 - the original's recon radius; no routine
-    is named, and this row already owns the same question at pb295_air_recon.mjs:15 (PB-751).
-  - REHOMED (R-92) web/test/nodes/pb446_fog.mjs:151 - is 8 the original's one sight radius; no routine
-    is named yet, and this row already owns the same question at pb446_fog.mjs:16 (PB-751).
+  - REHOMED (R-92) web/test/nodes/pb446_fog.mjs:151 - is 8 the original's one sight radius - DERIVED
+    by PB-752: there is no single radius; it is per class at `DS:0x195b` (`194c:7463`, `194c:7494`),
+    and `sub-experiment (radii, derived)` above is the run that confirms it.
+  - REHOMED (R-92) web/test/nodes/pb295_air_recon.mjs:188 - the original's recon radius - its
+    derivation is MISSING as of PB-752: no air-viewer read of `DS:0x195b` exists in the export, and
+    `sub-experiment (recon, derivation missing)` above carries the run and the missing piece.
 
 <a id="r-59"></a>
 

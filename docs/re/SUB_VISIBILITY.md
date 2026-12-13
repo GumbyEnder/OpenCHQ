@@ -198,3 +198,13 @@ it honest:
 
 `web/test/mutants/pb593_sub_visibility_mutants.py` — six mutants, one per arm except (c), which has
 one per producer (view and satellite). All six are RED-AS-REQUIRED; the clean tree is green.
+
+## PB-752 - the radius lane, read out of the image
+
+The per-kind table this page cites at `:7494` is a byte lane, and PB-752 read it: `26, 10, 17, 26,
+37, 20` for range classes 0-5 (matrix at `DS:0x1956`, file `0x34206`, lane `0x195b`; class map at
+`DS:0x194c`, file `0x341fc`). The lane is read twice inside `FUN_194c_0832`, at `194c:7463` (the
+site sweep) and `194c:7494` (the piece sweep), and the two submarine overrides at `:7495-7515`
+narrow it. The derivation is `docs/re/DOSBOX_DERIVATIONS.md` section "R-53 radii", and the run that
+settles the live action is the runbook's `sub-experiment (radii, derived)`. What a run still owes
+here is that live action, not the value.

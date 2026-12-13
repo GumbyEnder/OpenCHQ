@@ -150,13 +150,56 @@ appear here has no derivation on the record and reds.
 | R-02  | `15f4:4526` | PB-743a, the ledger row's own experiment (`FUN_15f4_0002 :4517-4529`), cite unchanged |
 | R-15  | `15f4:0664`, `3711:031a` | PB-743a, the ledger row's own experiment, cite unchanged |
 | R-33  | `16ee:107a`, `16ee:0008` | this note, section R-33 (`FUN_16ee_107a`, `FUN_16ee_0008`) |
-| R-53  | `15f4:0608`, `15f4:0598`, `1eb5:1269` | this note, section R-53 (`FUN_15f4_0608`, `FUN_15f4_0598`, `FUN_1eb5_0eae`) |
+| R-53  | `15f4:0608`, `15f4:0598`, `1eb5:1269`; radii: `194c:7463`, `194c:7494` | this note, sections R-53 (`FUN_15f4_0608`, `FUN_15f4_0598`, `FUN_1eb5_0eae`) and R-53 radii (`FUN_194c_0832`) |
 | R-59  | `1ac5:0dbe` | PB-743a, `web/server/air.mjs:63` and `:87`, cite unchanged |
 | R-63  | `1ac5:1156`, `1ac5:1206` | this note, section R-63 (`FUN_1ac5_1156`, `FUN_1ac5_1206`) |
 | R-67  | `107e:1ace` | this note, section R-67 (`FUN_107e_1ace`, `lookup_terrain_type`) |
 | R-72  | `1c0d:02ce`, `1ac5:09c4` | this note, section R-72 (`FUN_1c0d_02ce`, `FUN_1ac5_09c4`) |
 | R-89  | `1c0d:0a0c` | this note, section R-89 (`FUN_1c0d_0a0c`, `FUN_188b_07c4`) |
 | R-92  | none - the row is retired (PB-751) and has no experiment | its six real questions are re-homed, not derived here: two radii to R-53 (this note, section R-53), two cadence lines to R-02, two Q50(a) lines to R-72 |
+
+## R-53 radii - the sight radius and the recon radius (FUN_194c_0832, DS:0x1956 / DS:0x194c)
+
+PB-752 added these two addresses to R-53's entry. The derivation is here because the row's question
+("is 8 the original's one sight radius") turns out to be answered by a TABLE, not by a constant, and a
+run has to read the table rather than watch a number.
+
+- `FUN_194c_0832 @ 194c:0832` (`decompiled.c:7395-7550`, header 7395, next function 7553) is the
+  per-piece sweep. Its viewer is a piece: the viewer's kind is `*(byte *)(param_1 + 0x906) & 0xf`
+  (`:7426`), and every radius in the function is read through that nibble.
+- The radius is `DS:[DS:[DS:0x194c + kind] * 6 + 0x195b]` - a class map at `DS:0x194c` and the 6x6
+  byte matrix at `DS:0x1956`, column 5. Read twice in this function: `:7463` (before the 100-slot SITE
+  sweep that opens at `:7461`) and `:7494` (before the piece sweep's compare). The compare is
+  `FUN_188b_0216(target, viewer)` - a squared distance - against that byte, and a hit writes the
+  target's `0xc46` low three bits (`:7520`, `| 6` instead of `| 1` for a submarine target at `:7501`).
+- The bytes, read from `CHQ_unpacked.EXE` (`modern/extracted/exe/`, sha256 e8f1fac5..., file =
+  `0x328b0 + DS`, the mapping COMBAT.md already uses): class map at `DS:0x194c` = file `0x341fc` =
+  `00 00 00 00 00 01 01 02 03 04 05 05` for kinds 0-11; matrix at `DS:0x1956` = file `0x34206`
+  (hex bytes):
+  row 0 `05 05 02 02 02 1a`, row 1 `05 05 02 02 02 0a`, row 2 `00 05 05 05 05 11`, row 3
+  `0a 0a 0a 0a 0a 1a`, row 4 `11 11 11 11 11 25`, row 5 `00 00 14 14 14 14`. Column 5 (the lane
+  `0x195b` reads) is therefore 26, 10, 17, 26, 37, 20 for classes 0-5 - the viewer's own range, in
+  dist2. So a land viewer sees 26 (5 cells straight, not 6), a cargo viewer 10 (3), a submarine
+  viewer 17 (4), a warship 26 (5), a carrier 37 (6).
+- Two overrides sit on top of the table and are NOT part of it: `:7495-7515` forces 10 when the
+  viewer is a submarine and the target has not moved (`0xc46 & 0x40 == 0`), and 2 for a submarine
+  TARGET seen by a land/air viewer. Those are the contact ring, already derived in
+  `docs/re/SUB_VISIBILITY.md`; the table is the ordinary sight range they narrow.
+- The same lane is read twice more in the image: `:5045` (a compare in the AI/orders body) and
+  `:9148`/`:9151` inside `FUN_1c0d_02ce` (`:9114-...`), the era-4 sweep gated on `3 < DS:0x19e`
+  that passes the byte to `FUN_1c0d_08e4`. `194c:7494` and `194c:7463` are the two PB-752 spends.
+- What this settles: the sight radius is per class and in dist2, so the port's single `sightCells` = 8
+  Chebyshev is a stand-in and matches no row - a value AND a shape mismatch (Chebyshev 8 is a 17-cell
+  square; the original's widest is 37 dist2). What it does not settle: that the byte is what the live
+  game acts on (a table can be edited at runtime, and the sweep must actually run), which is the
+  `sub-experiment (radii, derived)` run.
+- What it does NOT settle at all - the recon radius: none of the five reads above can be reached by an
+  aircraft, because an aircraft is not a piece. Planes live in their own array (`x` word `0xf5e`,
+  `y` byte `0x1006`, type/owner `0x1102`, 84 slots - the loops at `:517`, `:574`, `:1154`, `:1176`),
+  and class 5's 20 is unreachable because the engine never stores 10 or 11 in a piece nibble
+  (PB-733, ledger R-11). So the recon radius has no read site in this image: `pb295_air_recon.mjs:188`
+  keeps an open question, and `sub-experiment (recon, derivation missing)` in the runbook is what a
+  run would have to settle with no breakpoint to lean on.
 
 ## The sub-experiment R-53 keeps (`1eb5:03FB`)
 
