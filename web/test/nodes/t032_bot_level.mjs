@@ -305,10 +305,18 @@ export async function run(ctx) {
         const events = ordersFor(match, "blue") || [];
         const buys = events.filter((event) => event.type === "bot_buy").length;
         const defends = events.filter((event) => event.type === "bot_defend").length;
-        const marches = events.filter((event) => event.type === "bot_order").length;
+        // PB-787: a sea dispatch is 0bd6's combat tail, which reads the same counter at ceiling 4
+        // (1220/1224/1228), not the army pass's `3 - local_c`. It is counted apart so this arm keeps
+        // grading the army pass at three.
+        const seaIds = new Set((match.pieces || []).filter((piece) => piece && piece.domain === "sea")
+          .map((piece) => String(piece.id)));
+        const marches = events.filter((event) => event.type === "bot_order" &&
+          !seaIds.has(String(event.pieceId))).length;
+        const tailOrders = events.filter((event) => event.type === "bot_order" &&
+          seaIds.has(String(event.pieceId))).length;
         const room = Math.max(0, cap - (buys + defends));
         turns += 1;
-        if (marches > room) over.push({ round, marches, buys, defends, room });
+        if (marches > room) over.push({ round, marches, buys, defends, room, tailOrders });
         if (marches > worstMarch) worstMarch = marches;
         tickMatch(match);
         if (match.over) break;

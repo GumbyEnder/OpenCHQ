@@ -211,6 +211,13 @@ export async function run(ctx) {
   // risk there is that admitting every mover starved it (PB-695). This arm pins the cap.
   {
     const match = real();
+    // PB-787: 0bd6's combat tail reads the SAME counter one step above this cap (`local_c < 4` at
+    // 1220/1224/1228), so a sea dispatch is the fourth action and not a violation of the three. The
+    // arm keeps grading the pass's first half at three and adds the tail's ceiling of four beside it.
+    const seaIds = new Set((match.pieces || []).filter((piece) => piece && piece.domain === "sea")
+      .map((piece) => String(piece.id)));
+    const isTail = (row) => row.type === "bot_order" && seaIds.has(String(row.pieceId));
+    const tailVerbs = (events) => rows(events, "bot_order").filter(isTail).length;
     let worst = 0;
     let tail = 0;
     for (let round = 1; round <= 12; round += 1) {
@@ -219,10 +226,14 @@ export async function run(ctx) {
       const defends = rows(events, "bot_defend").length;
       const buys = rows(events, "bot_buy").length + rows(events, "bot_facility").length;
       if (defends === 2 && buys === 1) tail += 1;
-      worst = Math.max(worst, verbs(events));
-      must(verbs(events) <= 3,
-        "PB701-verbs: round " + round + " spent " + verbs(events) + " verbs, cap 3: " +
+      const passive = verbs(events) - tailVerbs(events);
+      worst = Math.max(worst, passive);
+      must(passive <= 3,
+        "PB701-verbs: round " + round + " spent " + passive + " verbs before the combat tail, cap 3: " +
         JSON.stringify(events.map((row) => row.type + ":" + (row.pieceId || ""))));
+      must(verbs(events) <= 4,
+        "PB701-verbs: round " + round + " spent " + verbs(events) + " verbs, and 0bd6's tail ceiling is 4 " +
+        "(1220/1224/1228): " + JSON.stringify(events.map((row) => row.type + ":" + (row.pieceId || ""))));
     }
     must(worst === 3, "PB701-verbs: twelve passes never reached the cap, so it was not exercised: " +
       "worst " + worst);
