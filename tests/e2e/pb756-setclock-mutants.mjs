@@ -22,7 +22,7 @@
 // Exit 0 only when the clean leg is green (leg rc 0) AND every arm reports red as designed.
 
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -156,18 +156,30 @@ for (const mutant of MUTANTS) {
   logs.push("===== " + mutant.id + "\n" + result.out);
 }
 
-// Every FAIL line and every verdict line of each run, so the log carries the reason and not just a table.
+// PB-756b (frodo 15622 defect 1, PM 15625): --outdir is created by THIS script, before anything is
+// written into it. The first battery into a fresh directory ran every arm and then died on
+// writeFileSync ENOENT: rc=1, arm logs lost, and neither the table nor the PB756_MUTANTS line ever
+// printed - the run had the verdict and threw it away on a missing directory. Order is now: create
+// the directory, print the table, then write the per-arm files, so a write failure cannot eat a verdict.
+if (OUTDIR) {
+  const existed = existsSync(OUTDIR);
+  mkdirSync(OUTDIR, { recursive: true });
+  console.log(`OUTDIR ${OUTDIR} ${existed ? "already existed" : "created by this run"}`);
+}
+
+const width = Math.max(...rows.map((row) => row[0].length));
+for (const [name, verdict, rc] of rows) console.log(`${name.padEnd(width)}  ${verdict}  rc=${rc}`);
+
+// Every FAIL line and every verdict line of each run, so the log carries the reason and not just a
+// table - written after the table is on stdout, for the reason above.
 for (const log of logs) {
   const [header, ...body] = log.split("\n");
-  const id = header.replace("===== ", "").trim();
+  const id = header.replace("===== ", "").trim().replace(/\s+/g, "-");
   if (OUTDIR) writeFileSync(path.join(OUTDIR, "pb756-arm-" + id + ".log"), log);
   for (const line of body) {
     if (/^(FAIL |LEG |BOARD |E2E summary|  served|  \d+ passed|HARNESS )/.test(line) || /E_CLOCK/.test(line)) console.log(line);
   }
 }
-
-const width = Math.max(...rows.map((row) => row[0].length));
-for (const [name, verdict, rc] of rows) console.log(`${name.padEnd(width)}  ${verdict}  rc=${rc}`);
 
 // (d) the md5 pair: the blob at HEAD versus the file the battery left behind. The head blob alone is
 // not the arm - the post-battery file is what a mutant can corrupt.
