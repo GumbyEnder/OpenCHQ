@@ -1044,8 +1044,9 @@ Two port deviations, carried rather than hidden:
   (`web/server/activity.mjs`) for the report gates. The exe reaches one byte because its sweep collapses
   the re-spot radius for a submarine target (`:7512-7515`); the port's `tickSightMemory` does not, which
   is the deviation — see "The exe has one byte; the port reads it two ways" above (PB-782).
-- **Two fields for one byte.** The exe's `0xD16` has two live writers (the report emitter at `:7169`, the
-  dispatch pick at `1c0d:0c40 :9534`) and one visit (`15f4:0578`, cleared at `15f4:0570-0575`). The
+- **Two fields for one byte.** The exe's `0xD16` has two live writers — the report emitter (`194c:3b1`, line
+  `:7169`) and the dispatch pick (`1c0d:0c49`, line `:9534`) — read at `15f4:04c2`, decremented once per
+  visit at `15f4:04ea`, zeroed at `15f4:04e0`. The
   "spotted" stamp at `194c:168c` sits in `FUN_194c_1636`, whose only call site is the `0x1478 != 0` film
   branch (`:11273`), so it is a playback write, not a live one — PB-782 owes a live DOSBox read of
   `0xD16` after a sighting before that stamp is called live. The port keeps
