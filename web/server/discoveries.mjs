@@ -60,8 +60,7 @@
 // PORT DECISION, UNVERIFIED (PM 12033): the exe's 84-row subtype table has no ???? row to copy from,
 // so this mapping is a decision, not a measurement - the one label in this file that is not MEASURED.
 
-import { CELL_W } from "./board.mjs";
-import { sightCells } from "./rules.mjs";
+import { insideSight } from "./rules.mjs";
 import { isAircraft, inactiveRounds } from "./air.mjs";
 import { siteTypeOf } from "./sitetype.mjs";
 
@@ -81,12 +80,10 @@ const ARGUMENT = [null, "a capital", "a capital", "a base", "a city", "an oilfie
 
 export const DISCOVER_PREFIX = "We discovered ";
 
-// Chebyshev distance with the board's X wrap, the sight rule view.mjs uses (Y does not wrap).
+// PB-762: the discovery sweep asks the SAME sight predicate the seat view asks - the viewer's own
+// class radius in dist2 (rules.insideSight) - instead of a second copy of the old 8-cell box.
 function withinSight(from, site) {
-  const rawX = Math.abs(Number(from.x) - Number(site.x));
-  const dx = Math.min(rawX, CELL_W - rawX);
-  const dy = Math.abs(Number(from.y) - Number(site.y));
-  return Math.max(dx, dy) <= sightCells();
+  return insideSight(from, site);
 }
 
 function siteKey(site) {

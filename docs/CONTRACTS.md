@@ -132,7 +132,12 @@ other round of one continuous fight. **No damage number is stored, shown, or inv
 ```js
 export function forSeat(match, side) -> { pieces, routes, sites, capitals, notes }
 ```
-Own pieces always; enemy pieces only within `rules.sightCells` Chebyshev cells with X wrapping;
+Own pieces always; enemy pieces only within their viewer's own sight radius - the exe's per-class
+column (PB-762: column 5 of `combat.measured.value.rangeMatrix.classes` = 26, 10, 17, 26, 37, 20 for
+classes 0-5, reached through `config.sightRadius.classOf` and the ten-byte map at `DS:0x194c`, and
+compared as the wrapped squared distance of `FUN_188b_0216`, sites `194c:7463`/`194c:7494`), with an
+aircraft keeping the Chebyshev `rules.sightCells` stand-in because the original's plane array never
+reaches that table; X wraps, Y does not;
 an enemy route appears only as its first `rules.enemyRouteSteps` steps. A submarine that did not
 move this round is omitted entirely. In era `9999` the other side is omitted until its capital
 is seen. Hidden pieces are **absent**, never flagged.

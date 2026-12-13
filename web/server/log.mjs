@@ -8,7 +8,7 @@
 // amount is whatever the economy paid.
 
 import { CELL_W } from "./board.mjs";
-import { announceFromCities, millionsPerBillion, payEvery, sightCells } from "./rules.mjs";
+import { announceFromCities, insideSight, millionsPerBillion, payEvery } from "./rules.mjs";
 import { isOilField, siteKindOf } from "./sitetype.mjs";
 import { countryName } from "./countries.mjs";
 import { unitNoun, unitPhrase } from "../public/units.mjs";
@@ -66,13 +66,13 @@ function seenCells(match, side) {
   return cells;
 }
 
-// An event's cell is legible when a seat piece is within sight of it.
+// An event's cell is legible when a seat piece can see it: the viewer's own class radius (PB-762),
+// not one radius for the whole seat.
 function legible(match, side, event) {
   const cell = cellOf(event);
   if (!cell) return false;
-  const radius = sightCells();
   for (const from of seenCells(match, side)) {
-    if (near(from, cell) <= radius) return true;
+    if (insideSight(from, cell)) return true;
   }
   return false;
 }

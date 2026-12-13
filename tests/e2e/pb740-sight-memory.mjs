@@ -3,8 +3,9 @@
 // and then let it go. The exe keeps that counter in the unit flag byte (`FUN_194c_061c` 7315-7322,
 // `+1 & 7` per pass); PB-734 mirrors it per SEAT as a snapshot {x,y,strength}.
 //
-// Loopback (default): a crafted saved war puts blue's cruiser 8 cells off a red destroyer (sightCells
-// is 8) and a red submarine one step from its last cell. Both seats are human, so the RED seat orders
+// Loopback (default): a crafted saved war puts blue's cruiser 5 cells off a red destroyer (a cruiser's
+// own radius since PB-762: class 3, dist2 26, i.e. 5.09 cells - the exe's column, not the old 8-cell
+// Chebyshev box) and a red submarine one step from its last cell. Both seats are human, so the RED seat orders
 // its destroyer away between rounds 2 and 3 - the exact order its page would send - and blue watches
 // a contact it can no longer see. The live coordinates are read back from the server's own debug room,
 // so "drawn at the last-seen cell, not the live cell" is measured against the live cell, never assumed.
@@ -207,8 +208,10 @@ async function buildFixture(dataDir, blueUser, redUser) {
   const DARK_STRENGTH = 37;
   match.pieces = [
     mk("blue", "cruiser", x0, y0, BLUE),
-    // Eight cells off the eye: exactly sightCells, so round 1 sees it and the order is what takes it away.
-    mk("red", "destroyer", x0 + 8, y0, RED),
+    // Five cells off the eye: dist2 25 against the cruiser viewer's own radius (class 3 = 26), so round
+    // 1 sees it and the order is what takes it away. The old fixture used 8, which is inside the retired
+    // 8-cell Chebyshev box and OUTSIDE a cruiser's real radius.
+    mk("red", "destroyer", x0 + 5, y0, RED),
     // One step of its own path: it moves in round 1 (a moving boat is on the surface) and never again.
     mk("red", "submarine", x0 - 6, y0, SUB, [{ x: x0 - 5, y: y0, pace: 1 }]),
     // 60 cells off the eye for the whole run: never seeded, only remembered from the save.
@@ -242,7 +245,7 @@ async function buildFixture(dataDir, blueUser, redUser) {
     ids: { BLUE, RED, SUB, DARK },
     cells: {
       blue: { x: x0, y: y0 },
-      firstSighting: { x: x0 + 8, y: y0 },
+      firstSighting: { x: x0 + 5, y: y0 },
       subSeen: { x: x0 - 5, y: y0 },
       redAway: { x: x0 + 40, y: y0 },
       darkLive: DARK_LIVE,
@@ -652,11 +655,12 @@ try {
     })).json();
     const live = (Array.isArray(debugRoom.pieces) ? debugRoom.pieces : []).find((p) => p.id === fixture.ids.RED);
     // Out of sight is the distance rule, not the destination the order named: the router picks the
-    // cells it can reach, so the leg grades the distance from blue's eye (> sightCells = 8).
+    // cells it can reach, so the leg grades the distance from blue's eye (> the cruiser's own radius:
+    // 5 cells is dist2 25, one step out is 36 and outside class 3's 26).
     const distance = (a, b) => Math.max(Math.min(Math.abs(a.x - b.x), 320 - Math.abs(a.x - b.x)), Math.abs(a.y - b.y));
     const awayBy = live ? distance(live, fixture.cells.blue) : -1;
-    mark("the order took the destroyer out of sight: the server's live cell is > 8 cells away",
-      Boolean(live && awayBy > 8 && Number(live.x) !== fixture.cells.firstSighting.x),
+    mark("the order took the destroyer out of sight: the server's live cell is > 5 cells away",
+      Boolean(live && awayBy > 5 && Number(live.x) !== fixture.cells.firstSighting.x),
       live ? live.x + "," + live.y + " -> " + awayBy + " cells from blue at " + fixture.cells.blue.x + "," + fixture.cells.blue.y : "missing");
     if (!live) throw new Error("the debug room did not list the destroyer; nothing to compare against");
     const drawn3 = r3 && (r3.pieces || []).find((p) => p.id === fixture.ids.RED);

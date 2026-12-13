@@ -28,6 +28,7 @@ import { seedOwners } from "../../server/economy.mjs";
 import { tickMatch } from "../../server/tick.mjs";
 import { logLines } from "../../server/log.mjs";
 import { forSeat } from "../../server/view.mjs";
+import { sightRadius2 } from "../../server/rules.mjs";
 import { emptyLog, appendLog, newestCrisis, paintedLines } from "../../public/logview.mjs";
 import { MESSAGE_LEVELS } from "../../public/messagelevel.mjs";
 
@@ -71,6 +72,12 @@ export async function run(ctx) {
   };
   const sight = Number(config && config.sightCells);
   expect(Number.isInteger(sight) && sight > 0, "config.sightCells is not a positive integer");
+  // PB-762: the carrier's own radius is 37 dist2 (class 4); the sighting fixture puts the boat one
+  // dist2 inside that border, at (6,1).
+  const carrierR2 = Number(sightRadius2({ kind: "carrier" }));
+  expect(Number.isInteger(carrierR2) && carrierR2 === 37, "a carrier viewer is not class 4 (37 dist2)");
+  const cruiserR2 = Number(sightRadius2({ kind: "cruiser" }));
+  expect(Number.isInteger(cruiserR2) && cruiserR2 === 26, "a cruiser viewer is not class 3 (26 dist2)");
 
   // ---- A. a real contact: the carrier warning, once, on the carrier's cell ---------------------
   const board = warMatch("1942", matchSites("1942"));
@@ -164,7 +171,7 @@ export async function run(ctx) {
   const sightBoard = warMatch("1942", matchSites("1942"));
   seedOwners(sightBoard);
   sightBoard.clock = "running";
-  const far = seaPiece("red:sub:452e", "red", "submarine", at.x + sight - 1, at.y, { movedRound: 1 });
+  const far = seaPiece("red:sub:452e", "red", "submarine", at.x + 6, at.y + 1, { movedRound: 1 });
   sightBoard.pieces = [seaPiece("blue:carrier:452e", "blue", "carrier", at.x, at.y), far];
   sightBoard.round = 0;
   const moveTick = tickMatch(sightBoard); // round 1: the sub's movedRound matches it
@@ -188,7 +195,7 @@ export async function run(ctx) {
   surface.clock = "running";
   surface.pieces = [
     seaPiece("blue:carrier:452e2", "blue", "carrier", at.x, at.y),
-    seaPiece("red:cruiser:452e", "red", "cruiser", at.x + sight - 1, at.y, { movedRound: 1 }),
+    seaPiece("red:cruiser:452e", "red", "cruiser", at.x + 5, at.y, { movedRound: 1 }),
   ];
   surface.round = 0;
   const surfaceTick = tickMatch(surface);

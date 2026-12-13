@@ -4,7 +4,7 @@ Every `UNVERIFIED` / `PORT DECISION` hit in `docs/re/**/*.md`, `web/server/**` a
 `web/test/**` is either a row below or listed in the hit map against its row. Generated
 by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigned.
 
-**271 hits -> 94 rows.** The five rules PB-719 names are R-01..R-05.
+**270 hits -> 94 rows.** The five rules PB-719 names are R-01..R-05.
 
 **1 hit is out of bank** - each is its own open question, named and counted and
 never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's start-money VALUE (PB-265), not the width of the 0x148e field).
@@ -65,7 +65,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 | R-50 | TODO — open RE questions | manual not cited | Date: 2026-11-12. Hand-maintained. Each entry states what is UNVERIFIED, what evidence exists in | no open value read here (1 hit in docs/re/TODO.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-51 | 1. Does the original's walker let a land unit cross a water gap without embarking? — MEASURED for a 1-cell gap; WIDTH UNVERIFIED (Q37) | manual not cited | ## 1. Does the original's walker let a land unit cross a water gap without embarking? — MEASURED for a 1-cell gap; WIDTH UNVERIFIED (Q37) | no open value read here (3 hits in docs/re/TODO.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-52 | The pin, and why this card has none | manual not cited | So this is the card's **UNVERIFIED** outcome: the arithmetic is decoded, the port fix exists as | no open value read here (1 hit in docs/re/WINTER_EDGE.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-53 | document preamble | p.31 | //   * STILL UNVERIFIED: the gate `d7e[i] < local_a` (a draw off the 100-byte walk-order permutation) | no open value read here (83 hits in 60 files) | PB-739 | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-53) |
+| R-53 | document preamble | p.31 | //   * STILL UNVERIFIED: the gate `d7e[i] < local_a` (a draw off the 100-byte walk-order permutation) | no open value read here (82 hits in 60 files) | PB-739 | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-53) |
 | R-54 | function sweepSlot | manual not cited | // the port reuses the last slot this match looked up and marks the read UNVERIFIED. | no open value read here (1 hit in web/server/aftermath.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-55 | function sweepBias | manual not cited | // anything else is UNVERIFIED and logged rather than swept around. | no open value read here (1 hit in web/server/aftermath.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-56 | function shiftAttitude | manual not cited | // (UNVERIFIED) in a string the server can hand a player, and this one rides the nuke_attitude | no open value read here (1 hit in web/server/aftermath.mjs) | unrecorded | DISASSEMBLY | OPEN |
@@ -281,7 +281,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/test/nodes/pb250_bot_ceasefire.mjs:6` -> R-53  // now is a stated PORT DECISION (bot.mjs:botCeasefireAnswer): the bot accepts only when it holds
 - `web/test/nodes/pb250_bot_ceasefire.mjs:7` -> R-53  // FEWER CITIES than the proposer. The original's trigger is still UNVERIFIED (AI.md:441).
 - `web/test/nodes/pb263_message_level.mjs:13` -> R-53  // "Serious" is PORT DECISION, UNVERIFIED: the manual names the level but not the word, and the RE
-- `web/test/nodes/pb283_sub_hide.mjs:15` -> R-53  // l.752-756, and the card's radar-radius note (UNVERIFIED radius; only the *inside range* fact is
+- `web/test/nodes/pb283_sub_hide.mjs:16` -> R-53  // l.752-756, and the card's radar-radius note (the aircraft lane is still an UNVERIFIED stand-in;
 - `web/test/nodes/pb290_capture.mjs:8` -> R-53  //     UNVERIFIED: config combat.repairPerRound is a STAND-IN and the measured row is per PASS
 - `web/test/nodes/pb293_air_inactivity.mjs:11` -> R-53  //       "less effective" clause rides on a config lever labelled UNVERIFIED (no number invented in code).
 - `web/test/nodes/pb293_air_inactivity.mjs:231` -> R-92  if (!/UNVERIFIED/.test(String(air.inactivePatrolFactorSource || ""))) {
@@ -307,9 +307,8 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/test/nodes/pb406_capital_win_eras.mjs:21` -> R-53  // The win-condition manual page is still UNVERIFIED (PB-395's DOSBox list); this pin grades the
 - `web/test/nodes/pb413_sub_doors.mjs:22` -> R-53  // radius and fire range are UNVERIFIED against the recovered text; see the PB-295 radius note).
 - `web/test/nodes/pb438_oil_bleed.mjs:4` -> R-53  // Manual tutorial l.117-118 (page UNVERIFIED in manual_pages.txt): when a side's oil income is less
-- `web/test/nodes/pb446_fog.mjs:16` -> R-53  // calls this "the one shipped sight radius and its value is UNVERIFIED". So the per-kind answer is
-- `web/test/nodes/pb446_fog.mjs:17` -> R-53  // "one radius, 8, UNVERIFIED as an RE figure" - said here rather than dressed up.
-- `web/test/nodes/pb446_fog.mjs:151` -> R-92  console.log("pb446: rules.sightCells = " + radius + " (Chebyshev, X wraps; CONTRACTS.md:114; UNVERIFIED as an RE figure,"
+- `web/test/nodes/pb446_fog.mjs:14` -> R-53  // reaches that table; that half, and its value, stay UNVERIFIED until the DOSBox recon run.
+- `web/test/nodes/pb446_fog.mjs:162` -> R-92  + " the aircraft stand-in stays UNVERIFIED and is graded in pb295)");
 - `web/test/nodes/pb456_titles.mjs:39` -> R-53  [/\bUNVERIFIED\b/, "a maintainer marker"],
 - `web/test/nodes/pb456_titles.mjs:149` -> R-92  expect(/PORT DECISION, UNVERIFIED/.test(header), "messagelevel.mjs's header lost the 'serious' note");
 - `web/test/nodes/pb458_previous_message.mjs:18` -> R-53  // CAP: the manual's "about 30" is prose, not a recovered constant (UNVERIFIED); the port uses exactly
@@ -360,8 +359,8 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/test/nodes/pb733_ledger_rows.mjs:75` -> R-53  const HIT = /UNVERIFIED|PORT DECISION/;
 - `web/test/nodes/pb733_ledger_rows.mjs:212` -> R-92  if (rel === "docs/re/UNVERIFIED_LEDGER.md") continue;
 - `web/test/nodes/pb734_sight_memory.mjs:13` -> R-53  // port's cadence and is labelled UNVERIFIED - one port round is one pass today, so the two call
-- `web/test/nodes/pb734_sight_memory.mjs:165` -> R-92  // ---- (f) how many ROUNDS that is at this port's cadence - UNVERIFIED in rounds -----------
-- `web/test/nodes/pb734_sight_memory.mjs:167` -> R-92  // UNVERIFIED IN ROUNDS: the port runs one round as one pass, and the ruling mirrors BOTH call
+- `web/test/nodes/pb734_sight_memory.mjs:169` -> R-92  // ---- (f) how many ROUNDS that is at this port's cadence - UNVERIFIED in rounds -----------
+- `web/test/nodes/pb734_sight_memory.mjs:171` -> R-92  // UNVERIFIED IN ROUNDS: the port runs one round as one pass, and the ruling mirrors BOTH call
 - `web/test/nodes/pb739_ledger_rows.mjs:1` -> R-53  // Node pb739_ledger_rows — PB-739: the fourth bank of UNVERIFIED ledger rows is ruled, and the ruling
 - `web/test/nodes/pb739_ledger_rows.mjs:31` -> R-53  const LEDGER = path.join(ROOT, "docs", "re", "UNVERIFIED_LEDGER.md");
 - `web/test/nodes/pb739_ledger_rows.mjs:62` -> R-19  "R-19": /UNVERIFIED; the four ship neutral/i,

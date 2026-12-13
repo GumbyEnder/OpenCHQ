@@ -17,7 +17,7 @@
 // p.31) and a satellite pass still arrive while the capital is unknown (PB-223).
 
 import { CELL_W, SEATS } from "./board.mjs";
-import { combatRules, enemyRouteSteps, payEvery, peaceRules, roundSeconds as roundLength, sightCells } from "./rules.mjs";
+import { combatRules, enemyRouteSteps, insideSight, payEvery, peaceRules, roundSeconds as roundLength, sightCells, sightRadius2 } from "./rules.mjs";
 import { meterOf, metersFor, oilReadout, resourceKinds } from "./resources.mjs";
 import { airBriefing, inactiveRounds, isAircraft } from "./air.mjs";
 import { unscreenedTransports } from "./escort.mjs";
@@ -61,7 +61,8 @@ function isSeat(side) {
   return side === "blue" || side === "red";
 }
 
-// Chebyshev distance with the board's X wrap. Y does not wrap.
+// Chebyshev distance with the board's X wrap. Y does not wrap. Kept for callers that need a cell
+// count (enemy route steps, bot floors); SIGHT is not this any more - see `withinSight`.
 export function distance(a, b) {
   const rawX = Math.abs(Number(a.x) - Number(b.x));
   const dx = Math.min(rawX, CELL_W - rawX);
@@ -69,8 +70,11 @@ export function distance(a, b) {
   return Math.max(dx, dy);
 }
 
+// PB-762: the sight radius is the viewer's own class from the exe's 0x195b column, compared as a
+// squared distance (FUN_188b_0216), not one Chebyshev number for every piece. The aircraft arm keeps
+// the `sightCells` stand-in because the original's plane array never reaches that table (PB-752).
 export function withinSight(from, to) {
-  return distance(from, to) <= sightCells();
+  return insideSight(from, to);
 }
 
 // Deliberately not `path.length > 0` alone: a piece that spent its last step this round has
@@ -380,6 +384,10 @@ function viewPiece(unit, steps, round, side = null, source = null) {
     // and an id-versus-null difference would leak that an escort exists.
     escorting: unit.side === side && unit.escorting ? String(unit.escorting) : null,
     escortedBy: unit.side === side && unit.escortedBy ? String(unit.escortedBy) : null,
+    // PB-762: the viewer's own sight radius in dist2, on the OWNER's wire only. The page draws fog
+    // and the sight ring from this, so the client cannot apply a different radius than the server
+    // did. Null for an aircraft (the table has no air lane) and for every enemy piece.
+    sightR2: unit.side === side ? sightRadius2(unit) : null,
   };
   // PB-404: how an ENEMY piece got onto the wire - "sight" from one of this seat's own pieces,
   // "intel" from the running bar's column, "satellite" from a pass. The key is absent on a seat's

@@ -1299,6 +1299,10 @@ function drawMatch() {
     hoverPathStatus: room ? unitPathStatus(hoverPiece, Date.now(), { reducedMotion: REDUCED_MOTION }) : null,
     fog: fogFor(view),
     sight: Number(boardPayload.sightCells || 8),
+    // PB-762: the selected piece's own radius in dist2, so the ring shows the shape the rule uses.
+    sightR2: selected && selected.sightR2 !== null && selected.sightR2 !== undefined
+      ? Number(selected.sightR2)
+      : null,
     sightAt: selected,
     viewMode,
     // PB-378: the ring a crisis jump leaves on the cell the message names, until its timer runs out.

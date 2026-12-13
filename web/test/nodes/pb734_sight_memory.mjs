@@ -53,17 +53,21 @@ function blueView(match) {
 
 // A 1942 board (public, no concealment) with one blue scout and one red target at the sight edge.
 // The scout is a cruiser so the aircraft arm cannot interfere; the target defaults to infantry.
+// PB-762: the edge is the VIEWER's own radius, not one 8-cell Chebyshev box - a cruiser is class 3,
+// dist2 26, so the target sits five cells off (25). At the old eight cells (64) a cruiser no longer
+// sees it and this node's control read red.
 function board(target = {}) {
   const match = openMatch("1942");
   match.round = 10;
   match.clock = "running";
   match.pieces = [
     piece("blue:scout", "blue", "cruiser", 100, 60),
-    piece("red:target", "red", target.kind || "infantry", 108, 60, target.extra || {}),
+    piece("red:target", "red", target.kind || "infantry", SEEN_X, 60, target.extra || {}),
   ];
   return match;
 }
 
+const SEEN_X = 105;   // dist2 25 from the scout at 100: inside class 3's radius (26)
 const OUT_OF_SIGHT_X = 160;
 
 export async function run(ctx = {}) {
@@ -123,7 +127,7 @@ export async function run(ctx = {}) {
     const aged = sightCounter(match, "blue", match.pieces[1]);
     if (aged !== 4) fail("pb734: (c) two ticks out of sight left " + aged + ", expected 4");
     // Back into the eye: the seed is written again, so the value is 2 - not 5.
-    match.pieces[1].x = 108;
+    match.pieces[1].x = SEEN_X;
     tickSightMemory(match);
     const reseeded = sightCounter(match, "blue", match.pieces[1]);
     if (reseeded !== 2) fail("pb734: (c) a re-sighting left the counter at " + reseeded + ", expected a re-seed to 2 (an increment would read 5)");
@@ -200,7 +204,7 @@ export async function run(ctx = {}) {
   // maxStrength) so a later "just spread the unit" edit reds here rather than at the gate.
   {
     const match = board();
-    tickSightMemory(match);                       // seen at 108,60, strength 100
+    tickSightMemory(match);                       // seen at 105,60, strength 100
     const remembered = match.sight.blue["red:target"];
     if (!remembered) fail("pb734: (g) setup failed - nothing was remembered");
     const live = match.pieces[1];
@@ -244,7 +248,7 @@ export async function run(ctx = {}) {
     tickSightMemory(match);
     match.pieces[1].x = OUT_OF_SIGHT_X;
     match.pieces[1].strength = 3;
-    tickSightMemory(match);                       // counter 4, snapshot {x:108,y:60,strength:100}
+    tickSightMemory(match);                       // counter 4, snapshot {x:105,y:60,strength:100}
     const before = sightCounter(match, "blue", match.pieces[1]);
     const snap = { ...match.sight.blue["red:target"] };
     if (before === 0) fail("pb734: (h) setup failed - the counter is 0 before the save");
@@ -281,7 +285,7 @@ export async function run(ctx = {}) {
   // says so, rather than demanding the table be cleared.
   {
     const match = board();
-    tickSightMemory(match);                        // a contact remembered at 108,60 (counter 2)
+    tickSightMemory(match);                        // a contact remembered at 105,60 (counter 2)
     if (!rememberedAt(match, "blue", match.pieces[1])) {
       fail("pb746: (i) setup failed - nothing was remembered before the cease fire");
     }

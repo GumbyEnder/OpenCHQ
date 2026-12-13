@@ -11,12 +11,14 @@
 //   - a hidden piece travels as a flag or a route instead       -> the payload leaks it without the
 //                                                                  piece list naming it
 //
-// Radii come from ctx.config, never from a literal. Evidence: docs/re/MOVEMENT.md, the manual
-// l.752-756, and the card's radar-radius note (UNVERIFIED radius; only the *inside range* fact is
-// asserted here).
+// Radii come from the exe's class table through rules.sightRadius2(), never from a literal: the
+// scout below is a cruiser, class 3 (26 dist2, PB-762). Evidence: docs/re/MOVEMENT.md, the manual
+// l.752-756, and the card's radar-radius note (the aircraft lane is still an UNVERIFIED stand-in;
+// only the *inside range* fact is asserted here).
 
 import { openMatch } from "../../server/match.mjs";
 import { forSeat } from "../../server/view.mjs";
+import { sightRadius2 } from "../../server/rules.mjs";
 
 export const name = "pb283_sub_hide";
 
@@ -42,15 +44,16 @@ function ids(view) {
 }
 
 export async function run(ctx) {
-  const { fail, config } = ctx;
-  const radius = Number(config.sightCells);
-  if (!Number.isInteger(radius) || radius <= 0) fail("pb283: config.sightCells is not a positive integer");
+  const { fail } = ctx;
+  // PB-762: the scout is a cruiser - class 3 of the exe's 0x195b column, radius 26 dist2 - so the
+  // boat sits at dx 5 (dist2 25), unambiguously inside blue's sight by the sight rule alone.
+  const radius = Number(sightRadius2({ kind: "cruiser" }));
+  if (!Number.isInteger(radius) || radius <= 0) fail("pb283: a cruiser viewer has no sight radius");
 
-  // A blue hull and a red submarine exactly at the radar edge: distance == sightCells, so the sub
-  // is unambiguously inside blue's sight by the sight rule alone.
+  // A blue hull and a red submarine inside the scout's own range, by 1 dist2.
   const blueX = 100;
   const blueY = 60;
-  const subX = blueX + radius;
+  const subX = blueX + 5;
   const subY = blueY;
 
   const build = (subExtra = {}, enemyKind = "submarine") => {
@@ -121,20 +124,20 @@ export async function run(ctx) {
     const outside = openMatch("1942");
     outside.pieces = [
       piece("blue:scout", "blue", "cruiser", blueX, blueY),
-      piece("red:boat", "red", "submarine", blueX + radius + 1, blueY, { path: [{ x: blueX + radius + 2, y: blueY }] }),
+      piece("red:boat", "red", "submarine", blueX + 5, blueY + 2, { path: [{ x: blueX + 6, y: blueY + 2 }] }),
     ];
     const view = forSeat(outside, "blue");
     if (ids(view).includes("red:boat")) fail("pb283: a moving submarine outside blue's radar is in blue's view");
   }
 
-  // 9. One cell outside the radius, still: absent for the ordinary reason, and the two absences are
-  //    distinguishable - a moving boat just outside is also absent, so the visible case above is the
-  //    radius and not a general "moved = visible" bypass.
+  // 9. One cell outside the radius (dist2 29 vs 26), still: absent for the ordinary reason, and the
+  //    two absences are distinguishable - a moving boat just outside is also absent, so the visible
+  //    case above is the radius and not a general "moved = visible" bypass.
   {
     const stillOutside = openMatch("1942");
     stillOutside.pieces = [
       piece("blue:scout", "blue", "cruiser", blueX, blueY),
-      piece("red:sail", "red", "cruiser", blueX + radius + 1, blueY, { path: [] }),
+      piece("red:sail", "red", "cruiser", blueX + 5, blueY + 2, { path: [] }),
     ];
     const view = forSeat(stillOutside, "blue");
     if (ids(view).includes("red:sail")) fail("pb283: control failed - a still surface hull outside radar is in blue's view");

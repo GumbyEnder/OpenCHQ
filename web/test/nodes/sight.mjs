@@ -49,28 +49,33 @@ function acrossSeam(x, steps) {
 
 export async function run(ctx) {
   const { fail, config } = ctx;
-  const radius = Number(config.sightCells);
   const routeSteps = Number(config.enemyRouteSteps);
-  expect(fail, Number.isInteger(radius) && radius > 0, "config.sightCells is not a positive integer");
+  // PB-762: the seat's sight radius is no longer one scalar. Every viewer carries its own class's
+  // radius in SQUARED cells - the exe's column 5 (DS:0x195b, 194c:7463/194c:7494) read through
+  // `rules.sightRadius2` - and the compare is FUN_188b_0216's wrapped dx^2 + dy^2 with `<=`. These
+  // scouts are infantry, class 0, radius 26 (5 cells and a corner: 5^2 + 1^2). `config.sightCells`
+  // survives only as the aircraft stand-in, so this node no longer builds its border from it.
+  const RADIUS2 = 26;
   expect(fail, Number.isInteger(routeSteps) && routeSteps > 0, "config.enemyRouteSteps is not a positive integer");
+  expect(fail, Number.isInteger(Number(config.sightCells)), "config lost the aircraft stand-in sightCells");
 
-  // ---- radius: exactly sightCells is seen, one further is not, and X wraps ---------------
+  // ---- radius: exactly the class radius is seen, one further is not, and X wraps ----------
   const reach = openMatch("1942");
   reach.pieces = [
     unit("blue:scout", "blue", 2, 60),
     unit("blue:second", "blue", 150, 100),
-    unit("red:edge", "red", acrossSeam(2, radius), 60), // exactly radius cells away across the seam
-    unit("red:diagonal", "red", 2 + radius, 60 + radius), // Chebyshev: a diagonal counts as radius
-    unit("red:beyond", "red", acrossSeam(2, radius + 1), 60), // one cell too far, across the seam
-    unit("red:beyondDiagonal", "red", 2 + radius, 60 + radius + 1), // Chebyshev: one too far vertically
+    unit("red:edge", "red", acrossSeam(2, 5), 61), // dist2 25 + 1 = 26 exactly, across the seam
+    unit("red:diagonal", "red", 2 + 5, 60 + 1), // the disc's corner: 25 + 1 = 26
+    unit("red:beyond", "red", acrossSeam(2, 5), 62), // 25 + 4 = 29, one row too far
+    unit("red:beyondDiagonal", "red", 2 + 6, 60), // 36 > 26, outside the disc
   ];
   const reachView = forSeat(reach, "blue");
   expectPresent(fail, reachView, "blue:scout", "own piece at 2,60");
   expectPresent(fail, reachView, "blue:second", "own piece far from everything");
-  expectPresent(fail, reachView, "red:edge", "enemy at exactly sightCells across the X seam");
-  expectPresent(fail, reachView, "red:diagonal", "enemy at exactly sightCells on the diagonal");
-  expectAbsent(fail, reachView, "red:beyond", "enemy at sightCells + 1 across the X seam");
-  expectAbsent(fail, reachView, "red:beyondDiagonal", "enemy at sightCells + 1 on the diagonal");
+  expectPresent(fail, reachView, "red:edge", "enemy at exactly the class-0 radius across the X seam");
+  expectPresent(fail, reachView, "red:diagonal", "enemy at exactly the class-0 radius on the corner");
+  expectAbsent(fail, reachView, "red:beyond", "enemy one row past the radius across the X seam");
+  expectAbsent(fail, reachView, "red:beyondDiagonal", "enemy past the radius in dx");
   expect(
     fail,
     ids(reachView).join(",") === ["blue:scout", "blue:second", "red:diagonal", "red:edge"].sort().join(","),
@@ -79,7 +84,7 @@ export async function run(ctx) {
 
   // the same geometry must hide when the seat is red and the scouts swap sides
   const mirrored = forSeat(reach, "red");
-  expectPresent(fail, mirrored, "red:edge", "an enemy of red at exactly sightCells across the seam");
+  expectPresent(fail, mirrored, "red:edge", "an enemy of red at exactly the class-0 radius across the seam");
   expectAbsent(fail, mirrored, "blue:second", "a blue piece far from every red piece");
 
   // ---- routes: an enemy route is cut to its first enemyRouteSteps steps -------------------
@@ -212,7 +217,9 @@ export async function run(ctx) {
   expect(fail, blind.notes.some((note) => String(note).includes("Moscow")), "concealed era gave no note: " + JSON.stringify(blind.notes));
 
   // walk a scout up to the enemy capital: the other side appears
-  hiddenMatch.pieces[0].x = RED_CAPITAL.x - radius;
+  // PB-762: five cells off (dist2 25) is inside the infantry scout's own class-0 radius of 26; the
+  // old `- radius` was an 8-cell Chebyshev reach that no piece has any more.
+  hiddenMatch.pieces[0].x = RED_CAPITAL.x - 5;
   hiddenMatch.pieces[0].y = RED_CAPITAL.y;
   const found = forSeat(hiddenMatch, "blue");
   expect(fail, found.capitals.red && found.capitals.red.x === RED_CAPITAL.x, "seeing the capital did not reveal it");

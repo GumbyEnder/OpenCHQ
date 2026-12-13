@@ -29,6 +29,7 @@ import { forSeat } from "../../server/view.mjs";
 import { beginScan, clearScan, spanCovers } from "../../server/scan.mjs";
 import { scanState } from "../../public/scan.mjs";
 import { rules } from "../../server/rules.mjs";
+import { sightRadius2 } from "../../server/rules.mjs";
 import { resumeWar } from "../../server/peace.mjs";
 
 export const name = "pb413_sub_doors";
@@ -68,8 +69,12 @@ export async function run(ctx) {
     throw new Error("pb413: " + message);
   };
   const configured = Number(ctx && ctx.config && ctx.config.sightCells);
-  const radius = Number.isInteger(configured) && configured > 0 ? configured : Number(rules().sightCells);
-  if (!Number.isInteger(radius) || radius <= 0) fail("config.sightCells is not a positive integer");
+  // PB-762: the scout is a cruiser (class 3, 26 dist2 in the exe's column), so it stands 5 cells
+  // from the boat - dist2 25, inside its own range.
+  const radius = Number(sightRadius2({ kind: "cruiser" }));
+  if (!Number.isInteger(radius) || radius <= 0) {
+    fail("a cruiser viewer has no sight radius (config sightCells " + configured + ")");
+  }
 
   // 1986, not the concealed 9999: in the concealed era the capital gate withholds the whole enemy
   // loop, and every arm below would pass for the wrong reason (PB-223).
@@ -86,11 +91,11 @@ export async function run(ctx) {
   const war = resumeWar(match, "blue", match.round);
   if (war && war.error) fail("the fixture could not leave the opening cold war: " + war.error);
 
-  // The boat, and the pieces around it. The scout sits at distance == sightCells: unambiguously
-  // inside the ring, so nothing below depends on being a cell inside or outside the edge.
+  // The boat, and the pieces around it. The scout sits at dist2 25 (dx 5): unambiguously inside the
+  // cruiser's own 26, so nothing below depends on being a cell inside or outside the edge.
   const boatX = 120;
   const boatY = 60;
-  const scoutX = boatX - radius;
+  const scoutX = boatX - 5;
   const boat = piece(BOAT, "red", "sea", "submarine", boatX, boatY);
   const scout = piece(SCOUT, "blue", "sea", "cruiser", scoutX, boatY);
   const air = piece(AIR, "blue", "air", "fighter", boatX, boatY - 2);

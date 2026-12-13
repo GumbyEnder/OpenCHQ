@@ -273,21 +273,37 @@ export function tileLefts(left, boardPixelWidth, viewWidth) {
 // ---- fog and camera ---------------------------------------------------------------------
 
 // What a seat can see, as a cell table: 1 where one of its own pieces has line of sight.
-// Chebyshev with the X wrap, exactly the server's rule (rules.sightCells()), so the client is
-// drawing the same rule the server applied - not a guess at where the enemy might be.
+// PB-762: the server ships each own piece its own radius in squared cells (`sightR2`, the exe's
+// 0x195b column), so a cell is lit when the wrapped squared distance is <= that radius - a DISC, not
+// the old square. A piece with no `sightR2` (an aircraft: the table has no air lane) keeps the
+// scalar Chebyshev `sight`, which is exactly the stand-in the server applies for a plane.
 export function sightTable(board, pieces, sight) {
   const width = Math.max(1, Number(board && board.width) || BOARD_W);
   const height = Math.max(1, Number(board && board.height) || BOARD_H);
   const table = new Uint8Array(width * height);
-  const reach = Math.max(0, Math.floor(Number(sight) || 0));
+  const fallback = Math.max(0, Math.floor(Number(sight) || 0));
   for (const piece of Array.isArray(pieces) ? pieces : []) {
     if (!piece || !Number.isFinite(Number(piece.x)) || !Number.isFinite(Number(piece.y))) continue;
     const px = wrapX(piece.x, width);
     const py = Number(piece.y);
-    for (let dy = -reach; dy <= reach; dy++) {
+    const r2 = piece.sightR2 === null || piece.sightR2 === undefined ? NaN : Number(piece.sightR2);
+    if (Number.isFinite(r2) && r2 >= 0) {
+      const reach = Math.floor(Math.sqrt(r2));
+      for (let dy = -reach; dy <= reach; dy++) {
+        const y = py + dy;
+        if (y < 0 || y >= height) continue;
+        for (let dx = -reach; dx <= reach; dx++) {
+          if (dx * dx + dy * dy > r2) continue;
+          const x = wrapX(px + dx, width);
+          table[y * width + x] = 1;
+        }
+      }
+      continue;
+    }
+    for (let dy = -fallback; dy <= fallback; dy++) {
       const y = py + dy;
       if (y < 0 || y >= height) continue;
-      for (let dx = -reach; dx <= reach; dx++) {
+      for (let dx = -fallback; dx <= fallback; dx++) {
         const x = wrapX(px + dx, width);
         table[y * width + x] = 1;
       }
@@ -332,18 +348,29 @@ export function paintFog(ctx, view, lit, seen) {
   return drawn;
 }
 
-// The sight ring of the selected piece: the same Chebyshev box, drawn as an outline so the rule
-// is visible rather than implied.
-export function paintSightRing(ctx, cell, view, sight, color) {
+// The sight ring of the selected piece: the shape of the rule, drawn as an outline so it is visible
+// rather than implied. PB-762: a piece whose radius is in dist2 (`sightR2`) gets the DISC that
+// radius means; a piece with no radius (an aircraft) keeps the old Chebyshev box at `sight`.
+export function paintSightRing(ctx, cell, view, sight, color, r2) {
   if (!cell || !view) return null;
+  const squared = r2 === null || r2 === undefined ? NaN : Number(r2);
+  const scale = view.scale;
+  ctx.strokeStyle = color || "rgba(242, 247, 255, 0.28)";
+  ctx.lineWidth = 1;
+  if (Number.isFinite(squared) && squared > 0) {
+    const cx = view.left + (wrapX(cell.x, view.boardW) + 0.5) * scale;
+    const cy = view.top + (Number(cell.y) + 0.5) * scale;
+    const radius = Math.sqrt(squared) * scale;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.stroke();
+    return { left: cx - radius, top: cy - radius, size: radius * 2, radius };
+  }
   const reach = Math.max(0, Math.floor(Number(sight) || 0));
   if (reach === 0) return null;
-  const scale = view.scale;
   const left = view.left + (wrapX(cell.x, view.boardW) - reach) * scale;
   const top = view.top + (cell.y - reach) * scale;
   const size = (reach * 2 + 1) * scale;
-  ctx.strokeStyle = color || "rgba(242, 247, 255, 0.28)";
-  ctx.lineWidth = 1;
   ctx.strokeRect(left + 0.5, top + 0.5, size, size);
   return { left, top, size };
 }
@@ -2490,7 +2517,7 @@ export function paintMatch(ctx, board, room, opts = {}) {
   }
 
   if (opts.sightAt && Number(opts.sight) > 0) {
-    paintSightRing(ctx, opts.sightAt, view, opts.sight, opts.ringColor || theme.selectionInk);
+    paintSightRing(ctx, opts.sightAt, view, opts.sight, opts.ringColor || theme.selectionInk, opts.sightR2);
   }
   // PB-378: the crisis jump rings the cell the message names, for as long as the page says. It is
   // the same ring the sight view draws, at radius 1 - the cell and its immediate neighbours - and it

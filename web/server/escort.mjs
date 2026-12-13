@@ -5,11 +5,11 @@
 // anything about it — a crossing was a gamble with no way to hedge it. This module is the hedge: a
 // warship ordered to travel with a transport, and the seat told when one is crossing unscreened.
 //
-// No number is invented here. Screening reuses the sight radius the game already uses (rules.mjs
-// sightCells, 8 cells Chebyshev with X wrap) — a transport is screened when a friendly warship can
-// see it or has been told to travel with it. The follower moves one cell a round like every other
-// piece: it takes the transport's own next step, so an escort never finds a route of its own.
-import { sightCells } from "./rules.mjs";
+// No number is invented here. Screening reuses the sight rule the game already uses: a transport is
+// screened when a friendly warship can SEE it - the warship's own class radius in dist2 since PB-762 -
+// or has been told to travel with it. The follower moves one cell a round like every other piece: it
+// takes the transport's own next step, so an escort never finds a route of its own.
+import { insideSight, sightCells } from "./rules.mjs";
 // PB-663: the escort walks to the transport's step with the server's own planner when it is too far
 // to take that cell in one step. escort.mjs is imported by lobby/tick/view and move.mjs imports none
 // of them, so this is not a cycle.
@@ -304,11 +304,10 @@ export function followEscorts(match) {
 // These are the ones the seat is told about, because these are the ones a warship ends.
 export function unscreenedTransports(match, side) {
   if (!match || !Array.isArray(match.pieces) || !SIDES.includes(side)) return [];
-  const radius = Number(sightCells()) || 0;
   const mine = match.pieces.filter((unit) => unit && unit.side === side);
   const ships = mine.filter(isWarship);
   return mine
     .filter(isTransport)
-    .filter((transport) => !ships.some((ship) => transport.escortedBy === ship.id || gap(ship, transport) <= radius))
+    .filter((transport) => !ships.some((ship) => transport.escortedBy === ship.id || insideSight(ship, transport)))
     .map((transport) => transport.id);
 }

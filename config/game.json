@@ -429,6 +429,10 @@
     }
   },
   "sightCells": 8,
+  "sightRadius": {
+    "_note": "PB-762. The original's sight range is a per-class table, not one number: FUN_194c_0832 (194c:0832, decompiled.c 7395-7550) takes the viewer's kind (0x906 & 0xf), maps it through DS:0x194c (file 0x341fc: 00 00 00 00 00 01 01 02 03 04 - ten bytes, kinds 0-9), and reads the class's byte at DS:[class*6 + 0x195b]: column 5 of the 6x6 matrix at DS:0x1956 (file 0x34206), sites 194c:7463 and 194c:7494. The compare is FUN_188b_0216 (188b:0216: |dx| > 0xa0 wraps by 0x140, then dx*dx + dy*dy), so the numbers are SQUARED distances and a hit is <=. The six numbers are NOT copied here: rules.sightRadiusClasses() reads column 5 of combat.measured.value.rangeMatrix.classes, the one copy the combat table already carries. Aircraft are NOT in the table: the original keeps planes in their own array and no read site of this lane is reachable from one (PB-752); an aircraft viewer keeps sightCells (8, Chebyshev) as a labelled deviation until the DOSBox recon run settles it.",
+    "classOf": { "infantry": 0, "tank": 0, "submarine": 2, "cruiser": 3, "carrier": 4 }
+  },
   "enemyRouteSteps": 3,
   "combat": {
     "maxStrength": { "value": 100, "source": "UNMEASURED (scale only; the manual shows a bar, p.20)" },
@@ -532,7 +536,7 @@
           "kinds": { "1": "infantry", "2": "tank", "3": "entrenched infantry", "7": "submarine", "8": "cruiser", "9": "carrier" }
         },
         "rangeMatrix": {
-          "_comment": "DS:0x1956, row = attacker range class, column = target class, values are SQUARED distance thresholds; column 5 is reused as the piece's own contact range. DS:0x194c maps kind to class: 0-4->0, 5-6->1, 7->2, 8->3, 9->4, 10-11->5.",
+          "_comment": "DS:0x1956, row = attacker range class, column = target class, values are SQUARED distance thresholds; column 5 is reused as the piece's own contact range. DS:0x194c maps kind to class: 0-4->0, 5-6->1, 7->2, 8->3, 9->4. The map is TEN bytes (kinds 0-9); it has no row for kind 10 or 11, so the old 10-11->5 tail was wrong and is dropped here (PB-762; what column 5 means for a kind outside the map is PB-763).",
           "classes": [[5, 5, 2, 2, 2, 26], [5, 5, 2, 2, 2, 10], [0, 5, 5, 5, 5, 17], [10, 10, 10, 10, 10, 26], [17, 17, 17, 17, 17, 37], [0, 0, 20, 20, 20, 20]],
           "cells": { "land": 2, "submarine": 2, "cruiser": 3, "carrier": 4 },
           "status": "MEASURED (T-009b, live): start-of-fire read off the target strength with the shooter pinned. Sub fires at d2=4 and not d2=9; cruiser at d2=9 and not d2=16; carrier at d2=16 and not d2=25.",

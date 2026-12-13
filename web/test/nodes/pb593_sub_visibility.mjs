@@ -27,6 +27,7 @@
 import { openMatch } from "../../server/match.mjs";
 import { matchSites } from "../../server/board.mjs";
 import { forSeat } from "../../server/view.mjs";
+import { sightRadius2 } from "../../server/rules.mjs";
 import { tickSatellites, satelliteRules } from "../../server/satellite.mjs";
 
 export const name = "pb593_sub_visibility";
@@ -60,12 +61,14 @@ function dock(id, owner, x, y) {
 export async function run(ctx) {
   const { fail, config } = ctx;
   if (!config || typeof config !== "object") fail("pb593: (a) ctx.config is missing; the radius cannot be read");
-  const radius = Number(config.sightCells);
-  if (!Number.isInteger(radius) || radius <= 0) fail("pb593: (a) config.sightCells is not a positive integer");
+  // PB-762: the scout is a cruiser (class 3, 26 dist2 in the exe's 0x195b column), so the boat sits
+  // at dx 5 - dist2 25, one inside the scout's own range.
+  const radius = Number(sightRadius2({ kind: "cruiser" }));
+  if (!Number.isInteger(radius) || radius <= 0) fail("pb593: (a) a cruiser viewer has no sight radius");
 
   const blueX = 100;
   const blueY = 60;
-  const subX = blueX + radius;
+  const subX = blueX + 5;
   const subY = blueY;
 
   const build = (subExtra = {}, enemyKind = "submarine", extra = {}) => {

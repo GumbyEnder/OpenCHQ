@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { TERRAIN } from "./board.mjs";
+import { CELL_W, TERRAIN } from "./board.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_CONFIG = path.resolve(here, "..", "..", "config", "game.json");
@@ -528,6 +528,87 @@ export function placementRules() {
 
 export function sightCells() {
   return Number(rules().sightCells);
+}
+
+// --- PB-762: the sight radius is a per-class table, not one number ---------------------------
+//
+// The original reads it in FUN_194c_0832 (`194c:0832`, decompiled.c 7395-7550): the viewer's kind
+// (`0x906 & 0xf`) indexes the class map at DS:0x194c, and the range is that class's byte in column 5
+// of the 6x6 matrix at DS:0x1956 (`DS:[class*6 + 0x195b]`), read at `194c:7463` (site sweep) and
+// `194c:7494` (piece sweep). The compare is `FUN_188b_0216` - a SQUARED distance - so a hit is
+// `<=` and the numbers are dist2, not cells. The exe's bytes: 26, 10, 17, 26, 37, 20 for classes
+// 0-5, with classes 0-4 reachable from the piece kinds (kind 5/6 is cargo, 7 submarine, 8 cruiser,
+// 9 carrier). Class 5 has no reachable piece kind: it is the table's own sixth row.
+//
+// The six numbers are NOT copied into config: column 5 is a column of the same 6x6 matrix the combat
+// table already carries (combat.measured.value.rangeMatrix.classes), so this reads it there. A second
+// literal list would drift from the matrix the moment either one moved, and the byte is one byte.
+//
+// AIRCRAFT are not in the table and cannot be: planes live in their own array in the original (x
+// word 0xf5e, y byte 0x1006, type/owner 0x1102) and no read site of this lane is reachable from one
+// (PB-752, docs/re/DOSBOX_DERIVATIONS.md). An aircraft viewer therefore keeps `sightCells` (8,
+// Chebyshev) as a labelled deviation until the DOSBox recon run settles it.
+export function sightRadiusClasses() {
+  const rows = combatRules().rangeMatrix;
+  if (!Array.isArray(rows) || rows.length < 6) return null;
+  const out = [];
+  for (let cls = 0; cls < 6; cls += 1) {
+    const row = rows[cls];
+    if (!Array.isArray(row) || row.length < 6) return null;
+    const value = Number(row[5]);
+    if (!Number.isFinite(value) || value < 0) return null;
+    out.push(value);
+  }
+  return out;
+}
+
+// The viewer's range class: the exe's own class map, with cargo folded in. A transport in this port
+// is one piece carrying `transport` (PB-202, PB-625); the original's cargo is kinds 5/6, class 1.
+// DS:0x194c is TEN bytes (file 0x341fc: 00 00 00 00 00 01 01 02 03 04), so kind 10 or 11 has no class
+// here and gets null - not the >=5 fallback combat's engage table uses, which is a different read
+// (PB-763). A kind the map does not name is a viewer with no table lane, and `insideSight` sends it
+// down the aircraft stand-in rather than inventing a radius.
+export function sightClassOf(piece) {
+  if (!piece) return null;
+  if (piece.transport === true) return 1;
+  const spec = rules().sightRadius;
+  const map = spec && spec.classOf;
+  if (!map || typeof map !== "object") return null;
+  const cls = Number(map[String(piece.kind)]);
+  return Number.isInteger(cls) ? cls : null;
+}
+
+// The viewer's own radius in dist2, or null when the piece is not in the table (an aircraft).
+export function sightRadius2(piece) {
+  const classes = sightRadiusClasses();
+  const cls = sightClassOf(piece);
+  if (!classes || cls === null || cls < 0 || cls >= classes.length) return null;
+  return classes[cls];
+}
+
+// FUN_188b_0216 (`188b:0216`, decompiled.c 6494-6519): |dx| > 0xa0 wraps by 0x140, then the squared
+// distance, which the sweep compares with `<=`. The board is 320 wide, so the wrap is the shorter way
+// round the cylinder - the same `min(dx, CELL_W - dx)` the port's Chebyshev helper uses in X.
+export function distance2(a, b) {
+  const rawX = Math.abs(Number(a && a.x) - Number(b && b.x));
+  const dx = Math.min(rawX, CELL_W - rawX);
+  const dy = Math.abs(Number(a && a.y) - Number(b && b.y));
+  return dx * dx + dy * dy;
+}
+
+function sightGap(a, b) {
+  const rawX = Math.abs(Number(a && a.x) - Number(b && b.x));
+  const dx = Math.min(rawX, CELL_W - rawX);
+  return Math.max(dx, Math.abs(Number(a && a.y) - Number(b && b.y)));
+}
+
+// The one sight predicate: `from` is the viewer, and its own kind decides the radius. Every writer
+// and reader of sight (the seat view, the discovery sweep, the round log, escort screening) calls
+// this, so a piece cannot see one distance on the map and another in the log.
+export function insideSight(from, to) {
+  const r2 = sightRadius2(from);
+  if (r2 === null) return sightGap(from, to) <= sightCells();
+  return distance2(from, to) <= r2;
 }
 
 export function enemyRouteSteps() {
