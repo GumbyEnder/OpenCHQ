@@ -48,6 +48,32 @@ const context = await browser.newContext({ viewport: { width: 1600, height: 900 
 const page = await context.newPage();
 const errors = [];
 page.on("pageerror", (err) => errors.push(String(err.message)));
+// PB-756b (frodo 15622 defect 2, PM 15625): the server's own replies, read off the page's socket by
+// the TEST's ear (page.on("websocket")), not by a product hook - no web/server or web/public byte.
+// When a speed window exhausts, the red has to distinguish "the wire never answered the op" from "the
+// client's read had not caught up", and only the inbound frame tells them apart.
+const wire = [];
+page.on("websocket", (ws) => {
+  ws.on("framereceived", (frame) => {
+    const text = String(frame.payload || "");
+    if (!text.startsWith("{")) return;
+    try {
+      wire.push({ at: Date.now(), msg: JSON.parse(text) });
+      while (wire.length > 60) wire.shift();
+    } catch {
+      // not a JSON frame: the room sends none, and a malformed one is not evidence either way
+    }
+  });
+});
+const lastOpReply = (op) => {
+  for (let i = wire.length - 1; i >= 0; i--) {
+    const msg = wire[i].msg;
+    if (String(msg.op || "") === op) {
+      return { at: wire[i].at, op, speed: msg.speed ?? null, roundSeconds: msg.roundSeconds ?? null, round: msg.round ?? null, clock: msg.clock ?? null };
+    }
+  }
+  return null;
+};
 const room = () => page.evaluate(() => window.__chq.room());
 async function shot(name) {
   const file = path.join(OUT, name);
@@ -102,21 +128,73 @@ async function focusShip() {
   await page.click("#camFollow").catch(() => {});
   await sleep(400);
 }
+// PB-756: this used to be a blind toggle loop whose answer was thrown away at every call site. On the
+// 21:31 run the release after the mid-crossing screenshot was lost, the room stayed HELD, and the 240 s
+// deadline expired with 0 rounds played - the leg then read as "the cruiser did not arrive" when the
+// piece had never been asked to sail. It now answers with the state it actually reached, and every
+// caller marks that answer, so a lost release reds in seconds with a named line.
+//
+// PB-756 re-cut (PM 15614, option 2): the clock is driven by the SERVER's own op, not by the page's
+// #clockBtn toggle. The toggle picks which op to send from the page's shadow of the room, so a click
+// composed against a stale "held" can still be in flight when a later "running" read confirms: the
+// client believes running, the server ends up held, and the ship never sails (15609: round 4,
+// heldReads 3 - one clean run in two). {op:"run"}/{op:"hold"} are absolute (lobby.mjs setClock(user,
+// bool)), so no read can flip the direction of the next send, and the confirmation reads the SERVER's
+// clock TWICE with a gap so a reply still crossing the wire cannot be read as the settled state.
+const CLOCK_OP = { running: "run", held: "hold" };
 async function setClock(want) {
-  for (let i = 0; i < 20; i++) {
-    if (String((await room()).clock) === want) return true;
-    await page.click("#clockBtn").catch(() => {});
-    await sleep(250);
+  const op = CLOCK_OP[want];
+  if (!op) throw new Error("E_CLOCK_WANT_UNKNOWN " + JSON.stringify(want));
+  let clock = String((await room()).clock);
+  for (let tries = 1; tries <= 8; tries++) {
+    if (clock !== want) {
+      await page.evaluate((message) => window.__chq.send(message), { op });
+      await sleep(300);
+    }
+    const first = String((await room()).clock);
+    if (first !== want) {
+      clock = first;
+      continue;
+    }
+    await sleep(350); // the gap: a second, later read of the server's own clock
+    clock = String((await room()).clock);
+    if (clock === want) return { ok: true, want, op, clock, reads: 2, tries };
   }
-  return String((await room()).clock) === want;
+  return { ok: false, want, op, clock, reads: 2, tries: 8 };
 }
+// PB-756 re-cut: the speed is an absolute op too ({op:"speed", speed:N} - lobby.mjs setSpeed reads
+// message.speed through clampSpeed), for the same reason as the clock. The old loop stepped the page's
+// #speedUp/#speedDown buttons from its own snapshot, and on the 23:55:59 clean run it settled at 5 and
+// red the leg while every clock assertion was green. Confirmed twice with a gap, like the clock.
+// PB-756b (frodo 15622 defect 2, PM 15625): this row red once in 14 invocations with no diagnostic -
+// "FAIL speed 6 — 1" - while the op had in fact landed (that run played 41 rounds in 47.3 s, and speed
+// 1 is 5 s a round, so the room was at 6). The client's own room read simply had not caught up inside
+// the old 6-try / ~3.6 s window. So: a ~10 s window (12 tries x 400 + 450 ms), each send's server reply
+// kept, and on exhaustion the socket state, the last speed reply and one late re-read are reported. A
+// late arrival earns the row (the room really is at the speed the op asked for) instead of a false red.
 async function setSpeed(want) {
-  for (let i = 0; i < 40; i++) {
-    if (Number((await room()).speed) === want) break;
-    await page.click(Number((await room()).speed) < want ? "#speedUp" : "#speedDown").catch(() => {});
-    await sleep(200);
+  let speed = Number((await room()).speed);
+  const sends = [];
+  for (let tries = 1; tries <= 12; tries++) {
+    if (speed !== want) {
+      sends.push(tries);
+      await page.evaluate((message) => window.__chq.send(message), { op: "speed", speed: want });
+      await sleep(400);
+    }
+    const first = Number((await room()).speed);
+    if (first !== want) {
+      speed = first;
+      continue;
+    }
+    await sleep(450);
+    speed = Number((await room()).speed);
+    if (speed === want) return { ok: true, want, speed, tries, sends: sends.length, late: false };
   }
-  return Number((await room()).speed);
+  const socketState = await page.evaluate(() => window.__chq.socketState()).catch(() => "unreadable");
+  const lastReply = lastOpReply("speed");
+  await sleep(900);
+  const lateReRead = Number((await room()).speed);
+  return { ok: lateReRead === want, want, speed, tries: 12, sends: sends.length, socketState, lastOpReply: lastReply, lateReRead, late: true };
 }
 
 let shipId = null;
@@ -145,14 +223,15 @@ try {
   await page.click('#launch button[type=submit]');
   await page.waitForFunction((e) => window.__chq.room() && String(window.__chq.room().era) === e, ERA, { timeout: 30000, polling: 100 });
   await page.click("#camFit").catch(() => {});
-  await setSpeed(6);
-  mark(Number((await room()).speed) === 6, "speed 6", Number((await room()).speed));
+  const speedSet = await setSpeed(6);
+  mark(speedSet.ok, "speed 6", speedSet);
 
   // Buy a cruiser as near the open Atlantic as the mask allows: the western third of the board is
   // water and no land unit can contest it, so the crossing is a sea leg and nothing else.
   // Arm a cruiser the way a player does, retrying the click while the strip settles: the nav and
   // the Buy rows are built after the room frame, and a click that lands too early does nothing.
-  await page.click('#clockBtn').catch(() => {});
+  // PB-756 re-cut: the pre-buy start is the same asserted op path, not a bare toggle click.
+  await setClock("running");
   let armed = false;
   for (let attempt = 0; attempt < 6 && !armed; attempt++) {
     await page.waitForSelector('#nav button[data-dialog="buy"]', { timeout: 15000 }).catch(() => {});
@@ -243,20 +322,39 @@ try {
   mark(jumps.length === 0, "the route never jumps a cell", jumps.slice(0, 5));
 
   // Sail it: watch until the piece arrives on the target with an empty path.
-  await setClock("running");
+  // PB-756: the release is asserted, and the loop asserts the clock it needs. A held room cannot sail,
+  // so it reds in about a second of sampling instead of burning the whole 240 s deadline.
+  const released = await setClock("running");
+  mark(released.ok, "the clock is running when the ship is ordered to sail", released);
+  if (!released.ok) throw new Error("E_CLOCK_NOT_RUNNING " + JSON.stringify(released));
   const deadline = Date.now() + 240000;
   let arrived = false;
   let midShot = false;
+  let heldReads = 0;
   while (Date.now() < deadline) {
-    const now = (await room()).pieces.find((p) => p.id === shipId);
+    const snap = await room();
+    const now = snap.pieces.find((p) => p.id === shipId);
     if (!now) break;
     if (!midShot && dist(start, { x: now.x, y: now.y }) >= 8) {
       midShot = true;
-      await setClock("held");
+      const held = await setClock("held");
+      mark(held.ok, "the clock is held for the mid-crossing shot", held);
+      if (!held.ok) throw new Error("E_CLOCK_NOT_HELD " + JSON.stringify(held));
       await focusShip();
       await shot("02-crossing.png");
-      summary.crossingAt = { x: now.x, y: now.y, round: (await room()).round, left: (now.path || []).length };
-      await setClock("running");
+      summary.crossingAt = { x: now.x, y: now.y, round: snap.round, left: (now.path || []).length };
+      const resumed = await setClock("running");
+      mark(resumed.ok, "the clock is running again after the mid-crossing shot", resumed);
+      if (!resumed.ok) throw new Error("E_CLOCK_NOT_RESUMED " + JSON.stringify(resumed));
+    }
+    if (String(snap.clock) !== "running") {
+      heldReads += 1;
+      if (heldReads >= 3) {
+        mark(false, "the clock is running while the ship sails", { clock: snap.clock, round: snap.round, heldReads });
+        throw new Error("E_CLOCK_HELD_WHILE_SAILING " + JSON.stringify({ clock: snap.clock, round: snap.round }));
+      }
+    } else {
+      heldReads = 0;
     }
     if (now.x === target.x && now.y === target.y && (!now.path || now.path.length === 0)) { arrived = true; break; }
     await sleep(300);
