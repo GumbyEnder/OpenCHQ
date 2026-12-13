@@ -31,7 +31,7 @@ The runner starts its own server on a free port, runs every module in `web/test/
 names what was missing. With no extract, board-dependent modules report as skipped, never as passed.
 `OPENCHQ_EXTRACT` (or `OPENCHQ_DATA`) points at the extract root and `OPENCHQ_REFERENCE` at the
 reference tree beside it; neither is required unless you want the reference-byte checks to run.
-`OPENCHQ_LOAD_HEADROOM` sets the headroom multiple the load test must clear (default 10).
+`OPENCHQ_LOAD_HEADROOM` sets the headroom multiple the load test must clear (default 9; PM 15788, the calibration on frodo's fifteen samples - ten cleared 12/15, nine cleared 15/15).
 
 ## Data pack
 

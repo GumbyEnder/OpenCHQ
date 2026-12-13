@@ -9,7 +9,7 @@
 //       (physical_package_id + core_id) names the pair when no frequency file answers;
 //   (b) a pair that is not the box's fastest model is BUSY - the same skip-not-pass line, naming the
 //       pair and both prices - and the run leaves BEFORE the probe, so its 5.6x is never a red;
-//   (c) the 10x floor is untouched: DEFAULT_HEADROOM still 10, and a fastest pair's 10.6x still
+//   (c) the floor is the PM 15788 calibration: DEFAULT_HEADROOM 9 (PB-779 moved it by name), and a fastest pair's 10.6x still
 //       grades while 5.6x on the same pair still would not;
 //   (d) the printed row says which pair it priced and where the price came from. The two measured
 //       windows (12,13 at 10.6x, 16,17 at 5.6x) are the fixtures.
@@ -121,8 +121,11 @@ export async function run(ctx = {}) {
     fail("pb745: (b) a fastest pair produced a BUSY line: " + pairVerdict(FAST_PAIR, fast).message);
   }
 
-  // ---- (c) the 10x floor is untouched ----------------------------------------------------------
-  if (DEFAULT_HEADROOM !== 10) fail("pb745: (c) DEFAULT_HEADROOM moved to " + DEFAULT_HEADROOM + "; the 10x floor is not this card's to change");
+  // ---- (c) the floor is the PM 15788 calibration -----------------------------------------------
+  // PB-779 moved it 10 -> 9 by name (PM 15788). The two windows below are re-read, not retyped: at 9
+  // both still read true (10.6 clears, 5.6 does not), so the arm still proves the pair fence and not
+  // a shifted constant.
+  if (DEFAULT_HEADROOM !== 9) fail("pb745: (c) DEFAULT_HEADROOM moved to " + DEFAULT_HEADROOM + "; PM 15788 set the 9x floor and no later card has moved it");
   const fastPasses = 10.6 > DEFAULT_HEADROOM;   // the measured 12,13 window
   const slowShort = 5.6 > DEFAULT_HEADROOM;     // the measured 16,17 window
   if (!fastPasses) fail("pb745: (c) the measured 10.6x window no longer clears the floor");

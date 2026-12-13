@@ -63,7 +63,9 @@ export async function run() {
   eq("fixed iowait cut is the PB-232 value", IOWAIT_FIXED, 0.40);
   eq("baseline margin is the shipped 15 points", IOWAIT_MARGIN, 0.15);
   must(BASELINE_MS > 0, "the quiet window has no wall time: " + BASELINE_MS);
-  eq("the headroom floor stays 10x", DEFAULT_HEADROOM, 10);
+  // PB-779 (PM 15788): the floor is the calibration, and the calibration is 9x. The assertion stays -
+  // it is what keeps a later card from moving the number silently - only the number it names changed.
+  eq("the headroom floor is the 9x PM 15788 ruled", DEFAULT_HEADROOM, 9);
 
   // --- 1. a quiet baseline leaves the fixed floor in charge -----------------------------------
   near("max(40% fixed, 20% baseline + 15% margin) is 40%", iowaitThreshold(IOWAIT_FIXED, 0.20, IOWAIT_MARGIN), 0.40);

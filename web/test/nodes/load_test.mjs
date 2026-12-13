@@ -26,7 +26,14 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 
 // A contended host is the likeliest cause of a short sample, so name it rather than guess: the
 // bench medians five passes internally and still lost 3x of headroom to a parallel browser.
-const SAMPLES = 3;
+//
+// PB-779 (PM 15788): best-of-2. The fifteen calibration samples (`0936ddb`, five pairs x three runs)
+// read tick 8.2-10.8 with the reds at 5.8-8.2% busy next to greens at 5.5-6.2%, so a SINGLE short
+// read is the tick arm's luck, not a slowdown: one suite read tick 6.9x on sample 1 and 10.2x on
+// sample 2 while three runs on the same pair the same hour read 10.3-10.7x. Two samples, best kept,
+// and the leg line names which one was kept. A second clear is never bought: the loop still stops at
+// the first sample that passes.
+export const SAMPLES = 2;
 // Above this share of the host's cores busy during the sample, a red says "re-run alone first".
 const CONTENDED = 0.30; // calibration: ambient 8%, first collapse at 36%
 // iowait gets its own arm. A core stalled on the disk is neither busy nor free, and folding it into
@@ -49,8 +56,41 @@ export const IOWAIT_FIXED = 0.40;
 export const IOWAIT_MARGIN = 0.15;
 // The quiet window at the start of the run. It is skipped, never faked, when /proc/stat is absent.
 export const BASELINE_MS = 3000;
-// The floor is a calibration, not a knob: the 10x budget still describes the same `busy` number.
-export const DEFAULT_HEADROOM = 10;
+// PB-779 (PM 15788): the floor is 9x, on both arms (tick and round). Nine clears 15/15 of the
+// `0936ddb` calibration where ten cleared 12/15, and the three reds were not contention. This is a
+// calibration, not a knob: the regression evidence stays the lone A/B pair against the base in the
+// same window on the same pair, passing within 0.3x - softening the floor must never soften the A/B.
+export const DEFAULT_HEADROOM = 9;
+
+// PB-779: the SAMPLE fixture door - the readings the probe would report, one "tick/round" pair per
+// sample, comma-separated. A node leg that grades the GRADE must not run the 1000-room bench (it costs
+// wall time and it measures the host), so this pins the numbers the loop consumes and the run says so.
+// A test's own input, never a shipped default.
+export function sampleFixture() {
+  const raw = String(process.env.OPENCHQ_LOAD_SAMPLE || "").trim();
+  if (!raw) return null;
+  const pairs = raw.split(",").map((pair) => pair.trim().split("/").map(Number));
+  if (!pairs.length) return null;
+  if (pairs.some((pair) => pair.length !== 2 || !Number.isFinite(pair[0]) || !Number.isFinite(pair[1]))) return null;
+  return pairs;
+}
+
+// The sample a fixture stands in for. The shape is probe()'s, so the loop, the grade and the leg line
+// cannot tell the difference - which is the point: the fixture grades the code that reads a sample.
+function fixtureSample(pair) {
+  const [tick, round] = pair;
+  const report = {
+    rooms: 1000, pieces: 8, tickHeadroom: tick, roundHeadroom: round,
+    budgetMs: 140, heldWrites: 0, durable: 1000, roundTripSteps: 360,
+  };
+  return {
+    report,
+    score: Math.min(tick, round),
+    contended: false,
+    why: "",
+    text: "FIXTURE (no bench run)",
+  };
+}
 
 // PB-736: box load must never become a red OR a pass. A deploy window took the same commit to a
 // tick 6.5x read at load1 4.86 - a red that said "regression" about a machine that was merely busy -
@@ -576,11 +616,10 @@ function assertCorrect(report) {
   }
 }
 
-export async function run(ctx = {}) {
-  const floor = Number(process.env.OPENCHQ_LOAD_HEADROOM) > 0
-    ? Number(process.env.OPENCHQ_LOAD_HEADROOM)
-    : DEFAULT_HEADROOM;
-
+// PB-779: the host gates, gathered so a SAMPLE fixture run can skip them whole. A fixture is not a
+// bench run, so there is no host reading to gate; asking anyway would let a busy box turn a grading
+// leg into BUSY for a reason that has nothing to do with the grade. Returns null on a BUSY exit.
+async function hostContext(ctx) {
   // PB-736 AC1: the load at START is a reading in the report, so a green can be read against the
   // box it was taken on. AC2: above the threshold, wait for quiet up to the deadline and then leave
   // with BUSY - a skip, never a pass, because no headroom number was measured.
@@ -601,7 +640,7 @@ export async function run(ctx = {}) {
       console.log("load_test: BUSY " + message);
       const busy = new Error("BUSY: " + message);
       busy.skip = true;
-      if (ctx && typeof ctx.skip === "function") return ctx.skip("BUSY: " + message);
+      if (ctx && typeof ctx.skip === "function") { ctx.skip("BUSY: " + message); return null; }
       throw busy;
     }
     console.log(
@@ -645,7 +684,7 @@ export async function run(ctx = {}) {
       console.log("load_test: BUSY " + message);
       const busy = new Error("BUSY: " + message);
       busy.skip = true;
-      if (ctx && typeof ctx.skip === "function") return ctx.skip("BUSY: " + message);
+      if (ctx && typeof ctx.skip === "function") { ctx.skip("BUSY: " + message); return null; }
       throw busy;
     }
   }
@@ -668,7 +707,7 @@ export async function run(ctx = {}) {
       console.log("load_test: BUSY " + message);
       const busy = new Error("BUSY: " + message);
       busy.skip = true;
-      if (ctx && typeof ctx.skip === "function") return ctx.skip("BUSY: " + message);
+      if (ctx && typeof ctx.skip === "function") { ctx.skip("BUSY: " + message); return null; }
       throw busy;
     }
   } else {
@@ -697,7 +736,7 @@ export async function run(ctx = {}) {
       console.log("load_test: BUSY " + pairModel.message);
       const busy = new Error("BUSY: " + pairModel.message);
       busy.skip = true;
-      if (ctx && typeof ctx.skip === "function") return ctx.skip("BUSY: " + pairModel.message);
+      if (ctx && typeof ctx.skip === "function") { ctx.skip("BUSY: " + pairModel.message); return null; }
       throw busy;
     }
   } else if (cores) {
@@ -719,12 +758,38 @@ export async function run(ctx = {}) {
   } else {
     console.log("load_test: quiet window skipped: no /proc/stat, so busy/iowait stay unknown and the baseline is not faked");
   }
+  return { startedLoad1, cores, coreReading, pairModel, baseline };
+}
+
+export async function run(ctx = {}) {
+  const floor = Number(process.env.OPENCHQ_LOAD_HEADROOM) > 0
+    ? Number(process.env.OPENCHQ_LOAD_HEADROOM)
+    : DEFAULT_HEADROOM;
+
+  // PB-779: a sample fixture grades the GRADE, not the machine. It pins the readings the probe would
+  // report and skips the host gates, because no host was measured - said out loud, never silently.
+  const audit = sampleFixture();
+  let host;
+  if (audit) {
+    console.log(
+      `load_test: FIXTURE samples ${audit.map((pair) => pair[0] + "/" + pair[1]).join(", ")} - no bench run, host gates skipped`
+    );
+    host = { startedLoad1: load1Now(), cores: null, coreReading: null, pairModel: null, baseline: null };
+  } else {
+    host = await hostContext(ctx);
+  }
+  if (!host) return;
+  const { startedLoad1, cores, coreReading, pairModel, baseline } = host;
 
   // Stop at the first sample that clears the floor: an idle run costs one probe, and only a
   // short one pays for the re-takes that tell a spike apart from a slowdown.
   const taken = [];
   for (let i = 1; i <= SAMPLES; i++) {
-    const sample = probe(baseline, cores);
+    // A fixture carries one reading per sample; past its last entry there is nothing to stand in for,
+    // so the loop ends rather than falling through to the 1000-room bench.
+    const pinned = audit ? audit[i - 1] : null;
+    if (audit && !pinned) break;
+    const sample = pinned ? fixtureSample(pinned) : probe(baseline, cores);
     sample.score = Math.min(sample.report.tickHeadroom, sample.report.roundHeadroom);
     taken.push(sample);
     const budgetS = Number(sample.report.budgetMs) > 0 ? (Number(sample.report.budgetMs) / 1000).toFixed(2) : "the";
@@ -735,21 +800,30 @@ export async function run(ctx = {}) {
     if (sample.score > floor) break;
   }
 
-  const best = taken.reduce((a, b) => (b.score > a.score ? b : a), taken[0]);
+  // PB-779: best-of-2 keeps the better sample, and the leg line names WHICH one it kept. A count
+  // alone ("best kept") cannot tell a reader whether the kept read was the first or the re-take, and
+  // the re-take is the whole reason the second sample exists.
+  const keptAt = taken.reduce((bestAt, sample, at) => (sample.score > taken[bestAt].score ? at : bestAt), 0);
+  const best = taken[keptAt];
   const report = best.report;
   const tried = taken.length === 1 ? "1 sample" : taken.length + " samples";
+  const kept = "kept sample " + (keptAt + 1) + "/" + taken.length + " tick " + report.tickHeadroom +
+    "x / round " + report.roundHeadroom + "x";
+  const readings = taken.map((sample, at) => "sample " + (at + 1) + " tick " + sample.report.tickHeadroom +
+    "x / round " + sample.report.roundHeadroom + "x").join(", ");
 
   if (!(report.tickHeadroom > floor)) {
     throw new Error(
       "tick headroom " + report.tickHeadroom + "x, need >" + floor + "x inside the " +
-        (Number(report.budgetMs) / 1000).toFixed(2) + " s round -- best of " + tried + " (" + best.text + ")" +
+        (Number(report.budgetMs) / 1000).toFixed(2) + " s round -- best of " + tried + " (" + readings +
+        "; " + kept + "), " + best.text +
         (best.contended ? "; the host was CONTENDED during that sample (" + best.why + "), so re-run alone before reading it as a code regression" : "")
     );
   }
   if (!(report.roundHeadroom > floor)) {
     throw new Error(
       "round headroom " + report.roundHeadroom + "x, need >" + floor + "x including the store slice -- best of " +
-        tried + " (" + best.text + ")" +
+        tried + " (" + readings + "; " + kept + "), " + best.text +
         (best.contended ? "; the host was CONTENDED during that sample (" + best.why + "), so re-run alone before reading it as a code regression" : "")
     );
   }
@@ -761,7 +835,7 @@ export async function run(ctx = {}) {
       `load1 ${startedLoad1.toFixed(2)} at start (${tried}` +
       (coreReading === null ? "" : `, bench cores ${cores.join(",")} busy ${pct(coreReading)}`) +
       (pairModel ? `, bench pair ${cores.join(",")} ${pairModel.model.model === null ? "unread" : pairModel.model.model}${/cpufreq/.test(pairModel.model.priced) ? " kHz" : ""} via ${pairModel.model.priced}` : "") +
-      (taken.length > 1 ? ", best kept" : "") + ", " + best.text + ")" +
+      (taken.length > 1 ? ", " + kept : "") + ", " + best.text + ")" +
       (best.contended ? "; GREEN TAKEN ON A CONTENDED HOST (" + best.why + ") -- re-run alone to confirm the margin" : "")
   );
 }

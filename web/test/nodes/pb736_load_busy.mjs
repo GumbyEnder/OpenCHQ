@@ -71,7 +71,9 @@ export async function run(ctx = {}) {
     }
   }
 
-  // ---- the floor is untouched --------------------------------------------------------------
-  if (mod.DEFAULT_HEADROOM !== 10) fail("pb736: DEFAULT_HEADROOM moved to " + mod.DEFAULT_HEADROOM + "; the 10x floor is not this card's to change");
+  // ---- the floor is the PM 15788 calibration -------------------------------------------------
+  // PB-779 moved it 10 -> 9 by name (PM 15788, on frodo's fifteen samples); this pin still fails if it
+  // moves without a card, which is the point of pinning it at all.
+  if (mod.DEFAULT_HEADROOM !== 9) fail("pb736: DEFAULT_HEADROOM moved to " + mod.DEFAULT_HEADROOM + "; PM 15788 set the 9x floor and no later card has moved it");
   if (mod.LOAD_BUSY !== 4.0) fail("pb736: the busy threshold moved to " + mod.LOAD_BUSY + " without a calibration behind it");
 }

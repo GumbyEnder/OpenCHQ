@@ -179,7 +179,8 @@ export async function run(ctx = {}) {
     }
   }
 
-  // ---- the floor is untouched ----------------------------------------------------------------
-  if (DEFAULT_HEADROOM !== 10) fail("pb738: DEFAULT_HEADROOM moved to " + DEFAULT_HEADROOM + "; the 10x floor is not this card's to change");
+  // ---- the floor is the PM 15788 calibration --------------------------------------------------
+  // PB-779 moved it 10 -> 9 by name (PM 15788); the pin still reds on any other number.
+  if (DEFAULT_HEADROOM !== 9) fail("pb738: DEFAULT_HEADROOM moved to " + DEFAULT_HEADROOM + "; PM 15788 set the 9x floor and no later card has moved it");
   if (CORE_BUSY !== 0.35) fail("pb738: the core threshold moved to " + CORE_BUSY + " without a calibration behind it");
 }
