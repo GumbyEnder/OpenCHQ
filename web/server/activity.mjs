@@ -19,7 +19,7 @@
 //   `194c:0274/027f`  class 1, or 6 when the piece is a submarine, stamped by the exchange routine
 //                     `FUN_194c_000e` right after the shot (`:7121`) - the submarine SIGHTING seed;
 //   `194c:14a2`       class 1 when an enemy aircraft sits inside d^2 < 0x191 (the range COMPARE is
-//                     `194c:149a`; the WRITE is `14a2` at `:7911`);
+//                     `194c:1490`; the WRITE is `14a2` at `:7911`);
 //   `194c:0be0`       class 5 on the observer's own byte when a spotted enemy SITE is in range;
 //   `194c:09b5`       the sight seed (`:7520`), which is what an "acquisition" stamps.
 // The port writes THREE of the four: the reporting submarine's own exchange stamp (log.mjs, class 6), the

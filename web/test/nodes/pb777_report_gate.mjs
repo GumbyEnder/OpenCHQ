@@ -5,7 +5,7 @@
 // settle byte (`0xD16 == 0`). The counter is written by EVENTS, never by a step:
 //   `194c:0274/027f` + `:7121`  class 1, or 6 when the attacker is a submarine ("a boat that fires
 //                               is now visible" - the submarine sighting seed)
-//   `194c:149a`                 class 1, enemy aircraft inside d^2 <= 400
+//   `194c:1490`                 class 1, enemy aircraft inside d^2 <= 400
 //   `:7479`                     class 5, region-claim
 //   `:7520`                     class 6 on the candidate an acquisition took
 // and it ages (`194c:0632-0657`): a write in pass P reads 2 at the end of P, 3..7 over five more,

@@ -984,7 +984,7 @@ Export `decompiled.c` md5 `547f99f9`; addresses from the load image by disassemb
 | 194c:09b5 | :7520 | FUN_194c_0832 | `& 0xf8 \| 1`, or `\| 6` when the TARGET is a submarine — ORDINARY SIGHT: every enemy record inside the observer's spot radius |
 | 194c:0be0 | :7479 | FUN_194c_0832 | `& 0xf8 \| 5` — the observer's own byte when a spotted enemy SITE is inside `*0xc704` |
 | 194c:02a7 | :7121 | FUN_194c_000e | `& 0xd8 \| 1`, `\| 6` when the piece is a submarine — the exchange |
-| 194c:14a2 | :7911 | FUN_194c_141c | `& 0xf8 \| 1` — an enemy aircraft inside d² < 0x191 (the WRITE; the range COMPARE is `194c:149a`) |
+| 194c:14a2 | :7911 | FUN_194c_141c | `& 0xf8 \| 1` — an enemy aircraft inside d² < 0x191 (the WRITE; the range COMPARE is `194c:1490`, the read `8a 84 46 0c` at `:149a`) |
 | 194c:0657 | :7322 | FUN_194c_061c | `& 0xf8 \| (n+1)&7` — aging |
 | 194c:0665 | :7324 | FUN_194c_061c | `& 0xf8` — the `0x1478` clear |
 | 194c:0581 | :7268 | FUN_194c_0486 | whole byte 0 — the record is destroyed |
@@ -1087,7 +1087,7 @@ class 6) and the acquisition target's stamp (class 6 for a submarine, 5 otherwis
 it lacked, in one round-end call (`log.mjs`'s `stampExchangeWriters`, from `lobby.mjs` after the seat logs
 and before the pick): the attacker-side general exchange stamp — the class comes from `194c:0274`/`:027f`
 and the WRITE is `194c:02a7` at `:7121`, class 1 or 6 for a submarine, whatever the shooter's kind — and
-the aircraft overflow, whose range COMPARE is `194c:149a` and whose WRITE is `194c:14a2` at `:7911` (an
+the aircraft overflow, whose range COMPARE is `194c:1490` and whose WRITE is `194c:14a2` at `:7911` (an
 enemy aircraft inside d² < 0x191 in the exe's half-cells, i.e. `d² <= 100` on the port's cell grid; a
 submarine is exempt). The fourth, `194c:0be0` (class 5, a spotted enemy SITE inside `*0xc704`), is still
 NOT written.
@@ -1102,8 +1102,8 @@ sits under an enemy aircraft is quiet for ten visits and fenced from the pick fo
 
 Because the port keeps `reportQuiet` and `settleQuiet` as two fields standing in for one byte: every future
 writer must write BOTH, or the pick must be taught to read both (frodo 15834 §2). PB-784's two writers
-stamp the ACTIVITY byte only and deliberately leave `match.reportsThisRound` alone — a stamp is not a report, and the pick's
-fence counts reports.
+stamp the ACTIVITY byte AND plant the settle pair (`reportQuiet` + `settleQuiet`), while deliberately
+leaving `match.reportsThisRound` alone — a stamp is not a report, and the pick's fence counts reports.
 
 Arm (l) now proves a narrower thing than its name. With `movedRound` retired from the gate, its "moving"
 fixture sets a port field no reader consults, so (l) is a regression guard against a gate re-introducing
