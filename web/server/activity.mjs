@@ -22,11 +22,12 @@
 //                     `194c:149a`; the WRITE is `14a2` at `:7911`);
 //   `194c:0be0`       class 5 on the observer's own byte when a spotted enemy SITE is in range;
 //   `194c:09b5`       the sight seed (`:7520`), which is what an "acquisition" stamps.
-// The port writes ALL FOUR: the reporting submarine's own exchange stamp (log.mjs, class 6), the
+// The port writes THREE of the four: the reporting submarine's own exchange stamp (log.mjs, class 6), the
 // acquisition target's stamp (6 for a submarine, 5 otherwise), and - PB-784 - the attacker-side general
 // exchange write (class 1, or 6 for a submarine) and the aircraft overflow, both in log.mjs's
-// `stampExchangeWriters` from the round end. The two new writers plant this byte AND the settle pair
-// (`reportQuiet` + `settleQuiet`), and do not count a report.
+// `stampExchangeWriters` from the round end. The claim at `194c:0be0` (class 5) is still not written.
+// The two new writers stamp THIS byte only and never the settle pair: the exe writes `0xD16` at its own
+// sites (`:7169`, `:9534`), and a stamp is not a report.
 //
 // WHY NOT `view.mjs`'s sight table. The card's first mapping was "gate on the sight-counter UNION",
 // and that reader cannot serve this gate: the port's `match.sight` entry is written by ORDINARY SIGHT

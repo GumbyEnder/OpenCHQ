@@ -1081,7 +1081,7 @@ Two of the numbers the rows above lean on are the PORT's, not the byte's. Declar
   "cleared at 1" clause). The port spends one per `tickSightMemory` call — two per port round — and floors
   at 0 (`web/server/view.mjs`). Both numbers are declared because the 11 depends on them.
 
-Which of the byte's writers the port actually writes: **all four**, as of PB-784. The two the port had
+Which of the byte's writers the port actually writes: **three of the four**, as of PB-784. The two the port had
 first: the reporting submarine's own exchange stamp (`web/server/log.mjs` — `stampReport` + `stampSpotted`,
 class 6) and the acquisition target's stamp (class 6 for a submarine, 5 otherwise). PB-784 added the two
 it lacked, in one round-end call (`log.mjs`'s `stampExchangeWriters`, from `lobby.mjs` after the seat logs
@@ -1089,12 +1089,16 @@ and before the pick): the attacker-side general exchange stamp — the class com
 and the WRITE is `194c:02a7` at `:7121`, class 1 or 6 for a submarine, whatever the shooter's kind — and
 the aircraft overflow, whose range COMPARE is `194c:149a` and whose WRITE is `194c:14a2` at `:7911` (an
 enemy aircraft inside d² < 0x191 in the exe's half-cells, i.e. `d² <= 100` on the port's cell grid; a
-submarine is exempt). Neither new writer reports, and both write the settle pair, because the exe's one
-`0xD16` byte is the port's `reportQuiet` + `settleQuiet`.
+submarine is exempt). The fourth, `194c:0be0` (class 5, a spotted enemy SITE inside `*0xc704`), is still
+NOT written.
+
+Neither new writer reports and neither touches the settle pair: the exe writes `0xC46` at the exchange and
+at the aircraft check, and its `0xD16` has its own writers (`:7169`, `:9534`), so the port's two new
+writers call `stampActivity` and nothing else.
 
 Because the port keeps `reportQuiet` and `settleQuiet` as two fields standing in for one byte: every future
 writer must write BOTH, or the pick must be taught to read both (frodo 15834 §2). PB-784's two writers
-write both and deliberately leave `match.reportsThisRound` alone — a stamp is not a report, and the pick's
+stamp the ACTIVITY byte only and deliberately leave `match.reportsThisRound` alone — a stamp is not a report, and the pick's
 fence counts reports.
 
 Arm (l) now proves a narrower thing than its name. With `movedRound` retired from the gate, its "moving"
