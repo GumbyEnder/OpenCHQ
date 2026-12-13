@@ -26,8 +26,10 @@
 // acquisition target's stamp (6 for a submarine, 5 otherwise), and - PB-784 - the attacker-side general
 // exchange write (class 1, or 6 for a submarine) and the aircraft overflow, both in log.mjs's
 // `stampExchangeWriters` from the round end. The claim at `194c:0be0` (class 5) is still not written.
-// The two new writers stamp THIS byte only and never the settle pair: the exe writes `0xD16` at its own
-// sites (`:7169`, `:9534`), and a stamp is not a report.
+// The two new writers stamp this byte AND plant the settle pair (`stampActedUpon`), leaving
+// `reportsThisRound` alone - a stamp is not a report. That settle write is a declared PORT DEVIATION:
+// the exe writes only `0xC46` at `:7121` / `:7911` and its `0xD16` has two live writers (`:7169`,
+// `:9534`); frodo 15834 section 2 required both fields, and this takes that horn.
 //
 // WHY NOT `view.mjs`'s sight table. The card's first mapping was "gate on the sight-counter UNION",
 // and that reader cannot serve this gate: the port's `match.sight` entry is written by ORDINARY SIGHT

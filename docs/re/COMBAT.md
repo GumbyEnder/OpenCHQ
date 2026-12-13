@@ -1092,9 +1092,13 @@ enemy aircraft inside d² < 0x191 in the exe's half-cells, i.e. `d² <= 100` on 
 submarine is exempt). The fourth, `194c:0be0` (class 5, a spotted enemy SITE inside `*0xc704`), is still
 NOT written.
 
-Neither new writer reports and neither touches the settle pair: the exe writes `0xC46` at the exchange and
-at the aircraft check, and its `0xD16` has its own writers (`:7169`, `:9534`), so the port's two new
-writers call `stampActivity` and nothing else.
+Neither new writer reports: both stamp the activity byte and then plant the settle pair
+(`reportQuiet` + `settleQuiet`, `log.mjs`'s `stampActedUpon`), while leaving `match.reportsThisRound`
+alone - a stamp is not a report and the pick's fence counts reports. The settle write is a PORT
+DEVIATION, declared here: the exe writes ONLY `0xC46` at `:7121` and `:7911`, and its `0xD16` has two
+live writers (`:7169` the emitter, `:9534` the pick). frodo 15834 §2 required any new writer to write
+both fields or teach the pick to read both; the port takes the first horn, so a piece that fires or
+sits under an enemy aircraft is quiet for ten visits and fenced from the pick for the same ten.
 
 Because the port keeps `reportQuiet` and `settleQuiet` as two fields standing in for one byte: every future
 writer must write BOTH, or the pick must be taught to read both (frodo 15834 §2). PB-784's two writers
