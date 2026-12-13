@@ -15,6 +15,7 @@ Mutants:
   M-6-sailing-hull-counted       `hasPath` skip deleted                -> (a4) red
   M-7-clock-gate-removed         the 0x157e gate forced open           -> (a9) red
   M-8-ceiling-five-off-by-one    the allowance granted one too many    -> (a1) red, on its COUNT
+  M-9-clock-gate-half-ported     the clause read+named, not enforced  -> (a9) red
 
 M-8 is the off-by-one at the point of use, not in the constant: the constant stays the exe's 4, so
 (a0) is still satisfied, and the arm that reds is a count arm (five idle hulls with one action
@@ -103,6 +104,22 @@ MUTANTS = [
         '    if (piece.domain !== "sea") continue;\n    if (false) continue; // MUTANT M-6',
         "the tail re-ordered a hull already under way",
     ),
+    # PM 15959 item 2: the gate ported on ONE half. 1224 is the SELECT (`select_combat_targets`),
+    # 1228 the dispatch (`FUN_107e_1f38`); the port guards both with the one `if (!clockOpen) break;`.
+    # So the half that can still dispatch is "the clause is READ and NAMED but not ENFORCED": the
+    # bot_skip naming `0x157e < 2000` still fires, and four hulls go anyway. The other half - gate
+    # the target select and leave the dispatch - is measured green and proves nothing: with the
+    # refinement gated, `aim` falls back to the enemy's own cell, the sea branch refuses it, and the
+    # tail dispatches zero either way (run of the two-edit variant, mutants-M9-green.stdout).
+    (
+        "M-9-clock-gate-half-ported", BOT,
+        [
+            ("    if (!clockOpen) break;",
+             "    if (!clockOpen && false) break; // MUTANT M-9: the note fires, the refusal does not"),
+        ],
+        None,  # a list of (old, new) pairs carries its own replacements
+        "0x157e still above 2000",
+    ),
 ]
 
 
@@ -131,10 +148,16 @@ def main():
         target = WT / rel
         original = target.read_bytes()
         text = original.decode("utf-8")
-        if text.count(old) != 1:
-            print("the mutant anchor was found %d times in %s - refusing to guess" % (text.count(old), rel))
-            return 1
-        target.write_bytes(text.replace(old, new).encode("utf-8"))
+        # A mutant may edit more than one site: M-9 gates the select and not the dispatch, which are
+        # two places in the tail. Then `old` is already a list of (old, new) pairs and `new` is None;
+        # a plain (old, new) string pair is the one-edit case every other mutant uses.
+        edits = old if isinstance(old, list) else [(old, new)]
+        for o, n in edits:
+            if text.count(o) != 1:
+                print("the mutant anchor was found %d times in %s - refusing to guess" % (text.count(o), rel))
+                return 1
+            text = text.replace(o, n)
+        target.write_bytes(text.encode("utf-8"))
         try:
             rc, out = run_node()
         finally:
