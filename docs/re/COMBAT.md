@@ -847,3 +847,72 @@ submarine that moves every round stays silent through the window and speaks the 
 `web/test/mutants/pb761_report_mutants.py` 6/6 rows: the clean tree plus M-1 proximity, M-2 moving
 boat announces, M-3 no settle counter, M-4 the viewer-still gate put back, M-5 the acquired piece's
 still gate dropped, each red by its own arm.
+
+## PB-776 — the report gates read the ACTION CLASS, not a cell change and not the order bit (2026-12-13)
+
+PB-776 asked whether 7116's stationary test reads the cell or the order/moving state. It reads neither.
+Re-derived from the load image (`CHQ_unpacked.EXE`, md5 `d66cf37892b53e109f0bd032f9236c29`) and the export
+(`decompiled.c`, md5 `547f99f9`, 49,686 lines); 25 assertions in
+`/mnt/nas/host-ops/openchq/pb776/probe_pb776.py`, which exits 0 only when every byte below holds.
+
+### 7116 is three tests, and none of them is positional
+
+:7116 sits in `FUN_194c_000e @ 194c:000e` (the exchange routine), not in `FUN_194c_0832` (whose window is
+7395-7549) — the line is right, the function name in the card is one function off.
+
+| at | bytes | test |
+|---|---|---|
+| 194c:0274 | `c7 46 f8 01 00` | `local_a = 1`, the class this exchange will stamp |
+| 194c:0279 | `83 7e ec 07` | `cmp [bp-0x14],7` — the ATTACKER's kind is 7 (submarine) |
+| 194c:027f | `c7 46 f8 06 00` | `local_a = 6`, the sub arm's own class |
+| 194c:0284 | `f6 46 fc 07` | `test [bp-0x4],7` — `0xC46` bits 2:0 are 0 (snapshot at 194c:025f) |
+| 194c:028a | `80 bf 16 0d 00` | `cmp [bx+0xd16],0` — the settle byte |
+| 194c:0292 | `0e e8 50 00` | `call 194c:02e6`, the emitter whose `:7169` stamps `0xD16 = 10` |
+| 194c:02a2-02a7 | `24 d8` / `0a 46` / `88 87 46 0c` | `al = (old & 0xD8)` or the class, class back into bits 2:0 |
+
+No cell, no order and no distance is read anywhere in the window. The carrier arm (:7123) and the
+target-of-exchange arm (:7126) carry the same two tests and no third.
+
+### `0xC46` bits 2:0 are the per-pass ACTION CLASS
+
+`0` means "nothing has happened to this piece yet this pass". Every non-zero write comes from an event
+that is not movement: `:7121` (immediately after an exchange, in the routine that deals damage and never
+moves the piece), `194c:149a` in `FUN_194c_141c` (`& 0xF8 | 1` when an enemy aircraft sits inside
+d² <= 0x190; called at `:4547` in the piece's own pass), `:7479` (`& 0xF8 | 5` on a region-flag claim) and
+`:7520` (the acquisition writes the class onto the candidate). The mover `FUN_16ee_0008 @ 16ee:0008`
+(1558 B) contains **no** reference to `0xC46` in any encoding. So `(0xC46 & 7) == 0` at :7116 and :7525
+is a per-pass once-only — "the piece's first action this pass" — never a stillness test.
+
+### The move/order state is bit 6 (0x40), and it is ORDER-cell vs POSITION-cell
+
+| at | bytes | test |
+|---|---|---|
+| 15f4:0301 | `80 a7 46 0c bf` | clear `0x40` at the top of every pass |
+| 15f4:0309 / :0313 / :0319 | `39 84 6e 09` … `3b 46 f4` | `DS:0x96E+i*2` / `DS:0xA3E+i` (ORDER) vs `DS:0x1B6+i*2` / `DS:0x286+i` (POSITION) |
+| 15f4:0322 | `80 8f 46 0c 40` | set `0x40` when the two cells differ |
+| 15f4:04ea | `fe 8f 16 0d` | `dec 0xD16`, once per visit |
+
+A piece that has ARRIVED clears the bit even though it moved this pass; a piece whose order is blocked by
+another unit keeps it set for as long as the order stands, so **the exe reads a wedged, ordered submarine
+as under way**. The bit is never read by a report arm — its readers are the submarine acquisition radius,
+`:7495` (sub viewer + unordered candidate → radius 10) and `:7503` (viewer ordered, or candidate unordered
+→ radius 2).
+
+### What this does to the port's own rows
+
+| row | exe | port at `0936ddb` | verdict |
+|---|---|---|---|
+| submarine-engaged | 7116: attacker kind 7, no action class yet this pass, `0xD16` 0 | `reportReady(sub) && movedRound !== round && firedIn(sub)` (`log.mjs:1148-1150`) | **DIFFERS** |
+| acquisition report | 7525 + `:7498`: the ACQUIRED piece's action class 0 and its own `0xD16` 0 | same shape, implemented as the target's `movedRound` (`log.mjs:1200`) | **DIFFERS** |
+| round-end pick (PB-773) | 9501: highest kind with `(0xC46 & 7) != 0` and `0xD16 == 0` | none | behaviour unaffected by this read; only that row's word "MOVED" is wrong |
+
+`piece.movedRound` is set at `move.mjs:1715`, at a completed step only, so the port's stillness test is
+literally "the cell did not change this round". Two arms invert: a submarine that moved AND fired in the
+same round is silent in the port and reports in the exe (the class is set by the exchange, never by the
+step), and a wedged ordered submarine is `still` to the port where the exe calls it under way. PB-761's
+hand-check evidence ("all 31 'Our sub engaged' lines came from subs that were on the same cell the round
+before, and subs that were moving and firing stayed silent") measures the port's own gate, not the exe's,
+and is recorded here as a deviation. `log.mjs:1136-1137`'s comment — "`bVar2 & 7 == 0` - a boat that moved
+this pass does not announce itself" — is the misreading this row corrects.
+
+Verdict: **DIFFERS**. Nothing built; PB-776 owns the port change and queues after PB-775.
