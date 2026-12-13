@@ -44,8 +44,9 @@ MUTANTS = [
     ),
     (
         "M-2-rehomed-dropped", BOOK,
-        "  - REHOMED (R-92) web/test/nodes/pb446_fog.mjs:151 - is 8 the original's one sight radius; no routine\n"
-        "    is named yet, and this row already owns the same question at pb446_fog.mjs:16 (PB-751).\n",
+        "  - REHOMED (R-92) web/test/nodes/pb446_fog.mjs:151 - is 8 the original's one sight radius - DERIVED\n"
+        "    by PB-752: there is no single radius; it is per class at `DS:0x195b` (`194c:7463`, `194c:7494`),\n"
+        "    and `sub-experiment (radii, derived)` above is the run that confirms it.\n",
         "",
         ("no longer carries the re-homed question",),
     ),
