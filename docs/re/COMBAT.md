@@ -758,17 +758,28 @@ running best:
 
 - `local_22` is the viewer's kind (`byte[param_1 + 0x906] & 0xf`, :7426) and `local_1a` the
   candidate's (:7488). Kind 7 submarine, 8 cruiser, 9 carrier; kinds 5/6 are the sea cargo codes.
-- **-1** for a sea viewer (7/8/9) against a candidate of kind > 4: cargo 5/6, or a 7/8/9 hull.
-- **-2** for a submarine viewer against a cargo (kind 5/6 only - `local_1a < 7`).
+- **All three conditions are KIND-nibble tests, not range classes.** The band is the raw nibble:
+  viewer 7/8/9, candidate 5/6/7/8/9. The range-class map (`DS:0x194c`, kinds 5/6 -> class 1, 7 -> 2,
+  8 -> 3, 9 -> 4) appears nowhere in :7536-7538, so no reading of this row may be written as "a sea
+  class against a sea class" - cargo and hulls are one band here and three classes there.
+- **-1** when the viewer's nibble is 7/8/9 and the candidate's nibble is 5-9 (cargo 5/6, or a hull
+  7/8/9).
+- **-2** when the viewer's nibble is 7 (a submarine) and the candidate's is 5 or 6 (cargo only - the
+  `local_1a < 7` half of the same line). A submarine against a hull takes the -1, never the -2.
 - The discount is applied to the SCORE, never to the threshold: eligibility at :7534 is the raw
   `local_c <= local_6` (the matrix cell), and the second half is the raw `local_c < local_a`, so a
-  discount cannot pull a candidate inside a range class that refuses it. A transport viewer reads
-  kinds 5/6 and gets no discount (the viewer term needs > 6).
+  discount cannot pull a candidate inside a range class that refuses it. A cargo viewer (nibble 5/6)
+  and a land viewer (0-4) both fail `6 < local_22` and get no discount at all.
 - Read faithfully, the discount is a STICKINESS rule, not an acquisition preference: `local_a` is the
   bar the next candidate has to beat with its RAW distance, so a discounted winner is harder to
   displace. Slot order therefore matters - a cargo scanned first at d2=4 sets bar 2 and a boat at
   d2=2 cannot take the slot; the same two pieces in the other order keep the boat. That is the
   original's own order dependence, not a port choice.
+- **The HOLD is a kinds 5-9 rule, and it has a clearing branch.** `:7430` clears the acquisition
+  slot on every pass when the observer's nibble is 0-4, so a LAND or AIR observer has no hold at all
+  and re-acquires from scratch each pass; `:7432-7436` also clears it for the sea kinds when the
+  held target is on the observer's OWN side. Stickiness therefore exists only for observer kinds
+  5-9, which is where the -1/-2 discount lives as well.
 - The held target defends its slot with its RAW distance: :7447 stores the unbiased `dist2` into
   `local_a` and :7456 only turns the viewer toward it; the discount exists solely in the candidate
   branch above.
@@ -783,6 +794,22 @@ untouched: row 2 col 0 is still 0, so a submarine still never acquires land. Nod
 score table's boundaries, the untouched range matrix, picker parity, and the held target's raw bar);
 mutants `web/test/mutants/pb767_bias_mutants.py` (5/5 red: no bias, the viewer gate dropped, the
 target gate dropped, the -2 flattened to -1, and the room pass left unscored).
+
+**PB-771 check - the hold against a land/air observer, ties included.** The port's held rule
+(`chooseTarget`'s `bestDistance >= heldDistance` and `computeTargets`'s identical line) runs for
+EVERY observer, while :7430 gives land and air observers no hold at all. Reading the two side by
+side across the port's own rules, the two agree everywhere except one case: an EXACT distance tie.
+On a tie the port returns the held target (the `>=`), while a fresh scan takes the first candidate
+in slot order and the port's own tie-break is the lower id - so when the held target carries the
+higher id, a land observer that tied would keep its old target where the exe would switch. Every
+strictly-nearer and strictly-farther candidate agrees, and the own-side clearing (:7432-7436) is
+matched by construction, because the port never scans a friendly piece as a candidate. The finding
+is pinned, not fixed, in `web/test/nodes/pb771_hold_tie.mjs`: arm (a) holds the shipped side of the
+tie and carries the PB771-TIE-DIVERGES token, (b) a strictly closer rival displaces, (c) a held id
+on the observer's own side falls back to the enemy candidate, (d) a sea observer's tied hold stands
+(the exe's own kinds 5-9 rule), (e) both pickers agree, and (f) the score is read as kind tests -
+carrier/cruiser vs cargo -1, submarine vs cargo -2, submarine vs a hull -1, a sea viewer against a
+land kind -0, a cargo viewer against a hull -0. Filed as PB-772; no product byte moves here.
 
 ## PB-770 — the 7525 acquisition report gates on the ACQUIRED piece (2026-12-13)
 
