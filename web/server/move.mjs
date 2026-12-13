@@ -105,7 +105,7 @@ export function terrainNameAt(x, y) {
 // Sea terrain ids: ocean, docks, shallows (board.TERRAIN / rules.seaAccepts class 0).
 const WATER_MAX_ID = 2;
 
-function isWater(x, y) {
+export function isWater(x, y) {
   const id = terrainAt(x, y);
   return id !== null && Number(id) <= WATER_MAX_ID;
 }
@@ -137,7 +137,7 @@ function paceAt(x, y) {
 // A piece standing on a cell, on the GROUND layer only. An aircraft based in a city does not hold
 // its ground (manual p.22/p.24: the air layer is separate, T-021), so a walker may enter a city a
 // friendly plane is based in and a hull may sail under one.
-function pieceAt(match, x, y, skipId = null) {
+export function pieceAt(match, x, y, skipId = null) {
   const wx = wrapX(x);
   for (const unit of match.pieces || []) {
     if (skipId !== null && unit.id === skipId) continue;

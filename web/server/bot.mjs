@@ -13,7 +13,7 @@
 
 import { CELL_H, CELL_W, boardPayload, resolveDataRoot } from "./board.mjs";
 import { seaRoute } from "./lanes.mjs";
-import { issueOrder, wrapDelta, wrapX, HOLD_STALL_ROUNDS } from "./move.mjs";
+import { issueOrder, isWater, pieceAt, wrapDelta, wrapX, HOLD_STALL_ROUNDS } from "./move.mjs";
 import {
   botAttackRangeCells,
   botThreatRadii,
@@ -159,6 +159,35 @@ function routeTarget(route) {
     const step = route[i];
     if (step && Number.isInteger(step.x) && Number.isInteger(step.y)) return { x: step.x, y: step.y };
   }
+  return null;
+}
+
+// PB-787b: the ENGAGEMENT CELL. The exe's tail points a hull at the target and the fight is joined
+// on proximity (`combat.resolve` picks targets inside the rules' reach), never by entering the
+// target's cell. The port's sea branch of `planOrder` refuses any occupied cell unconditionally
+// (move.mjs:485-490 - "Another piece holds that cell"), with no attack exemption: the land branch
+// at 544-554 has one, water does not. So a hull aimed at the enemy's own cell was a dispatch that
+// could never be accepted, and the 0bd6 tail's allowance gated a loop that never spent.
+//
+// The fix is the last cell on the lane plan a hull may END on: water, and empty. That is the
+// adjacent (or nearest open) approach cell, which is where a human closes to before the exchange
+// starts. The origin's fallback is unchanged: when no step qualifies the caller still orders at the
+// old target and takes the refusal note, so nothing silently stops being attempted.
+export function engagementCell(match, piece, route, fallback) {
+  if (!piece) return null;
+  const steps = Array.isArray(route) ? route : [];
+  const own = { x: wrapX(piece.x), y: Number(piece.y) };
+  // The hull's own cell is a refusal, not an engagement ("That piece is already on that cell",
+  // move.mjs:476-478), so it is never the answer here even though `pieceAt` skips the mover.
+  const usable = (cell) => cell && isWater(cell.x, cell.y) &&
+    !(wrapX(cell.x) === own.x && Number(cell.y) === own.y) &&
+    !pieceAt(match, cell.x, cell.y, piece.id);
+  for (let i = steps.length - 1; i >= 0; i -= 1) {
+    const step = steps[i];
+    if (!step || !Number.isInteger(step.x) || !Number.isInteger(step.y)) continue;
+    if (usable(step)) return { x: step.x, y: step.y };
+  }
+  if (usable(fallback)) return { x: fallback.x, y: fallback.y };
   return null;
 }
 
@@ -1691,8 +1720,11 @@ export function ordersFor(match, side, options = {}) {
     }
 
     // The lane lookup may snap the target onto water. If it has nothing yet, ask the movement
-    // module for the target directly and let it refuse rather than inventing a route.
-    const target = routeTarget(route) || seaTarget;
+    // module for the target directly and let it refuse rather than inventing a route. PB-787b: aim
+    // at the last cell a hull may END on instead of the enemy's own cell, which the sea branch
+    // refuses (move.mjs:485-490); the refusal path below is unchanged when nothing qualifies.
+    const aim = routeTarget(route) || seaTarget;
+    const target = engagementCell(match, piece, route, aim) || aim;
     let result;
     try {
       result = issueOrder(match, side, piece.id, target.x, target.y);
