@@ -300,6 +300,43 @@ export function engageRange2(attacker, target, combat = null) {
   return Math.max(0, Number(row[targetClass]) || 0);
 }
 
+// The numeric kind the original tests: `0x906 & 0xf` (decompiled.c 7426 viewer, 7488 candidate). A
+// transport keeps its land kind in the port, so it reads as the sea cargo code here for the same
+// reason PB-202 folds it for damage and PB-762 folds it for the range class.
+function numericKindOf(piece, block) {
+  if (!piece) return 0;
+  const kind = piece.transport === true ? transportDamageKindFor(piece, block) : piece.kind;
+  return damageCodeOf(kind, block);
+}
+
+// PB-767: the acquire score of FUN_194c_0832 :7534-7541 - the original does not rank candidates by
+// their raw squared distance when it picks the primary target.
+//
+//   7534  if ((local_c <= local_6) && (local_c < local_a)) {   ; in range AND beats the best so far
+//   7535    uVar1 = local_c;
+//   7536    if ((6 < local_22) &&                                ; the VIEWER's kind is 7/8/9
+//   7537       (((4 < local_1a && (uVar1 = local_c - 1, local_22 == 7)) && (local_1a < 7))))
+//   7538      uVar1 = local_c - 2;                              ; a submarine against cargo (5/6)
+//   7540    local_c = uVar1;  local_a = local_c;                ; the SCORE becomes the new bar
+//   7542    local_26 = local_1e;                                ; and the candidate takes 0xbde
+//   }
+//
+// `local_22` is the viewer's kind nibble (:7426) and `local_1a` the candidate's (:7488), so the -1
+// needs a sea viewer (7 submarine, 8 cruiser, 9 carrier) against a candidate of kind > 4 (5/6 cargo,
+// 7/8/9 hull) and the -2 needs a submarine viewer against a cargo. The discount never widens WHO can
+// engage: the range test at :7534 still compares the RAW distance with the matrix cell, and the same
+// raw distance is what has to beat the running bar (that second half is `local_c < local_a` before
+// the discount is applied). A held target defends its slot with its RAW distance (:7447 stores it
+// unbiased), which is why the caller keeps the held distance apart from the running score.
+export function acquireScore(piece, other, distance2, combat = null) {
+  const raw = Number(distance2) || 0;
+  const block = combat || combatRules();
+  const viewer = numericKindOf(piece, block);
+  const target = numericKindOf(other, block);
+  if (viewer > 6 && target > 4) return viewer === 7 && target < 7 ? raw - 2 : raw - 1;
+  return raw;
+}
+
 // A piece's strength defaults to full the first time anything reads it, so a piece created before
 // T-003 (or by a test) is a full-strength piece rather than an empty one.
 export function ensureStrength(piece, max = combatRules().maxStrength) {
@@ -395,6 +432,11 @@ export function chooseTarget(piece, pieces, combat = null) {
   const range = rangeOf(piece, combat);
   if (range <= 0) return null;
   let best = null;
+  // PB-767: `bestDistance` is the SCORE of the best candidate so far (`local_a`), not its distance:
+  // the original discounts a sea-vs-sea or sub-vs-cargo candidate (acquireScore) and keeps the
+  // discount as the bar the next candidate has to beat. The gate on the next candidate is still its
+  // RAW distance against that bar (`local_c < local_a`, :7534), so a discount can only make a chosen
+  // candidate harder to displace - it never lets a farther one in.
   let bestDistance = Infinity;
   let held = null;
   let heldDistance = Infinity;
@@ -409,13 +451,16 @@ export function chooseTarget(piece, pieces, combat = null) {
     if (reach2 <= 0) continue;
     const distanceTo = squaredDistance(piece, other);
     if (distanceTo > reach2) continue;
+    // The held target's slot is defended by its RAW distance (the original stores it unbiased at
+    // :7447), while a candidate that wins is scored (acquireScore, :7536-7541).
     if (other.id === piece.fighting) {
       held = other;
       heldDistance = distanceTo;
     }
+    const score = acquireScore(piece, other, distanceTo, block);
     if (distanceTo < bestDistance || (distanceTo === bestDistance && best && String(other.id) < String(best.id))) {
       best = other;
-      bestDistance = distanceTo;
+      bestDistance = score;
     }
   }
   if (held && bestDistance >= heldDistance) return held;
@@ -663,9 +708,13 @@ export function computeTargets(pieces) {
         held = j;
         heldDistance = distanceTo;
       }
+      // PB-767: the same acquire score as the readable chooseTarget (`FUN_194c_0832` :7536-7541).
+      // The gate is the RAW distance against the running score (:7534 `local_c < local_a`), and the
+      // winner's score - not its distance - becomes the bar for the pieces after it.
+      const score = acquireScore(piece, other, distanceTo, combat);
       if (distanceTo < bestDistance || (distanceTo === bestDistance && best >= 0 && other.id < pieces[best].id)) {
         best = j;
-        bestDistance = distanceTo;
+        bestDistance = score;
       }
     }
     if (held >= 0 && bestDistance >= heldDistance) targets[i] = pieces[held];
