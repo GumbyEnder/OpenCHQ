@@ -4,7 +4,7 @@ Every `UNVERIFIED` / `PORT DECISION` hit in `docs/re/**/*.md`, `web/server/**` a
 `web/test/**` is either a row below or listed in the hit map against its row. Generated
 by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigned.
 
-**270 hits -> 94 rows.** The five rules PB-719 names are R-01..R-05.
+**268 hits -> 94 rows.** The five rules PB-719 names are R-01..R-05.
 
 **1 hit is out of bank** - each is its own open question, named and counted and
 never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's start-money VALUE (PB-265), not the width of the 0x148e field).
@@ -93,7 +93,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 | R-78 | function useTool | manual not cited | // 20 x popcount ladder are UNVERIFIED (aftermath.mjs header); `fixedMoved` of `eligible` | no open value read here (1 hit in web/server/late.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-79 | function resumeWarOp | manual not cited | // UNVERIFIED. This comment claims only what this build does; the ticket records the measurements. | no open value read here (1 hit in web/server/lobby.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-80 | function tickRooms | manual not cited | // decided whether to accept is UNVERIFIED (it needs disassembly; the card records this), so | no open value read here (2 hits in web/server/lobby.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-81 | function logLines | manual not cited | // player chose), otherwise the first city the walk moved. UNVERIFIED, as PM 12202 §4 asked | no open value read here (4 hits in web/server/log.mjs) | PB-236 | DISASSEMBLY | OPEN |
+| R-81 | function logLines | manual not cited | // player chose), otherwise the first city the walk moved. UNVERIFIED, as PM 12202 §4 asked | no open value read here (2 hits in web/server/log.mjs) | PB-236 | DISASSEMBLY | OPEN |
 | R-82 | function openMatch | manual not cited | // is a concealed-information leak, not just a replay quirk. The exe's own seeding is UNVERIFIED | no open value read here (2 hits in web/server/match.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-83 | function pieceMeterOf | manual not cited | //       delegation), mechanism label UNVERIFIED". Do not "fix" the asymmetry without a PM ruling. | no open value read here (1 hit in web/server/resources.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-84 | function oilAllocation | manual not cited | // UNVERIFIED): oil flashes when income is "less than what you are using" AND "your reserves are | no open value read here (1 hit in web/server/resources.mjs) | unrecorded | DISASSEMBLY | OPEN |
@@ -199,10 +199,8 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/server/lobby.mjs:2103` -> R-79  // UNVERIFIED. This comment claims only what this build does; the ticket records the measurements.
 - `web/server/lobby.mjs:2674` -> R-80  // decided whether to accept is UNVERIFIED (it needs disassembly; the card records this), so
 - `web/server/lobby.mjs:2675` -> R-80  // the answer is a stated PORT DECISION - bot.mjs's botCeasefireAnswer: it accepts only when
-- `web/server/log.mjs:799` -> R-81  // player chose), otherwise the first city the walk moved. UNVERIFIED, as PM 12202 §4 asked
-- `web/server/log.mjs:830` -> R-81  // PORT DECISION: this REPLACES the PB-236 announcement for this one step instead of
-- `web/server/log.mjs:1046` -> R-81  // TRIGGER -- the CONDITION here is the port's own read, marked UNVERIFIED: no shipped function
-- `web/server/log.mjs:1109` -> R-81  // TRIGGER -- a PORT DECISION, UNVERIFIED as the original's own call site (grep web/server for
+- `web/server/log.mjs:829` -> R-81  // player chose), otherwise the first city the walk moved. UNVERIFIED, as PM 12202 §4 asked
+- `web/server/log.mjs:860` -> R-81  // PORT DECISION: this REPLACES the PB-236 announcement for this one step instead of
 - `web/server/match.mjs:293` -> R-82  // is a concealed-information leak, not just a replay quirk. The exe's own seeding is UNVERIFIED
 - `web/server/match.mjs:294` -> R-82  // (no seed routine was named in the disassembly), so a per-match random seed is a PORT DECISION.
 - `web/server/peace.mjs:25` -> R-53  // PB-504 NOTE, UNVERIFIED, and deliberately not copied: the exe has a SECOND seed path beside the
@@ -221,8 +219,8 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/server/rules.mjs:444` -> R-86  // them is invented here. PB-507 replaced the UNVERIFIED round count with the MEASURED wall clock:
 - `web/server/satellite.mjs:94` -> R-87  // the archive never printed a rate and Q53 is still open, so this is a PORT DECISION in config
 - `web/server/territory.mjs:99` -> R-88  // choice: whether the 1990 original plays the hidden year on the 2023 map is UNVERIFIED.
-- `web/server/tick.mjs:245` -> R-89  // of the manual's undefined word (PORT DECISION, UNVERIFIED: docs/re/SYSTEMS.md §21 recovers the
-- `web/server/tick.mjs:345` -> R-89  // docs/re/SUB_VISIBILITY.md and its round figure is UNVERIFIED until R-02's DOSBox cadence leg
+- `web/server/tick.mjs:252` -> R-89  // of the manual's undefined word (PORT DECISION, UNVERIFIED: docs/re/SYSTEMS.md §21 recovers the
+- `web/server/tick.mjs:352` -> R-89  // docs/re/SUB_VISIBILITY.md and its round figure is UNVERIFIED until R-02's DOSBox cadence leg
 - `web/server/worldgen.mjs:82` -> R-53  // no table for, so it is not applied (PB-502 report, UNVERIFIED mapping).
 - `web/test/mutants/pb530_deviation_pin_mutants.py:15` -> R-90  (source still carries "UNVERIFIED", so an entry-wide match stays green)
 - `web/test/mutants/pb530_deviation_pin_mutants.py:37` -> R-90  EXPECT = "config.combat.deviations no longer records the UNVERIFIED head-on outcome"

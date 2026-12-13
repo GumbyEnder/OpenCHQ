@@ -31,6 +31,9 @@ import { wastelandTerrain } from "./nukestrike.mjs";
 // war-room pass (`FUN_194c_1636 :8054`) and from the round hook (`FUN_15f4_0664 :4697`); mirroring
 // both is the ruling, even though one port round is one pass today (see the note at each call).
 import { tickSightMemory } from "./view.mjs";
+// PB-761: the report settle counter's one decrement per round (`0xd16`, FUN_15f4_0002 :4578). It
+// runs once here, on the piece's own visit, and never inside a per-pair loop.
+import { tickReportQuiet } from "./log.mjs";
 
 // The alarm speaks when enemy troops are this close to a capital. Eight cells is the sight rule's
 // own radius: inside it, the player can see them coming, so the log should not be quieter than the
@@ -184,6 +187,10 @@ export function tickMatch(match) {
   const scorched = wastelandTerrain(match);
   const burned = attritionStep(match, scorched);
   if (Array.isArray(burned)) events.push(...burned);
+  // PB-761: one report visit per round, before the exchange that may consume it. The counter is on
+  // the piece, so this is the whole of its clock; a piece that reported last round is still quiet
+  // when combat runs, and ten rounds of visits empty it (0xd16's 10 -> 0).
+  tickReportQuiet(match);
   for (const step of [resolve, tickEntrench, repairStep, occupy, tickAir, upkeep, pay]) {
     const produced = step(match);
     if (Array.isArray(produced)) events.push(...produced);

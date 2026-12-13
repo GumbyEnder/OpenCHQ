@@ -14,12 +14,42 @@ import { countryName } from "./countries.mjs";
 import { unitNoun, unitPhrase } from "../public/units.mjs";
 import { resourceSpec } from "./resources.mjs";
 import { forSeat } from "./view.mjs";
-import { engageRange2, squaredDistance } from "./combat.mjs";
 import { peaceActive } from "./peace.mjs";
 import { discoverSites } from "./discoveries.mjs";
 import { actKey } from "../public/acts.mjs";
 
 const SIDES = ["blue", "red"];
+
+// PB-761: the original's report settle counter (`0xd16 + i`, docs/re/COMBAT.md's byte table).
+// `FUN_194c_02e6` (`194c:02e6`, decompiled.c 7137-7171) emits the piece's line and then stamps
+// `0xd16 = 10` (:7169); `FUN_15f4_0002` (:4578) takes one off per visit. It is ONE byte per piece
+// and it gates every report that piece makes, so the port keeps one number on the piece itself:
+// a Set on `match` would die at the first save (PB-196/PB-378/PB-452a all record that shape), and a
+// counter rebuilt per round is the 1-round re-arm this card replaces.
+const REPORT_QUIET_VISITS = 10;
+const reportQuietOf = (piece) => Number(piece && piece.reportQuiet) || 0;
+// A piece may report again in the round it reported: the port builds one log per SEAT, and the
+// exe's single byte would otherwise let the first seat's build silence the second seat's line for
+// the same exchange. Anything later than that round waits for the counter, which is `0xd16`.
+function reportReady(piece, turn) {
+  if (!piece) return false;
+  return reportQuietOf(piece) <= 0 || Number(piece.reportRound) === Number(turn);
+}
+function stampReport(piece, turn) {
+  if (!piece) return;
+  piece.reportQuiet = REPORT_QUIET_VISITS;
+  piece.reportRound = Number(turn) || 0;
+}
+// The decrement is the piece's own visit, so it runs once per round from `tickMatch` - never from
+// inside a per-pair loop, where two pairs on one piece would take two visits off one round.
+export function tickReportQuiet(match) {
+  if (!match || !Array.isArray(match.pieces)) return;
+  for (const piece of match.pieces) {
+    if (!piece) continue;
+    const quiet = reportQuietOf(piece);
+    if (quiet > 0) piece.reportQuiet = quiet - 1;
+  }
+}
 
 function cellOf(event) {
   if (!event) return null;
@@ -985,6 +1015,12 @@ export function logLines(match, side, events, round) {
   const reported = Array.isArray(match.sightSeen[side]) ? match.sightSeen[side] : [];
   const reportedIds = new Set(reported.map(String));
   const seenIds = new Set();
+  // PB-761: the real piece behind a view row. `forSeat` sends copies, and the settle counter lives
+  // on the piece, so every report below resolves the id back to `match.pieces`.
+  const pieceById = new Map();
+  for (const unit of match.pieces || []) {
+    if (unit && unit.id !== undefined && unit.id !== null) pieceById.set(String(unit.id), unit);
+  }
   const visible = forSeat(match, side).pieces || [];
   // Grouping key only, never player text: the cell is where the entry happened, and the line a
   // player reads comes from sightText(), which resolves a place through placeOf. Classified here
@@ -998,6 +1034,15 @@ export function logLines(match, side, events, round) {
     const fallback = "cell:" + cell.x + "," + cell.y;
     const id = unit.id === undefined || unit.id === null || unit.id === "" ? fallback : String(unit.id);
     seenIds.add(id);
+    // PB-761 (b): `0xd16` gates the report, not the sight. The piece is still SEEN this round (it
+    // stays in `seenIds`), but a sub or carrier that reported less than ten visits ago does not
+    // announce itself again - which is the 1-round re-arm this card replaces, and the reason a
+    // contact that holds still no longer re-warns every other round.
+    const reportedPiece = pieceById.get(id);
+    if (reportedPiece && (reportedPiece.kind === "submarine" || reportedPiece.kind === "carrier")
+        && !reportReady(reportedPiece, turn)) {
+      continue;
+    }
     if (reportedIds.has(id)) continue;
     const cellKey = cell.x + "," + cell.y;
     const slot = entries.get(cellKey) || { cell, ids: [] };
@@ -1027,6 +1072,12 @@ export function logLines(match, side, events, round) {
       x: cell.x,
       y: cell.y,
     });
+    // PB-761: the line IS the report, so the pieces it names take the exe's stamp (`0xd16 = 10`,
+    // :7169). Only the two classes the emitter can name - kind 7 and kind 9 - carry a counter.
+    for (const id of ids) {
+      const piece = pieceById.get(id);
+      if (piece && (piece.kind === "submarine" || piece.kind === "carrier")) stampReport(piece, turn);
+    }
   }
   match.sightSeen[side] = [...seenIds];
 
@@ -1038,51 +1089,32 @@ export function logLines(match, side, events, round) {
   // because this builder already runs per seat against that seat's own sight; see discoveries.mjs.
   discoverSites(match, side, push);
 
-  // PB-452a: "Our carrier engaged". The original carries the string "Our carrier engaged in the "
-  // (exe_strings.txt:450), and the manual explains it at p.44 l.1280: "Don't ignore 'Carrier
-  // Engaged' warning messages. This can sometimes mean that an enemy sub, not yet spotted, has been
-  // detected somewhere in the area. It's probably about to attack!"
+  // PB-761 (a): "Our carrier engaged", on the original's trigger. decompiled.c 7123 fires the
+  // report when a carrier is the ATTACKER and 7126 when it is the TARGET of the exchange, both gated
+  // on the carrier's own settle counter (`0xd16 == 0`); proximity is not a trigger at all. The
+  // string and its manual reading are PB-452a's:
+  //   "Our carrier engaged in the " (exe_strings.txt:450; manual p.44 l.1280: "Don't ignore 'Carrier
+  //   Engaged' warning messages. This can sometimes mean that an enemy sub, not yet spotted, has
+  //   been detected somewhere in the area.")
+  // The port's combat pass already emits one `shot` event per landed shot, carrying the attacker's
+  // `pieceId` and the `target`, so the pass is read here rather than re-deriving contact. A sub or
+  // ship that merely sits inside the pair table's range now raises nothing - that is the false
+  // positive docs/re/COMBAT.md's carrier-engaged GAP row recorded.
   //
-  // TRIGGER -- the CONDITION here is the port's own read, marked UNVERIFIED: no shipped function
-  // names the string (grep web/server for "carrier engaged" is 0 hits), so this is built from the
-  // rules the port already enforces instead of a recovered call site. The condition is ONE test:
-  // the enemy submarine sits inside the range it may fire from (combat.mjs's own pair table, the
-  // same predicate chooseTarget uses to shoot -- never a second guess at "in the area"). Both halves
-  // of p.44's sentence collapse into it: a sub that FIRES on the carrier can only fire from inside
-  // that range, and a sub "detected somewhere in the area" is a sub in contact. Gating on the sub
-  // being hidden was tried and is wrong here: the port sets `fighting` on contact, which makes the
-  // sub visible in the same round, so a hidden gate would flap the warning off and on every other
-  // round (measured: rounds 1 and 3 warned, round 2 did not).
-  //
-  // A cruiser or transport in that slot raises nothing: the string names a CARRIER. The cell is the
-  // seat's OWN carrier cell, never the sub's -- a sighting already carries the sub's cell, and this
-  // line must not add a cell the view withheld.
-  //
-  // The sea half of the string ("in the ...") is PB-455's; until cell->sea exists the line stops
-  // where the port's knowledge does, exactly as the sub sighting does. Memory lives on the match
-  // for the same reason sightSeen does (PB-196/PB-378: room.match is replaced every tick and a Set
-  // serialises to {} through the save), keyed by PAIR and rebuilt each round, so a lurker warns
-  // once, and warns again only after it has actually left the area for a round.
-  if (!match.carrierSeen || typeof match.carrierSeen !== "object" || Array.isArray(match.carrierSeen)) {
-    match.carrierSeen = {};
-  }
-  const warned = Array.isArray(match.carrierSeen[side]) ? match.carrierSeen[side].map(String) : [];
-  const warnedPairs = new Set(warned);
+  // The cell is the seat's OWN carrier cell, never the enemy's: a sighting already carries the
+  // enemy's cell, and this line must not add a cell the view withheld.
+  const passShots = (Array.isArray(events) ? events : []).filter(
+    (event) => event && event.type === "shot" && event.militia !== true
+  );
+  const firedIn = (id) => passShots.some((shot) => String(shot.pieceId) === String(id));
+  const hitIn = (id, seat) => passShots.some(
+    (shot) => String(shot.target) === String(id) && (shot.targetSide === undefined || shot.targetSide === seat)
+  );
   const carriers = (match.pieces || []).filter((unit) => unit && unit.side === side && unit.kind === "carrier");
   if (carriers.length && !peaceActive(match)) {
-    const engagedNow = new Set();
-    const engaged = [];
-    for (const carrier of carriers) {
-      for (const sub of match.pieces) {
-        if (!sub || sub.side === side || sub.kind !== "submarine") continue;
-        const reach2 = engageRange2(sub, carrier);
-        if (reach2 <= 0 || squaredDistance(sub, carrier) > reach2) continue;
-        const pair = String(carrier.id) + ":" + String(sub.id);
-        engagedNow.add(pair);
-        if (warnedPairs.has(pair)) continue;
-        engaged.push(carrier);
-      }
-    }
+    const engaged = carriers.filter(
+      (carrier) => reportReady(carrier, turn) && (firedIn(carrier.id) || hitIn(carrier.id, side))
+    );
     if (engaged.length) {
       const first = engaged[0];
       lines.push({
@@ -1096,55 +1128,26 @@ export function logLines(match, side, events, round) {
         x: wrapX(first.x),
         y: Number(first.y),
       });
+      for (const carrier of engaged) stampReport(carrier, turn);
     }
-    match.carrierSeen[side] = [...engagedNow];
   }
 
-  // PB-461: "Our sub engaged". The original carries the string "Our sub engaged in the " right
-  // beside the carrier line (exe_strings.txt:457 = table index 216; carrier is :450), and PM 11890
-  // orders the SHORT form: the sea half is PB-455's to earn and stays unprinted until cell->sea
-  // exists, exactly as "Enemy sub spotted" (PB-452a) and the carrier line above do today. A line
-  // that printed the dangling "in the" would be a sentence with a hole in it.
+  // PB-761 (a): "Our sub engaged", on the original's own gate. decompiled.c 7116 fires the report
+  // only when the submarine is the ATTACKER (`uVar5 == 7`), its move state is still 0 (`bVar2 & 7 ==
+  // 0` - a boat that moved this pass does not announce itself), and its stay-quiet byte `0xd16` is
+  // zero. A sub that is merely in range, or that is being shot at, says nothing here. The string and
+  // the PM's SHORT form are PB-461's:
+  //   "Our sub engaged in the " (exe_strings.txt:457 = table index 216; carrier is :450), sea half
+  //   PB-455's, so the port prints "Our sub engaged" and never the dangling "in the ".
+  // `movedRound` is the port's record of the round a piece last moved (move.mjs), so "still" is
+  // `movedRound !== turn`. The cell is the seat's OWN submarine cell, never the enemy's.
   //
-  // TRIGGER -- a PORT DECISION, UNVERIFIED as the original's own call site (grep web/server for
-  // "sub engaged" is 0 hits). ONE predicate, the one chooseTarget already shoots with: an enemy
-  // piece sits inside the range this submarine may fire from (combat.mjs's pair table). It is an
-  // ENGAGEMENT, not a sighting, so it does not ask whether the enemy is visible: the sighting
-  // producer above owns that question, and a sub that fires on a foe it cannot see is still
-  // engaged. The cell is the seat's OWN submarine cell -- never the enemy's, which the view may
-  // have withheld.
-  //
-  // Memory lives on the match for the same reason carrierSeen does (room.match is replaced every
-  // tick and a Set serialises to {} through the save), keyed by the PAIR and rebuilt each round:
-  // a contact warns ONCE, and warns again only after it has actually broken for a round.
-  //
-  // SINGULAR, ALWAYS (PM 11896/11900): the exe carries only "Our sub engaged in the "
-  // (exe_strings.txt:457, table index 216) and no plural form anywhere, so the port does not
-  // invent one. Two of our boats engaged in the same round print ONE line, exactly
-  // "Our sub engaged" - the message is about the engagement, not a census of our submarines - and
-  // one boat in range of two enemies is likewise one line. The collection below is a Map keyed by
-  // SUB ID so a single boat is never counted twice; the emit is once per round per seat.
-  if (!match.subSeen || typeof match.subSeen !== "object" || Array.isArray(match.subSeen)) {
-    match.subSeen = {};
-  }
-  const subsWarned = Array.isArray(match.subSeen[side]) ? match.subSeen[side].map(String) : [];
-  const subsWarnedPairs = new Set(subsWarned);
+  // SINGULAR, ALWAYS (PM 11896/11900): the exe carries only "Our sub engaged in the " (exe_strings.txt:457, table index 216) and no plural form anywhere, so the port does not invent one. Two of our boats engaged in the same round print ONE line, exactly "Our sub engaged" - the message is about the engagement, not a census of our submarines - and one boat in range of two enemies is likewise one line.
   const submarines = (match.pieces || []).filter((unit) => unit && unit.side === side && unit.kind === "submarine");
   if (submarines.length && !peaceActive(match)) {
-    const engagedNow = new Set();
-    const engaged = new Map();
-    for (const sub of submarines) {
-      for (const foe of match.pieces) {
-        if (!foe || foe.side === side) continue;
-        const reach2 = engageRange2(sub, foe);
-        if (reach2 <= 0 || squaredDistance(sub, foe) > reach2) continue;
-        const pair = String(sub.id) + ":" + String(foe.id);
-        engagedNow.add(pair);
-        if (subsWarnedPairs.has(pair)) continue;
-        engaged.set(String(sub.id), sub);
-      }
-    }
-    const engagedSubs = [...engaged.values()];
+    const engagedSubs = submarines.filter(
+      (sub) => reportReady(sub, turn) && Number(sub.movedRound) !== turn && firedIn(sub.id)
+    );
     if (engagedSubs.length) {
       const first = engagedSubs[0];
       lines.push({
@@ -1158,8 +1161,44 @@ export function logLines(match, side, events, round) {
         x: wrapX(first.x),
         y: Number(first.y),
       });
+      for (const sub of engagedSubs) stampReport(sub, turn);
     }
-    match.subSeen[side] = [...engagedNow];
+  }
+
+  // PB-761 (c): the acquisition report, decompiled.c 7525 - inside FUN_194c_0832's sweep and only on
+  // its normal pass (`param_2 == 0`), so the re-acquisition sweep (8050) is excluded. The exe's
+  // emitter names the piece that was just acquired, and its enemy-side words are the two SPOTTED
+  // strings, not a second "engaged" pair: `0xb + 0xbb = 0xc6` "Enemy sub spotted in the " and
+  // `0x44 + 0xbb = 0xff` "Enemy carrier spotted in the " (docs/re/COMBAT.md's id table). The entry
+  // rule above already prints those on a first sighting, so this block owns the RE-report: a target
+  // still in sight, still, and quiet-expired after ten visits. Both members are required to be
+  // still: the card's AC names the acquiring piece, and 7525's own `(local_8 & 7) == 0` is the
+  // acquired one - with the port's per-seat sight union there is no other honest way to name a
+  // viewer. One counter, the same `0xd16`, governs this report and the two above (COMBAT.md: "one
+  // byte per piece, gates every report that piece makes").
+  const seenNow = new Set((Array.isArray(match.sightSeen[side]) ? match.sightSeen[side] : []).map(String));
+  const watchers = (match.pieces || []).filter((unit) => unit && unit.side === side && Number(unit.movedRound) !== turn);
+  if (watchers.length) {
+    for (const id of seenNow) {
+      const target = pieceById.get(id);
+      if (!target || target.side === side) continue;
+      if (target.kind !== "submarine" && target.kind !== "carrier") continue;
+      // A piece that reported earlier in THIS round (the entry path above) has already been
+      // announced; the acquisition report is the re-report, so it waits for a later round.
+      if (Number(target.reportRound) === turn) continue;
+      if (Number(target.movedRound) === turn) continue;
+      if (!reportReady(target, turn)) continue;
+      if (!watchers.some((unit) => insideSight(unit, target))) continue;
+      lines.push({
+        round: turn,
+        key: "acquired:" + String(target.id) + ":" + turn,
+        text: target.kind === "carrier" ? "Enemy carrier spotted" : "Enemy sub spotted",
+        tag: "spotted",
+        x: wrapX(target.x),
+        y: Number(target.y),
+      });
+      stampReport(target, turn);
+    }
   }
 
   return lines;
