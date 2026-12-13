@@ -73,7 +73,10 @@ export async function run(ctx) {
 
   const at = openRun(warMatch("1942", matchSites("1942")), 24);
   expect(Boolean(at), "(a) the 1942 board carries no open run of 24 site-free cells");
-  const farX = at.x + sight - 1; // inside radar, far outside any engage range
+  // PB-762: inside the WATCHER's own radius, not one scalar. The watcher is a carrier - class 4,
+  // dist2 37 - so five cells off (25) is in sight and still far outside any engage range (the
+  // carrier row's widest engage threshold is 17).
+  const farX = at.x + 5;
 
   // ---- A. the wording on a real board -----------------------------------------------------------
   const board = warMatch("1942", matchSites("1942"));

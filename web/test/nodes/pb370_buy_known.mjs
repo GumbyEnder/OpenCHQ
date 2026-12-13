@@ -119,8 +119,10 @@ export async function run(ctx) {
   match.pieces = [
     unit("blue:home", "blue", 10, 60),
     unit("blue:second", "blue", 140, 90),
-    unit("red:nearInf", "red", 10 + radius, 60),
-    unit("red:nearTank", "red", 10, 60 + radius, { kind: "tank" }),
+    // PB-762: inside the blue infantry's own class radius (0, dist2 26), which is five cells and not
+    // the retired 8-cell box.
+    unit("red:nearInf", "red", 10 + 5, 60),
+    unit("red:nearTank", "red", 10, 60 + 5, { kind: "tank" }),
     unit("red:farInf", "red", 120, 20),
     unit("red:farTank", "red", 121, 20, { kind: "tank" }),
     unit("red:farCruiser", "red", 122, 20, { kind: "cruiser", domain: "sea" }),

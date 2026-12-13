@@ -77,9 +77,11 @@ export async function run(ctx) {
   const radius = Number(sightCells());
   must(Number.isInteger(radius) && radius > 0, "sightCells is not a positive integer");
 
-  // The blue hull stands exactly at the radar edge from the lane cell: inside sight by the radius
-  // alone, on water (checked from the same board the lanes are read from).
-  const hullX = (lane.x + radius) % CELL_W;
+  // The blue hull stands INSIDE the radar from the lane cell, on water (checked from the same board
+  // the lanes are read from). PB-762: the scope is the viewer's own class radius, and this hull is a
+  // cruiser - class 3, dist2 26 - so five cells off (25) is inside it; the old `lane.x + sightCells`
+  // was eight cells, which no surface class can see any more.
+  const hullX = (lane.x + 5) % CELL_W;
   const hullY = lane.y;
   const board = boardPayload();
   const terrain = Number(board.cells[hullY * CELL_W + hullX]);

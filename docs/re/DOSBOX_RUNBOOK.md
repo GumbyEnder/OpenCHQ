@@ -187,8 +187,8 @@ hit that is neither named nor marked reds.
   so the expected reading is `0x4AAB` (19115) if the era branch ran and `0x1DDE` (7646) if the
   hardcoded one-player write wins (`web/server/peace.mjs:25-30`). That is a complete experiment for
   one hit of this row; it is named in the split below as `RUNTIME (R-53 sub-experiment)`.
-- **split**: 83 named questions, one per ledger hit (the hit map at this tree): 64 `LABEL` lines are
-  port labels already pinned by the file named on the line, and 19 `RUNTIME` lines are questions only
+- **split**: 82 named questions, one per ledger hit (the hit map at this tree): 64 `LABEL` lines are
+  port labels already pinned by the file named on the line, and 18 `RUNTIME` lines are questions only
   a run settles, each with the row or card that owns it. The row's own sentence is the first
   `RUNTIME` line and the sub-experiment above is the third and fourth.
   - RUNTIME (R-53) web/server/aftermath.mjs:44 - the rank/ladder gate itself - the run in this entry settles it
@@ -220,7 +220,7 @@ hit that is neither named nor marked reds.
   - LABEL web/test/nodes/pb250_bot_ceasefire.mjs:6 - pinned in that file: now is a stated PORT DECISION (bot.mjs:botCeasefireAnswer): the bot accepts only when it holds
   - RUNTIME (bot ceasefire) web/test/nodes/pb250_bot_ceasefire.mjs:7 - the original AI's ceasefire trigger (AI.md:441) - never named in the export
   - RUNTIME (R-89) web/test/nodes/pb263_message_level.mjs:13 - which comparison makes a threat serious - derived in this card, breakpoint 1c0d:0a0c
-  - LABEL web/test/nodes/pb283_sub_hide.mjs:15 - pinned in that file: l.752-756, and the card's radar-radius note (UNVERIFIED radius; only the *inside range* fact is
+  - LABEL web/test/nodes/pb283_sub_hide.mjs:16 - pinned in that file: l.752-756, and the card's radar-radius note (the aircraft lane is still an UNVERIFIED stand-in;
   - LABEL web/test/nodes/pb290_capture.mjs:8 - pinned in that file: UNVERIFIED: config combat.repairPerRound is a STAND-IN and the measured row is per PASS
   - LABEL web/test/nodes/pb293_air_inactivity.mjs:11 - pinned in that file: 'less effective' clause rides on a config lever labelled UNVERIFIED (no number invented in code).
   - RUNTIME (recon radius) web/test/nodes/pb295_air_recon.mjs:15 - the original's recon radius was never recovered - no routine named
@@ -235,8 +235,7 @@ hit that is neither named nor marked reds.
   - LABEL web/test/nodes/pb406_capital_win_eras.mjs:21 - pinned in that file: The win-condition manual page is still UNVERIFIED (PB-395's DOSBox list); this pin grades the
   - RUNTIME (sub door radius) web/test/nodes/pb413_sub_doors.mjs:22 - is the sub's door radius a per-era value - no routine named
   - LABEL web/test/nodes/pb438_oil_bleed.mjs:4 - pinned in that file: Manual tutorial l.117-118 (page UNVERIFIED in manual_pages.txt): when a side's oil income is less
-  - RUNTIME (sight radius) web/test/nodes/pb446_fog.mjs:16 - is 8 the original's one sight radius - an RE figure with no routine named yet
-  - RUNTIME (sight radius) web/test/nodes/pb446_fog.mjs:17 - the same radius stated as a value, not a per-kind pair - same run as the line above
+  - RUNTIME (sight radius, air) web/test/nodes/pb446_fog.mjs:14 - the surface radii are derived (PB-752/PB-762: column 5 of the 6x6 matrix); what stays open is the aircraft/recon lane, which has no read site - the recon run in this entry's sub-experiment settles it
   - LABEL web/test/nodes/pb456_titles.mjs:39 - pinned in that file: [/\bUNVERIFIED\b/, 'a maintainer marker'],
   - LABEL web/test/nodes/pb458_previous_message.mjs:18 - pinned in that file: CAP: the manual's 'about 30' is prose, not a recovered constant (UNVERIFIED); the port uses exactly
   - LABEL web/test/nodes/pb468_air_fail.mjs:29 - pinned in that file: land kinds take nothing (config map, PORT DECISION);
@@ -511,7 +510,7 @@ hit that is neither named nor marked reds.
   - LABEL web/test/nodes/pb374_aid_rules.mjs:508 - pinned in that file: p.31 L1228 'the remainder of that nation' and the (f) foothold, UNVERIFIED; p.30 'Garrison its
   - LABEL web/test/nodes/pb374_aid_rules.mjs:652 - pinned in that file: PORT DECISION owned by PM 10887 (frodo 10886 §1), re-ruled by PM 10898: a city a nuke's
   - LABEL web/test/nodes/pb374_aid_rules.mjs:654 - pinned in that file: (UNVERIFIED). A city the switch pushes to nobody stays unowned and UNMARKED - that is aid's own
-  - RUNTIME (sight radius) web/test/nodes/pb446_fog.mjs:151 - is 8 the original's one sight radius - no routine named yet
+  - RUNTIME (sight radius) web/test/nodes/pb446_fog.mjs:162 - the aircraft stand-in's value stays UNVERIFIED - no routine named yet
   - LABEL web/test/nodes/pb456_titles.mjs:149 - pinned in that file: expect(/PORT DECISION, UNVERIFIED/.test(header), 'messagelevel.mjs's header lost the 'serious' note');
   - LABEL web/test/nodes/pb458_previous_message.mjs:239 - pinned in that file: The ENTRY gate (PORT DECISION, room 11845): the level decides what may enter the ring, not only
   - LABEL web/test/nodes/pb504_notes.mjs:72 - pinned in that file: must(/UNVERIFIED/.test(peace) && /PORT DECISION/.test(peace),
