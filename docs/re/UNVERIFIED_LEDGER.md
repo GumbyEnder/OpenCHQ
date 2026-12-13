@@ -196,11 +196,11 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/server/late.mjs:424` -> R-76  // (`loyalty.swayGifts`, shipped 1) and is labelled UNVERIFIED - it is a stand-in, not a decoded
 - `web/server/late.mjs:540` -> R-77  // enemy's hands (PORT DECISION, PM 10873 §5) - the remainder comes over, the foothold has to be
 - `web/server/late.mjs:870` -> R-78  // 20 x popcount ladder are UNVERIFIED (aftermath.mjs header); `fixedMoved` of `eligible`
-- `web/server/lobby.mjs:2103` -> R-79  // UNVERIFIED. This comment claims only what this build does; the ticket records the measurements.
-- `web/server/lobby.mjs:2674` -> R-80  // decided whether to accept is UNVERIFIED (it needs disassembly; the card records this), so
-- `web/server/lobby.mjs:2675` -> R-80  // the answer is a stated PORT DECISION - bot.mjs's botCeasefireAnswer: it accepts only when
-- `web/server/log.mjs:829` -> R-81  // player chose), otherwise the first city the walk moved. UNVERIFIED, as PM 12202 §4 asked
-- `web/server/log.mjs:860` -> R-81  // PORT DECISION: this REPLACES the PB-236 announcement for this one step instead of
+- `web/server/lobby.mjs:2106` -> R-79  // UNVERIFIED. This comment claims only what this build does; the ticket records the measurements.
+- `web/server/lobby.mjs:2677` -> R-80  // decided whether to accept is UNVERIFIED (it needs disassembly; the card records this), so
+- `web/server/lobby.mjs:2678` -> R-80  // the answer is a stated PORT DECISION - bot.mjs's botCeasefireAnswer: it accepts only when
+- `web/server/log.mjs:834` -> R-81  // player chose), otherwise the first city the walk moved. UNVERIFIED, as PM 12202 §4 asked
+- `web/server/log.mjs:865` -> R-81  // PORT DECISION: this REPLACES the PB-236 announcement for this one step instead of
 - `web/server/match.mjs:293` -> R-82  // is a concealed-information leak, not just a replay quirk. The exe's own seeding is UNVERIFIED
 - `web/server/match.mjs:294` -> R-82  // (no seed routine was named in the disassembly), so a per-match random seed is a PORT DECISION.
 - `web/server/peace.mjs:25` -> R-53  // PB-504 NOTE, UNVERIFIED, and deliberately not copied: the exe has a SECOND seed path beside the
@@ -219,8 +219,8 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/server/rules.mjs:444` -> R-86  // them is invented here. PB-507 replaced the UNVERIFIED round count with the MEASURED wall clock:
 - `web/server/satellite.mjs:94` -> R-87  // the archive never printed a rate and Q53 is still open, so this is a PORT DECISION in config
 - `web/server/territory.mjs:99` -> R-88  // choice: whether the 1990 original plays the hidden year on the 2023 map is UNVERIFIED.
-- `web/server/tick.mjs:260` -> R-89  // of the manual's undefined word (PORT DECISION, UNVERIFIED: docs/re/SYSTEMS.md §21 recovers the
-- `web/server/tick.mjs:360` -> R-89  // docs/re/SUB_VISIBILITY.md and its round figure is UNVERIFIED until R-02's DOSBox cadence leg
+- `web/server/tick.mjs:258` -> R-89  // of the manual's undefined word (PORT DECISION, UNVERIFIED: docs/re/SYSTEMS.md §21 recovers the
+- `web/server/tick.mjs:358` -> R-89  // docs/re/SUB_VISIBILITY.md and its round figure is UNVERIFIED until R-02's DOSBox cadence leg
 - `web/server/worldgen.mjs:82` -> R-53  // no table for, so it is not applied (PB-502 report, UNVERIFIED mapping).
 - `web/test/mutants/pb530_deviation_pin_mutants.py:15` -> R-90  (source still carries "UNVERIFIED", so an entry-wide match stays green)
 - `web/test/mutants/pb530_deviation_pin_mutants.py:37` -> R-90  EXPECT = "config.combat.deviations no longer records the UNVERIFIED head-on outcome"
