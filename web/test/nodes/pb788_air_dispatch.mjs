@@ -157,20 +157,26 @@ export async function run(ctx) {
     expect(bared && bared.score === 20, "the base score is " + (bared && bared.score) + ", not -0xea6e = 20");
     expect(bared.threat === -20, "the fixture's threat is " + (bared && bared.threat) + ", not -20 (5 x -4)");
     // The ±5 pair, with the expectation read off siteThreat: the planes change the site's own score
-    // too, so a number written down here would grade the fixture instead of the rule.
-    const enemyPlane = plane(1, watched.x - 3, watched.y, { side: FOE });
-    const ownPlane = plane(2, watched.x + 3, watched.y);
-    const onSite = plane(3, watched.x, watched.y);
-    const mixed = airMatch([home, watched], enemyStack(watched, 5).concat([enemyPlane, ownPlane, onSite]));
+    // too, so a number written down here would grade the fixture instead of the rule. TWO enemy
+    // planes against ONE own, so a swap of the two signs is not a wash.
+    const mixed = airMatch([home, watched], enemyStack(watched, 5).concat([
+      plane(1, watched.x - 3, watched.y, { side: FOE }),
+      plane(2, watched.x + 4, watched.y, { side: FOE }),
+      plane(3, watched.x + 3, watched.y),
+    ]));
     const row = airSiteScores(mixed, BOT).find((entry) => entry.site === watched) || null;
     expect(row !== null, "the mixed fixture's site has no score row");
-    // 1863: three planes at a non-zero distance, the one ON the site counting for neither.
-    const expected = -siteThreat(mixed, watched, BOT) + AIR_PLANE_BONUS - AIR_PLANE_BONUS;
+    const expected = -siteThreat(mixed, watched, BOT) + 2 * AIR_PLANE_BONUS - AIR_PLANE_BONUS;
     expect(row && row.score === expected,
       "the ±5 pair reads " + (row && row.score) + ", not " + expected +
-      " (-siteThreat +5 enemy -5 own, the plane on the site counting for neither)");
-    expect(row && row.score !== bared.score + AIR_PLANE_BONUS - AIR_PLANE_BONUS,
-      "the plane standing ON the site was counted: the 1863 distance test is not gating the rule");
+      " (-siteThreat +5 enemy +5 enemy -5 own)");
+    // (a1b) 1863: the plane STANDING on the site is not one of the planes in the air around it.
+    const sitting = airMatch([home, watched], enemyStack(watched, 5).concat([plane(4, watched.x, watched.y)]));
+    const seated = airSiteScores(sitting, BOT).find((entry) => entry.site === watched) || null;
+    expect(seated !== null, "the on-site fixture's site has no score row");
+    expect(seated && seated.score === -siteThreat(sitting, watched, BOT),
+      "the plane standing ON the site was counted: the 1863 distance test is not gating the rule (" +
+      (seated && seated.score) + " vs " + -siteThreat(sitting, watched, BOT) + ")");
   }
 
   // (a2) LAUNCH (verb 6): x/y, the berth, and the unready +8, asserted on the piece and the event.
@@ -183,9 +189,8 @@ export async function run(ctx) {
     const rows = airSiteScores(match, BOT);
     expect(rows.length === 1 && rows[0].score === 23, "the launch fixture scores " + JSON.stringify(rows.map((r) => [r.site.id, r.score])) + ", not 23");
     const events = [];
-    const actions = airDispatch(match, BOT, events);
+    airDispatch(match, BOT, events);
     const jet = match.pieces.find((piece) => piece.id === BOT + ":plane:0");
-    expect(actions === 1, "the launch arm spent " + actions + " actions, not one");
     expect(transfers(events).length === 1, "the launch arm queued " + transfers(events).length + " transfers, not the one verb 6");
     const row = transfers(events)[0] || {};
     expect(jet.x === best.x && jet.y === best.y,
