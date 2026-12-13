@@ -32,7 +32,8 @@ per-site score row for all `0x54` = 84 sites, then runs the piece pass:
   * `FUN_107e_1612` — buy a defender at the site, at most once per pass (`local_a == 0`, 1185-1189);
   * `FUN_107e_1750` — send a unit, but only when that site's score is **negative** (`0xea6e < 0`,
     1190-1193);
-  * two other routines this task does not cover (`FUN_107e_1ace`, `FUN_107e_1bec`, 1194-1201);
+  * `FUN_107e_1ace` — the garrison hold (§4 of PB-687's reading) and `FUN_107e_1bec` — the air
+    dispatch over the 30-slot air table, once per pass (`!bVar2`), both read in §10 below;
 * after acting, rescore the sites it touched (1235-1237).
 
 ### 1a. The pass ceiling is the constant 3 (combat tail 4); `0xe94c` is a repeat counter
@@ -428,3 +429,65 @@ none; the only lever is `0xe94c`, and only 0/2 of it is reachable through the th
 and no config "peace multiplier" (RE-E4
 ruled against inventing one). The remake's production cap and the default lobby level are listed as
 DELIBERATE DEVIATIONs on the T-032 card and in `bot.deviations`, not here as fidelity.
+
+
+## 10. The three PB-636 open questions (PB-780): the combat tail, 1bec's air dispatch, 0xe47e
+
+One row per question, each with the export's answer and the port's verdict. MATCHES means a gate can
+diff the port against the cited lines; DIFFERS means a product card is owed and is named; ABSENT means
+the port has no pick to compare. Line numbers are `decompiled.c` (md5 547f99f9).
+
+**Q1 — does the attack dispatch share `FUN_107e_0bd6`'s three-action cap? No: one counter, and the
+combat tail is gated one step above it.**
+`local_c < 4` at 1220 (`execute_combat(4 - local_c)`, 1221, return added at 1222), at 1224
+(`select_combat_targets()` = `FUN_107e_4c1c`, 1225, return added at 1226) and at 1228
+(`FUN_107e_1f38`, 1229, which returns a value nothing adds), then again at 1256 around
+`resolve_combat(4 - local_c)` (1257, 1262, 1264). The tail sits behind `bVar5` (1152-1153) and the
+last two arms also need `0x157e < 2000` (1224, 1228); a call that returns 0 spends no slot because
+each arm adds its own return.
+Port: **DIFFERS.** The three-action cap is carried (`bot.mjs` `ordersFor`, `armyBudget = Math.max(0,
+budget - spent)` at the head of the army pass), but the sea/attack tail loops every idle hull with no
+remainder read. PB-787 carries the `4 - local_c` ceiling.
+
+**Q2 — what is `FUN_107e_1bec`? The AI's air dispatch, and it resolves the strike itself; it writes
+no mission-queue entry.**
+It walks the 30-slot air table — `0x1364` owner (`& 0xc0`) carrying `0x40`/`0x80` and bit 3, `0x130a`
+x (word, stride 2), `0x1346` y, `0x1382` site with `0x80`, `0x13a0` unready; the plane creator writes
+exactly that at 8191-8196 (`0x1364 = side*0x40 + 0x40 | 8`) — collecting its own ready slots
+(`(b & 0xc8) == (0xe942 | 8)`, 1844; loop bound `0x1e`, 1843-1849). It then scores our sites 0..63
+into `0xc706` (bound `0x40`, 1851): `-0xea6e` (the site's own §1 score) plus **+5 per enemy plane**
+and **−5 per friendly one** inside `calculate_distance` (1854-1869; `0xc350` is the enemy class
+because `0xe942 = 0xc350 ^ 0xc0`). The best own site reachable at movement cost 0 with berths free
+(`0xe78c >> 2`, 1879-1892), else the highest score (1897-1899), is the target: a plane with no home
+site or no candidate gets `FUN_107e_22ee(slot, 2)` (1909-1915); otherwise the plane is re-tasked
+through `22ee` only when the score is at least `0x14` over its home site or the two sites are within
+`0x41` (1921-1932); the leftover arm is `render_sprite(6, slot | 0x80, 0xff, x, y)` (1940), **an icon
+blit, not an order**. `FUN_107e_22ee` is the strike: enemy unit sweep (2155-2156), interception
+through `FUN_1ac5_1206` seeded `0x65` (2162-2163), score (2171), RNG (2197-2198), sprite 7 (2205),
+`0xff` on a hit. `render_sprite` is `1eb5:00d8` (rename-log line 24) — the sprite blitter.
+Port: **ABSENT, not DIFFERS.** `bot.mjs` has no air arm at all — it imports no `air.mjs`, its PB-695
+stamp is a LAND march (`stampOrder(piece, ORDER_MARCH | ORDER_MOVING, site.id)`), the attack loop skips
+every non-sea piece, and `sendMission` has one caller (`lobby.mjs`, a seat op) with `tickAir` in the
+tick. An AI seat never flies. PB-788 carries the whole 1bec + 22ee seam, not only the ±5 score: the
+`0x14` / `0x41` gates, the `0x40` site bound (sites 64..83 never score) and the ±5 pair with its side
+sense.
+
+**Q3 — the 25-cell radius at `0xe47e`: a record index, not a site.**
+`0xe47e` is written once a pass at 1147 from the low byte of `0x146a` (or `0x146c` when `0xdb02 != 0`)
+and read only in the 25-cell arm at 1358-1359; the "site" reading came from 4191, where the same byte
+indexes a field inside the 0x54-stride row.
+Port: **MATCHES.** `threatRadius` prices the home seat's capital at `DEFEND_RADIUS_CAPITAL = 0x19`;
+every other site takes 20 or 15, and a side-less call cannot take the 25 (PB-645's mutant). Whether
+`0x146a`/`0x146c` name the two capitals stays **UNVERIFIED** — the DOSBox read (break the 0xe47e
+write, dump the pair and `0xdb02`, re-read after a capital falls) is on the PB-780 card.
+
+Two corrections these rows carry, so a later reader does not re-import the earlier wording: the callee
+at 1217 is `ai_turn_process @ 107e:3bd0` (the army pass), not `calculate_combat`, which is
+`FUN_107e_251c` at 1250; and 1bec is a targeting/strike call, not a mission executor that feeds
+PB-695's queue — the queue entry at 2514 is written by the LAND dispatch, a different routine.
+
+**Doc conflict, open.** `STRUCTS.md` §4 (143-153) lists the same offsets as an 84-record "region"
+table (`region_coords` / `region_type` / `region_controller` / `region_active`). A 30-slot owner byte
+that the plane creator writes at 8191-8196 cannot be that, and this section's cites come from
+`DOSBOX_DERIVATIONS.md` R-72 (103-113) and `COMBAT.md` (350), which are the live-dumped air table.
+§4 is the stale block; the correction is filed with the PM rather than folded in here.
