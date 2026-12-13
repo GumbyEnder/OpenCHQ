@@ -21,11 +21,18 @@
 //   f. the marker gate: shown at level 3 for the computer's side, hidden at 2, 1 and 0, never for the
 //      page's own side, and null when there is no pick.
 //   g. the wiring pins: app.js asks `dispatchMarker` for the cell and render.mjs carries the layer.
+//   h. the idle fence: a quiet round picks, a reporting round does not, the counter is read-then-
+//      zeroed, and the next round picks again (one round wide).
+//   i. the ten visits: the stamp is 10, ten tickReportQuiet visits empty it, then eligible again.
+//   j. the fence is wired to a REAL log build: logLines' target branch stamps the counter.
+//   k. movement is NOT the fourth qualifier: a mover no enemy eye holds is out, a still held piece is
+//      in, and the counter is read as the union over the piece's enemy seats.
 //
 // Mutants this is built to red (battery beside it):
 //   M-1-picks-a-sub            the submarine exclusion dropped                       -> arm c
 //   M-2-picks-the-smallest     the kind comparison inverted                          -> arm a
 //   M-3-level-gate-dropped     dispatchMarker stops reading the message level        -> arm f
+//   M-6-qualify-on-movedRound  the counter test swapped back for movedRound === round -> arm k
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -60,11 +67,18 @@ function piece(id, side, kind, x, y, extra = {}) {
 }
 
 function match(round, pieces, botSide = "red") {
-  // A piece that does not name its own `movedRound` moved in THIS round: the boards below are about
-  // the pick's filters, not about movement history, and a piece that is still by accident is the
-  // (c) arm's own fixture.
   for (const unit of pieces) if (unit.movedRound === undefined) unit.movedRound = round;
-  return { round, pieces, botSide };
+  // PB-774 re-cut (PM 15781 item 4): the fourth qualifier is the ACTIVITY counter, read as the union
+  // over the piece's ENEMY seats (view.mjs sightCounterUnion), not `movedRound`. So every piece is
+  // held by the enemy seat unless its fixture says `noEye: true` - a board where nobody sees anything
+  // would qualify nothing at all, and every arm below would pass for the wrong reason.
+  const sight = { blue: {}, red: {} };
+  for (const unit of pieces) {
+    if (unit.noEye) continue;
+    const watcher = unit.side === "blue" ? "red" : "blue";
+    sight[watcher][String(unit.id)] = { n: 1, x: Number(unit.x), y: Number(unit.y) };
+  }
+  return { round, pieces, botSide, sight };
 }
 
 export async function run(ctx) {
@@ -111,7 +125,7 @@ export async function run(ctx) {
     piece("s-red-inf", "red", "infantry", 42, 40),
   ]);
   eq(dispatchPicks(subBoard).blue.pieceId, "s-tank", "c. a moving submarine is never picked, even as the largest kind");
-  must(!dispatchEligible(piece("s-sub", "blue", "submarine", 0, 0), 7),
+  must(!dispatchEligible(subBoard, piece("s-sub", "blue", "submarine", 0, 0)),
     "c. the submarine exclusion is not in dispatchEligible");
 
   const quietPieceBoard = match(8, [
@@ -121,21 +135,50 @@ export async function run(ctx) {
   ]);
   eq(dispatchPicks(quietPieceBoard).blue.pieceId, "q-inf", "c. a piece whose 0xd16 is not idle is skipped");
 
-  const stillBoard = match(9, [
-    piece("t-carrier", "blue", "carrier", 60, 60, { domain: "sea", movedRound: 8 }),
+  // ... and the fourth qualifier is the ACTIVITY COUNTER, not movement: a piece no enemy seat holds
+  // is skipped (its `0xc46 & 7` is 0), and a piece that did NOT step this round but IS held is not.
+  const unseenBoard = match(9, [
+    piece("t-carrier", "blue", "carrier", 60, 60, { domain: "sea", noEye: true }),
     piece("t-tank", "blue", "tank", 61, 60),
     piece("t-red", "red", "tank", 62, 60),
   ]);
-  eq(dispatchPicks(stillBoard).blue.pieceId, "t-tank", "c. a piece that did not move this round is skipped");
+  eq(dispatchPicks(unseenBoard).blue.pieceId, "t-tank", "c. a piece no enemy eye holds is skipped, even as the largest kind");
 
   const noneBoard = match(10, [
     piece("n-sub", "blue", "submarine", 70, 70, { domain: "sea" }),
     piece("n-quiet", "blue", "carrier", 71, 70, { domain: "sea", reportQuiet: 1 }),
-    piece("n-still", "blue", "cruiser", 72, 70, { domain: "sea", movedRound: 9 }),
+    piece("n-unseen", "blue", "cruiser", 72, 70, { domain: "sea", noEye: true }),
     piece("n-red", "red", "tank", 73, 70),
   ]);
   const none = dispatchPicks(noneBoard);
   must(none.blue === null, "c. a side with only excluded units takes no pick, got " + JSON.stringify(none.blue));
+
+  // (k) MOVEMENT IS NOT THE QUALIFIER (PM 15781 item 4, frodo 15770's byte read). `movedRound` is
+  // the port's own bookkeeping; the exe's fourth test reads `(0xc46 & 7) != 0`, the aging sight
+  // counter that enemy eyes write. Both directions are pinned, because either one alone would let a
+  // "gate on movedRound" cut stay green: a mover NO eye holds is out, and a piece that stood still
+  // but IS held is in.
+  const moverUnseen = match(16, [
+    piece("k-mover", "blue", "carrier", 98, 98, { domain: "sea", noEye: true }),
+    piece("k-red", "red", "tank", 99, 98),
+  ]);
+  must(dispatchRoundEnd(moverUnseen).blue === null,
+    "k. a piece that MOVED this round but which no enemy eye holds takes no pick");
+  const stillHeld = match(17, [
+    piece("k-still", "blue", "carrier", 100, 98, { domain: "sea", movedRound: 3 }),
+    piece("k-red2", "red", "tank", 101, 98),
+  ]);
+  eq(dispatchRoundEnd(stillHeld).blue.pieceId, "k-still",
+    "k. a piece that did NOT move this round but is held by an enemy eye IS picked");
+  const unionBoard = match(18, [
+    piece("k-union", "blue", "cruiser", 102, 98, { domain: "sea" }),
+    piece("k-red3", "red", "tank", 103, 98),
+  ]);
+  // The union, not the reporting seat: red's memory alone carries k-union, and that is enough.
+  delete unionBoard.sight.blue["k-union"];
+  eq(unionBoard.sight.red["k-union"].n, 1, "k. the fixture's red seat holds the blue piece");
+  eq(dispatchRoundEnd(unionBoard).blue.pieceId, "k-union",
+    "k. the counter is the union over enemy seats, not the pick's own seat");
 
   // (d) a tie keeps the EARLIER slot (strict `<` on the running best, decompiled.c 9500-9506).
   const tieBoard = match(11, [
@@ -266,6 +309,12 @@ export async function run(ctx) {
     credit: 0, transport: false, reportQuiet: 0, movedRound: 2,
   };
   warBoard.pieces = [warCarrier, warRed];
+  // The qualifier is the enemy-seat union, so the fixture holds each piece from the OTHER seat: red
+  // sees the carrier, blue sees the tank. Neither is a movedRound - both stepped in round 2 and the
+  // (k) arm is where movement is isolated.
+  warBoard.sight = { blue: {}, red: {} };
+  warBoard.sight.red[warCarrier.id] = { n: 1, x: warCarrier.x, y: warCarrier.y };
+  warBoard.sight.blue[warRed.id] = { n: 1, x: warRed.x, y: warRed.y };
   const hit = {
     type: "shot", side: "red", pieceId: warRed.id, target: warCarrier.id, targetSide: "blue",
     attackerKind: "tank", targetKind: "carrier", amount: 5, round: 2,

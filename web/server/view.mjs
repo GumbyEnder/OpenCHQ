@@ -229,6 +229,23 @@ export function sightCounter(match, side, unit) {
   return entry ? Number(entry.n) || 0 : 0;
 }
 
+// PB-774 re-cut (PM 15781 item 4) / PB-777: the exe's activity counter, `(byte[0xc46+i] & 7)`, is
+// ONE byte per piece written by EVERY enemy observer, so the faithful port read is the UNION over
+// the piece's enemy seats - "some enemy eye has this piece" - not the reporting seat's own memory and
+// not a count of observers. The value is the newest (largest) live `n` a non-own seat holds, or 0
+// when no enemy seat holds the piece at all. Only `!== 0` is meaningful to its callers; the number is
+// returned so a probe can print what it saw rather than a boolean it cannot audit.
+export function sightCounterUnion(match, unit) {
+  if (!match || !unit || (unit.side !== "blue" && unit.side !== "red")) return 0;
+  let newest = 0;
+  for (const side of SIDES) {
+    if (side === unit.side) continue;
+    const n = sightCounter(match, side, unit);
+    if (n !== 0 && n > newest) newest = n;
+  }
+  return newest;
+}
+
 // The snapshot of a piece this seat can no longer SEE but still remembers, or null.
 export function rememberedAt(match, side, unit) {
   if (!sightMemoryOn(match) || !match || !match.sight || !match.sight[side]) return null;

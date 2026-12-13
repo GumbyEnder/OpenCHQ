@@ -11,9 +11,12 @@
 // See docs/re/COMBAT.md's round-end dispatch section and Dev Tasks/PB-773 for the full read. This
 // module is the port of it:
 //
-//   * four tests, in the exe's own order: occupied, `reportQuiet === 0` (its own settle counter is
-//     idle), not a submarine (the exe's `& 0xf != 7`), and moved this round (`movedRound` is the
-//     port's `0xc46 & 7`, written by move.mjs on the round a piece steps).
+//   * four tests: occupied, `reportQuiet === 0` (its own settle counter is idle), not a submarine
+//     (the exe's `& 0xf != 7`), and `(0xc46 & 7) != 0` - the ACTIVITY counter, read as the union
+//     over the piece's enemy seats (view.mjs `sightCounterUnion`): some enemy eye holds this piece,
+//     i.e. it was seen or active within six tick steps. It is NOT movement (PM 15781 item 4, frodo
+//     15770's byte read): the mask 7116/7525 read is PB-734's aging counter, and the mover never
+//     writes it.
 //   * largest kind, STRICT, so of two equal kinds the earlier slot wins. The port's slot order is
 //     `match.pieces` order - the array is append-only for the life of a match, so index order is
 //     the exe's scan order.
@@ -34,6 +37,7 @@
 // units, so a 0 never wins the pick (and is never stamped).
 
 import { numericKindOf } from "./combat.mjs";
+import { sightCounterUnion } from "./view.mjs";
 
 // `0xd16 = 10` at decompiled.c 9532. Same constant as log.mjs's REPORT_QUIET_VISITS, kept in one
 // place per writer so a change to one is a visible edit, not a silent divergence.
@@ -46,6 +50,12 @@ export const DISPATCH_MARKER_LEVEL = 3;
 // match -> { round, blue: record|null, red: record|null }. Derived, in memory, never saved.
 const PICKS = new WeakMap();
 
+// ONE reading of the exe's fourth qualifier, `(byte[0xc46+i] & 7) != 0`, so the walk and the
+// predicate can never disagree and a mutant has one anchor (PM 15781 item 4).
+function hasEnemyEye(match, piece) {
+  return sightCounterUnion(match, piece) !== 0;
+}
+
 function sideOf(piece) {
   return piece && (piece.side === "blue" || piece.side === "red") ? piece.side : null;
 }
@@ -56,11 +66,11 @@ function sideOf(piece) {
 // required, none of them mutates anything, and reading the kind only for a piece that moved keeps
 // the per-round walk off the kind table for the pieces standing still (most of them). `kind` is
 // passed in when the caller already read it (one read per piece).
-export function dispatchEligible(piece, round, kind = null) {
+export function dispatchEligible(match, piece, kind = null) {
   if (!piece) return false;
   if (!sideOf(piece)) return false; // occupied
   if (Number(piece.reportQuiet) > 0) return false; // 0xd16 idle
-  if (Number(piece.movedRound) !== Number(round)) return false; // moved this pass
+  if (!hasEnemyEye(match, piece)) return false; // 0xc46 & 7 == 0: no enemy eye holds it
   const code = kind === null ? numericKindOf(piece) : kind;
   if (code === SUBMARINE_KIND) return false; // never a submarine
   if (code <= 0) return false; // not a slotted kind (see the header)
@@ -76,7 +86,7 @@ export function dispatchSlot(match, side, round) {
   for (let slot = 0; slot < match.pieces.length; slot++) {
     const piece = match.pieces[slot];
     if (sideOf(piece) !== side) continue;
-    if (!dispatchEligible(piece, round)) continue;
+    if (!dispatchEligible(match, piece)) continue;
     const kind = numericKindOf(piece);
     if (bestKind < kind) {
       bestKind = kind;
@@ -127,9 +137,10 @@ export function dispatchPicks(match) {
     const side = sideOf(piece);
     if (!side) continue;
     if (Number(piece.reportQuiet) > 0) continue;
-    // Moved first: on a board of eight pieces one or two moved, so the kind table is read a couple
-    // of times per round instead of eight. Same four tests, no observable difference.
-    if (Number(piece.movedRound) !== round) continue;
+    // The counter first: on a board of eight pieces only the ones an enemy seat holds can win, so
+    // the kind table is read a couple of times per round instead of eight. Same four tests, no
+    // observable difference.
+    if (!hasEnemyEye(match, piece)) continue;
     const kind = numericKindOf(piece);
     if (kind === SUBMARINE_KIND) continue;
     if (kind <= 0) continue;

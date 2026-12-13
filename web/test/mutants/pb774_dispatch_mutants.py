@@ -66,11 +66,19 @@ MUTANTS = [
         "  match.reportsThisRound = 0; // MUTANT M-5\n  const reports = Number(match.reportsThisRound) || 0;",
         "h. a reporting round picks nothing even though units moved",
     ),
+    # The fourth qualifier (PM 15781 item 4): the counter, NOT movedRound. A cut that swaps the
+    # aging sight counter back for the port's own movement flag reds arm k in both directions.
+    (
+        "M-6-qualify-on-movedRound", "web/server/dispatch.mjs",
+        "  return sightCounterUnion(match, piece) !== 0;",
+        "  return Number(piece.movedRound) === Number(match.round);  // MUTANT M-6",
+        "c. a piece no enemy eye holds is skipped, even as the largest kind",
+    ),
     # The fence is written by stampReport alone; a cut that stops writing it never fences anything.
     (
-        "M-6-counter-never-written", "web/server/log.mjs",
+        "M-7-counter-never-written", "web/server/log.mjs",
         "  if (match) match.reportsThisRound = (Number(match.reportsThisRound) || 0) + 1;",
-        "  if (false) match.reportsThisRound = (Number(match.reportsThisRound) || 0) + 1; // MUTANT M-6",
+        "  if (false) match.reportsThisRound = (Number(match.reportsThisRound) || 0) + 1; // MUTANT M-7",
         "j. a printed report did not increment reportsThisRound",
     ),
 ]

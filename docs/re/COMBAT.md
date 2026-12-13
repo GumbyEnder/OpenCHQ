@@ -875,8 +875,10 @@ is written anywhere in the window. It is a per-side MARKER plus a silent settle 
 
 `FUN_1c0d_0b8a @ 1c0d:0b8a` (decompiled.c 9478-9523, size 181) sweeps slots 0..99 and a slot
 qualifies when all four hold: `byte[0x906+i] != 0` (occupied), `byte[0xd16+i] == 0` (its own settle
-counter idle), `(byte[0x906+i] & 0xf) != 7` (NOT a submarine), and `(byte[0xc46+i] & 7) != 0` (it
-moved this pass - the same low-3 move mask 7116 and 7525 read). It keeps, per owner side
+counter idle), `(byte[0x906+i] & 0xf) != 7` (NOT a submarine), and `(byte[0xc46+i] & 7) != 0` (the
+piece is **seen or active within six tick steps** - the same low-3 counter 7116 and 7525 read, which
+PB-734 grades and PB-742 rules on; it is an ACTIVITY counter, not movement, and the mover never
+writes it). It keeps, per owner side
 (`(byte[0x906+i] & 0xc0) == 0x80` is side 1), the piece with the LARGEST kind nibble, strict
 (`local_e[side] < local_c`), so of two equal kinds the earlier slot wins; the slot index lands in
 `local_6[side]`.
@@ -894,15 +896,22 @@ at most once per sweep that ended idle. `0x1552` is the order/level word (set 2 
 unconditional. Not walked: the rest of the `0x154e`/`0x1582` account (4422-4490, 4980-4981), read as
 the sweep's busy/pending counter and not traced to a call graph.
 
-**Port (PB-774).** `web/server/dispatch.mjs` is the port, called once per round from `tick.mjs`
-immediately after `tickReportQuiet` (the settle decrement above). It applies the four tests in the
-exe's order (`dispatchEligible`), keeps the largest kind per side with the strict `<` that makes an
-earlier slot win a tie (`dispatchSlot`), and stamps the winner with `reportQuiet = 10`
+**Port (PB-774).** `web/server/dispatch.mjs` is the port, called once per round from `lobby.mjs` at
+the round end, one line after `deliverSeatLog` (`dispatchRoundEnd`), because the exe's site is the
+END of a sweep that ended IDLE and the port builds a round's lines after its tick: a fence read
+inside `tick.mjs` would see the previous round's count. The idle fence is `match.reportsThisRound`,
+written only by `log.mjs`'s `stampReport` and read-then-zeroed at that site, so a round whose log
+printed a line picks nothing whatever moved. It applies the four tests in the exe's order
+(`dispatchEligible`), keeps the largest kind per side with the strict `<` that makes an earlier slot
+win a tie (`dispatchSlot`), and stamps the winner with `reportQuiet = 10`
 (`stampDispatch`). It does not go through `log.mjs`'s `stampReport` because nothing printed - but it
 does write `reportRound`, which is not a report: the exe stamps at the END of the sweep, after that
 round's own reports, so the pick holds the NEXT ten visits and never the round it was made in. The
 port builds a round's log once, after the tick, through `reportReady`, so `reportRound === round` is
-the one fact that keeps that round's line. Kind is read through
+the one fact that keeps that round's line. The fourth test is `view.mjs`'s
+`sightCounterUnion`, the PB-734 aging counter read as the UNION over the piece's enemy seats (the
+exe's byte is one global written by every enemy observer), behind one predicate (`hasEnemyEye`) so
+the walk and the filter cannot disagree. Kind is read through
 `combat.mjs`'s `numericKindOf` (the port's one reading of `0x906 & 0xf`); kind 0 is not a slotted
 kind (aircraft carry 0 here) and never wins. The pick is DERIVED and held in a WeakMap keyed by the
 match, never written onto it: a field on `match` is packed and bound into SQLite on every save, and
@@ -920,7 +929,7 @@ for, so it lands on the round boundary rather than mid-pass.
 
 | delta | exe | port | verdict |
 | --- | --- | --- | --- |
-| the round-end dispatch pick | `FUN_1c0d_0b8a` picks one moving, non-submarine, non-quiet piece per side (largest kind) and `FUN_1c0d_0c40` stamps its `0xd16 = 10`, then draws a marker for the non-human side at level >= 3 | `dispatch.mjs` picks by the same four tests and stamps `reportQuiet = 10` silently; the page rings the computer side's pick at message level 3 | **PASS** (PB-774, node arm `pb774_dispatch_pick`, mutants 4/4) |
+| the round-end dispatch pick | `FUN_1c0d_0b8a` picks one held, non-submarine, non-quiet piece per side (largest kind; held = seen or active within six tick steps) and `FUN_1c0d_0c40` stamps its `0xd16 = 10`, then draws a marker for the non-human side at level >= 3 | `dispatch.mjs` picks by the same four tests and stamps `reportQuiet = 10` silently, once per idle round (`dispatchRoundEnd`); the page rings the computer side's pick at message level 3 | **PASS** (PB-774 re-cut, node arm `pb774_dispatch_pick`, mutants 8/8) |
 
 The stamp is the half that matters: in the original one unit PER SIDE has its quiet period reset
 every qualifying sweep even though it emitted no line, so its next engaged or acquisition report is
