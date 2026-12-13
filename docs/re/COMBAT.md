@@ -737,3 +737,49 @@ only thing that moves. Node `web/test/nodes/pb671_facility_pass.mjs`
 (eleven tokens, including `PB671-claim`, `PB671-claim-null`, `PB671-headroom`, `PB671-in-floor`,
 `PB671-out-1246` and `PB671-clock`); mutants
 `web/test/mutants/pb671_facility_pass_mutants.py` (9/9 red).
+
+## PB-767 — the acquire score: `FUN_194c_0832` :7534-7541 (2026-12-13)
+
+`FUN_194c_0832` does not rank candidates by squared distance when it picks the PRIMARY target. The
+scan reads each candidate's `local_c = dist2`, then discounts it before that candidate becomes the
+running best:
+
+```
+7534  if ((local_c <= local_6) && (local_c < local_a)) {   ; in range AND beats the best so far
+7535    uVar1 = local_c;
+7536    if ((6 < local_22) &&                                ; the VIEWER's kind nibble is 7/8/9
+7537       (((4 < local_1a && (uVar1 = local_c - 1, local_22 == 7)) && (local_1a < 7))))
+7538      uVar1 = local_c - 2;                                ; a submarine against cargo (kinds 5/6)
+7540    local_c = uVar1;  local_a = local_c;                  ; the SCORE is the next candidate's bar
+7542    local_26 = local_1e;
+7543    FUN_194c_15c6(param_1, iVar2, local_4);
+7544  }
+```
+
+- `local_22` is the viewer's kind (`byte[param_1 + 0x906] & 0xf`, :7426) and `local_1a` the
+  candidate's (:7488). Kind 7 submarine, 8 cruiser, 9 carrier; kinds 5/6 are the sea cargo codes.
+- **-1** for a sea viewer (7/8/9) against a candidate of kind > 4: cargo 5/6, or a 7/8/9 hull.
+- **-2** for a submarine viewer against a cargo (kind 5/6 only - `local_1a < 7`).
+- The discount is applied to the SCORE, never to the threshold: eligibility at :7534 is the raw
+  `local_c <= local_6` (the matrix cell), and the second half is the raw `local_c < local_a`, so a
+  discount cannot pull a candidate inside a range class that refuses it. A transport viewer reads
+  kinds 5/6 and gets no discount (the viewer term needs > 6).
+- Read faithfully, the discount is a STICKINESS rule, not an acquisition preference: `local_a` is the
+  bar the next candidate has to beat with its RAW distance, so a discounted winner is harder to
+  displace. Slot order therefore matters - a cargo scanned first at d2=4 sets bar 2 and a boat at
+  d2=2 cannot take the slot; the same two pieces in the other order keep the boat. That is the
+  original's own order dependence, not a port choice.
+- The held target defends its slot with its RAW distance: :7447 stores the unbiased `dist2` into
+  `local_a` and :7456 only turns the viewer toward it; the discount exists solely in the candidate
+  branch above.
+
+**Port.** `web/server/combat.mjs` `acquireScore(piece, other, distance2)` is the three lines above as
+one function, read by BOTH pickers: the readable `chooseTarget` and the room-wide numeric pass
+`computeTargets` (the path `resolve()` uses - a fix in one and not the other is how PB-204's squared
+threshold failed to reach the board). `bestDistance` now carries the SCORE while the gate compares
+the raw distance, and `heldDistance` keeps the held target's raw distance. `engageRange2` is
+untouched: row 2 col 0 is still 0, so a submarine still never acquires land. Node
+`web/test/nodes/pb767_acquire_bias.mjs` (arms a-g: both discount cases, the land-viewer control, the
+score table's boundaries, the untouched range matrix, picker parity, and the held target's raw bar);
+mutants `web/test/mutants/pb767_bias_mutants.py` (5/5 red: no bias, the viewer gate dropped, the
+target gate dropped, the -2 flattened to -1, and the room pass left unscored).
