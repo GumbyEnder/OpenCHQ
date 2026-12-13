@@ -777,7 +777,19 @@ running best:
 one function, read by BOTH pickers: the readable `chooseTarget` and the room-wide numeric pass
 `computeTargets` (the path `resolve()` uses - a fix in one and not the other is how PB-204's squared
 threshold failed to reach the board). `bestDistance` now carries the SCORE while the gate compares
-the raw distance, and `heldDistance` keeps the held target's raw distance. `engageRange2` is
+the raw distance, and `heldDistance` keeps the held target's raw distance.
+
+**PB-767b - the tie-break that was never in the exe.** `:7534` is `local_c < local_a` and nothing
+else, so when a discounted incumbent's score equals the next candidate's raw distance the candidate
+does NOT displace it and the answer follows SLOT ORDER. `321129c` kept that gate but also shipped
+`|| (distanceTo === bestDistance && other.id < best.id)`, an id-string tie-break the exe has no line
+for: the pick then followed the two pieces' NAMES. Both pickers now compare strictly and nothing
+else; the id clause is gone from `chooseTarget` and from `computeTargets`. Graded by
+`pb767_acquire_bias` arm (h), which runs both namings of both discount cases (a sub viewer against
+cargo d2=4 and a boat d2=2, a cruiser against cargo d2=5 and a cruiser d2=4) and requires the
+incumbent cargo in every one, in both pickers. Mutant `M-6-id-tiebreak-restored` puts the clause
+back and reds (h); `PB767_MUTANTS` is 7/7. Frodo's `pb767/tiebreak-repro.mjs` returns rc=0 on this
+head. `engageRange2` is
 untouched: row 2 col 0 is still 0, so a submarine still never acquires land. Node
 `web/test/nodes/pb767_acquire_bias.mjs` (arms a-g: both discount cases, the land-viewer control, the
 score table's boundaries, the untouched range matrix, picker parity, and the held target's raw bar);

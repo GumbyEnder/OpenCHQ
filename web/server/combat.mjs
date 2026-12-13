@@ -458,7 +458,12 @@ export function chooseTarget(piece, pieces, combat = null) {
       heldDistance = distanceTo;
     }
     const score = acquireScore(piece, other, distanceTo, block);
-    if (distanceTo < bestDistance || (distanceTo === bestDistance && best && String(other.id) < String(best.id))) {
+    // PB-767b: `:7534` is `local_c < local_a` and nothing else - a STRICT compare of the
+    // candidate's raw distance against the bar, which :7540 set to the previous winner's SCORE. The
+    // id tie-break that used to ride along (`distanceTo === bestDistance && other.id < best.id`)
+    // is not in the exe: on equality the incumbent keeps the slot, and the answer follows SLOT
+    // ORDER, not the names. That is the whole order dependence PB-767's docs describe.
+    if (distanceTo < bestDistance) {
       best = other;
       bestDistance = score;
     }
@@ -711,8 +716,10 @@ export function computeTargets(pieces) {
       // PB-767: the same acquire score as the readable chooseTarget (`FUN_194c_0832` :7536-7541).
       // The gate is the RAW distance against the running score (:7534 `local_c < local_a`), and the
       // winner's score - not its distance - becomes the bar for the pieces after it.
+      // PB-767b: strict, with no id tie-break - on equality the earlier slot keeps the target
+      // (`:7534` has no third condition), which is the original's own order dependence.
       const score = acquireScore(piece, other, distanceTo, combat);
-      if (distanceTo < bestDistance || (distanceTo === bestDistance && best >= 0 && other.id < pieces[best].id)) {
+      if (distanceTo < bestDistance) {
         best = j;
         bestDistance = score;
       }

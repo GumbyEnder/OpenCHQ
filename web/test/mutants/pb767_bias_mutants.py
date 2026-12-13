@@ -13,12 +13,15 @@ straddle the discount:
   (e) the range matrix is untouched and the discount cannot widen who engages
   (f) computeTargets (the path resolve() uses) picks the same piece as chooseTarget
   (g) a held target defends its slot with its RAW distance
+  (h) the TIE keeps the incumbent whatever the id strings say (PB-767b), both pickers
 
 Mutants:
   M-1-no-bias               acquireScore returns the raw distance            -> (a) red
   M-2-viewer-gate-dropped   every viewer discounts (drop `viewer > 6`)       -> (c) red
   M-3-target-gate-dropped   every candidate discounts (drop `target > 4`)    -> (d) red
   M-4-minus-two-as-one      the cargo case loses its extra point             -> (a) red
+  M-5-room-pass-unscored    the room pass keeps the raw distance as its bar  -> (f) red
+  M-6-id-tiebreak-restored  the id-string tie-break put back on the slot     -> (h) red
   M-5-room-pass-unscored    only chooseTarget carries the score               -> (f) red
 
 "red as required" means rc != 0 AND the output carries the arm's own sentence. The clean tree is
@@ -72,6 +75,12 @@ MUTANTS = [
         "        best = j;\n        bestDistance = score;",
         "        best = j;\n        bestDistance = distanceTo;  // MUTANT M-5",
         "(f)",
+    ),
+    (
+        "M-6-id-tiebreak-restored", COMBAT,
+        "    if (distanceTo < bestDistance) {\n      best = other;",
+        "    if (distanceTo < bestDistance || (distanceTo === bestDistance && best && String(other.id) < String(best.id))) {  // MUTANT M-6\n      best = other;",
+        "(h)",
     ),
 ]
 

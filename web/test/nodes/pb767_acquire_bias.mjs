@@ -220,4 +220,44 @@ export async function run(ctx) {
     expect(idOf(pick2) === String(keptCargo.id),
       "(g) the held cargo at d2=4 lost its slot to an out-of-reach boat: " + idOf(pick2));
   }
+
+  // ---- H. the tie keeps the incumbent, whatever the names (PB-767b) ---------------------------
+  // :7534 is `local_c < local_a` and nothing else. When a discounted incumbent's SCORE equals the
+  // next candidate's RAW distance the candidate does not displace it, so the answer follows slot
+  // order - the incumbent is scanned first here - and NOT the id strings. Both namings are graded,
+  // because the defect PB-767 shipped was invisible until the two ids were swapped.
+  {
+    const arms = [
+      {
+        token: "(h) sub viewer, cargo d2=4 (score 2) vs boat d2=2",
+        viewer: () => piece("blue:sub:767h", "blue", "submarine", 50, 50),
+        cargoAt: [52, 50], otherAt: [51, 51], otherKind: "submarine",
+      },
+      {
+        token: "(h) cruiser viewer, cargo d2=5 (score 4) vs cruiser d2=4",
+        viewer: () => piece("blue:cruiser:767h2", "blue", "cruiser", 50, 50),
+        cargoAt: [52, 51], otherAt: [52, 50], otherKind: "cruiser",
+      },
+    ];
+    for (const arm of arms) {
+      for (const flip of [false, true]) {
+        const viewer = arm.viewer();
+        const cargoId = flip ? "red:z:cargo:767h" : "red:a:cargo:767h";
+        const otherId = flip ? "red:a:other:767h" : "red:z:other:767h";
+        const held = cargo(cargoId, "red", "tank", arm.cargoAt[0], arm.cargoAt[1]);
+        const rival = piece(otherId, "red", arm.otherKind, arm.otherAt[0], arm.otherAt[1]);
+        // The incumbent is scanned first in BOTH namings: only the ids move.
+        const room = [viewer, held, rival];
+        const pick = chooseTarget(viewer, room);
+        const roomPick = computeTargets(room)[0];
+        expect(idOf(pick) === String(held.id), arm.token + " (" + (flip ? "cargo sorts last" :
+          "cargo sorts first") + "): the id string decided the slot - pick=" + idOf(pick) +
+          ", the incumbent cargo is " + held.id + ". :7534 is a strict `local_c < local_a`, so on " +
+          "equality the earlier slot keeps the target.");
+        expect(idOf(roomPick) === idOf(pick), arm.token + " (" + (flip ? "cargo sorts last" :
+          "cargo sorts first") + "): the room pass disagrees with the readable picker: " +
+          idOf(roomPick) + " vs " + idOf(pick));
+      }
+    }
+  }
 }
