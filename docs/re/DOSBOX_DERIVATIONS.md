@@ -156,7 +156,7 @@ appear here has no derivation on the record and reds.
 | R-67  | `107e:1ace` | this note, section R-67 (`FUN_107e_1ace`, `lookup_terrain_type`) |
 | R-72  | `1c0d:02ce`, `1ac5:09c4` | this note, section R-72 (`FUN_1c0d_02ce`, `FUN_1ac5_09c4`) |
 | R-89  | `1c0d:0a0c` | this note, section R-89 (`FUN_1c0d_0a0c`, `FUN_188b_07c4`) |
-| R-92  | none - the row has no experiment | this note, section R-53 is where its two real questions went |
+| R-92  | none - the row is retired (PB-751) and has no experiment | its six real questions are re-homed, not derived here: two radii to R-53 (this note, section R-53), two cadence lines to R-02, two Q50(a) lines to R-72 |
 
 ## The sub-experiment R-53 keeps (`1eb5:03FB`)
 

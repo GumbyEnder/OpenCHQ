@@ -67,9 +67,9 @@ MUTANTS = [
     ),
     (
         "M-5-split-line-dropped", BOOK,
-        "  - LABEL web/test/nodes/territory.mjs:334 - pinned in that file:",
-        "  - dropped web/test/nodes/territory.mjs:334 -",
-        ("R-92's split names 72 question(s), the ledger's hit map has 73",),
+        "  - LABEL web/test/nodes/prices.mjs:6 - pinned in that file:",
+        "  - dropped web/test/nodes/prices.mjs:6 -",
+        ("R-53's split names",),
     ),
     (
         "M-6-derivation-md5-dropped", NOTE,

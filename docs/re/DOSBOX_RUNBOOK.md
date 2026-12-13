@@ -2,17 +2,19 @@
 
 One entry per ledger row whose STATUS cell is open and whose work needs the original on a screen.
 PB-743a wrote the entries; PB-743b derived them - six of the seven that were marked
-`EXPERIMENT NOT YET DERIVED` are COMPLETE now (R-33, R-53, R-63, R-67, R-72, R-89) and R-92's split
-shows the row has no question of its own. `docs/re/DOSBOX_DERIVATIONS.md` carries the derivation
+`EXPERIMENT NOT YET DERIVED` are COMPLETE now (R-33, R-53, R-63, R-67, R-72, R-89). R-92 has no entry
+at all any more: PB-751 retired the row as the sweep's catch-all and re-homed its six questions under
+R-53 (the two radii), R-02 (the round cadence) and R-72 (Q50(a)), as `REHOMED (R-92)` lines. `docs/re/DOSBOX_DERIVATIONS.md` carries the derivation
 behind every breakpoint added by PB-743b: the export (md5 547f99f9), the `FUN_xxxx_yyyy` and the
 line span, so each new `seg:off` can be checked against the bytes instead of trusted.
 
-**The predicate is the STATUS cell, never the method column.** `docs/re/UNVERIFIED_LEDGER.md` at
-`7cf3ca5` marks ten needs-DOSBox rows open: R-02, R-15, R-33, R-53, R-59, R-63, R-67, R-72, R-89,
-R-92. Two rows keep `DOSBOX` in their method cell and are NOT open - R-10 is settled (verified) and
-R-18 is settled with its label retired (its experiment folded into R-15) - so neither has an entry
-here and neither is owed one. R-18 also still carries one open hit, and R-12/R-17/R-19/R-20/R-21
-carry leftover hits of their own: a leftover hit is not an open row. `web/test/nodes/pb743_dosbox_runbook.mjs`
+**The predicate is the STATUS cell, never the method column.** `docs/re/UNVERIFIED_LEDGER.md` marks
+nine needs-DOSBox rows open: R-02, R-15, R-33, R-53, R-59, R-63, R-67, R-72, R-89. Three rows keep
+`DOSBOX` in their method cell and are NOT open - R-10 is settled (verified), R-18 is settled with its
+label retired (its experiment folded into R-15) and R-92 is settled with its label retired (PB-751;
+its six real questions are re-homed below), so none has an entry here and none is owed one. R-18 also
+still carries one open hit, and R-12/R-17/R-19/R-20/R-21 carry leftover hits of their own: a leftover
+hit is not an open row. `web/test/nodes/pb743_dosbox_runbook.mjs`
 grades exactly that reading and reds if this file names a row the ledger does not mark open.
 
 **How a row links here.** `tools/pb719-ledger.py` owns the ledger and emits the link cell
@@ -41,11 +43,13 @@ tree (the ledger's own experiment text, a module header, or the archived disasse
 checks each one against the tree so a later edit cannot quietly make one up.
 
 
-**Two rows are piles of hits, and are split here.** R-53 and R-92 each carry a `split` field: one
+**One row is a pile of hits, and is split here.** R-53 carries a `split` field: one
 named line per ledger hit, marked `RUNTIME` (a question only a run settles, with the row or card
 that owns it) or `LABEL` (a port label already pinned by the node named on the same line).
 `web/test/nodes/pb743_dosbox_runbook.mjs` grades the count against the ledger's own hit map, so a
-hit that is neither named nor marked reds.
+hit that is neither named nor marked reds. R-92 was the second pile until PB-751 retired it: its six
+`RUNTIME` questions now sit in this file as `REHOMED (R-92)` lines under the rows that own them, and
+the marker is deliberately outside the `RUNTIME`/`LABEL` pair so no split count moves.
 
 ---
 
@@ -82,6 +86,11 @@ hit that is neither named nor marked reds.
   - if the pass time at speed 1 is not close to 11.75 s: replace the figure with the measurement
     and say so here - R-04's round count and `docs/re/SUB_VISIBILITY.md`'s cadence sentence both
     read that number.
+
+  - REHOMED (R-92) web/test/nodes/pb734_sight_memory.mjs:165 - how many original rounds the six tick
+    steps are; this row's cadence leg answers it, not R-92 (PB-751).
+  - REHOMED (R-92) web/test/nodes/pb734_sight_memory.mjs:167 - the same round figure as the port's
+    one-round-one-pass stand-in; settles with the line above (PB-751).
 
 <a id="r-15"></a>
 
@@ -276,6 +285,11 @@ hit that is neither named nor marked reds.
   - LABEL web/test/nodes/start_money.mjs:28 - pinned in that file: md5 fb777c52); ???? showed 150 on the dialog and is UNVERIFIED (never reached the war room).
 
 
+  - REHOMED (R-92) web/test/nodes/pb295_air_recon.mjs:188 - the original's recon radius; no routine
+    is named, and this row already owns the same question at pb295_air_recon.mjs:15 (PB-751).
+  - REHOMED (R-92) web/test/nodes/pb446_fog.mjs:151 - is 8 the original's one sight radius; no routine
+    is named yet, and this row already owns the same question at pb446_fog.mjs:16 (PB-751).
+
 <a id="r-59"></a>
 
 ### R-59 - function bombRules
@@ -414,6 +428,11 @@ hit that is neither named nor marked reds.
     runs: the loop's owner test (`0x1364 & 0xc0` against the capturer's `^ 0xc0`, :9209-9211) is
     inverted somewhere, and the distance arm alone proves nothing until that is re-read.
 
+  - REHOMED (R-92) web/test/nodes/t021_layers.mjs:332 - Q50(a): does a plane away on a mission
+    survive its base's capture; this card derives it, breakpoint 1c0d:02ce (PB-751).
+  - REHOMED (R-92) web/test/nodes/t021_layers.mjs:334 - the same Q50(a) string seen from the source
+    registry; settles with the line above (PB-751).
+
 <a id="r-89"></a>
 
 ### R-89 - function tickMatch
@@ -451,96 +470,3 @@ hit that is neither named nor marked reds.
   - if the line never prints while `local_e` >= the level and the owner is the acting side: the
     seat test `uVar1 == DS:0xc350` (:9465) or the id 0xf9 lookup is wrong, and the port's own
     `serious` tag cannot be called a port of anything until that is re-read.
-
-<a id="r-92"></a>
-
-### R-92 - function run
-
-- **status**: EXPERIMENT NOT YET DERIVED
-- **what is missing**:
-  - nothing runnable. The row is the sweep's catch-all for the word in test nodes' own `run()`
-    bodies: 73 hits in 32 files, and 67 of them are `LABEL` lines below - an assert or a footer that
-    names the label it pins, so the node in that same file is the thing that settles it and no
-    original address is involved.
-  - the 6 `RUNTIME` lines are real questions, and none is this row's own: four belong to rows that
-    are derived in this same card (R-72's Q50(a), twice, and R-02's round cadence, twice) and two
-    are the sight radius and the recon radius, for which no routine is named yet.
-  - why the disassembly cannot settle the row: every hit is a port sentence. A `FUN_xxxx_yyyy :line`
-    cite has to attach to something the bytes compute, and there is nothing of that kind here - the
-    row needs a ruling that says so (the sweep's grouping minted it from a footer), not a seg:off.
-    That is PM business, and the split is what makes the case for it.
-- **split**: 73 named questions, one per ledger hit (the hit map at this tree): 67 `LABEL` lines and
-  6 `RUNTIME` lines, each with the row or card that owns it.
-  - LABEL web/test/nodes/combat_vs_doc.mjs:511 - pinned in that file: - what this node leaves UNVERIFIED, by the doc's own marks -
-  - LABEL web/test/nodes/combat_vs_doc.mjs:523 - pinned in that file: ' items UNVERIFIED; PB-347 fixed the s2.3 clause order and range unit, PB-348 the s6 per-kind sea amount and t
-  - LABEL web/test/nodes/era_roster.mjs:40 - pinned in that file: eq(setOf(rosterFor('9999')), setOf(LATE), 'the ???? era uses the 1986 set (UNVERIFIED)');
-  - LABEL web/test/nodes/era_roster.mjs:94 - pinned in that file: ok(/UNVERIFIED/.test(String(sourceOf('rosters.9999'))), 'the ???? roster is not labelled UNVERIFIED');
-  - LABEL web/test/nodes/footprints.mjs:200 - pinned in that file: if (!/UNVERIFIED/.test(String(fp.q54 // ''))) fail('placement.footprint.q54 lost its UNVERIFIED tag');
-  - LABEL web/test/nodes/footprints.mjs:203 - pinned in that file: if (!/MEASURED/.test(String(fp.frame // '')) // /UNVERIFIED/.test(String(fp.frame // ''))) {
-  - LABEL web/test/nodes/footprints.mjs:206 - pinned in that file: if (!/MEASURED/.test(String(fp.gate // '')) // /UNVERIFIED/.test(String(fp.gate // ''))) {
-  - LABEL web/test/nodes/late_kit_visible.mjs:65 - pinned in that file: if (/\b(UNVERIFIED/UNMEASURED/STAND-IN)\b/.test(nuke.text)) fail('the nuke text still hands the player a devel
-  - LABEL web/test/nodes/measured_combat.mjs:44 - pinned in that file: if (/MEASURED/i.test(source) && !/STAND-IN/UNMEASURED/UNVERIFIED/i.test(source)) {
-  - LABEL web/test/nodes/measured_combat.mjs:54 - pinned in that file: 'UNVERIFIED' also sits in deviations.source, so an entry-wide match stays green on an entry
-  - LABEL web/test/nodes/measured_combat.mjs:59 - pinned in that file: && deviations.value.some((line) => /Head-on outcome when both seats order an attack on one cell in the same ro
-  - LABEL web/test/nodes/measured_combat.mjs:61 - pinned in that file: fail('config.combat.deviations no longer records the UNVERIFIED head-on outcome (D-032; PB-527 deletes the pin
-  - LABEL web/test/nodes/ownership.mjs:132 - pinned in that file: PB-385, PORT DECISION of 10938: an oil well's nation is its PRODUCER word (Russia is its own
-  - LABEL web/test/nodes/pb120_capital_label.mjs:147 - pinned in that file: '(site rows on the era's seat cells; original 2023 capitals are UNVERIFIED)');
-  - LABEL web/test/nodes/pb228_nation_loyalty.mjs:291 - pinned in that file: if (/\b(UNVERIFIED/UNMEASURED/STAND-IN)\b/archive's note/i.test(brief.text)) {
-  - LABEL web/test/nodes/pb240_shop_text.mjs:86 - pinned in that file: eq(/UNVERIFIED/.test(String(config.sources.prices.killerSat)), true,
-  - LABEL web/test/nodes/pb240_shop_text.mjs:87 - pinned in that file: 'config sources.prices.killerSat no longer records the UNVERIFIED provenance');
-  - LABEL web/test/nodes/pb240_shop_text.mjs:98 - pinned in that file: eq(/UNVERIFIED/.test(String(config.satellite.killerSpeedSource)), true,
-  - LABEL web/test/nodes/pb240_shop_text.mjs:99 - pinned in that file: 'config satellite.killerSpeedSource no longer records the UNVERIFIED speed');
-  - LABEL web/test/nodes/pb244_plain_text.mjs:125 - pinned in that file: const code = stripComments(source).replace(/^\s*export const [A-Z_0-9]+ = '(?:UNVERIFIED/UNMEASURED/STAND-IN)'
-  - LABEL web/test/nodes/pb244_plain_text.mjs:178 - pinned in that file: itself, so it cannot LATER grow into a rendered UNVERIFIED tag.
-  - LABEL web/test/nodes/pb244_plain_text.mjs:205 - pinned in that file: draw/ladder/verified/fixedMoved, `statement` carries the UNVERIFIED sentence - both are for a
-  - LABEL web/test/nodes/pb244_plain_text.mjs:223 - pinned in that file: say(JSON.stringify(event)) renders the UNVERIFIED sentence without naming encode or ackEvents.
-  - LABEL web/test/nodes/pb244_plain_text.mjs:272 - pinned in that file: ['air.inactivePatrolFactorSource', config.air && config.air.inactivePatrolFactorSource, /UNVERIFIED/],
-  - LABEL web/test/nodes/pb244_plain_text.mjs:274 - pinned in that file: ['blast.source', config.blast && config.blast.source, /STAND-IN/NOT recovered/not recovered/UNVERIFIED/],
-  - LABEL web/test/nodes/pb244_plain_text.mjs:275 - pinned in that file: ['satellite.note', config.satellite && config.satellite.note, /STAND-IN/UNMEASURED/UNVERIFIED/],
-  - LABEL web/test/nodes/pb244_plain_text.mjs:276 - pinned in that file: ['sources.prices.killerSat', config.sources && config.sources.prices && config.sources.prices.killerSat, /UNVE
-  - LABEL web/test/nodes/pb244_plain_text.mjs:280 - pinned in that file: ['loyalty.note', config.loyalty && config.loyalty.note, /STAND-IN/UNVERIFIED/],
-  - LABEL web/test/nodes/pb244_plain_text.mjs:281 - pinned in that file: ['sources.loyalty', config.sources && config.sources.loyalty, /STAND-IN/UNVERIFIED/],
-  - LABEL web/test/nodes/pb293_air_inactivity.mjs:231 - pinned in that file: if (!/UNVERIFIED/.test(String(air.inactivePatrolFactorSource // ''))) {
-  - LABEL web/test/nodes/pb293_air_inactivity.mjs:232 - pinned in that file: fail('pb293: air.inactivePatrolFactorSource does not say UNVERIFIED; the amount was never recovered');
-  - LABEL web/test/nodes/pb293_air_inactivity.mjs:244 - pinned in that file: + factor + ' (UNVERIFIED)');
-  - RUNTIME (recon radius) web/test/nodes/pb295_air_recon.mjs:188 - the original's recon radius - no routine named
-  - LABEL web/test/nodes/pb295_air_recon.mjs:189 - pinned in that file: } else if (!/UNVERIFIED/STAND-IN/UNMEASURED/i.test(String(source))) {
-  - LABEL web/test/nodes/pb374_aid_rules.mjs:145 - pinned in that file: must(/swayGifts/.test(sources) && /UNVERIFIED/i.test(sources),
-  - LABEL web/test/nodes/pb374_aid_rules.mjs:146 - pinned in that file: '(0) config sources.loyalty does not carry the swayGifts UNVERIFIED label');
-  - LABEL web/test/nodes/pb374_aid_rules.mjs:507 - pinned in that file: aid or alliance. A city the enemy took BY FORCE stays theirs at every step (PORT DECISION from
-  - LABEL web/test/nodes/pb374_aid_rules.mjs:508 - pinned in that file: p.31 L1228 'the remainder of that nation' and the (f) foothold, UNVERIFIED; p.30 'Garrison its
-  - LABEL web/test/nodes/pb374_aid_rules.mjs:652 - pinned in that file: PORT DECISION owned by PM 10887 (frodo 10886 §1), re-ruled by PM 10898: a city a nuke's
-  - LABEL web/test/nodes/pb374_aid_rules.mjs:654 - pinned in that file: (UNVERIFIED). A city the switch pushes to nobody stays unowned and UNMARKED - that is aid's own
-  - RUNTIME (sight radius) web/test/nodes/pb446_fog.mjs:151 - is 8 the original's one sight radius - no routine named yet
-  - LABEL web/test/nodes/pb456_titles.mjs:149 - pinned in that file: expect(/PORT DECISION, UNVERIFIED/.test(header), 'messagelevel.mjs's header lost the 'serious' note');
-  - LABEL web/test/nodes/pb458_previous_message.mjs:239 - pinned in that file: The ENTRY gate (PORT DECISION, room 11845): the level decides what may enter the ring, not only
-  - LABEL web/test/nodes/pb504_notes.mjs:72 - pinned in that file: must(/UNVERIFIED/.test(peace) && /PORT DECISION/.test(peace),
-  - LABEL web/test/nodes/pb504_notes.mjs:73 - pinned in that file: 'the 1eb5 note is not labelled UNVERIFIED / PORT DECISION');
-  - LABEL web/test/nodes/pb514_missile_shield.mjs:99 - pinned in that file: must('b', !/2 cells/STAND-IN/UNVERIFIED/.test(nuke.text), 'the briefing still prints the retired stand-in: ' +
-  - LABEL web/test/nodes/pb555_loyalty_sweep.mjs:118 - pinned in that file: must(/UNVERIFIED/.test(String(rules().nukes.attitudeWeightsSource)),
-  - LABEL web/test/nodes/pb555_loyalty_sweep.mjs:180 - pinned in that file: must(/UNVERIFIED/.test(String((rules().nukes.sweepCodec // {}).statement)),
-  - LABEL web/test/nodes/pb555_loyalty_sweep.mjs:181 - pinned in that file: '(h-codec) the statement must live in CONFIG, tagged UNVERIFIED (PB-244 forbids the tag in '
-  - LABEL web/test/nodes/pb555_loyalty_sweep.mjs:183 - pinned in that file: must(/UNVERIFIED/.test(String(report.encode.statement)),
-  - LABEL web/test/nodes/pb555_loyalty_sweep.mjs:184 - pinned in that file: '(h-codec) the statement must mark the unencoded half UNVERIFIED: ' + report.encode.statement);
-  - LABEL web/test/nodes/pb555_loyalty_sweep.mjs:200 - pinned in that file: must(/UNVERIFIED/.test(String(loose.encode.statement)),
-  - LABEL web/test/nodes/pb555_loyalty_sweep.mjs:351 - pinned in that file: && /UNVERIFIED/.test(String(event.encode.statement)),
-  - LABEL web/test/nodes/pb555_loyalty_sweep.mjs:352 - pinned in that file: '(h-codec) the event statement must name the entering count and the UNVERIFIED half: '
-  - LABEL web/test/nodes/pb563_switch_log.mjs:132 - pinned in that file: must(!/UNVERIFIED/UNMEASURED/STAND-IN/\bencode\b/\bstatement\b/.test(String(hits[0].text)),
-  - LABEL web/test/nodes/pb676_attrition.mjs:195 - pinned in that file: 'desert/jungle/polar and over an enemy city. The earlier DOSBox UNVERIFIED label is RETIRED.');
-  - LABEL web/test/nodes/pb728_ledger_rows.mjs:99 - pinned in that file: if (rel === 'docs/re/UNVERIFIED_LEDGER.md') continue;
-  - LABEL web/test/nodes/pb731_ledger_rows.mjs:132 - pinned in that file: if (rel === 'docs/re/UNVERIFIED_LEDGER.md') continue;
-  - LABEL web/test/nodes/pb733_ledger_rows.mjs:212 - pinned in that file: if (rel === 'docs/re/UNVERIFIED_LEDGER.md') continue;
-  - RUNTIME (R-02) web/test/nodes/pb734_sight_memory.mjs:165 - how many original rounds the six tick steps are - R-02's cadence leg answers it
-  - RUNTIME (R-02) web/test/nodes/pb734_sight_memory.mjs:167 - the same round figure as the port's one-round-one-pass stand-in - settles with R-02
-  - LABEL web/test/nodes/pb739_ledger_rows.mjs:121 - pinned in that file: must(existsSync(LEDGER), 'pb739: docs/re/UNVERIFIED_LEDGER.md is missing');
-  - LABEL web/test/nodes/pb743_dosbox_runbook.mjs:153 - pinned in that file: must(existsSync(LEDGER), 'pb743: docs/re/UNVERIFIED_LEDGER.md is missing');
-  - LABEL web/test/nodes/prices.mjs:95 - pinned in that file: if (!/row order from p\.28 icons: UNVERIFIED/.test(sourceOf('prices.' + kind))) {
-  - LABEL web/test/nodes/prices.mjs:106 - pinned in that file: console.log('criterion 8 ok: every price, payEvery, cityIncome and the PB-150 payingCount carry their source;
-  - LABEL web/test/nodes/resources.mjs:122 - pinned in that file: must(!/recovered/archive/STAND-IN/UNVERIFIED/UNMEASURED/i.test(paid.error),
-  - LABEL web/test/nodes/start_money.mjs:78 - pinned in that file: if (!/UNVERIFIED/.test(sources['9999'] // '')) fail('the ???? era must be marked UNVERIFIED in sources.startPo
-  - LABEL web/test/nodes/start_money.mjs:79 - pinned in that file: console.log('criteria 1-2 ok: per-era player pool wired with a source; 9999 still labelled UNVERIFIED');
-  - LABEL web/test/nodes/start_money.mjs:92 - pinned in that file: if (!/UNVERIFIED/.test(handicapSources.range)) fail('the 0-999/1 range must be labelled UNVERIFIED (it was nev
-  - LABEL web/test/nodes/start_money.mjs:102 - pinned in that file: console.log('criterion 3 ok: 1918 010 / 1942 030 / 1986 050 / 2023 600 (CAPTURED) / ???? 150; 0-999 step 1 lab
-  - RUNTIME (R-72) web/test/nodes/t021_layers.mjs:332 - Q50(a): does a plane away on a mission survive its base's capture - derived in this card, breakpoint 1c0d:02ce
-  - RUNTIME (R-72) web/test/nodes/t021_layers.mjs:334 - the same Q50(a) string seen from the source registry - settles with the line above
-  - LABEL web/test/nodes/territory.mjs:334 - pinned in that file: choice (whether the 1990 original does the same is UNVERIFIED), not a recovered rule. Without

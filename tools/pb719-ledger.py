@@ -273,6 +273,34 @@ FOURTH_MATCH = [
 ]
 
 
+# PB-751: R-92 is the sweep's catch-all and it is RETIRED as a row, not open. It stays at its
+# generated id on purpose: the generator refuses to write while a hit is unassigned, so deleting the
+# row would re-mint it on the next run (and shifting ids would move every row after it). Its 73 hits
+# are 67 `LABEL` lines - an assert or footer that pins the label it names, settled by the node in that
+# same file - and 6 `RUNTIME` questions that are re-homed to the rows that own them, as
+# `REHOMED (R-92)` lines in docs/re/DOSBOX_RUNBOOK.md: R-53 (the two radii), R-02 (the round cadence),
+# R-72 (Q50(a)). No original address is involved, so no experiment can exist and no value is owed.
+RETIRED_BY_ID = {
+    "R-92": dict(
+        rule="function run - the sweep's catch-all for the word in test nodes' own run() bodies",
+        evidence="no original address is involved: 73 hits in 32 files, 67 of them `LABEL` lines (an assert or a footer that names the label it pins, so the node in that same file settles it) and 6 `RUNTIME` questions re-homed by PB-751 to the rows that own them - R-53 twice (sight radius, recon radius), R-02 twice (round cadence), R-72 twice (Q50(a))",
+        port="no open value read here; nothing is ported from this row and nothing is owed",
+        card="PB-150 / PB-751",
+        method="DOSBOX",
+        detail="A row cannot be VERIFIED against a byte it never asks about, and this one asks about "
+               "none: every hit is a port sentence - an assert in a test node or a footer naming the "
+               "label it pins - so a `FUN_xxxx_yyyy :line` cite has nothing to attach to. The sweep "
+               "minted it from those footers, which is PM business and not an RE question, so the "
+               "label is RETIRED and the row keeps the hits that minted it. The six questions that "
+               "were real are re-homed rather than lost: the sight radius and the recon radius go to "
+               "R-53, which already owns both questions from its own hits "
+               "(web/test/nodes/pb446_fog.mjs:16 and pb295_air_recon.mjs:15); the round count for the "
+               "six tick steps goes to R-02, whose cadence leg is what converts passes to rounds; and "
+               "Q50(a) goes to R-72, whose card derives it at 1c0d:02ce. The runbook entry is deleted "
+               "with the retirement, so R-92 carries no link and `docs/re/DOSBOX_RUNBOOK.md` lists "
+               "nine open needs-DOSBox rows instead of ten."),
+}
+
 # PB-731: two hits read like a bank row and are their own open question. They are NOT swallowed by a
 # hand-written row (that would claim a settled cite for something nobody read), and they are NOT
 # dropped: they fall through to the generated table and get their own OPEN row. Listed here so the
@@ -498,6 +526,15 @@ def main():
         retired = all(RETIRED.search(h["text"]) for h in group)
         if retired:
             retired_ids.add(rid)
+        override = RETIRED_BY_ID.get(rid)
+        if override is not None:
+            retired_ids.add(rid)
+            rows.append((rid, override["rule"], manual_of(blob), override["evidence"],
+                         override["port"], override["card"], override["method"],
+                         "SETTLED (label RETIRED)"))
+            for hit in group:
+                assignment[(hit["file"], hit["line"])] = rid
+            continue
         rows.append((rid, heading, manual_of(blob), first["text"][:220],
                      "no open value read here (%d hit%s in %s)" % (len(group), "" if len(group) == 1 else "s", where)
                      + (" (settled: the label is RETIRED)" if retired else ""),
@@ -629,6 +666,23 @@ def main():
                  "web/test/nodes/pb739_ledger_rows.mjs grades the five rulings, checks every cite against\n"
                  "decompiled.c when that file is present, and reds if a row reopens.")
     lines.append("")
+    lines.append("")
+    lines.append("## The catch-all row, retired (PB-751) - R-92\n")
+    for rid in sorted(RETIRED_BY_ID):
+        o = RETIRED_BY_ID[rid]
+        lines.append("### %s - %s\n" % (rid, o["rule"]))
+        lines.append("- **status**: SETTLED (label RETIRED)")
+        lines.append("- **method**: %s" % o["method"])
+        lines.append("- **evidence**: %s" % o["evidence"].replace("|", "/"))
+        lines.append("- **ruling**: %s\n" % o["detail"].replace("|", "/"))
+    lines.append("The hits stay assigned to this row so the generator can still write, and the row keeps "
+                 "its number so no id moves. What changes is that the row owes nothing: it asks the "
+                 "original for no value. Its six real questions are `REHOMED (R-92)` lines in "
+                 "`docs/re/DOSBOX_RUNBOOK.md` under R-53 (sight radius, recon radius), R-02 (the round "
+                 "cadence) and R-72 (Q50(a)), which keeps them in front of the rows that can answer "
+                 "them, and the book no longer carries an R-92 entry. "
+                 "web/test/nodes/pb751_r92_retire.mjs grades the retirement, the six re-homed lines and "
+                 "the deleted entry, and reds if any of them moves back.")
     if args.check:
         # Render to a TEMP file and diff (the card's own words), so the check never touches the tree it
         # is judging. A stale ledger is named by the first changed lines, not just by an exit code.

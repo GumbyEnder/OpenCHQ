@@ -9,7 +9,7 @@ by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigne
 **1 hit is out of bank** - each is its own open question, named and counted and
 never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's start-money VALUE (PB-265), not the width of the 0x148e field).
 
-**10 rows link to `docs/re/DOSBOX_RUNBOOK.md`** (the link rides in the status cell): R-02, R-15, R-33, R-53, R-59, R-63, R-67, R-72, R-89, R-92. The runbook is not swept by this generator - it repeats these rows' status cells, so its own text would mint a second copy of each.
+**9 rows link to `docs/re/DOSBOX_RUNBOOK.md`** (the link rides in the status cell): R-02, R-15, R-33, R-53, R-59, R-63, R-67, R-72, R-89. The runbook is not swept by this generator - it repeats these rows' status cells, so its own text would mint a second copy of each.
 
 | id | rule | manual | Ghidra / DS | port value | last card | method | status |
 |---|---|---|---|---|---|---|---|
@@ -104,7 +104,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 | R-89 | function tickMatch | manual not cited | // of the manual's undefined word (PORT DECISION, UNVERIFIED: docs/re/SYSTEMS.md §21 recovers the | no open value read here (2 hits in web/server/tick.mjs) | unrecorded | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-89) |
 | R-90 | !/usr/bin/env python3 | manual not cited | (source still carries "UNVERIFIED", so an entry-wide match stays green) | no open value read here (10 hits in 5 files) | unrecorded | DISASSEMBLY | OPEN |
 | R-91 | (label, anchor, replacement, marker the RED must name, must this one be red?) | manual not cited | '"PB-609 / PB-733", "DISASSEMBLY", "UNVERIFIED",', | no open value read here (1 hit in web/test/mutants/pb733_ledger_mutants.py) | PB-733 | DISASSEMBLY | OPEN |
-| R-92 | function run | p.31 | // ---- what this node leaves UNVERIFIED, by the doc's own marks -------------------------------- | no open value read here (73 hits in 32 files) | PB-150 | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-92) |
+| R-92 | function run - the sweep's catch-all for the word in test nodes' own run() bodies | p.31 | no original address is involved: 73 hits in 32 files, 67 of them `LABEL` lines (an assert or a footer that names the label it pins, so the node in that same file settles it) and 6 `RUNTIME` questions re-homed by PB-751 to the rows that own them - R-53 twice (sight radius, recon radius), R-02 twice (round cadence), R-72 twice (Q50(a)) | no open value read here; nothing is ported from this row and nothing is owed | PB-150 / PB-751 | DOSBOX | SETTLED (label RETIRED) |
 | R-93 | function eq | manual not cited | const TAG = /\b(UNVERIFIED/UNMEASURED/STAND-IN)\b/archive's (own )?note/i; | no open value read here (1 hit in web/test/nodes/pb240_shop_text.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-94 | function fail | manual not cited | const TAG = /\b(UNVERIFIED/UNMEASURED/STAND-IN)\b/archive's (own )?note/never recovered/i; | no open value read here (1 hit in web/test/nodes/pb244_plain_text.mjs) | unrecorded | DISASSEMBLY | OPEN |
 
@@ -578,3 +578,14 @@ hoped for is not in this image. No DOSBox arm is owed for any of the five.
 web/test/nodes/pb739_ledger_rows.mjs grades the five rulings, checks every cite against
 decompiled.c when that file is present, and reds if a row reopens.
 
+
+## The catch-all row, retired (PB-751) - R-92
+
+### R-92 - function run - the sweep's catch-all for the word in test nodes' own run() bodies
+
+- **status**: SETTLED (label RETIRED)
+- **method**: DOSBOX
+- **evidence**: no original address is involved: 73 hits in 32 files, 67 of them `LABEL` lines (an assert or a footer that names the label it pins, so the node in that same file settles it) and 6 `RUNTIME` questions re-homed by PB-751 to the rows that own them - R-53 twice (sight radius, recon radius), R-02 twice (round cadence), R-72 twice (Q50(a))
+- **ruling**: A row cannot be VERIFIED against a byte it never asks about, and this one asks about none: every hit is a port sentence - an assert in a test node or a footer naming the label it pins - so a `FUN_xxxx_yyyy :line` cite has nothing to attach to. The sweep minted it from those footers, which is PM business and not an RE question, so the label is RETIRED and the row keeps the hits that minted it. The six questions that were real are re-homed rather than lost: the sight radius and the recon radius go to R-53, which already owns both questions from its own hits (web/test/nodes/pb446_fog.mjs:16 and pb295_air_recon.mjs:15); the round count for the six tick steps goes to R-02, whose cadence leg is what converts passes to rounds; and Q50(a) goes to R-72, whose card derives it at 1c0d:02ce. The runbook entry is deleted with the retirement, so R-92 carries no link and `docs/re/DOSBOX_RUNBOOK.md` lists nine open needs-DOSBox rows instead of ten.
+
+The hits stay assigned to this row so the generator can still write, and the row keeps its number so no id moves. What changes is that the row owes nothing: it asks the original for no value. Its six real questions are `REHOMED (R-92)` lines in `docs/re/DOSBOX_RUNBOOK.md` under R-53 (sight radius, recon radius), R-02 (the round cadence) and R-72 (Q50(a)), which keeps them in front of the rows that can answer them, and the book no longer carries an R-92 entry. web/test/nodes/pb751_r92_retire.mjs grades the retirement, the six re-homed lines and the deleted entry, and reds if any of them moves back.
