@@ -737,3 +737,54 @@ only thing that moves. Node `web/test/nodes/pb671_facility_pass.mjs`
 (eleven tokens, including `PB671-claim`, `PB671-claim-null`, `PB671-headroom`, `PB671-in-floor`,
 `PB671-out-1246` and `PB671-clock`); mutants
 `web/test/mutants/pb671_facility_pass_mutants.py` (9/9 red).
+
+## PB-768 — whose state is `(local_8 & 7)` at 194c:7525? (2026-12-13)
+
+The question: at the acquisition report (`FUN_194c_0832` :7525), is the `(local_8 & 7) == 0` test
+reading the ACQUIRED piece's state or the acquirer's? Answer: **the acquired piece's**, and the byte
+is the candidate's own `0xc46` captured BEFORE the same block writes it - "this candidate was not
+already in contact when the sweep found it".
+
+Cites (decompiled.c md5 `547f99f9…`, `FUN_194c_0832 @ 194c:0832`, :7395-7549):
+
+- :7423-7424 `local_18` / `local_1c` are the VIEWER's cell, from `param_1`; `param_1` is the acting
+  slot and does not appear in the 7524-7527 condition at all.
+- :7488 `local_1a = byte[local_1e + 0x906] & 0xf` - the CANDIDATE's kind nibble. `local_1e` is the
+  swept slot (:7460 initialised, :7482 and :7547 advanced, bound `99 < local_1e` at :7461).
+- :7498 `local_8 = (uint)byte[local_1e + 0xc46]` - the CANDIDATE's flag byte, read BEFORE :7520
+  writes it (`byte[local_1e + 0xc46] = local_8 & 0xf8 | local_14`, with `local_14` = 1, or 6 when
+  the candidate is a submarine, :7499-7501).
+- :7524 `if ((local_8 & 7) == 0)` is therefore the candidate's PRE-write low three bits.
+- :7525 `*(char *)(local_1e + 0xd16) == 0` is the CANDIDATE's settle counter, and
+  :7526 `(local_1a == 7 || local_1a == 9)` is the CANDIDATE's kind (submarine or carrier).
+- :7527 `FUN_194c_02e6(local_1e)` prints the piece that was just acquired, not the acquirer.
+- `param_2 == 0` (:7525) is the normal per-piece pass: the caller at :4542 passes 0; the turn-top
+  re-sweep passes 1 (:8043) so no line is printed there.
+
+So the entire gate is ONE piece's state - "not already marked in contact, its own counter expired,
+its kind is 7 or 9" - and that piece is the one being acquired.
+
+**What the low bits are and who moves them.** `0xc46 & 7` is the sighting/acquisition memory this
+tree already rules on (the ledger's R-04 row: `FUN_194c_061c` :7307-7321 is the `+1 & 7` tick body,
+reached from `FUN_194c_1636` :8054). `FUN_194c_1636` (:8026-8057) is the turn-top pass:
+
+- :8035-8036 clears the AIR records' low bits (`0x1364 & 0xf8`);
+- :8041-8046 re-sweeps every unit with `param_2 = 1`, so the acquisition report cannot fire there;
+- :8047-8053 stamps `0xd16 = 10` on every record whose `0xc46 & 7` is NON-zero;
+- :8054 then ticks the low bits.
+
+A unit still in contact therefore starts a turn already marked and already quiet, which is what
+makes the report "once per window" rather than once per pass.
+
+**The port's substitute, and why it is not the exe's gate.** `web/server/log.mjs`'s acquisition
+block (PB-761, the block ending in the `spotted` push) requires the VIEWER to be still
+(`movedRound !== turn`) as well as the acquired piece. Its own comment states the reason: the port
+keeps a per-SEAT sight union (`match.sightSeen[side]`), so it cannot name which own piece acquired
+which enemy. The exe has no viewer term in this condition - its four inputs are the candidate's
+pre-write low bits, the candidate's `0xd16`, the candidate's kind, and `param_2`.
+
+That narrowing is a PORT LIMIT, not a reading: a still enemy submarine acquired by a MOVING own
+piece reports once per window in the original and stays silent in the port. The faithful replacement
+is a per-piece "already in contact" mark on the ACQUIRED piece (the `0xc46` low bits of :7520),
+carried across rounds, with no viewer filter. Nothing is built here - PB-768 is research, and the
+card's follow-up clause was written for the other answer.
