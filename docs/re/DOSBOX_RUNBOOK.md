@@ -311,6 +311,27 @@ hit that is neither named nor marked reds.
   - if the non-capital control is refused too (or never reaches the breakpoint): the run is broken
     by fuel, range or mission slot and the capital result means nothing - rerun before recording
     either candidate.
+- **sub-experiment (empty capital, pb769)**: the card that named this gap ("can an empty enemy
+  capital be bombed?"), run as the setup above with three fixtures and ONE verdict token. FIXTURE-A,
+  1986 Blue: an enemy CAPITAL - subtype 1 or 2 in `DS:0x1102 + slot` bits 2:0 (docs/re/B3_CAPITALS.md),
+  owner bits on the enemy - with no ground or sea record on its cell. FIXTURE-B, 1942 Blue: the same
+  on that era's capital, because the subtype pair is per era. CONTROL, either era: an enemy CITY
+  (subtype 4) two cells of terrain from that capital, same aircraft, same order - it must land, or
+  the run is broken by range or mission allowance and answers nothing (the entry's third arm).
+  Record per fixture: accepted or refused; whether `1ac5:0dbe` is hit; the subtype byte; which arm
+  the `& 7 != 5` test takes; the message id (`0x10` city, `0x12` oil site); `DS:0x10ae + slot`
+  before and after; the owner's cash before and after; and the log line the original prints. One
+  asymmetry decides how the reading lands: the manual's bombing text (printed p.25) names "an
+  unoccupied enemy city, base, or oil field" and no capital, while the port's list is a code reading
+  (`FUN_1ac5_0dbe` 8679-8850 carries no subtype 1/2 test) plus PB-171's ruling that the earlier
+  refusal was the port's own - so a REFUSAL contradicts the code, not the manual.
+  Verdict tokens, written on the row and in the room: `R59 EMPTY-CAPITAL ACCEPTED` - a capital is a
+  legal bombing target, the row settles on the code reading, PB-171's provisional label retires and
+  `web/server/air.mjs` `BOMB_SITE_KINDS` keeps "capital"; `R59 EMPTY-CAPITAL REFUSED` - no
+  breakpoint hit, the aircraft still ready, the owner's cash unmoved in BOTH eras (one era alone is
+  not enough - the subtype pair differs), and then the image has a subtype arm the export's body
+  does not show, so "capital" leaves `BOMB_SITE_KINDS` and the row re-opens with the measured
+  refusal; `R59 EMPTY-CAPITAL VOID` - the CONTROL did not land, nothing is answered.
 
 <a id="r-63"></a>
 
