@@ -72,3 +72,20 @@ export async function loadPlaywright() {
   );
   process.exit(1);
 }
+
+// PB-775: a missing BROWSER is not a failed check. The launcher answers a browser it cannot find
+// with an install banner ("Looks like Playwright was just installed or updated ... npx playwright
+// install") and a stack, so a run that never reached its first check read like a leg that failed
+// one. The banner is matched here, in one place, and the leg prints ONE sentence and exits 2 - the
+// same code run.mjs already uses for a bad invocation, and distinct from a red check (1).
+export const BROWSER_MISSING_LINE = "Playwright browser missing: run npx playwright install chromium";
+const BROWSER_MISSING = [
+  /Executable doesn'?t exist/i,          // the direct miss, with the path it wanted
+  /Looks like Playwright was just installed/i, // the banner that wraps it
+  /please run the following command to download new browsers/i,
+];
+
+export function browserMissingError(err) {
+  const text = String((err && (err.message || err)) || "");
+  return BROWSER_MISSING.some((pattern) => pattern.test(text));
+}

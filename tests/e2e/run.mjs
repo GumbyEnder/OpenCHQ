@@ -19,7 +19,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { loadPlaywright } from "./playwright.mjs";
+import { loadPlaywright, BROWSER_MISSING_LINE, browserMissingError } from "./playwright.mjs";
 import { registerLegAccount } from "./testaccount.mjs";
 import { pinAtStartup } from "./pin.mjs";
 
@@ -519,7 +519,17 @@ async function assertBuildFooter(page, where) {
 
 const main = async () => {
   const { chromium } = await loadPlaywright();
-  const browser = await chromium.launch({ headless: !HEADED });
+  // PB-775: the launcher is the fail-fast point for a browser that is not installed. It runs before
+  // the first fetch and before signIn, so a missing browser costs one sentence and exit 2 instead of
+  // an install banner, a stack, rc=1, and a leg that reads as red.
+  let browser;
+  try {
+    browser = await chromium.launch({ headless: !HEADED });
+  } catch (err) {
+    if (!browserMissingError(err)) throw err;
+    console.error(BROWSER_MISSING_LINE);
+    process.exit(2);
+  }
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
   page.on("dialog", (dialog) => dialog.accept().catch(() => {}));
