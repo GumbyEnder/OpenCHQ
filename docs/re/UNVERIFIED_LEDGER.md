@@ -4,7 +4,7 @@ Every `UNVERIFIED` / `PORT DECISION` hit in `docs/re/**/*.md`, `web/server/**` a
 `web/test/**` is either a row below or listed in the hit map against its row. Generated
 by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigned.
 
-**268 hits -> 94 rows.** The five rules PB-719 names are R-01..R-05.
+**269 hits -> 94 rows.** The five rules PB-719 names are R-01..R-05.
 
 **1 hit is out of bank** - each is its own open question, named and counted and
 never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's start-money VALUE (PB-265), not the width of the 0x148e field).
@@ -19,7 +19,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 | R-04 | Sighting-memory timings (how long a seen enemy stays drawn) | p.19-21 | FUN_194c_061c :7307-7321 is the `+1 & 7` tick body, reached from FUN_194c_1636 :8054 (once per pass, after the writer) and FUN_15f4_0664 :4697 (once per round); FUN_194c_0832 :7500-7502 writes 1 (or 6 for a submarine); FUN_194c_0486 :7268 zeroes it on death | view.tickSightMemory: six tick steps for a surface unit, one for a submarine, per seat, snapshot coords - ported by PB-734 | PB-481 / PB-593 | DISASSEMBLY | SETTLED (VERIFIED) |
 | R-05 | Plane-transfer unready duration | p.25 | FUN_1ac5_09c4 :8567 calls FUN_1c0d_0cb4(uVar4, 8); FUN_1c0d_0cb4 :9555-9561 ADDS 8 to the low nibble of 0x13a0 and clamps at 0xF (it does not overwrite) | air.transferRounds = 8 | PB-526 / PB-620 / PB-722 | DISASSEMBLY | SETTLED (VERIFIED) |
 | R-06 | AI.md — the original's site defence, read from the disassembly (T-015 Part B) | manual not cited | FUN_107e_0bd6 :1126-1268 (site loop :1173-1204, one shared action counter, budget 3); FUN_107e_1612 :1607-1657 (buy a defender at the lowest-score site, :1620-1652); FUN_107e_1750 :1661-1778 (nearest idle combat unit onto the site cell, :1695-1773) | bot.mjs siteThreat / threatenedSites / defendSites / botBuy follow those three routines (AI.md s6) | PB-719 / PB-731 | DISASSEMBLY | SETTLED (label RETIRED) |
-| R-07 | 2. What counts as a threat (whose circle the 25 cells belong to) | manual not cited | FUN_107e_0fa4 :1304-1602: radius 20 at :1353, 15 at :1356, 25 at :1359 for the single site in 0xe47e, written at :1147 from 0x146a/0x146c; the seat table FUN_20b1_01b6 :13169 stores 17 (Paris) and 11 (Berlin) | pb645_threat_seat grades the capital's 25; the port's radii live in config bot.* | PB-645 / PB-731 | DISASSEMBLY | SETTLED (VERIFIED) |
+| R-07 | 2. What counts as a threat (whose circle the 25 cells belong to) | manual not cited | FUN_107e_0fa4 :1304-1602: radius 20 at :1353, 15 at :1356, 25 at :1359 for the single site in 0xe47e, written at :1147 from 0x146a/0x146c; the seat table FUN_20b1_01b6 :13169 stores 17 (Paris) and 11 (Berlin) | pb645_threat_seat grades the capital's 25; the port's radii live in config bot.* | PB-645 / PB-731 | DISASSEMBLY | SETTLED (VERIFIED) (1 open hit) |
 | R-08 | 5. What the unit does on arrival (what a site cell adds beyond the entrench flag) | manual not cited | damage: FUN_194c_000e :7030-7137 reads kind, terrain 0x836, matrix 0x18f0, side 0x7ce and strength 0x89e, and no site array; upkeep: FUN_1c0d_0656 :9291-9296 adds 0xa strength (cap 100, :9303-9305) only on a footprint site (0xc478) owned by the piece's side | no port change: the port's damage row is terrain-only and repair is the readiness pass | PB-731 | DISASSEMBLY | SETTLED (VERIFIED) |
 | R-09 | 7. The money and price inputs (0x148e, 0x2e16): the four open sub-reads | manual not cited | 0x148e width: store :11269-11270, read :1621, and 0x1478 written as undefined2 (:11271) then read as uint (:11276) — int is 2 bytes on this load; FUN_2dfc_1874 :25926-25987; 0x1a01 class table (COMBAT.md s6); DS:0x108 = 00 04 04 02 03 01 at :1691/:1707 | none of the four is ported; the reason is now 'decoded, not wired', not 'unread' | PB-731 | DISASSEMBLY | SETTLED (VERIFIED) |
 | R-10 | 9.1 Where a site's name lives (the record has no name field) | manual not cited | site table = four arrays 0xf5e/0x1006/0x1102/0x105a (loader FUN_20b1_1290; CBR-SET.DAT sections cbr_x/cbr_y/cbr_cn only); token (id+0x2e)<<8 at :17240 through FUN_259b_00be :18427 and FUN_259b_00f8 :18450; the 64-name table at file 0x36cb0 (DS:0x4400, ends 0x36ee9) | web/server/sitenames.mjs ships the 64 names byte-pinned; ids 0x40-0x53 take the oilfield sentence | PB-503 / PB-731 | DISASSEMBLY + DOSBOX | SETTLED (VERIFIED) |
@@ -110,6 +110,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 
 ## Hit map
 
+- `docs/re/AI.md:491` -> R-07  `0x146a`/`0x146c` name the two capitals stays **UNVERIFIED** — the DOSBox read (break the 0xe47e
 - `docs/re/COMBAT.md:345` -> R-12  **Aircraft are exempt - VERIFIED (PB-723, room 15185); the earlier UNVERIFIED label is RETIRED by PB-676.**
 - `docs/re/ECONOMY.md:141` -> R-17  Still an APPROXIMATION, UNVERIFIED against the original: `movementBlocked` stops a whole side when
 - `docs/re/ECONOMY.md:178` -> R-18  - Live 1918/1942 monitor capture (DOSBox) — the only UNVERIFIED item in the era gating.
@@ -142,8 +143,8 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `docs/re/START_MONEY.md:40` -> R-39  (F4). Sub-1b balances are UNVERIFIED against a capture.
 - `docs/re/START_MONEY.md:185` -> R-40  income are **UNVERIFIED**. Its spinner showed `150`.
 - `docs/re/STRUCTS.md:117` -> R-41  below reads bits 7:6 owner / bits 3:0 kind; the record header no longer carries the UNVERIFIED
-- `docs/re/STRUCTS.md:200` -> R-42  | `0x62e` + `i*2` | 2 | `uint` | `?` | **UNVERIFIED.** The old `unit_target_x` name is redundant next to `0x96e` (`unit_target_x`); not read in the pa
-- `docs/re/STRUCTS.md:201` -> R-42  | `0x55e` + `i*2` | 2 | `uint` | `?` | **UNVERIFIED.** Old `unit_misc1`; not read in the pass. |
+- `docs/re/STRUCTS.md:219` -> R-42  | `0x62e` + `i*2` | 2 | `uint` | `?` | **UNVERIFIED.** The old `unit_target_x` name is redundant next to `0x96e` (`unit_target_x`); not read in the pa
+- `docs/re/STRUCTS.md:220` -> R-42  | `0x55e` + `i*2` | 2 | `uint` | `?` | **UNVERIFIED.** Old `unit_misc1`; not read in the pass. |
 - `docs/re/SUB_VISIBILITY.md:50` -> R-43  seven values are **UNVERIFIED** — they are data, not code), and writes `1` — or `6` when the target
 - `docs/re/SUB_VISIBILITY.md:87` -> R-44  | 3 | p.12 "enters one of your cities' dock areas" | **UNVERIFIED** — no test pairing a submarine with a dock/site subtype was found in the export | w
 - `docs/re/SUB_VISIBILITY.md:92` -> R-44  | 8 | p.29 satellite exposes everything "except submarines" | **UNVERIFIED** — satellites live in their own array (`match.satellites`); no piece-level
@@ -348,10 +349,10 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/test/nodes/pb728_ledger_rows.mjs:39` -> R-53  const HIT = /UNVERIFIED|PORT DECISION/;
 - `web/test/nodes/pb728_ledger_rows.mjs:99` -> R-92  if (rel === "docs/re/UNVERIFIED_LEDGER.md") continue;
 - `web/test/nodes/pb731_ledger_rows.mjs:1` -> R-53  // Node pb731_ledger_rows — PB-731 (PM 15264 s4): the NEXT five UNVERIFIED ledger rows (R-06..R-10)
-- `web/test/nodes/pb731_ledger_rows.mjs:13` -> R-53  //   (4) no UNVERIFIED / PORT DECISION line in the tree reopens one of the five, with exactly two
+- `web/test/nodes/pb731_ledger_rows.mjs:13` -> R-53  //   (4) no UNVERIFIED / PORT DECISION line in the tree reopens one of the five, with three
 - `web/test/nodes/pb731_ledger_rows.mjs:28` -> R-53  const LEDGER = path.join(ROOT, "docs", "re", "UNVERIFIED_LEDGER.md");
-- `web/test/nodes/pb731_ledger_rows.mjs:54` -> R-53  const HIT = /UNVERIFIED|PORT DECISION/;
-- `web/test/nodes/pb731_ledger_rows.mjs:132` -> R-92  if (rel === "docs/re/UNVERIFIED_LEDGER.md") continue;
+- `web/test/nodes/pb731_ledger_rows.mjs:62` -> R-53  const HIT = /UNVERIFIED|PORT DECISION/;
+- `web/test/nodes/pb731_ledger_rows.mjs:140` -> R-92  if (rel === "docs/re/UNVERIFIED_LEDGER.md") continue;
 - `web/test/nodes/pb733_ledger_rows.mjs:1` -> R-53  // Node pb733_ledger_rows — PB-733: the third bank of UNVERIFIED ledger rows is ruled, and the ruling
 - `web/test/nodes/pb733_ledger_rows.mjs:30` -> R-53  const LEDGER = path.join(ROOT, "docs", "re", "UNVERIFIED_LEDGER.md");
 - `web/test/nodes/pb733_ledger_rows.mjs:75` -> R-53  const HIT = /UNVERIFIED|PORT DECISION/;
@@ -440,7 +441,7 @@ exact experiment is written above.
 
 ### R-07 - 2. What counts as a threat (whose circle the 25 cells belong to)
 
-- **status**: SETTLED (VERIFIED)
+- **status**: SETTLED (VERIFIED) (1 open hit)
 - **method**: DISASSEMBLY
 - **evidence**: FUN_107e_0fa4 :1304-1602: radius 20 at :1353, 15 at :1356, 25 at :1359 for the single site in 0xe47e, written at :1147 from 0x146a/0x146c; the seat table FUN_20b1_01b6 :13169 stores 17 (Paris) and 11 (Berlin)
 - **ruling**: The circle belongs to the acting seat's own home site, not to the player's seat and not to the view's centre: 0xe47e is one byte written once per AI turn (:1147) from the seat table (:13169), and the score routine reads it only in the 0x19 = 25 arm (:1359). The UI's selected_site is a different variable that holds the same slot between turns only by accident.
