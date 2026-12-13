@@ -14,6 +14,10 @@ import { countryName } from "./countries.mjs";
 import { unitNoun, unitPhrase } from "../public/units.mjs";
 import { resourceSpec } from "./resources.mjs";
 import { forSeat } from "./view.mjs";
+// PB-777: the report gates read the exe's activity counter, and this file is also the writer of it
+// (the exchange routine's `:7121` class and the acquisition's `:7520` class).
+import { settleOf, stampSpotted } from "./view.mjs";
+import { activityOf, stampActivity } from "./activity.mjs";
 import { peaceActive } from "./peace.mjs";
 import { discoverSites } from "./discoveries.mjs";
 import { actKey } from "../public/acts.mjs";
@@ -1079,9 +1083,15 @@ export function logLines(match, side, events, round) {
     });
     // PB-761: the line IS the report, so the pieces it names take the exe's stamp (`0xd16 = 10`,
     // :7169). Only the two classes the emitter can name - kind 7 and kind 9 - carry a counter.
+    // PB-777: and the acquisition's own class goes on the candidate at the same moment (`:7520`,
+    // class 6 for a submarine sighting, 5 on the general acquire path) - that write is what keeps
+    // the contact out of the next six rounds of re-reports.
     for (const id of ids) {
       const piece = pieceById.get(id);
-      if (piece && (piece.kind === "submarine" || piece.kind === "carrier")) stampReport(match, piece, turn);
+      if (!piece || (piece.kind !== "submarine" && piece.kind !== "carrier")) continue;
+      stampReport(match, piece, turn);
+      stampActivity(piece, turn, piece.kind === "submarine" ? 6 : 5);
+      stampSpotted(piece, turn);
     }
   }
   match.sightSeen[side] = [...seenIds];
@@ -1144,14 +1154,20 @@ export function logLines(match, side, events, round) {
   // the PM's SHORT form are PB-461's:
   //   "Our sub engaged in the " (exe_strings.txt:457 = table index 216; carrier is :450), sea half
   //   PB-455's, so the port prints "Our sub engaged" and never the dangling "in the ".
-  // `movedRound` is the port's record of the round a piece last moved (move.mjs), so "still" is
-  // `movedRound !== turn`. The cell is the seat's OWN submarine cell, never the enemy's.
+  // PB-777 (a''): the three tests are the exe's, not a move state. `194c:0284` reads the piece's
+  // ACTIVITY counter (`0xC46 & 7` - nothing has happened to this boat in the last six tick steps,
+  // activity.mjs) and `194c:028a` its settle byte. PB-761's "a boat that moved does not announce
+  // itself" was the port's `movedRound` reading; the byte is written by events, never by a step
+  // (frodo 15770), so a submarine that stepped AND fires announces itself, and a wedged, ordered boat
+  // still does if something happened to it. The cell is the seat's OWN submarine cell, never the
+  // enemy's.
   //
   // SINGULAR, ALWAYS (PM 11896/11900): the exe carries only "Our sub engaged in the " (exe_strings.txt:457, table index 216) and no plural form anywhere, so the port does not invent one. Two of our boats engaged in the same round print ONE line, exactly "Our sub engaged" - the message is about the engagement, not a census of our submarines - and one boat in range of two enemies is likewise one line.
   const submarines = (match.pieces || []).filter((unit) => unit && unit.side === side && unit.kind === "submarine");
   if (submarines.length && !peaceActive(match)) {
     const engagedSubs = submarines.filter(
-      (sub) => reportReady(sub, turn) && Number(sub.movedRound) !== turn && firedIn(sub.id)
+      (sub) => reportReady(sub, turn) && activityOf(sub, turn) === 0 && settleOf(sub) === 0
+        && firedIn(sub.id)
     );
     if (engagedSubs.length) {
       const first = engagedSubs[0];
@@ -1166,7 +1182,14 @@ export function logLines(match, side, events, round) {
         x: wrapX(first.x),
         y: Number(first.y),
       });
-      for (const sub of engagedSubs) stampReport(match, sub, turn);
+      // PB-777: the emitter's own two writes - the report stamp (`:7169`) and the activity class
+      // (`:7121`, class 6 because the attacker is a submarine). Together they are why a boat that
+      // fires two passes running reports ONCE: the second pass reads a counter it wrote itself.
+      for (const sub of engagedSubs) {
+        stampReport(match, sub, turn);
+        stampActivity(sub, turn, 6);
+        stampSpotted(sub, turn);
+      }
     }
   }
 
@@ -1202,7 +1225,13 @@ export function logLines(match, side, events, round) {
       // A piece that reported earlier in THIS round (the entry path above) has already been
       // announced; the acquisition report is the re-report, so it waits for a later round.
       if (Number(target.reportRound) === turn) continue;
-      if (Number(target.movedRound) === turn) continue;
+      // PB-777 (a''): the exe's two terms on the ACQUIRED piece, in the exe's order - its activity
+      // counter (`(local_8 & 7) == 0`, :7498/:7525) and its settle byte (`0xD16 == 0`). The counter
+      // is written by events (a shot at it, an acquisition, a claim), so a contact that is merely
+      // IN SIGHT is quiet here and the settle byte is what spaces the re-report ten rounds apart.
+      // `movedRound` is retired: a boat that stepped is not "not quiet" in the exe.
+      if (activityOf(target, turn) !== 0) continue;
+      if (settleOf(target) !== 0) continue;
       if (!reportReady(target, turn)) continue;
       if (!watchers.some((unit) => insideSight(unit, target))) continue;
       lines.push({
@@ -1214,6 +1243,10 @@ export function logLines(match, side, events, round) {
         y: Number(target.y),
       });
       stampReport(match, target, turn);
+      // `:7520`: the acquisition plants its class on the candidate - 6 for a submarine sighting, 5 on
+      // the general acquire/claim path. It is what silences the next six rounds of this contact.
+      stampActivity(target, turn, target.kind === "submarine" ? 6 : 5);
+      stampSpotted(target, turn);
     }
   }
 

@@ -934,3 +934,71 @@ for, so it lands on the round boundary rather than mid-pass.
 The stamp is the half that matters: in the original one unit PER SIDE has its quiet period reset
 every qualifying sweep even though it emitted no line, so its next engaged or acquisition report is
 held for up to ten visits; before PB-774 the port let that unit report at once.
+
+## PB-776 / PB-777 — the report gates read the ACTIVITY COUNTER and the settle byte (read PB-776, built PB-777, 2026-12-13)
+
+PB-776 asked whether 7116's stillness test reads the cell or the order bit. It reads neither: the test is
+`(0xC46 & 7) == 0` plus `0xD16 == 0`. PB-777 then built the port's half of it (card `PB-777`, PM 15765,
+amended by frodo 15770). Re-derived from the load image (`CHQ_unpacked.EXE`, md5
+`d66cf37892b53e109f0bd032f9236c29`) and the export (`decompiled.c`, md5 `547f99f9`, 49,686 lines);
+29 assertions in `/mnt/nas/host-ops/openchq/pb777/probe_pb777_gate.py`, rc 0 only when every byte holds.
+
+### The gate is three tests, none of them positional
+
+| at | bytes | test |
+|---|---|---|
+| 194c:0274 | `c7 46 f8 01 00` | `local_a = 1`, the class this exchange will stamp |
+| 194c:0279 | `83 7e ec 07` | `cmp [bp-0x14],7` — the ATTACKER's kind is 7 (submarine) |
+| 194c:027f | `c7 46 f8 06 00` | `local_a = 6`, the submarine SIGHTING seed |
+| 194c:0284 | `f6 46 fc 07` | `test [bp-0x4],7` — `0xC46` bits 2:0 are 0 |
+| 194c:028a | `80 bf 16 0d 00` | `cmp [bx+0xd16],0` — the settle byte |
+| 194c:02a2-02a7 | `24 d8` / `0a 46` / `88 87 46 0c` | keep bits 7..3, OR the class into bits 2:0 |
+
+No cell, no order and no distance is read in the window. The carrier arms (:7123 attacker, :7126 target)
+carry `0xD16 == 0` and no third test, so a carrier's report is spaced by the settle byte alone.
+
+### `0xC46` bits 2:0 age; they are not a per-pass mark
+
+`FUN_194c_1636` runs one pass in this order (`:8024-8057`): `194c:166e` acquisition sweep →
+`194c:1685 test byte [bx+0xc46],7` → `194c:168c mov byte [bx+0xd16],0x0a` (the settle is stamped by being
+acted upon) → `194c:169b` the aging loop (`:7297-7333`, `+1 & 7`, cleared only under the `0x1478` film
+gate). Seed 1 reads 2 at the end of the writing pass, 3..7 over five more, 0 on the seventh; seed 6 (a
+submarine) reads 7 and then 0. So `(0xC46 & 7) == 0` means "nothing has happened to this piece in the last
+six tick steps". The writers are events only: the exchange (`:7121`), an enemy aircraft inside d² <= 400
+(`194c:149a`), a region claim (`:7479`), an acquisition (`:7520`). The mover `FUN_16ee_0008` never touches
+the byte, so PB-776's "per-pass once-only" wording is withdrawn here: it is the aging sight/activity
+counter, one byte with two readers (the draw gate and this report gate).
+
+### The order bit is bit 6, and it is ORDER cell vs POSITION cell
+
+`15f4:0301 and byte [bx+0xc46],0xbf` clears it every pass; `15f4:0322 or byte [bx+0xc46],0x40` sets it from
+`DS:0x96E`/`0xA3E` (order) != `DS:0x1B6`/`0x286` (position). A piece that ARRIVED clears it; a piece whose
+order is blocked keeps it, so a wedged, ordered submarine is under way. Its only readers are the submarine
+acquisition radii `:7495` (sub viewer + unordered candidate -> 10) and `:7503` (viewer ordered, or candidate
+unordered -> 2) — the NUMBERS are PB-762's.
+
+### What this did to the port's rows
+
+| row | exe | port at `0b264ae` | verdict |
+|---|---|---|---|
+| submarine-engaged | 7116: attacker kind 7, counter 0 (nothing happened to it for six tick steps), `0xD16` 0 | `reportReady(sub) && activityOf(sub) === 0 && settleOf(sub) === 0 && firedIn(sub)` (`log.mjs`) | **PASS** (PB-777: node arm `pb777_report_gate` (c1)-(c4), `pb761_report` (d)/(e)/(l) re-cut) |
+| acquisition report | 7525 + `:7498`: the ACQUIRED piece's counter 0 and its own `0xD16` 0 | the same two terms on the target, then `stampActivity` (class 6 sub / 5 general) | **PASS** (PB-777) |
+| round-end pick (PB-773/774) | 9501: highest kind with `(0xC46 & 7) != 0` and `0xD16 == 0` | `dispatchEligible` reads `sightCounterUnion` (held = seen or active within six tick steps) | **PASS**, unchanged by this card |
+
+Two port deviations, carried rather than hidden:
+
+- **The counter is not the sight table.** The card's first mapping was "gate on the sight-counter union",
+  and that reader cannot serve this gate: `match.sight` is written by ORDINARY SIGHT (PB-734's draw
+  memory), so a piece standing inside an enemy's radius reads a constant 2 and is never quiet. Measured on
+  PB-761's arm-G fixture: `sightCounterUnion` = 2 in every round 1..14
+  (`web/test/mutants/probes/probe_pb777_union.mjs`). A union gate would retire the acquisition re-report
+  outright. So the port keeps two readers: `sightCounterUnion` for the pick and the draw, `activityOf`
+  (`web/server/activity.mjs`) for the report gates. In the exe these are the same byte because the exe
+  writes it by events; the port's draw memory writes it by sight.
+- **Two fields for one byte.** The exe's `0xD16` has three writers (the report emitter at `:7169`, the
+  spotted stamp at `194c:168c`, the dispatch pick at `9532`) and one visit (`15f4:04ea`). The port keeps
+  the piece's own report quiet on `reportQuiet` (PB-761's graded field, read by the dispatch pick) and the
+  spotted stamp on `settleQuiet` + `settleRound`. Folding them would re-price PB-774's arms inside this
+  card. The settle is a per-VISIT clock, and the port's visit is the `tickSightMemory` call - two per port
+  round (PB-734's documented deviation), so its ten visits are five rounds. That is what puts the
+  acquisition re-report at round 11, the number PB-761's closed arm already measured.

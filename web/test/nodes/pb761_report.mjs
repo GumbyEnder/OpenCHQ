@@ -39,6 +39,8 @@ import { seedOwners } from "../../server/economy.mjs";
 import { tickMatch } from "../../server/tick.mjs";
 import { logLines } from "../../server/log.mjs";
 import { combatRules } from "../../server/rules.mjs";
+// PB-777 re-cut: arms (e) and (l) grade the activity counter instead of the retired move state.
+import { stampActivity } from "../../server/activity.mjs";
 
 export const name = "pb761_report";
 
@@ -75,6 +77,8 @@ const subEngaged = (lines) => lines.filter((line) => /^Our subs? engaged$/.test(
 const subSpotted = (lines) => lines.filter((line) => String((line && line.text) || "") === "Enemy sub spotted");
 const carrierSpotted = (lines) => lines.filter((line) => String((line && line.text) || "") === "Enemy carrier spotted");
 const shots = (events) => (events || []).filter((event) => event && event.type === "shot");
+// The view wraps x; a contact's line carries the wrapped cell, so the arm compares like with like.
+const wrapXOf = (piece) => (Number(piece.x) + CELL_W) % CELL_W;
 
 export async function run(ctx) {
   const { fail, config } = ctx;
@@ -170,7 +174,11 @@ export async function run(ctx) {
     expect(Number(sub.reportQuiet) === 10, "(d) the sub's settle counter is " + sub.reportQuiet + ", not 10");
   }
 
-  // ---- E. a submarine that MOVED this pass is silent (7116's `bVar2 & 7`) ----------------------
+  // ---- E. a submarine that STEPPED this pass announces itself (PB-777 re-cut) -------------------
+  // PB-761 graded the opposite here ("a boat that moved does not announce itself"), reading the
+  // port's `movedRound`. The byte at `194c:0284` is the ACTIVITY counter and the mover
+  // (`FUN_16ee_0008`) never writes it (frodo 15770), so a boat that stepped AND fired speaks; what
+  // silences it is a counter planted by an event, which the second half of the arm drives.
   {
     const board = boardAt();
     const sub = seaPiece("blue:sub:761e", "blue", "submarine", at.x, at.y);
@@ -183,8 +191,18 @@ export async function run(ctx) {
     expect(shots(tick.events).some((event) => String(event.pieceId) === sub.id),
       "(e) the moving submarine did not fire, so the arm measured nothing");
     const lines = logLines(board, "blue", tick.events, board.round);
-    expect(subEngaged(lines).length === 0, "(e) a submarine that moved this pass announced itself: " +
-      JSON.stringify(lines));
+    expect(subEngaged(lines).length === 1, "(e) a submarine that stepped and fired produced " +
+      subEngaged(lines).length + " sub lines, not one: " + JSON.stringify(lines));
+    // The other half: the same boat with a counter planted by an event is silent.
+    const board2 = boardAt();
+    const boat = seaPiece("blue:sub:761e2", "blue", "submarine", at.x, at.y);
+    const foe = seaPiece("red:cruiser:761e2", "red", "cruiser", at.x + 2, at.y);
+    board2.pieces = [boat, foe];
+    stampActivity(boat, 0, 1);
+    const tick2 = tickMatch(board2);
+    const lines2 = logLines(board2, "blue", tick2.events, board2.round);
+    expect(subEngaged(lines2).length === 0,
+      "(e) a boat whose activity counter is non-zero announced itself: " + JSON.stringify(lines2));
   }
 
   // ---- F. acquisition, kind 7: re-announced on the tenth visit, not before ---------------------
@@ -328,10 +346,10 @@ export async function run(ctx) {
       "(k) the exchange lands no damage: ours " + ours.strength + ", theirs " + foe.strength);
   }
 
-  // ---- L. acquisition with a MOVING ACQUIRED piece: silent while it runs, and it speaks once it
-  // stops ---------------------------------------------------------------------------------------
-  // The mirror of (h): the same geometry as (f)'s proven still-boat contact, so the silence below
-  // can only be the acquired piece's own move state. The counter expires at round 11 either way.
+  // ---- L. acquisition with a MOVING ACQUIRED piece (PB-777 re-cut) ------------------------------
+  // The mirror of (h), and the arm PB-761 graded on `movedRound`: the exe's counter is not a move
+  // state, so a boat under way re-announces on the SAME ten-visit clock as a still one. What the
+  // ship does with movement now is nothing at all - the counter and the settle byte decide.
   {
     const board = boardAt();
     const watcher = seaPiece("blue:cruiser:761l", "blue", "cruiser", at.x, at.y, { lastShotRound: 9999 });
@@ -342,21 +360,25 @@ export async function run(ctx) {
     expect(entry.length === 1, "(l) the entry round produced " + entry.length +
       " spotted lines, so the arm measured nothing");
     let whileMoving = 0;
+    let roundOf = 0;
     for (let round = 2; round <= 12; round += 1) {
       const tick = tickMatch(board);
-      // Under way in every round, including the round the counter reaches zero: 7525's
-      // `(local_8 & 7) == 0` is read off the acquired record (:7498), and a boat that moved this
-      // pass is not still.
+      // Under way in every round, and left on its cell: `movedRound` is the port's "spent its last
+      // step this round" stamp (view.mjs movedThisRound). No path is set, because the walker would
+      // consume it on the next tick and take the boat out of the watcher's sight - the arm is about
+      // the GATE, and the exe's move/order state is bit 6 of `0xC46`, never bits 2:0, so it cannot
+      // hold the announcement back. (The order bit itself is graded in pb777_report_gate (b1)/(b2).)
       boat.movedRound = board.round;
-      whileMoving += subSpotted(logLines(board, "blue", tick.events, board.round)).length;
+      const lines = logLines(board, "blue", tick.events, board.round);
+      // `sightText` names the DOOR (PB-404b), not the kind, so the entry announcement is counted by
+      // its tag at the contact's cell - every spotted-class line this seat gets about the boat.
+      const found = lines.filter((line) => line && line.tag === "spotted"
+        && Number(line.x) === Number(wrapXOf(boat)) && Number(line.y) === Number(boat.y));
+      if (found.length) { whileMoving += found.length; if (!roundOf) roundOf = board.round; }
     }
-    expect(whileMoving === 0, "(l) a MOVING acquired submarine re-announced itself " + whileMoving +
-      " times - the still gate belongs to the acquired piece, not the viewer");
-    // Control: the same boat, now stopped, speaks on the next round. Without this, (l) would pass on
-    // a fixture where nothing was ever visible.
-    const stopped = tickMatch(board);
-    const after = subSpotted(logLines(board, "blue", stopped.events, board.round));
-    expect(after.length === 1, "(l) the control failed: a stopped, quiet-expired submarine produced " +
-      after.length + " lines instead of one, so (l)'s silence proves nothing");
+    expect(whileMoving === 1, "(l) a MOVING contact was announced " + whileMoving +
+      " times over rounds 2-12, not once");
+    expect(roundOf === 11, "(l) the moving contact was announced at round " + roundOf +
+      ", not on the ten-visit clock after the entry (round 11)");
   }
 }

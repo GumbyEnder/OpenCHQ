@@ -312,6 +312,24 @@ export function numericKindOf(piece, block = combatRules()) {
   return damageCodeOf(kind, block);
 }
 
+// PB-777 (b): the exe's ORDER bit, `0xC46 & 0x40`. SET at `15f4:0322` (`80 8f 46 0c 40`) from
+// ORDER cell (`DS:0x96E`/`DS:0xA3E`) != POSITION cell (`DS:0x1B6`/`DS:0x286`), CLEARED at
+// `15f4:0301` (`80 a7 46 0c bf`) at the top of every pass. A piece ordered to the cell it already
+// stands on leaves it clear (still); a piece ordered to a cell it cannot reach keeps it set for as
+// long as the order stands - a WEDGED, ordered submarine is under way.
+//
+// Its only readers in the exe are the submarine acquisition radii, `:7495` (sub viewer + unordered
+// candidate -> 10) and `:7503` (viewer ordered, or candidate unordered -> 2); those NUMBERS are
+// PB-762's card and out of scope here. This predicate is the single reading of the order term, so
+// that card has a seam to consume instead of a fourth spelling of `path.length`.
+//
+// The port's order surface: `path` is the remaining steps of the order in force. A completed order
+// empties it, and a blocked step leaves it full, which is exactly the exe's "the cells differ".
+export function underWay(piece) {
+  if (!piece) return false;
+  return Array.isArray(piece.path) && piece.path.length > 0;
+}
+
 // PB-767: the acquire score of FUN_194c_0832 :7534-7541 - the original does not rank candidates by
 // their raw squared distance when it picks the primary target.
 //

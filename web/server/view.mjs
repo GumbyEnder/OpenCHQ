@@ -27,6 +27,8 @@ import { peaceActive, peaceOf } from "./peace.mjs";
 // and the discovery sweep cannot disagree about whether a seat has found a site.
 import { siteKnownTo } from "./discoveries.mjs";
 import { ensureStrength } from "./combat.mjs";
+// PB-777: the exe's activity counter (`0xC46 & 7`), which the report gates and the settle stamp read.
+import { activityOf } from "./activity.mjs";
 // PB-774: the round-end dispatch pick's marker, for the side that is not the human's.
 import { dispatchForSeat } from "./dispatch.mjs";
 import { holderOf as capitalHolder } from "./capitals.mjs";
@@ -246,6 +248,37 @@ export function sightCounterUnion(match, unit) {
   return newest;
 }
 
+// PB-777: the exe's SETTLE byte `0xD16` has a second writer the port never had. `194c:1685` tests
+// the piece's ACTIVITY counter and `194c:168c` then writes `0xD16 = 10` - the settle is stamped by
+// being acted upon (fired at, acquired, claimed, overflowed by aircraft), not only by the piece's own
+// report. `log.mjs`'s `stampReport` keeps the report writer exactly as PB-761 graded it, because the
+// round-end pick (PB-774) reads that same field; this is the second writer, kept apart so PB-774's
+// arms are not re-priced by a card that is not theirs.
+//
+// WHY A SEPARATE FIELD: the exe has ONE byte, and two port fields is a deviation - recorded here and
+// in docs/re/COMBAT.md's PB-777 row rather than left to be discovered. The alternative (fold the
+// spotted stamp into `reportQuiet`) silences the piece's own reports for ten rounds as a side effect
+// and moves the dispatch pick's eligibility, i.e. it changes PB-774's graded behaviour inside
+// PB-777's cut.
+//
+// Lifetime: 10 at the stamp, one visit off per round (`15f4:04ea dec 0xD16`, once per visit), 0 is
+// free. `settleRound` is the round it was last stamped, so the visit that runs in the same tick does
+// not take a step off a stamp made in that tick.
+export const SETTLE_VISITS = 10;
+export function settleOf(piece) {
+  return Number(piece && piece.settleQuiet) || 0;
+}
+function stampSettle(piece, round) {
+  piece.settleQuiet = SETTLE_VISITS;
+  piece.settleRound = Number(round) || 0;
+}
+// The same write, for the places that plant the activity class (the report emitter and the
+// acquisition): the exe stamps `0xD16 = 10` at those moments too, not only at the next pass-end.
+export function stampSpotted(piece, round) {
+  if (!piece) return;
+  stampSettle(piece, round);
+}
+
 // The snapshot of a piece this seat can no longer SEE but still remembers, or null.
 export function rememberedAt(match, side, unit) {
   if (!sightMemoryOn(match) || !match || !match.sight || !match.sight[side]) return null;
@@ -319,6 +352,27 @@ export function tickSightMemory(match) {
     for (const key of Object.keys(memory)) {
       if (!board.has(key)) { delete memory[key]; touched += 1; }
     }
+  }
+  // PB-777: the settle stamp and its once-per-round visit, in the same pass as the counter
+  // (`194c:1685` test -> `194c:168c` stamp, then the aging/visit that follows the sweep). A piece
+  // whose activity counter is non-zero is spotted/actived this round, so its settle byte is stamped
+  // back to 10; every other piece spends one visit. A stamp made in this round is never spent in the
+  // same round, which is what `settleRound` records.
+  //
+  // ONCE PER CALL, NOT ONCE PER ROUND: `tickMatch` calls this twice (the pass call at `:8054` and
+  // the round call at `:4697`), and `0xD16` is a per-VISIT clock in the exe (`15f4:04ea dec 0xD16`).
+  // The port's honest visit is therefore the call, exactly as PB-734 ages the drawn counter: that
+  // deviation is already documented, and it is what puts the ten visits on five port rounds. Ten
+  // visits + the six-round activity window = the eleven rounds PB-761's re-report arm measured.
+  for (const unit of match.pieces) {
+    if (!unit) continue;
+    if (activityOf(unit, match.round) !== 0) {
+      stampSettle(unit, match.round);
+      touched += 1;
+      continue;
+    }
+    const quiet = settleOf(unit);
+    if (quiet > 0) unit.settleQuiet = quiet - 1;
   }
   return touched;
 }
