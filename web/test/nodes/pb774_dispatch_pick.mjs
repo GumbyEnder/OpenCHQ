@@ -30,6 +30,9 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { warMatch } from "../wartime.mjs";
+import { matchSites } from "../../server/board.mjs";
+import { seedOwners } from "../../server/economy.mjs";
 
 export const name = "pb774_dispatch_pick";
 
@@ -65,9 +68,10 @@ function match(round, pieces, botSide = "red") {
 }
 
 export async function run(ctx) {
-  const { dispatchPicks, dispatchPicksOf, dispatchForSeat, dispatchEligible, DISPATCH_QUIET_VISITS, SUBMARINE_KIND } =
+  const { dispatchPicks, dispatchRoundEnd, dispatchPicksOf, dispatchForSeat, dispatchEligible, DISPATCH_QUIET_VISITS, SUBMARINE_KIND } =
     await import(pathToFileURL(server).href);
   const { dispatchMarker, DISPATCH_MARKER_LEVEL } = await import(pathToFileURL(client).href);
+  const { tickReportQuiet } = await import(pathToFileURL(path.join(root, "web", "server", "log.mjs")).href);
 
   eq(DISPATCH_QUIET_VISITS, 10, "b. the stamp is the exe's 10 (decompiled.c 9532)");
   eq(SUBMARINE_KIND, 7, "c. the submarine kind is the exe's nibble 7 (decompiled.c 9496)");
@@ -177,6 +181,114 @@ export async function run(ctx) {
     "f. an unknown side is not marked");
   must(dispatchMarker({ you: "blue", dispatch: { side: "red", x: null, y: 2 } }, 3) === null,
     "f. a pick with no cell is not marked");
+
+  // (h) THE IDLE FENCE (PB-774 re-cut, PM 15769 item 2). The exe calls the pick at the end of a
+  // sweep that ended IDLE, so a round whose own log printed a line takes no pick whatever moved.
+  // `reportsThisRound` is the count `stampReport` leaves behind; `dispatchRoundEnd` reads it and
+  // zeroes it, so the fence is exactly one round wide.
+  const fenceBoard = match(12, [
+    piece("f-carrier", "blue", "carrier", 90, 90, { domain: "sea" }),
+    piece("f-tank", "red", "tank", 91, 90),
+  ]);
+  fenceBoard.reportsThisRound = 0;
+  const fencePick = dispatchRoundEnd(fenceBoard);
+  eq(fencePick && fencePick.blue && fencePick.blue.pieceId, "f-carrier",
+    "h. a quiet round still picks (the fence is not a permanent stop)");
+  eq(fenceBoard.reportsThisRound, 0, "h. a quiet round leaves the counter at zero");
+
+  const reportingBoard = match(13, [
+    piece("p-carrier", "blue", "carrier", 92, 92, { domain: "sea" }),
+    piece("p-tank", "red", "tank", 93, 92),
+  ]);
+  reportingBoard.reportsThisRound = 2; // two lines printed this round
+  must(dispatchRoundEnd(reportingBoard) === null,
+    "h. a reporting round picks nothing even though units moved");
+  const stamped = reportingBoard.pieces.filter((unit) => Number(unit.reportQuiet) > 0);
+  eq(stamped.length, 0, "h. a fenced round stamps nothing");
+  eq(reportingBoard.reportsThisRound, 0, "h. the counter is read THEN zeroed, not carried into the next round");
+
+  // ... and the zeroing is what re-arms the fence: the round after a reporting round picks again.
+  const nextRound = dispatchRoundEnd(reportingBoard);
+  eq(nextRound && nextRound.blue && nextRound.blue.pieceId, "p-carrier",
+    "h. the round after a reporting round picks again (the fence is one round wide)");
+
+  // (i) the ten visits: the stamp is a 10 that the round hook drains one per round, so a picked
+  // piece is out of the pick for ten rounds and eligible again on the eleventh.
+  const drainBoard = match(14, [
+    piece("d-carrier", "blue", "carrier", 94, 94, { domain: "sea" }),
+    piece("d-red", "red", "tank", 95, 94),
+  ]);
+  dispatchRoundEnd(drainBoard);
+  eq(drainBoard.pieces[0].reportQuiet, 10, "i. the pick stamps the exe's ten visits");
+  for (let visit = 0; visit < 10; visit += 1) tickReportQuiet(drainBoard);
+  eq(drainBoard.pieces[0].reportQuiet, 0, "i. ten rounds of visits empty the stamp");
+  drainBoard.pieces[0].movedRound = 14;
+  drainBoard.round = 14;
+  eq(dispatchRoundEnd(drainBoard).blue.pieceId, "d-carrier",
+    "i. the piece is eligible again once its ten visits are spent");
+
+  // (b, human side + level 2 fixtures — PM 15769 item 2): the pick is stamped for a HUMAN side too
+  // (the stamp ignores 0x1552), while the DRAW does not happen. A two-human room therefore still
+  // pays the quiet stamp and still learns nothing on screen.
+  const humanBoard = match(15, [
+    piece("h-carrier", "red", "carrier", 96, 96, { domain: "sea" }),
+    piece("h-blue", "blue", "tank", 97, 96),
+  ], null); // botSide null = both seats are human
+  const humanPick = dispatchRoundEnd(humanBoard);
+  eq(humanPick.red && humanPick.red.pieceId, "h-carrier",
+    "b. a human side is stamped exactly like the computer's (0x1552 gates only the draw)");
+  eq(humanBoard.pieces[0].reportQuiet, 10, "b. the human-side pick takes the ten visits");
+  must(dispatchForSeat(humanBoard, "blue") === null,
+    "b. a two-human room names no pick, so no camera is pointed at a human's unit");
+  const humanRoom = { you: "blue", dispatch: { side: "red", x: 96, y: 96, round: 15 } };
+  must(dispatchMarker(humanRoom, 2) === null, "b. level 2 hides the marker for a picked unit");
+  eq(dispatchMarker(humanRoom, 3), { x: 96, y: 96, side: "red" },
+    "b. level 3 is the first level that draws it");
+
+  // (j) THE COUNTER IS WRITTEN BY THE REAL LOG BUILD, not by the fixture. The board below is a 1942
+  // war match; a shot event at the blue carrier is the shape resolve() emits (asserted by pb761's
+  // (a)), so logLines takes its TARGET branch and calls stampReport for real. That leaves
+  // `reportsThisRound` at 1 without the test touching it, which is the only way (h)'s fence can be
+  // proved to be wired to reports rather than to a number the fixture wrote.
+  const { logLines } = await import(pathToFileURL(path.join(root, "web", "server", "log.mjs")).href);
+  const warBoard = warMatch("1942", matchSites("1942"));
+  seedOwners(warBoard);
+  warBoard.clock = "running";
+  warBoard.round = 2;
+  const warCarrier = {
+    id: "blue:carrier:774j", side: "blue", domain: "sea", kind: "carrier", x: 20, y: 20,
+    path: [], pace: 1, facing: null, fighting: null, shots: 0, strength: 9999, maxStrength: 9999,
+    credit: 0, transport: false, reportQuiet: 0, movedRound: 2,
+  };
+  const warRed = {
+    id: "red:tank:774j", side: "red", domain: "land", kind: "tank", x: 21, y: 20,
+    path: [], pace: 1, facing: null, fighting: null, shots: 0, strength: 9999, maxStrength: 9999,
+    credit: 0, transport: false, reportQuiet: 0, movedRound: 2,
+  };
+  warBoard.pieces = [warCarrier, warRed];
+  const hit = {
+    type: "shot", side: "red", pieceId: warRed.id, target: warCarrier.id, targetSide: "blue",
+    attackerKind: "tank", targetKind: "carrier", amount: 5, round: 2,
+  };
+  const warLines = logLines(warBoard, "blue", [hit], 2);
+  must(warLines.some((line) => /carrier engaged/i.test(String(line.text || ""))),
+    "j. the fixture's shot at the carrier printed no engagement line: " + JSON.stringify(warLines));
+  must(Number(warBoard.reportsThisRound) > 0,
+    "j. a printed report did not increment reportsThisRound (" + warBoard.reportsThisRound + ")");
+  must(dispatchRoundEnd(warBoard) === null, "j. the round that printed a line takes no pick");
+  eq(warBoard.reportsThisRound, 0, "j. the round-end site zeroes the counter it read");
+  const quietLines = logLines(warBoard, "blue", [], 3);
+  eq(quietLines.length, 0, "j. the quiet round printed something: " + JSON.stringify(quietLines));
+  warBoard.round = 3;
+  warCarrier.movedRound = 3;
+  warRed.movedRound = 3;
+  eq(warBoard.reportsThisRound, 0, "j. a round with no printed line leaves the counter at zero");
+  const quietPick = dispatchRoundEnd(warBoard);
+  // Blue's only piece is the carrier the report just silenced for ten visits; RED's tank never
+  // reported, so the quiet round's pick is the red side. The fence is one round wide, and it is the
+  // tenure of 0xd16 - not the fence - that keeps the carrier out.
+  must(quietPick !== null && quietPick.red !== null,
+    "j. the quiet round after a reporting round picks nothing: " + JSON.stringify(quietPick));
 
   // (g) the wiring: the page asks the gate, and the painter carries the layer.
   const app = readFileSync(path.join(root, "web", "public", "app.js"), "utf8");

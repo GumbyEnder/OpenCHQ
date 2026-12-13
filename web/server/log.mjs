@@ -35,10 +35,15 @@ function reportReady(piece, turn) {
   if (!piece) return false;
   return reportQuietOf(piece) <= 0 || Number(piece.reportRound) === Number(turn);
 }
-function stampReport(piece, turn) {
+// The report stamp is also the fence's own writer: the exe's dispatch site runs at the END of a
+// sweep that ended IDLE (decompiled.c 4596-4603), so a round in which any line was printed picks
+// nothing. `match.reportsThisRound` counts the stamps of ONE round - only this function writes it,
+// and `dispatchRoundEnd` reads and zeroes it at the round end (lobby.mjs, after the seat logs).
+function stampReport(match, piece, turn) {
   if (!piece) return;
   piece.reportQuiet = REPORT_QUIET_VISITS;
   piece.reportRound = Number(turn) || 0;
+  if (match) match.reportsThisRound = (Number(match.reportsThisRound) || 0) + 1;
 }
 // The decrement is the piece's own visit, so it runs once per round from `tickMatch` - never from
 // inside a per-pair loop, where two pairs on one piece would take two visits off one round.
@@ -1076,7 +1081,7 @@ export function logLines(match, side, events, round) {
     // :7169). Only the two classes the emitter can name - kind 7 and kind 9 - carry a counter.
     for (const id of ids) {
       const piece = pieceById.get(id);
-      if (piece && (piece.kind === "submarine" || piece.kind === "carrier")) stampReport(piece, turn);
+      if (piece && (piece.kind === "submarine" || piece.kind === "carrier")) stampReport(match, piece, turn);
     }
   }
   match.sightSeen[side] = [...seenIds];
@@ -1128,7 +1133,7 @@ export function logLines(match, side, events, round) {
         x: wrapX(first.x),
         y: Number(first.y),
       });
-      for (const carrier of engaged) stampReport(carrier, turn);
+      for (const carrier of engaged) stampReport(match, carrier, turn);
     }
   }
 
@@ -1161,7 +1166,7 @@ export function logLines(match, side, events, round) {
         x: wrapX(first.x),
         y: Number(first.y),
       });
-      for (const sub of engagedSubs) stampReport(sub, turn);
+      for (const sub of engagedSubs) stampReport(match, sub, turn);
     }
   }
 
@@ -1208,7 +1213,7 @@ export function logLines(match, side, events, round) {
         x: wrapX(target.x),
         y: Number(target.y),
       });
-      stampReport(target, turn);
+      stampReport(match, target, turn);
     }
   }
 

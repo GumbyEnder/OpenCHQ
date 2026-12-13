@@ -14,6 +14,9 @@ import { peaceActive, peaceOf, resumeWar, stepPeace } from "./peace.mjs";
 import { buy, peacePay, seedOwners } from "./economy.mjs";
 import { friendlySites, maskBase64, placementMask } from "./placement.mjs";
 import { logLines } from "./log.mjs";
+// PB-774: the round-end dispatch pick. It is called from the round end below, AFTER the seat logs,
+// because its idle fence counts the reports those logs stamp.
+import { dispatchRoundEnd } from "./dispatch.mjs";
 // T-031 step 1: the War Films recorder. A film is a recording of a finished match; nothing here is
 // read by a live page, and every call is wrapped so a storage fault can never stop a match.
 import { appendFrame, armRestoredFilm, capitalForkRefusal, closeFilm, FILM_FORK_UNKNOWN_GENERATION, filmFor, forkPackedMatch, framesOf, moneyUnitOfFork, renameFilmSeats, startFilm } from "./history.mjs";
@@ -2783,6 +2786,11 @@ export function createLobby() {
       tellRoom(room);
       if (result.events && result.events.length) events.push({ roomId: room.id, events: result.events });
       deliverSeatLog(room, result.events || []);
+      // PB-774: the round end. The exe calls the pick at the end of a sweep that ended idle, i.e.
+      // after any report that sweep printed; the port has just printed this round's lines, so this
+      // is the one place `reportsThisRound` means what the exe's gate means. It reads-and-zeroes the
+      // counter, picks nothing on a reporting round, and prints nothing itself.
+      dispatchRoundEnd(room.match);
       if (room.match.over) {
         room.clock = "held";
         room.note = resultNote(room.match);

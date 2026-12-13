@@ -153,6 +153,25 @@ export function dispatchPicks(match) {
   return picks;
 }
 
+// The ROUND END, which is where the port calls the pick (lobby.mjs, immediately after the seat logs
+// are built). The exe's call site is at the end of a sweep that ended IDLE: a round in which any
+// report line was printed takes NO pick, whatever moved. `match.reportsThisRound` is written only
+// by log.mjs's `stampReport` (one per printed report) and is read-and-zeroed HERE, so the fence is
+// exactly one round wide and a round that does not pick leaves it clean for the next one.
+//
+// ORDER, named because it is the one thing a reviewer has to agree with: build the round's logs
+// first, then this. The port builds a round's lines after the tick, so a fence read inside the tick
+// would see the PREVIOUS round's count - one round late, and the wrong sentence in the room. The
+// counter is not packed (`history.packMatch` whitelists its keys), so a reloaded room starts at 0
+// and its first round-end pick runs unfenced; a round-scoped draw does the same after a reload.
+export function dispatchRoundEnd(match) {
+  if (!match || !Array.isArray(match.pieces)) return null;
+  const reports = Number(match.reportsThisRound) || 0;
+  match.reportsThisRound = 0; // read, then zeroed: never carried into the next round
+  if (reports > 0) return null; // a reporting round picks nothing, even though units moved
+  return dispatchPicks(match);
+}
+
 // The pick recorded for this match, or null. Read-only: the view calls this per beat.
 export function dispatchPicksOf(match) {
   return (match && PICKS.get(match)) || null;

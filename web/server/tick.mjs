@@ -34,8 +34,9 @@ import { tickSightMemory } from "./view.mjs";
 // PB-761: the report settle counter's one decrement per round (`0xd16`, FUN_15f4_0002 :4578). It
 // runs once here, on the piece's own visit, and never inside a per-pair loop.
 import { tickReportQuiet } from "./log.mjs";
-// PB-774: the round-end dispatch pick (FUN_1c0d_0b8a / FUN_1c0d_0c40).
-import { dispatchPicks } from "./dispatch.mjs";
+// PB-774: the round-end dispatch pick (FUN_1c0d_0b8a / FUN_1c0d_0c40) is NOT called here. Its
+// fence (`reportsThisRound`) is written by the seat logs, which the port builds AFTER this tick, so
+// the call site moved to the round end in lobby.mjs (`dispatchRoundEnd`), right after `deliverSeatLog`.
 
 // The alarm speaks when enemy troops are this close to a capital. Eight cells is the sight rule's
 // own radius: inside it, the player can see them coming, so the log should not be quieter than the
@@ -193,12 +194,9 @@ export function tickMatch(match) {
   // the piece, so this is the whole of its clock; a piece that reported last round is still quiet
   // when combat runs, and ten rounds of visits empty it (0xd16's 10 -> 0).
   tickReportQuiet(match);
-  // PB-774: the round-end dispatch pick. The exe's call site (decompiled.c 4596-4603) runs at the
-  // END of a sweep that ended idle, immediately after the settle decrement above; the port has no
-  // sweep, so one call per round is the honest mapping (Dev Tasks/PB-773 §5). It reads the movement
-  // flag `advance` wrote earlier in this same round, stamps `reportQuiet = 10` on one unit per side
-  // and prints nothing.
-  dispatchPicks(match);
+  // PB-774's pick is NOT called here any more: its idle fence is the count of the round's own
+  // reports, and the port builds those lines after this tick. See dispatch.mjs's `dispatchRoundEnd`
+  // and lobby.mjs's round end, one call after `deliverSeatLog`.
   for (const step of [resolve, tickEntrench, repairStep, occupy, tickAir, upkeep, pay]) {
     const produced = step(match);
     if (Array.isArray(produced)) events.push(...produced);

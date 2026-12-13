@@ -51,6 +51,28 @@ MUTANTS = [
         "  if (false) return null;  // MUTANT M-3",
         "f. level 2 hides the marker",
     ),
+    # The fence (PB-774 re-cut): the round-end site must PICK NOTHING on a round that printed a line.
+    (
+        "M-4-fence-dropped", "web/server/dispatch.mjs",
+        "  if (reports > 0) return null; // a reporting round picks nothing, even though units moved",
+        "  if (false) return null; // MUTANT M-4",
+        "h. a reporting round picks nothing even though units moved",
+    ),
+    # ... and the counter has to be read BEFORE it is zeroed. A cut that clears it first always sees
+    # a quiet round, so every round picks - the same defect as M-4 by a different route.
+    (
+        "M-5-counter-cleared-first", "web/server/dispatch.mjs",
+        "  const reports = Number(match.reportsThisRound) || 0;\n  match.reportsThisRound = 0; // read, then zeroed: never carried into the next round",
+        "  match.reportsThisRound = 0; // MUTANT M-5\n  const reports = Number(match.reportsThisRound) || 0;",
+        "h. a reporting round picks nothing even though units moved",
+    ),
+    # The fence is written by stampReport alone; a cut that stops writing it never fences anything.
+    (
+        "M-6-counter-never-written", "web/server/log.mjs",
+        "  if (match) match.reportsThisRound = (Number(match.reportsThisRound) || 0) + 1;",
+        "  if (false) match.reportsThisRound = (Number(match.reportsThisRound) || 0) + 1; // MUTANT M-6",
+        "j. a printed report did not increment reportsThisRound",
+    ),
 ]
 
 
