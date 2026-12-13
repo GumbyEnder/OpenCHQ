@@ -1103,6 +1103,12 @@ export function facilityPass(match, side, events, localE, claimed = null) {
 // player-visible residue of the marker stays UNVERIFIED (DOSBox), as 14707 records.
 const GARRISON_STRENGTH = 0x4f; // 1808: `0x4f < *(byte *)(record + 0x89e)`
 const GARRISON_TANK_KIND = 2;   // 1809: `(bVar1 & 0xf) != 2`, kind 2 in the damage matrix
+// PB-787: 0bd6's combat tail reads the SAME per-pass counter one step above the three-action cap:
+// `local_c < 4` at 1220 (`execute_combat(4 - local_c)` at 1221), 1224 (`select_combat_targets()`,
+// its return added back at 1226) and 1228 (`FUN_107e_1f38`, which returns nothing). What a call
+// SPENDS is its return value (`local_c = local_c + iVar4`), so a call that returns 0 costs no slot:
+// a ship with no enemy hull, no route, or a refused order leaves the allowance where it was.
+export const ATTACK_TAIL_CAP = 4;
 
 export function garrisonPin(match, side, events, allow = 0, claimed = null) {
   const pinned = new Set();
@@ -1654,9 +1660,21 @@ export function ordersFor(match, side, options = {}) {
   // ship holds, and says so.
   const seaTargets = selectCombatTargets(match, side).filter((row) => row.attacker.domain === "sea");
   const seaTargetFor = new Map(seaTargets.map((row) => [row.attacker.id, row.target]));
+  // PB-787: the tail's allowance is `4 - local_c`, what the buy, the site defence, the facility pass,
+  // the garrison hold and the march left of the ONE shared counter. The shipped three-action cap
+  // cannot leave less than one, so this reads 1..4 - one more action than the rest of the pass allows,
+  // which is the whole point of the ceiling being 4 and not 3.
+  let attackBudget = Math.max(0, ATTACK_TAIL_CAP - spent);
+  let attackStopped = false;
   for (const piece of mine) {
     if (piece.domain !== "sea") continue;
     if (hasPath(piece)) continue;
+    // A hull already sailing is not an attack this pass and does not touch the counter; a hull left
+    // unordered because the tail is full is the ceiling biting, and the pass says so below.
+    if (attackBudget <= 0) {
+      attackStopped = true;
+      break;
+    }
 
     const enemyShip = seaTargetFor.get(piece.id) || null;
     if (!enemyShip) {
@@ -1684,9 +1702,23 @@ export function ordersFor(match, side, options = {}) {
     }
     if (result && result.ok && Array.isArray(result.path) && result.path.length > 0) {
       events.push({ type: "bot_order", side, pieceId: piece.id, to: target, path: result.path });
+      // PB-787: a dispatched order is the one action this call spent - the exe adds the routine's
+      // return value back into `local_c`. A refusal spends nothing, which is why the branches above
+      // and below do not touch the counter.
+      attackBudget -= 1;
+      spent += 1;
     } else {
       events.push(note(side, piece.id, (result && result.error) || "no route"));
     }
+  }
+  if (attackStopped) {
+    events.push({
+      type: "bot_skip",
+      side,
+      reason: "the combat tail is full: 0bd6 caps it at 4 on the shared counter (1220/1224/1228), and 4 - local_c is spent",
+      attackCap: ATTACK_TAIL_CAP,
+      attackLeft: Math.max(0, attackBudget),
+    });
   }
 
   return events;
