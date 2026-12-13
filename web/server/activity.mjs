@@ -18,12 +18,15 @@
 // The writers, all named by the byte in docs/re/COMBAT.md's PB-776/777 section:
 //   `194c:0274/027f`  class 1, or 6 when the piece is a submarine, stamped by the exchange routine
 //                     `FUN_194c_000e` right after the shot (`:7121`) - the submarine SIGHTING seed;
-//   `194c:14a2`       class 1 when an enemy aircraft sits inside d^2 < 0x191;
+//   `194c:14a2`       class 1 when an enemy aircraft sits inside d^2 < 0x191 (the range COMPARE is
+//                     `194c:149a`; the WRITE is `14a2` at `:7911`);
 //   `194c:0be0`       class 5 on the observer's own byte when a spotted enemy SITE is in range;
 //   `194c:09b5`       the sight seed (`:7520`), which is what an "acquisition" stamps.
-// The port writes TWO of these: the reporting submarine's own exchange stamp (log.mjs, class 6) and the
-// acquisition target's stamp (6 for a submarine, 5 otherwise). The attacker-side general exchange write
-// and the aircraft overflow are not written yet; the writer card is filed behind PB-778.
+// The port writes ALL FOUR: the reporting submarine's own exchange stamp (log.mjs, class 6), the
+// acquisition target's stamp (6 for a submarine, 5 otherwise), and - PB-784 - the attacker-side general
+// exchange write (class 1, or 6 for a submarine) and the aircraft overflow, both in log.mjs's
+// `stampExchangeWriters` from the round end. The two new writers plant this byte AND the settle pair
+// (`reportQuiet` + `settleQuiet`), and do not count a report.
 //
 // WHY NOT `view.mjs`'s sight table. The card's first mapping was "gate on the sight-counter UNION",
 // and that reader cannot serve this gate: the port's `match.sight` entry is written by ORDINARY SIGHT
