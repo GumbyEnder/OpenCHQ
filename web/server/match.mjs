@@ -90,7 +90,7 @@ function openingKinds(era) {
 //
 // `seats` is the era's own seats (eraSeats below). Without it the archive's fixed pair is used,
 // which is what a rolled year draws from anyway.
-export function openingPieces(era, seats = SEATS) {
+export function openingPieces(era, seats = SEATS, options = null) {
   const year = eraOf(era);
   if (year === "2023") return [];
   // PB-502: the concealed era opens with NOTHING. Measured three launches (PB-498(d)): 0x906 has
@@ -103,6 +103,11 @@ export function openingPieces(era, seats = SEATS) {
     for (const side of ["blue", "red"]) {
       let serial = 0;
       for (const row of force.sides[side]) {
+        // PB-788 test fixture (lobby's fixtureNoAir): a leg that grades a GROUND exchange opens a
+        // room with the era's aircraft left out of the deal, so the bot's air arm cannot reach into
+        // the cells being graded. It is not a game rule - no public room can ask for it - and it
+        // changes no other row, so the army, the sites and the seats are exactly the era's own.
+        if (options && options.noAir === true && String(row.kind) === "aircraft") continue;
         // `open` keeps these ids out of the namespace a purchase uses (`<side>:<kind>:<n>`, from
         // seat.bought), so a bought unit can never collide with a setup piece (T-013b).
         let id = `${side}:open:${row.kind}:${serial}`;
@@ -389,7 +394,7 @@ export function openMatch(era, sites = [], options = {}) {
   // placement - the original's 0x906 |= 4 branch runs in its unit-reset/placement routine. The
   // terrain is the match's own board: a generated era carries it in options.board, and every
   // shipped era is the bundled grid the server already paints from.
-  const openingPiecesOnBoard = openingPieces(year, seats);
+  const openingPiecesOnBoard = openingPieces(year, seats, options);
   const placementBoard = options && options.board && Array.isArray(options.board.cells)
     ? options.board
     : bundledBoard();

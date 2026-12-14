@@ -1151,7 +1151,20 @@ export function createLobby() {
     return value >>> 0;
   }
 
-  function startBot(username, era, side, handicap, level, layoutId, seed) {
+  // PB-788 test fixture, NOT a game rule: the door can deal an era WITHOUT its aircraft, so a leg
+  // can grade a ground exchange on the era's own army without the bot's air arm reaching into the
+  // cells being graded. Gated exactly like pinnedSeed - host debug flag AND a marked test account -
+  // so no public room and no save-reload path can ask for it. It removes aircraft rows only; the
+  // army, the sites and the seats stay the era's own.
+  function fixtureNoAir(username, requested) {
+    const asked = requested === true || requested === 1 || String(requested) === "true";
+    if (!asked) return undefined;
+    if (String(process.env.OPENCHQ_DEBUG || "") !== "1") return undefined;
+    if (testOf.get(username) !== true) return undefined;
+    return true;
+  }
+
+  function startBot(username, era, side, handicap, level, layoutId, seed, noAir) {
     if (seatOf.has(username)) return { error: "Leave the current match first." };
     const mine = sideOf(side);
     const other = mine === "blue" ? "red" : "blue";
@@ -1235,6 +1248,8 @@ export function createLobby() {
         // PB-650: the pinned deal, already gated by pinnedSeed(). Absent for every public room, so
         // the default path (openMatch mints a fresh 32-bit seed) is untouched.
         ...(seed === undefined ? {} : { seed }),
+        // PB-788: the test-only deal with no aircraft (fixtureNoAir). Absent for every public room.
+        ...(noAir === true ? { noAir: true } : {}),
       }),
     };
     room.seats[mine] = { username, kind: "human" };
@@ -2964,7 +2979,7 @@ export function createLobby() {
     // lose a purchase when the roster split hulls into cruiser and carrier. The alias lives in
     // migrate.mjs, next to the save migration that does the same rename.
     if (message) message.kind = compatUnitKind(message.kind);
-    if (op === "bot") return startBot(username, message.era, message.side, message.handicap, message.level, message.layout, pinnedSeed(username, message.seed));
+    if (op === "bot") return startBot(username, message.era, message.side, message.handicap, message.level, message.layout, pinnedSeed(username, message.seed), fixtureNoAir(username, message.noAir));
     // PB-304: the 1986-only pregame sandbox (manual p.16 l.417, p.37).
     if (op === "layout") return startLayout(username, message.era, message.side);
     if (op === "invite") return invite(username, String(message.user ?? ""), message.era, message.side);

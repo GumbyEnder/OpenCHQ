@@ -12,6 +12,9 @@ Rows:
                          round                                               -> PB693-beat
   M-3-amount-off         the shot event carries 0 as its amount, so the seat's sentence
                          names the wrong figure                               -> PB693-line
+  M-4-noair-off          the no-air fixture is removed from the deal (match.openingPieces),
+                         so the room carries PB-792's aircraft again and PB-788's red strike
+                         walks into the graded round                          -> PB693-noair
 
 Usage:  python3 web/test/mutants/pb693_combat_mutants.py [--worktree PATH] [--log PATH]
 """
@@ -30,6 +33,7 @@ if not (ROOT_DIR / "web").is_dir():
 NODE_FILE = "pb693_combat_leg.mjs"
 RUNNER = "web/test/run-one-node.mjs"
 COMBAT = "web/server/combat.mjs"
+MATCH = "web/server/match.mjs"
 
 HIT_HEAD = "  piece.strength = after;\n"
 HIT_MUTANT = "  piece.strength = before; // MUTANT M-1: the hit never lands\n"
@@ -40,10 +44,14 @@ BEAT_MUTANT = "  return true; // MUTANT M-2: every pair fires every round\n"
 AMOUNT_HEAD = "        amount: Number(Number(amount).toFixed(2)),\n"
 AMOUNT_MUTANT = "        amount: 0, // MUTANT M-3: the event forgets the figure it dealt\n"
 
+NOAIR_HEAD = '        if (options && options.noAir === true && String(row.kind) === "aircraft") continue;\n'
+NOAIR_MUTANT = "        // MUTANT M-4: the no-air fixture is gone; the deal is the era's full roster\n"
+
 MUTANTS = [
     ("M-1-hit-off", COMBAT, HIT_HEAD, HIT_MUTANT, "PB693-exchange"),
     ("M-2-beat-off", COMBAT, BEAT_HEAD, BEAT_MUTANT, "PB693-beat"),
     ("M-3-amount-off", COMBAT, AMOUNT_HEAD, AMOUNT_MUTANT, "PB693-line"),
+    ("M-4-noair-off", MATCH, NOAIR_HEAD, NOAIR_MUTANT, "PB693-noair"),
 ]
 
 
