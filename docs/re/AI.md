@@ -499,7 +499,7 @@ PB-695's queue — the queue entry at 2514 is written by the LAND dispatch, a di
 **Doc conflict, CLOSED 2026-12-13 (PM 15922).** `STRUCTS.md` §4 used to list these offsets as an
 84-record "region" table (`region_coords` / `region_type` / `region_controller` / `region_active`).
 A 30-slot owner byte that the plane creator writes at 8191-8196 cannot be that, and this section's
-cites come from `DOSBOX_DERIVATIONS.md` R-73 (103-113) and `COMBAT.md` (350), which are the
+cites come from `DOSBOX_DERIVATIONS.md` R-72 (103-113) and `COMBAT.md` (350), which are the
 live-dumped air table. §4 now carries the air-table labels with the old reading kept as SUPERSEDED,
 and `SYSTEMS.md`'s pointer rows carry the same labels; the region index stays `0xcb46 + i`
 (`site_region`, §3), which is what "which of 84 regions" in §3 means.

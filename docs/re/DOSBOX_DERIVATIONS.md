@@ -98,7 +98,7 @@ live here; the line numbers live here; the runbook only spends them.
   cell takes no part in the chain. What it does not settle: whether the pin is observable as an
   action spent on a real turn, which the run's stacked-cell setup measures.
 
-## R-73 - where an away plane's record sits at a capture (FUN_1ac5_09c4, FUN_1c0d_02ce)
+## R-72 - where an away plane's record sits at a capture (FUN_1ac5_09c4, FUN_1c0d_02ce)
 
 - The air table is 30 slots of `0x1364` (owner | 0x40/0x80 | bit 8), `0x130a` (x), `0x1346` (y),
   `0x1382` (site index | 0x80) and `0x13a0` (unready nibble).
@@ -117,7 +117,7 @@ live here; the line numbers live here; the runbook only spends them.
   What it does not settle: where the surviving plane reappears, which the run watches after the
   capture round.
 
-## R-90 - the threat line's comparison (FUN_1c0d_0a0c, FUN_188b_07c4)
+## R-89 - the threat line's comparison (FUN_1c0d_0a0c, FUN_188b_07c4)
 
 - `FUN_1c0d_0a0c @ 1c0d:0a0c` (`decompiled.c:9423-9471`) is the site alarm. Its counts:
   `FUN_188b_07c4(site, enemy, 100, mode 2)` (`:9442-9443`, count << 8 | nearest squared distance),
@@ -154,9 +154,9 @@ appear here has no derivation on the record and reds.
 | R-59  | `1ac5:0dbe` | PB-743a, `web/server/air.mjs:63` and `:87`, cite unchanged |
 | R-63  | `1ac5:1156`, `1ac5:1206` | this note, section R-63 (`FUN_1ac5_1156`, `FUN_1ac5_1206`) |
 | R-67  | `107e:1ace` | this note, section R-67 (`FUN_107e_1ace`, `lookup_terrain_type`) |
-| R-73  | `1c0d:02ce`, `1ac5:09c4` | this note, section R-73 (`FUN_1c0d_02ce`, `FUN_1ac5_09c4`) |
-| R-90  | `1c0d:0a0c` | this note, section R-90 (`FUN_1c0d_0a0c`, `FUN_188b_07c4`) |
-| R-93  | none - the row has no experiment | this note, section R-53 is where its two real questions went |
+| R-72  | `1c0d:02ce`, `1ac5:09c4` | this note, section R-72 (`FUN_1c0d_02ce`, `FUN_1ac5_09c4`) |
+| R-89  | `1c0d:0a0c` | this note, section R-89 (`FUN_1c0d_0a0c`, `FUN_188b_07c4`) |
+| R-92  | none - the row has no experiment | this note, section R-53 is where its two real questions went |
 
 ## The sub-experiment R-53 keeps (`1eb5:03FB`)
 

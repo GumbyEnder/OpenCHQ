@@ -1711,11 +1711,6 @@ function airStrike(match, side, plane, kindArg, events) {
 // FUN_107e_1bec. Returns the number of actions it spent: 1 when one order was queued, else 0 - the
 // exe's `return 1` on the first accepted queue and `return 0` at the end.
 export function airDispatch(match, side, events = []) {
-  // UNVERIFIED until DOSBox (PM 15933 §2): the 0-return slot cost, what `0xe78c >> 2` counts, and
-  // that sites 64-83 never score in play. The port spends nothing on a 0 return and `0xe78c` has no
-  // field at all, so `siteAirBerths` reads an optional `site.berths` and is unlimited when absent
-  // rather than inventing a number; the 0x40 bound above is the method cell's reading, unmeasured
-  // in play. PB-788 §3 and §5 carry the same three items; the runbook entry derives the read.
   if (!match || !Array.isArray(match.pieces)) return 0;
   const round = Number(match.round) || 0;
   const ready = [];
