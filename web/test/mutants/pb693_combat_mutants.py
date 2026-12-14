@@ -8,8 +8,8 @@ Rows:
   clean                  untouched tree: green, ONE_CTX_OK
   M-1-hit-off            applyDamage no longer writes the reduced strength, so the exchange
                          never lands                                          -> PB693-exchange
-  M-2-beat-off           every pair is due every round, so the exchange is not every other
-                         round                                               -> PB693-beat
+  M-2-beat-off           the beat is stretched to three rounds, so round 6 carries no second
+                         exchange                                            -> PB693-beat
   M-3-amount-off         the shot event carries 0 as its amount, so the seat's sentence
                          names the wrong figure                               -> PB693-line
   M-4-noair-off          the no-air fixture is removed from the deal (match.openingPieces),
@@ -39,8 +39,13 @@ BOT = "web/server/bot.mjs"
 HIT_HEAD = "  piece.strength = after;\n"
 HIT_MUTANT = "  piece.strength = before; // MUTANT M-1: the hit never lands\n"
 
+# PM 16085 item 4 follow-up: `return true` (every round) kills the pair before the leg's beat arm
+# can speak, so it reds at PB693-exchange ("a member of the pair left the board at round 8") - a red
+# by the wrong token. Stretching the beat by one models the other half of the cadence and leaves
+# both pieces alive: round 5 is still quiet, and round 6 carries no second exchange, so the arm
+# PB693-beat reds with its own sentence.
 BEAT_HEAD = "  return Number(round) - last >= Number(shotEveryRounds);\n"
-BEAT_MUTANT = "  return true; // MUTANT M-2: every pair fires every round\n"
+BEAT_MUTANT = "  return Number(round) - last >= Number(shotEveryRounds) + 1; // MUTANT M-2: the beat is three rounds\n"
 
 AMOUNT_HEAD = "        amount: Number(Number(amount).toFixed(2)),\n"
 AMOUNT_MUTANT = "        amount: 0, // MUTANT M-3: the event forgets the figure it dealt\n"

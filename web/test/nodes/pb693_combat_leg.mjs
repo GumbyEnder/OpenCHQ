@@ -57,8 +57,11 @@
 //                   exchanges again - the configured every-other-round cadence, measured
 //
 // Mutants that must red this file: web/test/mutants/pb693_combat_mutants.py (the hit application
-// off, the beat off, the event's amount lost, and M-4-noair-off - the fixture removed from the deal,
-// which puts PB-788's red strike back into the graded round and reds PB693-noair first).
+// off, the beat stretched, the event's amount lost, and the fixture's two sides broken one at a
+// time: M-4-noair-off removes the deal-side skip, which puts PB-788's red strike back into the
+// graded round and reds PB693-noair on the deal; M-5-buyside-off leaves the deal stripped and
+// removes only the buy gate, so PB-791's army-pass plane appears at r1 and reds the ROOM half of
+// PB693-noair - "carries 1 aircraft at round 1").
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
