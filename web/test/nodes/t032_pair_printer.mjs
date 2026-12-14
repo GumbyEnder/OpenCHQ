@@ -8,10 +8,16 @@
 // it actually runs (pieces LOST), or the JSON goes on describing the b56b812 rule.
 //
 // Two spawns would be slow; one run carries both shapes: 3v3 (both seats level 3, unmeasurable)
-// and 3v2 (different levels, measurable). 6 matches at 20 rounds is enough for a decided row at the
-// pieces-lost rung, which is what makes the seat split non-trivial. PB-481 raised it from 8: with
-// the AI pass's cash floor a 1942 seat spends its first rounds hovering at the floor and stops
-// acting under it, so an 8-round run drew every match and the seat column proved nothing.
+// and 3v2 (different levels, measurable). The window is what makes the seat split non-trivial: the
+// seat column only proves something on a run that has a decided row at the pieces-lost rung.
+// PB-481 raised it 8 -> 20: with the AI pass's cash floor a 1942 seat spends its first rounds
+// hovering at the floor and stops acting under it, so an 8-round run drew every match.
+// PB-805 raises it 20 -> 30 (room 16309): under the per-visit pass shape a 1942 seat needs longer
+// to reach the rung. Measured at the tip, 6 matches per pair, seeds 1942/1943/1944:
+//   --rounds 20 -> 3v3 blue 0 / red 0 / 6 draws, 3v2 0 / 6 (6 draws, 0 decided)
+//   --rounds 30 -> 3v3 blue 0 / red 6 / 0 draws, 3v2 3 / 6 (0 draws)
+// No assertion moves with the window: unmeasurable nulls, seat-sum = matches, verdictRule rung 4
+// and the per-row piecesLost arithmetic are all unchanged - 20 was calibrated to the old shape.
 
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,7 +36,7 @@ export async function run(ctx) {
   try {
     const spawned = spawnSync(
       process.execPath,
-      ["tools/t032-bot-vs-bot.mjs", "--era", "1942", "--rounds", "20", "--matches", "6",
+      ["tools/t032-bot-vs-bot.mjs", "--era", "1942", "--rounds", "30", "--matches", "6",
         "--pairs", "3:3,3:2", "--out", out],
       { cwd: root, encoding: "utf8", env: { ...process.env, T032_SHA: "pair-printer-test" } }
     );
