@@ -14,7 +14,7 @@
 //   pins the BOT's draws here, not the formation. The pair is therefore asserted against the served
 //   room's own dump (PB693-pair) instead of trusted from this header - a re-baked table reds the leg.
 //
-// THE PAIR (seed 32 through the door, cells read off the served board)
+// THE PAIR (seed 35 through the door - 32 drew an air strike after PB-788; cells read off the served board)
 //   blue:open:tank:27 at 181,25   red:open:tank:2 at 177,22   (Chebyshev 4 at the opening)
 //   One order to 178,23: the red tank closes, contact lands in round 4 on cells
 //   blue 179,24 / red 178,24 - four cells that carry NO site, so no militia can join the exchange
@@ -48,7 +48,14 @@ export const name = "pb693_combat_leg";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..", "..");
 const ERA = "1942";
-const SEED = 32; // the door's seed: it pins the bot, not the baked 1942 roster
+// PB-788 (rebased onto c95c2e3) moved this from 32 to 35, and the reason is the arm on the other
+// side of the door: PB-792 put aircraft in the baked 1942 roster, and PB-788's air dispatch then
+// has something to strike with. At seed 32 the bot's two admission draws accept a strike that lands
+// on the blue tank in round 4, so its fall is 71 (the 20 matrix cell plus the air hit) instead of
+// the 20 this leg grades; seeds 37 and 38 do the same. 35 is a door seed whose bot declines the air
+// order, which is what this leg's premise ("one exchange, nothing else in those cells") needs.
+// Re-run seed 32 to see the arm working: the red is PB-788's evidence, not a flake.
+const SEED = 35; // the door's seed: it pins the bot, not the baked 1942 roster
 const BLUE_ID = "blue:open:tank:27";
 const BLUE_CELL = { x: 181, y: 25 };
 const RED_ID = "red:open:tank:2";
