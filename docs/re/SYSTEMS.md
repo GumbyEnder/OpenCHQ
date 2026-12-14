@@ -32,7 +32,7 @@
 | `FUN_1000_xxxx` | — | Error handlers (`MS Run-Time Library`, `FAR allocation` strings) |
 
 **Evidence:**
-- `0x19e` = era index (1918/1942/1986/2023), `0x1476` = current_year, `0x157e` = money, `0x1a0` = opponent level 1..5 — all read at startup. Corrected by T-032 Part A: `0x19e` is the era, not a player count.
+- `0x19e` = era index (1918/1942/1986/2023), `0x1476` = current_year, `0x157e` = round clock left in 1/64 s (the seat's funds are `0x148e` + side*2), `0x1a0` = opponent level 1..5 — all read at startup. Corrected by T-032 Part A: `0x19e` is the era, not a player count.
 - `0xe42e` = game_state — state machine for game phases
 - `0xc4ec` = frame_counter — incremented each frame
 - `0x3e87` = turn_timer — countdown for each turn
@@ -55,7 +55,7 @@
 | `FUN_1000_0000` @ `1000:0000` | 473 | Main loop with state machine |
 
 **Evidence:**
-- Reads `0xe42e` (game_state), `0xc350` (current_side), `0x157e` (money), `0x3e87` (turn_timer)
+- Reads `0xe42e` (game_state), `0xc350` (current_side), `0x157e` (round clock left, 1/64 s), `0x3e87` (turn_timer)
 - Calls into overlay/graphics, unit management, city/site logic, AI
 - `0x1478` = film_mode — when non-zero, enters replay mode
 - `0x6df4` = mission_queue_size, `0x6df6` = mission_queue_count — queue for pending actions
@@ -198,7 +198,7 @@
 | `FUN_107e_xxxx` | — | Cost calculation |
 
 **Evidence:**
-- `0x157e` = money — player's current funds
+- `0x157e` = round clock left, 1/64 s (`0x1dde` = the panel's `2:00.0`, `0xffff` = stopped; STRUCTS.md:79, MOVEMENT.md:45). The player's funds are `0x148e` + side*2, in 40-unit steps — the old `money` label here was wrong
 - `Money -` string, `Money` string — UI strings
 - `Balance:` string — balance display
 - `Income:` string — income display
@@ -677,7 +677,7 @@
 - `Income:` string
 - `Money` string
 - `Money -` string
-- `0x157e` = money — starting money
+- `0x157e` = round clock left at the start, 1/64 s (`0x1dde` = `2:00.0`); starting funds are `0x148e` + side*2, in 40-unit steps
 - `0x19e` = era index — 1918/1942/1986/2023, not player count (T-032 Part A); `0x1a0` = opponent level 1..5
 - `0x1476` = current_year — starting year
 - `0xc350` = current_side — selected side

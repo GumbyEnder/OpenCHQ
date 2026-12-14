@@ -699,14 +699,23 @@ The facility pass needs two slots of headroom — one for itself and one for the
 `3 - local_c`. At `local_c == 3`, with one slot of the four-slot tail left, the facility pass does
 NOT run; a dry side that has already spent three missions this turn gets only the normal pass.
 
-**1256's clock clause is READ-NOT-PORTED.** The tail is entered only when `0x157e < 2000`, and
-`0x157e` is the round clock in 1/64 s (STRUCTS.md:79; `-1` = stopped, and `-1 < 2000` is true as a
-signed compare), so the combat tail runs in the last ~31 s of a round or once the clock has stopped.
-The port has no sub-round clock: it resolves the tail once per round, which is the cadence the card
-asks for (AC2, 1 round = 1 pass). The clause is therefore recorded and not coded — the port must not
-invent a clock to satisfy it. The other half of 1256, `local_c < 4`, is the headroom above.
-`PB671-clock` is a tripwire, not proof the clause is modelled: it pins the port's always-true
-stand-in, so a green row says only that the stand-in did not move (PM 14651).
+**`0x157e < 2000` gates two of 1256's three call sites, and both are modelled.** `0x157e` is the
+round clock in 1/64 s (STRUCTS.md:79; MOVEMENT.md:45), so `-1` = stopped and `-1 < 2000` is true as a
+signed compare. Split by arm, at the shipped literal (PB-786 (a); the old single
+"READ-NOT-PORTED" verdict was true of 1256 only, and false for 1224/1228 from `b7080c2` on):
+- **1224 (`select_combat_targets` = `FUN_107e_4c1c`) and 1228 (`FUN_107e_1f38`): READ + ENFORCED.**
+  `bot.mjs:1378` `ROUND_CLOCK_GATE = 2000`, `:1379` `roundClockOpen()` reading `match.roundClock`
+  (`:1384` the compare; `:1381` the absent-clock shape that returns true, the port's own round-end
+  shape), `:2252` `clockOpen`, `:2253-2261` the `bot_skip` push naming `0x157e < 2000` (`:2257`), and
+  `:2265 if (!clockOpen) break;` enforcing it on both arms. Graded by
+  `web/test/nodes/pb787_attack_tail.mjs` arm (a9); mutants M-7 (gate forced open) and M-9 (clause
+  read and named, not enforced) both red it.
+- **1256: the ENTRY CADENCE, recorded and NOT coded.** The original enters the tail only inside the
+  last ~31 s of a round (or once the clock is stopped); the port resolves the tail once per round,
+  which is the cadence the card asks for (AC2, 1 round = 1 pass). No sub-round clock is invented to
+  satisfy it. `PB671-clock` stays a tripwire for this stand-in only: it pins the port's always-true
+  shape, so a green row says only that the stand-in did not move (PM 14651).
+The other half of 1256, `local_c < 4`, is the headroom above.
 
 **AI-only: read-not-proven.** `FUN_107e_0bd6`'s only caller is `FUN_1000_01da` at `1000:01da:122`,
 inside `(param_1 & 1) && 1 < *(int *)0x1a0` — the same guard that runs `ai_command_process` over the
@@ -721,9 +730,9 @@ this card is these five and nothing else:
    `PB671-in-floor`.
 3. `Out = 50 * FUN_2dfc_1246 + 200` with the `-1` INSIDE 1246, applied once (4721-4723, 5073-5075), and
    read as 3b5e's own `Out`, never the seat's billed `out` — `PB671-out-1246`.
-4. `0x157e < 2000` — READ-NOT-PORTED and NOT modelled, `PB671-clock`. The row is a tripwire, not a
-   proof: it can only fail if someone adds a sub-round clock argument, and a later reader must not
-   take it as evidence that the clause was coded.
+4. `0x157e < 2000` — the 1224/1228 arms are READ + ENFORCED (`bot.mjs:1378`, `:2249-2265`, the (a9)
+   arm, M-7/M-9); 1256's ENTRY cadence is still recorded-not-coded. `PB671-clock` is a tripwire on
+   that 1256 stand-in only, not evidence that the clause is unported.
 5. `local_c < 3` / `1 < local_e` — the two-slot headroom, `PB671-headroom`.
 
 **Port.** `web/server/bot.mjs`: `aiEconomyWords()` is 3b5e's three words, `facilityPass()` issues at
