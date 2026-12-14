@@ -264,8 +264,13 @@ export async function run(ctx) {
             + JSON.stringify(trace.loopExit) + "; 1202 exits at 2 < local_c", trace);
         }
         for (const row of rows) {
-          const keys = ["round " + round + " siteId " + String(row.siteId),
-            "round " + round + " site " + String(row.site)];
+          // The row carries `site` (the id the loop picked); `siteId` is the facility/garrison field
+          // and is absent on a bot_defend row, so an undefined key would collide with itself on every
+          // site and red a green pass.
+          const keys = ["round " + round + " site " + String(row.site)];
+          if (row.siteId !== undefined && row.siteId !== null) {
+            keys.push("round " + round + " siteId " + String(row.siteId));
+          }
           for (const key of keys) {
             if (seen.has(key)) {
               say("level " + level + " answered " + key + " twice - once in the pass that filed "
