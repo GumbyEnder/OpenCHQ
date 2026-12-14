@@ -4,7 +4,7 @@ Every `UNVERIFIED` / `PORT DECISION` hit in `docs/re/**/*.md`, `web/server/**` a
 `web/test/**` is either a row below or listed in the hit map against its row. Generated
 by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigned.
 
-**269 hits -> 94 rows.** The five rules PB-719 names are R-01..R-05.
+**268 hits -> 94 rows.** The five rules PB-719 names are R-01..R-05.
 
 **1 hit is out of bank** - each is its own open question, named and counted and
 never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's start-money VALUE (PB-265), not the width of the 0x148e field).
@@ -65,7 +65,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 | R-50 | TODO — open RE questions | manual not cited | Date: 2026-11-12. Hand-maintained. Each entry states what is UNVERIFIED, what evidence exists in | no open value read here (1 hit in docs/re/TODO.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-51 | 1. Does the original's walker let a land unit cross a water gap without embarking? — MEASURED for a 1-cell gap; WIDTH UNVERIFIED (Q37) | manual not cited | ## 1. Does the original's walker let a land unit cross a water gap without embarking? — MEASURED for a 1-cell gap; WIDTH UNVERIFIED (Q37) | no open value read here (3 hits in docs/re/TODO.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-52 | The pin, and why this card has none | manual not cited | So this is the card's **UNVERIFIED** outcome: the arithmetic is decoded, the port fix exists as | no open value read here (1 hit in docs/re/WINTER_EDGE.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-53 | document preamble | p.31 | //   * STILL UNVERIFIED: the gate `d7e[i] < local_a` (a draw off the 100-byte walk-order permutation) | no open value read here (82 hits in 60 files) | PB-739 | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-53) |
+| R-53 | document preamble | p.31 | //   * STILL UNVERIFIED: the gate `d7e[i] < local_a` (a draw off the 100-byte walk-order permutation) | no open value read here (81 hits in 59 files) | PB-739 | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-53) |
 | R-54 | function sweepSlot | manual not cited | // the port reuses the last slot this match looked up and marks the read UNVERIFIED. | no open value read here (1 hit in web/server/aftermath.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-55 | function sweepBias | manual not cited | // anything else is UNVERIFIED and logged rather than swept around. | no open value read here (1 hit in web/server/aftermath.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-56 | function shiftAttitude | manual not cited | // (UNVERIFIED) in a string the server can hand a player, and this one rides the nuke_attitude | no open value read here (1 hit in web/server/aftermath.mjs) | unrecorded | DISASSEMBLY | OPEN |
@@ -179,11 +179,11 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/server/bot.mjs:487` -> R-64  // site, relative to the site's owner. UNVERIFIED: the original also folds in each piece's distance
 - `web/server/bot.mjs:1007` -> R-65  // PORT DECISION, not a recovered rule. The original's AI both offers and answers a cease fire -
 - `web/server/bot.mjs:1010` -> R-65  // recorded UNVERIFIED on PB-250). So the shipped rule is stated here instead of guessed at:
-- `web/server/bot.mjs:1039` -> R-66  // PORT DECISION (PM 12122 §2): the exe's 0xe488 is MATCH-wide - one admiral finding the other's
-- `web/server/bot.mjs:1356` -> R-67  // player-visible residue of the marker stays UNVERIFIED (DOSBox), as 14707 records.
-- `web/server/bot.mjs:1436` -> R-68  // PORT DECISION: the port's site ids are not a byte (the era tables carry 84 rows, the board's asset
-- `web/server/bot.mjs:1560` -> R-69  // PORT DECISION: the port's own "moving" is the `path` the movement module writes (issueOrder), and
-- `web/server/bot.mjs:1576` -> R-70  // meaning and no port field: it stays UNVERIFIED (GROUNDWORK.md §8) and is not modelled here. The
+- `web/server/bot.mjs:1043` -> R-66  // PORT DECISION (PM 12122 §2): the exe's 0xe488 is MATCH-wide - one admiral finding the other's
+- `web/server/bot.mjs:1360` -> R-67  // player-visible residue of the marker stays UNVERIFIED (DOSBox), as 14707 records.
+- `web/server/bot.mjs:1440` -> R-68  // PORT DECISION: the port's site ids are not a byte (the era tables carry 84 rows, the board's asset
+- `web/server/bot.mjs:1564` -> R-69  // PORT DECISION: the port's own "moving" is the `path` the movement module writes (issueOrder), and
+- `web/server/bot.mjs:1580` -> R-70  // meaning and no port field: it stays UNVERIFIED (GROUNDWORK.md §8) and is not modelled here. The
 - `web/server/capitals.mjs:152` -> R-71  // (FUN_23aa_0e1c, FUN_23aa_054c) actually do is still UNVERIFIED. This rule is recorded here and in
 - `web/server/discoveries.mjs:60` -> R-53  // PORT DECISION, UNVERIFIED (PM 12033): the exe's 84-row subtype table has no ???? row to copy from,
 - `web/server/economy.mjs:577` -> R-72  // states that this is UNVERIFIED and needs a DOSBox experiment before anyone flips it.
@@ -313,7 +313,6 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/test/nodes/pb458_previous_message.mjs:18` -> R-53  // CAP: the manual's "about 30" is prose, not a recovered constant (UNVERIFIED); the port uses exactly
 - `web/test/nodes/pb458_previous_message.mjs:239` -> R-92  // The ENTRY gate (PORT DECISION, room 11845): the level decides what may enter the ring, not only
 - `web/test/nodes/pb468_air_fail.mjs:29` -> R-53  //       land kinds take nothing (config map, PORT DECISION);
-- `web/test/nodes/pb481_bot_cash_floor.mjs:23` -> R-53  // PORT DECISION (PM 12122 §2): the exe's 0xe488 is MATCH-wide - one admiral finding the other's
 - `web/test/nodes/pb483_lines.mjs:36` -> R-53  // UNVERIFIED, marked in the code: which word the exe's fourth slot renders (count or level). Nothing
 - `web/test/nodes/pb486_match_seed.mjs:11` -> R-53  // own seeding is UNVERIFIED (no seed routine was named in the disassembly), so a per-match random
 - `web/test/nodes/pb486_match_seed.mjs:12` -> R-53  // seed is a PORT DECISION.

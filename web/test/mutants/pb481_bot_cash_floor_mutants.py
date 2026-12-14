@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """PB-481 mutant battery - the AI pass's cash floor stands on six seams.
 
-web/test/nodes/pb481_bot_cash_floor.mjs grades the guard at decompiled.c :3256-3266 (inside
-`ai_turn_process` @ 107e:3bd0) through the production door, bot.ordersFor:
+web/test/nodes/pb481_bot_cash_floor.mjs grades the floor row at decompiled.c :3256-3266 (inside
+`ai_turn_process` @ 107e:3bd0) through the production door, bot.ordersFor. The node was RE-CUT by
+PB-797: the floor ends BUYING, its only return being `return local_4` (:3266), so
 
-  (i)  a broke seat's pass carries only the bot_skip - no buy, defend, order, replan or ship note -
-       and it cancels none of the paths the seat already had;
+  (i)  a seat under the floor buys NOTHING, still files orders, and cancels none of the paths the
+       seat already had;
   (ii) the floor per era row (1918=10 all game; 9999=10 before round 30 then 20 while the other
        capital is unfound, 30 once found; every other era 30), the `< floor` boundary, and the
        per-seat gate on the exported capitalVisible;
@@ -18,7 +19,7 @@ Six mutants:
   M-3 concealed-late-10      the from-round-30 concealed floor becomes 10          -> (ii) red
   M-4 concealed-visible-10   the per-seat capitalVisible gate is forced closed     -> (ii) red
   M-5 default-floor-10       the default row becomes 10                            -> (ii) red
-  M-6 guard-never-fires      the entry guard is made a no-op                       -> (i) red
+  M-6 buy-gate-dropped       the floor no longer gates the pass's own buy          -> (ii) red
 
 "red as required" means rc != 0 AND the output carries the arm's own label. The clean tree is
 graded first; each mutant is restored byte-for-byte.
@@ -69,11 +70,12 @@ MUTANTS = [
         "const BOT_CASH_FLOOR = 10;          // MUTANT M-5: every era that is not 1918 or a concealed-not-found",
         "pb481: (ii)",
     ),
+    # PB-797: the floor is a BUY gate. Drop it at the pass's own buy and a floored seat buys again.
     (
-        "M-6-guard-never-fires", BOT,
-        "  if (billions !== null && billions < floor) {",
-        "  if (false) {  // MUTANT M-6: the entry guard is a no-op",
-        "pb481: (i)",
+        "M-6-buy-gate-dropped", BOT,
+        "  if (spent < budget && !buysFloored()",
+        "  if (spent < budget && true  // MUTANT M-6: the floor no longer gates the buy",
+        "pb481: (ii) 29.999b bought nothing",
     ),
 ]
 

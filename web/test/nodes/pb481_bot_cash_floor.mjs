@@ -1,36 +1,32 @@
-// PB-481: the AI pass has an entry guard - a seat under its era's cash floor takes no action at
-// all this turn, and says why.
+// PB-481 RE-CUT to PB-797: the era cash floor is a BUY gate, not a pass gate.
 //
-// THE EXE. `ai_turn_process` @ 107e:3bd0 (decompiled.c 3230-3420) sets the floor inside its
-// per-admiral loop (:3256-3266) and returns the pass empty when the seat's cash, in billions
-// (`uVar2 = cash / 0x28`), is under it:
+// This node shipped asserting PB-481's reading - "a seat under its era's cash floor takes no action
+// at all this turn". PB-797 (PM 16134 item 1) ruled that reading superseded, on the same
+// instructions: inside `ai_turn_process @ 107e:3bd0` the floor's ONLY return is `return local_4`
+// (decompiled.c :3266, the test at :3257) - the count of units bought, which 0bd6:1218 adds back
+// into `local_c`. So a floor hit ends the BUYING and the pass runs: the threatened-site defence, the
+// air tail and the march still issue.
 //
-//     local_a = 0x1e;                                            // 30, the default row
-//     if (((*(int *)0x19e == 4) && (*(char *)0xe488 == '\0')) || (*(int *)0x19e == 0)) {
-//       if ((*(uint *)0x1476 < 0x1e) || (*(int *)0x19e == 0)) local_a = 10;
-//       else local_a = 0x14;                                     // 20
-//     }
-//     uVar2 = *(uint *)((uint)(*(int *)0xdb02 == 0) * 2 + 0x148e) / 0x28;
-//     if (uVar2 < local_a) return local_4;
+// What survives from PB-481 and is still graded here:
+//   (i)  a seat under the floor takes no BUY - and the pass is not truncated: it still files orders,
+//        it still carries the floor note, and it cancels none of the paths the seat already had;
+//   (ii) the floor per era row (1918 = 10 all game; 9999 = 10 before round 30 then 20 while the
+//        other capital is unfound, 30 once found; every other era 30), the exe's strict `<`
+//        boundary at 29.999b vs 30b, and the per-seat gate on the exported capitalVisible;
+//   (iii) a 1918 bot-vs-bot leg still progresses with one seat broke - and the broke seat now keeps
+//        acting (it marches) while buying nothing;
+//   (iv) units already under orders keep moving.
 //
-// 0x19e is the era index over the port's ERAS order (0 = 1918, 4 = 9999), 0x1476 the round, and
-// 0x148e the seat's own cash word - `*(int *)0xdb02 == 0` is the admiral whose pass it is, so the
-// floor is PER SEAT. The function holding :3257 also holds every action this guard must cover: the
-// buy/production branch (:3285-3325), the threatened-site defence, the mission queue
-// (:3327-3352), the attack decision with its own second 20b gate (:3364-3379), and the dispatch
-// (:3390-3407). PB-481 puts one guard above all of them.
-//
-// PORT DECISION (PM 12122 §2): the exe's 0xe488 is MATCH-wide - one admiral finding the other's
-// capital clears it for both - so the concealed row is gated per seat on view.capitalVisible.
-//
-// Arms:
-//   (i)  the guard is ABOVE every action: a broke seat's pass carries only the bot_skip, with no
-//        buy, defend, order, replan or ship note, and its pieces keep the paths they had;
-//   (ii) the floor per era row, and the boundary is `billions < floor` (29.999b skips, 30b acts);
-//        the concealed row is per seat: the seat that has found the capital is on 30;
-//   (iii) a bot-vs-bot 1918 match still progresses and ENDS with one seat broke from round 8;
-//   (iv) units already under orders keep moving while their seat is broke - the guard issues no
-//        order and cancels none, and the tick's advance step walks the path anyway.
+// Changed pins, and why (the re-cut this node owes PB-797):
+//   * "(i) a broke seat's pass carries one event / the guard issues no order" -> a broke seat's pass
+//     carries the floor note AND orders; the withdrawn pin is the empty pass, and what replaces it
+//     is "no bot_buy and no path cleared".
+//   * "(ii) the skip names the floor and the cash" -> the note is a buy note now (buysFloored).
+//   * "(ii) the skip does not cite :3257" -> it cites :3266, the return, and not the retired
+//     pass-level sentence.
+//   * "(iii) a broke seat took no action at all" -> a broke seat took no BUY (brokerBuys === 0) and
+//     its actions are counted, not required to be zero.
+//   * "(iv) the broke pass is the guard alone" -> the broke pass carries the note and no buy.
 import { openMatch } from "../../server/match.mjs";
 import { matchSites } from "../../server/board.mjs";
 import { seedOwners } from "../../server/economy.mjs";
@@ -64,33 +60,49 @@ function room(era, round = 0, options = {}) {
   return match;
 }
 
-const skips = (events) => (events || []).filter((event) => event.type === "bot_skip");
-const acts = (events) => (events || []).filter((event) => event.type !== "bot_skip");
+const isNote = (event) => event && event.type === "bot_skip" && event.buysFloored === true;
+const notes = (events) => (events || []).filter(isNote);
+const buys = (events) => (events || []).filter((event) => event && event.type === "bot_buy");
+const acts = (events) => (events || []).filter((event) => event && !isNote(event));
 
 export async function run() {
   let leg = null;
-  // ---- (i) the guard covers every action the pass takes -------------------------------------------
+  // ---- (i) the floor ends the buying; the pass still acts ----------------------------------------
   {
     const match = room("1986", 12);
     match.sides.blue.cash = 5 * PER_BILLION;
     const before = match.pieces.filter((piece) => piece.side === "blue")
       .map((piece) => JSON.stringify({ id: piece.id, path: piece.path || [], hold: piece.holdRounds || 0 }));
     const events = ordersFor(match, "blue");
-    eq("(i) a broke seat's pass carries one event", events.length, 1);
-    eq("(i) and it is the skip", events[0].type, "bot_skip");
-    eq("(i) the skip carries the seat", events[0].side, "blue");
-    must(Number.isInteger(events[0].floor) && Number.isInteger(events[0].billions),
-      "(i) the skip does not carry floor/billions: " + JSON.stringify(events[0]));
-    const after = match.pieces.filter((piece) => piece.side === "blue")
-      .map((piece) => JSON.stringify({ id: piece.id, path: piece.path || [], hold: piece.holdRounds || 0 }));
-    eq("(i) the guard issues no order and cancels none: every blue path is untouched", after, before);
+    eq("(i) a seat under the floor bought nothing", buys(events).length, 0);
+    eq("(i) and it says why, once", notes(events).length, 1);
+    const note = notes(events)[0];
+    eq("(i) the note carries the seat", note.side, "blue");
+    must(Number.isInteger(note.floor) && Number.isInteger(note.billions),
+      "(i) the note does not carry floor/billions: " + JSON.stringify(note));
+    must(/:3266/.test(String(note.reason)),
+      "(i) the note does not cite the balance return at :3266: " + note.reason);
+    must(!/:3257 returns the pass|the pass returns at :3257/.test(String(note.reason)),
+      "(i) the note still carries PB-481's retired pass-level sentence: " + note.reason);
+    must(acts(events).length >= 1,
+      "(i) the pass was truncated: a floored seat's only event is the note (" + JSON.stringify(events) + ")");
+    // The pass issues orders; it never CANCELS one. Every path the seat held before is still held.
+    for (const row of before) {
+      const piece = JSON.parse(row);
+      const now = match.pieces.find((unit) => unit.id === piece.id);
+      must(now, "(i) the pass removed piece " + piece.id);
+      if (piece.path.length) {
+        eq("(i) the pass cleared the path of " + piece.id, JSON.stringify(now.path || []), JSON.stringify(piece.path));
+      }
+    }
 
-    // The same seat with money acts, so the silence above is the guard and not an empty board.
+    // The same seat with money buys, so the silence above is the floor and not an empty board.
     const rich = room("1986", 12);
     rich.sides.blue.cash = 500 * PER_BILLION;
-    must(acts(ordersFor(rich, "blue")).length > 0, "(i) the rich twin of the same room took no action either");
+    must(buys(ordersFor(rich, "blue")).length >= 1, "(i) the rich twin of the same room bought nothing either");
+    must(notes(ordersFor(rich, "blue")).length === 0, "(i) the rich twin filed a floor note");
 
-    // A human seat is answered before the guard (its reason is the seat's, not the cash floor).
+    // A human seat is answered before the floor (its reason is the seat's, not the cash word).
     const human = room("1986", 12);
     human.seats.blue = { username: "Ada", kind: "human" };
     human.sides.blue.cash = 0;
@@ -101,7 +113,7 @@ export async function run() {
     const bare = room("1986", 12);
     delete bare.sides.blue.cash;
     eq("(i) an absent cash figure is not read as zero", botCashBillions(bare, "blue"), null);
-    must(acts(ordersFor(bare, "blue")).length > 0, "(i) a fixture with no cash figure was skipped");
+    must(notes(ordersFor(bare, "blue")).length === 0, "(i) a fixture with no cash figure was floored");
   }
 
   // ---- (ii) the floor per era row ----------------------------------------------------------------
@@ -134,18 +146,20 @@ export async function run() {
     eq("(ii) both seats found: both rows are 30 past round 30", [botCashFloor(match, "blue"), botCashFloor(match, "red")], [30, 30]);
   }
 
-  // The boundary is the exe's `uVar2 < local_a`: under the floor skips, equal to it acts.
+  // The boundary is the exe's `uVar2 < local_a`: under the floor buys nothing, equal to it buys.
   {
     const match = room("1942");
     match.sides.blue.cash = 30 * PER_BILLION - 1;
     eq("(ii) 29.999b reads as 29", botCashBillions(match, "blue"), 29);
     const under = ordersFor(match, "blue");
-    eq("(ii) 29.999b is under a 30b floor", acts(under).length, 0);
-    eq("(ii) the skip names the floor and the cash", [skips(under)[0].floor, skips(under)[0].billions], [30, 29]);
-    must(/:3257/.test(String(skips(under)[0].reason)), "(ii) the skip does not cite :3257: " + skips(under)[0].reason);
+    eq("(ii) 29.999b bought nothing", buys(under).length, 0);
+    eq("(ii) the note names the floor and the cash", [notes(under)[0].floor, notes(under)[0].billions], [30, 29]);
 
     match.sides.blue.cash = 30 * PER_BILLION;
-    must(acts(ordersFor(match, "blue")).length > 0, "(ii) 30b on a 30b floor still skipped the pass");
+    // ONE pass: the first buy already drops the bank to 20b, so a second read would be floored.
+    const at = ordersFor(match, "blue");
+    eq("(ii) 30b is not under a 30b floor: no note", notes(at).length, 0);
+    must(buys(at).length >= 1, "(ii) 30b on a 30b floor bought nothing");
   }
 
   // ---- (iv) units already under orders keep moving ------------------------------------------------
@@ -163,21 +177,23 @@ export async function run() {
 
     match.sides.blue.cash = 0;
     const broke = ordersFor(match, "blue");
-    eq("(iv) the broke pass is the guard alone", broke.length, 1);
-    eq("(iv) the path is still there after the guard", JSON.stringify(ordered.path), keptPath);
+    eq("(iv) the broke pass bought nothing", buys(broke).length, 0);
+    eq("(iv) and the broke pass carries its note", notes(broke).length, 1);
+    eq("(iv) the path is still there after the pass", JSON.stringify(ordered.path), keptPath);
     tickMatch(match);
     must(ordered.x !== start.x || ordered.y !== start.y,
       "(iv) the ordered unit did not move while its seat was broke: " + JSON.stringify([start, { x: ordered.x, y: ordered.y }]));
   }
 
-  // ---- (iii) a bot-vs-bot match still progresses and ends with a broke seat ------------------------
+  // ---- (iii) a bot-vs-bot match still progresses with a broke seat ---------------------------------
   {
     const match = room("1918", 0, { seed: "pb481-cash-leg" });
     match.clock = "running";
     const track = new Map();
     for (const piece of match.pieces) track.set(piece.id, { x: piece.x, y: piece.y });
     let brokeRounds = 0;
-    let brokerActs = 0;
+    let brokeBuys = 0;
+    let brokeActs = 0;
     let otherActs = 0;
     let movedWhileBroke = 0;
     let ended = -1;
@@ -185,17 +201,18 @@ export async function run() {
     for (let round = 1; round <= 1500 && ended < 0; round++) {
       // One break, not a permanent one: blue's pool is emptied at round 2 and then left alone, so
       // the seat is broke for as long as its income takes to climb back over the 10b floor - which
-      // is the case the guard exists for, and the case that must not stall the match.
+      // is the case the floor exists for, and the case that must not stall the match.
       if (round === 2) match.sides.blue.cash = 0;
       const broke = botCashBillions(match, "blue") < botCashFloor(match, "blue");
       const blueEvents = ordersFor(match, "blue");
       const redEvents = ordersFor(match, "red");
       if (broke) {
         brokeRounds += 1;
-        brokerActs += acts(blueEvents).length;
+        brokeBuys += buys(blueEvents).length;
+        brokeActs += acts(blueEvents).length;
         otherActs += acts(redEvents).length;
-        must(skips(blueEvents).length === 1,
-          "(iii) round " + round + ": the broke seat did not report one skip");
+        must(notes(blueEvents).length === 1,
+          "(iii) round " + round + ": the broke seat did not report one floor note");
       }
       // Positions before the tick, so a move is attributed to this round.
       const before = new Map(match.pieces.map((piece) => [piece.id, { x: piece.x, y: piece.y }]));
@@ -212,24 +229,24 @@ export async function run() {
     }
 
     must(brokeRounds >= 1, "(iii) the leg never actually broke a seat");
-    eq("(iii) a broke seat took no action at all", brokerActs, 0);
+    eq("(iii) a broke seat bought nothing", brokeBuys, 0);
     must(otherActs > 0, "(iii) the solvent seat took no action while the other was broke");
     must(movedWhileBroke > 0,
-      "(iii) no unit of the broke seat ever moved after the guard fired (the match stalled)");
+      "(iii) no unit of the broke seat ever moved after the floor fired (the match stalled)");
     // PB-633: on the original's 1918 army (21 blue / 23 red) a bot-vs-bot match no longer resolves
     // inside a sane round budget - two armies trade without taking all three capitals - so the
-    // card's subject is the STALL, not the victory: the broke seat takes no action, the other seat
-    // keeps acting, the broke seat's units keep moving, and the match keeps running.
+    // card's subject is the STALL, not the victory.
     must(ended > 0 || (Number(match.round) >= 60 && movedWhileBroke > 0),
       "(iii) the match stalled after one seat broke (round " + match.round + ", ended " + ended + ")");
     if (ended > 0) must(Boolean(match.winner), "(iii) the match ended with no winner: " + JSON.stringify(match.winner));
-    leg = { ended, brokeRounds, brokerActs, otherActs, movedWhileBroke, winner: match.winner };
+    leg = { ended, brokeRounds, brokeBuys, brokeActs, otherActs, movedWhileBroke, winner: match.winner };
   }
 
   console.log("pb481_bot_cash_floor: floors 1918=10 all game, 9999=10 before round 30 then 20 while the " +
-    "other capital is unfound (30 once found), every other era 30; a broke seat's pass is one bot_skip " +
-    "citing :3257 and its ordered units keep walking; the 1918 bot-vs-bot leg broke blue at round 2, " +
-    "was broke for " + leg.brokeRounds + " rounds (" + leg.brokerActs + " actions by the broke seat, " +
-    leg.movedWhileBroke + " piece moves by it), the other seat took " + leg.otherActs + " actions, " +
-    "and the match ended at round " + leg.ended + " with winner " + leg.winner);
+    "other capital is unfound (30 once found), every other era 30; the floor ends BUYING only (PB-797): " +
+    "a seat under it buys nothing, cites :3266 and still marches, defends and flies; the 1918 bot-vs-bot " +
+    "leg broke blue at round 2, was broke for " + leg.brokeRounds + " rounds (" + leg.brokeBuys + " buys, " +
+    leg.brokeActs + " actions by the broke seat), " + leg.movedWhileBroke + " piece moves by it, the other " +
+    "seat took " + leg.otherActs + " actions, and the match ended at round " + leg.ended + " with winner " +
+    leg.winner);
 }

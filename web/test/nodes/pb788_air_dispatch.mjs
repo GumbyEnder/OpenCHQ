@@ -337,8 +337,8 @@ export async function run(ctx) {
       const home = siteRow(0, HOME.x, HOME.y, BOT);
       const best = siteRow(1, BEST.x, BEST.y, BOT);
       const match = airMatch([home, best], enemyStack(best, 8).concat([plane(0, HOME.x, HOME.y)]));
-      // The entry guard is `billions < botCashFloor()`: the bank sits exactly at the floor, so the
-      // pass runs and the buy (one action) fires. Without this the whole pass returns at :3257.
+      // PB-797 moved the floor to the buys (`billions < botCashFloor()` ends buying, not the pass),
+      // so the bank sits exactly at the floor here: the buy (one action) is allowed and fires.
       match.sides[BOT].cash = millionsPerBillion() * 30;
       for (let i = 0; i < contests; i += 1) {
         const row = contested(300 + i, { x: 60 + i * 20, y: 60 }, 1);

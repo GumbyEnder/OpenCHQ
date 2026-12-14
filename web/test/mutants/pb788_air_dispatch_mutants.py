@@ -52,11 +52,12 @@ MUTANTS = [
         "a site past 0x40 still scored",
     ),
     # 1bec returns 1 the moment one order is queued; a loop that carries on spends the pass's whole
-    # allowance on air and hands the army nothing.
+    # allowance on air and hands the army nothing. Re-pointed for PB-796: the accept block now pushes
+    # the bot_air witness inside itself, so the anchor carries that line (assertions unchanged).
     (
         "M-3-two-orders-per-pass", BOT,
-        "    if (launched && launched.ok) {\n      for (const event of launched.events || []) events.push(event);\n      return 1;\n    }",
-        "    if (launched && launched.ok) {\n      for (const event of launched.events || []) events.push(event);\n      continue; // MUTANT M-3\n    }",
+        "    if (launched && launched.ok) {\n      for (const event of launched.events || []) events.push(event);\n      // PB-796: the launch ACCEPT site's witness, printed by the lobby next to the buy/order lines.\n      events.push({ type: \"bot_air\", side, pieceId: plane.id, verb: \"transfer\", from, to: { x: Number(best.site.x), y: Number(best.site.y) } });\n      return 1;\n    }",
+        "    if (launched && launched.ok) {\n      for (const event of launched.events || []) events.push(event);\n      // PB-796: the launch ACCEPT site's witness, printed by the lobby next to the buy/order lines.\n      events.push({ type: \"bot_air\", side, pieceId: plane.id, verb: \"transfer\", from, to: { x: Number(best.site.x), y: Number(best.site.y) } });\n      continue; // MUTANT M-3\n    }",
         "two launchable planes queued",
     ),
     # 1197: the air dispatch is called only while `local_c < 3`, and its return is added to that same

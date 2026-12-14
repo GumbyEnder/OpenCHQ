@@ -587,6 +587,37 @@ three-action cap with two aircraft and one infantry. The `pb794_army_pass_budget
 edges and `pb794_army_pass_budget_mutants` reds a buy that does not charge the counter, a loop cut
 back to one purchase, a dropped floor, and a dropped cap.
 
+### 11a. The floor's only return is `local_4` — it ends BUYING, not the pass (PB-797)
+
+The floor and its return, as they sit in `ai_turn_process @ 107e:3bd0` (3230-3424):
+
+```
+3257:  uVar2 = *(uint *)((uint)(*(int *)0xdb02 == 0) * 2 + 0x148e) / 0x28;   /* the seat's cash / 40 */
+       if (uVar2 < local_a)
+3266:    return local_4;      /* NOT `return`: local_4 is the count of units bought (:22, ++ at :186) */
+```
+
+`return local_4` is the value 0bd6:1218 adds back into `local_c` (`local_c = local_c + iVar4`), i.e.
+the actions the army pass spent. A floor hit therefore means "this pass bought nothing more". It is
+not a return from 0bd6, so the arms 0bd6 owns — the threatened-site defence (1190-1193), the garrison
+hold (1194) and the air dispatch (1197) — run regardless, and the port's march keeps the whole
+allowance it would have had.
+
+**PB-481's reading is SUPERSEDED.** Its node, its battery and its guard comment treated the same
+instruction (`the pass returns at :3257`) as one entry guard above every action, so a seat under the
+era floor took no action at all. PM 16134 item 1 rules that out. The port now applies the floor at
+its BUY sites only: `botBuy` (0bd6's purchase, 1649-1651) and the army pass's purchase loop, whose
+per-iteration re-read (`:33-34`, i.e. 3263-3266) is the only floor left in the pass. The retired
+sentence is not emitted anywhere; a floored pass files one note carrying `buysFloored: true`, the
+floor, the cash and the round, and cites `:3266`.
+
+What the port grades now: `pb797_floor_ends_buying_only` (0 buys, and defence + air + a march order in
+the same pass, in 1942 and 1986; the strict `<` boundary; a no-cash fixture abstains) and
+`pb797_floor_ends_buying_only_mutants` (restoring the head return, dropping the buy gate, dropping the
+note — each reds by its own sentence). `pb481_bot_cash_floor` is re-cut to the same reading: it keeps
+the era rows and the per-seat `capitalVisible` gate, and its "broke seat took no action" pins become
+"broke seat took no BUY".
+
 Still unverified, and carried as Q88: the real aircraft-buy rate and its spawn cell under DOSBox
 (break at `107e:3381`, 1942 Blue, cash held >= 800, count kind-5 create-verb events over N rounds),
 the `0xe934` force-arm rate that decides how often the exe even reaches 3379, and whether the return

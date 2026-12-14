@@ -124,12 +124,12 @@ function baseMatch() {
   seedOwners(match);
   // The buy is one of the pass's actions and the fixture needs it DETERMINISTIC: exactly the era's
   // floor in the bank, at least one infantry price above it or below it is not the question - what
-  // the fixture pins is that the buy either happens or it does not, so `spent` is known. The floor
-  // passes the entry guard; the price is the config's, read here rather than written down.
+  // the fixture pins is that the buy either happens or it does not, so `spent` is known. The bank is
+  // at the floor, so since PB-797 the buy is ALLOWED; the price is the config's, read here.
   const per = millionsPerBillion();
-  // The entry guard is `billions < botCashFloor()` (30 in every era but 1918/9999), so the bank is
-  // exactly the floor: the pass runs, and the infantry price (config, 10) is under it, so the buy
-  // fires and spends one action. Both halves are read, not written down.
+  // The floor is `billions < botCashFloor()` (30 in every era but 1918/9999) and PB-797 applies it at
+  // the buys, so a bank exactly at the floor buys: the infantry price (config, 10) is under it, the
+  // buy fires and spends one action. Both halves are read, not written down.
   match.sides[BOT].cash = per * 30;
   match.sides[BOT].level = 3;
   match.round = 5;
@@ -313,8 +313,9 @@ export async function run(ctx) {
   {
     const match = baseMatch();
     // No owned site: the buy has no anchor, the site defence and the facility pass have nothing to
-    // act on, so `spent` is 0 when the tail is reached. The bank stays AT the floor - a seat under it
-    // returns at :3257 and the tail is never reached at all.
+    // act on, so `spent` is 0 when the tail is reached. The bank stays AT the floor: since PB-797 the
+    // floor only ends BUYING, so a seat under it would still reach the tail - the bank is kept at the
+    // floor here so this leg's subject stays the ceiling, not the store.
     match.sites = [];
     const { cells } = seaBoard(match, board, 6);
     expect(cells.length === 6, "the six-hull fixture found " + cells.length + " routable water cells, not 6");

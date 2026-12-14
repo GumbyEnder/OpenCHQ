@@ -187,7 +187,7 @@ hit that is neither named nor marked reds.
   so the expected reading is `0x4AAB` (19115) if the era branch ran and `0x1DDE` (7646) if the
   hardcoded one-player write wins (`web/server/peace.mjs:25-30`). That is a complete experiment for
   one hit of this row; it is named in the split below as `RUNTIME (R-53 sub-experiment)`.
-- **split**: 82 named questions, one per ledger hit (the hit map at this tree): 64 `LABEL` lines are
+- **split**: 81 named questions, one per ledger hit (the hit map at this tree): 63 `LABEL` lines are
   port labels already pinned by the file named on the line, and 18 `RUNTIME` lines are questions only
   a run settles, each with the row or card that owns it. The row's own sentence is the first
   `RUNTIME` line and the sub-experiment above is the third and fourth.
@@ -239,7 +239,6 @@ hit that is neither named nor marked reds.
   - LABEL web/test/nodes/pb456_titles.mjs:39 - pinned in that file: [/\bUNVERIFIED\b/, 'a maintainer marker'],
   - LABEL web/test/nodes/pb458_previous_message.mjs:18 - pinned in that file: CAP: the manual's 'about 30' is prose, not a recovered constant (UNVERIFIED); the port uses exactly
   - LABEL web/test/nodes/pb468_air_fail.mjs:29 - pinned in that file: land kinds take nothing (config map, PORT DECISION);
-  - LABEL web/test/nodes/pb481_bot_cash_floor.mjs:23 - pinned in that file: PORT DECISION (PM 12122 §2): the exe's 0xe488 is MATCH-wide - one admiral finding the other's
   - RUNTIME (R-89 sibling) web/test/nodes/pb483_lines.mjs:36 - which word the exe's fourth message slot renders, a count or a level - read at the same 1c0d:0a0c breakpoint
   - RUNTIME (match seed) web/test/nodes/pb486_match_seed.mjs:11 - is there a per-match seed routine - 15f4:0608 fills d7e from FUN_2724_0031, but no match-seed store is named
   - LABEL web/test/nodes/pb486_match_seed.mjs:12 - pinned in that file: seed is a PORT DECISION.

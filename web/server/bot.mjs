@@ -1022,9 +1022,8 @@ export function botCeasefireAnswer(match, side) {
   return citiesHeld(match, side) < citiesHeld(match, by);
 }
 
-// PB-481: the exe's entry guard for the AI pass. `ai_turn_process` @ 107e:3bd0 (decompiled.c
-// 3230-3420) sets a cash floor inside its per-admiral loop BEFORE it buys, defends or dispatches,
-// and returns the pass with nothing done when the seat is under it:
+// PB-481's floor row, re-read by PB-797: the era cash floor of `ai_turn_process` @ 107e:3bd0
+// (decompiled.c 3230-3424), which ends BUYING and nothing else.
 //
 //     local_a = 0x1e;                                            // 30 billions, the default row
 //     if (((*(int *)0x19e == 4) && (*(char *)0xe488 == '\0')) || (*(int *)0x19e == 0)) {
@@ -1032,7 +1031,12 @@ export function botCeasefireAnswer(match, side) {
 //       else local_a = 0x14;                                     // 20
 //     }
 //     uVar2 = *(uint *)((uint)(*(int *)0xdb02 == 0) * 2 + 0x148e) / 0x28;   // cash / 40
-//     if (uVar2 < local_a) return local_4;
+//     if (uVar2 < local_a) return local_4;                        // :3257, :3266
+//
+// PB-797 (PM 16134 item 1) settles the return: it is `return local_4` - the count of units the
+// purchase loop bought (:22, incremented :186) - which 0bd6:1218 adds back into `local_c`. So the
+// floor cuts the buying; it does not return the pass. PB-481's reading (one guard above every
+// action, the seat taking no action at all) is SUPERSEDED and its node is re-cut to this one.
 //
 // 0x19e is the era index (the port's ERAS order, so 0 = 1918 and 4 = 9999), 0x1476 the round, and
 // 0x148e the seat's cash word - `*(int *)0xdb02 == 0` picks the admiral, so the floor is PER SEAT.
@@ -2027,23 +2031,32 @@ export function ordersFor(match, side, options = {}) {
     return events;
   }
 
-  // PB-481: the entry guard, at the top of the pass and above every action below it - the buy, the
-  // threatened-site defence, the march and the ship orders are all reached only after this test,
-  // which is what `return local_4` at :3266 does. A unit already under orders keeps moving: this
-  // routine only ISSUES orders (a piece with a path is skipped by `hasPath` below) and the tick's
-  // advance step walks every piece down its own path, broke seat or not (arm (iv)).
+  // PB-797 (PM 16134 item 1): the floor ends BUYING, not the pass - 3bd0's return at :3266 is
+  // `return local_4`, the buy count 0bd6:1218 charges back into `local_c`, never a return from
+  // 0bd6 itself. So a seat under its era floor buys nothing this pass and still defends, flies
+  // and marches: the defence below, facilityPass, garrisonPin, airDispatch, the army buy loop and
+  // the dispatch loop all still run, and the only floor left in the pass is the per-buy read
+  // (`buysFloored` at both purchase sites). A unit already under orders keeps moving either way:
+  // this routine only ISSUES orders and the tick's advance step walks every path (PB-481 arm (iv),
+  // unchanged).
   const floor = botCashFloor(match, side);
   const billions = botCashBillions(match, side);
-  if (billions !== null && billions < floor) {
+  // `null` is a hand-built fixture with no cash row: not a broke admiral, so not floored.
+  const buysFloored = () => {
+    const now = botCashBillions(match, side);
+    return now !== null && now < botCashFloor(match, side);
+  };
+  if (buysFloored()) {
     events.push({
       type: "bot_skip",
       side,
       floor,
       billions,
       round: Number(match.round) || 0,
-      reason: "the pass returns at :3257: " + billions + "b is under this era's " + floor + "b floor",
+      buysFloored: true,
+      reason: "pb797: " + billions + "b is under this era's " + floor + "b floor, so this pass buys "
+        + "nothing (:3266 returns local_4, the buy count - the pass itself runs)",
     });
-    return events;
   }
 
   const mine = match.pieces.filter((piece) => piece && piece.side === side);
@@ -2070,8 +2083,11 @@ export function ordersFor(match, side, options = {}) {
   let spent = 0;
   // Reinforce first, so a unit bought this round can march this round. The buy goes to the
   // threatened site when there is one (FUN_107e_1612) and spends one pass action; it also spends a
-  // repeat where one is left and never refuses on the counter (1649-1651).
-  if (spent < budget && botBuy(match, side, events, threatened.length ? threatened[0].site : null, level)) {
+  // repeat where one is left and never refuses on the counter (1649-1651). PB-797: the era floor
+  // is a BUY gate, so a floored seat does not call this at all (0bd6's buy is a purchase like the
+  // army pass's, and the card's ruling is that the floor ends buying).
+  if (spent < budget && !buysFloored()
+    && botBuy(match, side, events, threatened.length ? threatened[0].site : null, level)) {
     spent += 1;
     spendRepeat(repeat);
     syncRepeatPool();
@@ -2136,9 +2152,10 @@ export function ordersFor(match, side, options = {}) {
   // The floor is read per iteration, not once: `uVar2 = cash / 0x28` against `local_a`, where
   // `local_a` is 0x1e (30) every era but the two named rows, 10 in era 0/1918 whatever the round, and
   // 10 -> 0x14 (20) in a concealed era until that seat's own latch is set (:25-32). `botCashFloor` is
-  // that same row and `botCashBillions` the same division; PB-481 applies it at the pass head, which
-  // this loop also re-reads after every purchase it makes (a buy that drops the bank under the floor
-  // ends the buying, not the pass: `return local_4`, never `return` from 0bd6).
+  // that same row and `botCashBillions` the same division. PB-797: this per-iteration read is the
+  // ONLY floor in the pass - PB-481's pass-head guard is retired - and it is re-read after every
+  // purchase (a buy that drops the bank under the floor ends the buying, not the pass: `return
+  // local_4` at :3266, never `return` from 0bd6).
   if (!armyTableFull) {
     for (;;) {
       if (spent >= budget) break;
