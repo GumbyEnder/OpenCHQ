@@ -837,6 +837,23 @@ export function botBuy(match, side, events, urgentSite = null, level = null) {
 const AIR_BUY_RATIO = 5;        // 3370: `(uint)*(byte *)0xc3b6 + (uint)*(byte *)0xc3b7) / 5`
 const AIR_CONTACT_MASS = 0x14;  // 1008: `if (0x14 < local_4) *(undefined1 *)0xe488 = 1;`
 
+// PB-788 test fixture, the room-wide half of it. lobby.fixtureNoAir deals an era without its
+// aircraft; PB-791 then gave the bot a SECOND way to put a plane in that room (the army-pass buy), so
+// a leg that grades a ground exchange had its pinned pair moved by a purchase instead of by the deal.
+// The mark lives here, in a WeakSet, on purpose: packMatch spreads every non-site field of a match,
+// so a `match.noAir` field would ride the saved row, and this fixture is test-only and never saved.
+// Nothing but the gated door (OPENCHQ_DEBUG=1 AND a marked test account) calls markNoAirMatch.
+const NO_AIR_MATCHES = new WeakSet();
+
+export function markNoAirMatch(match) {
+  if (match && typeof match === "object") NO_AIR_MATCHES.add(match);
+  return match;
+}
+
+export function isNoAirMatch(match) {
+  return Boolean(match && typeof match === "object" && NO_AIR_MATCHES.has(match));
+}
+
 // Does this seat hold the 0xe488 latch? Eras 0-3 hold it from setup (516 `0x19e != 4`); era 4
 // starts clear and earns it by seeing an enemy piece (821, the 0xc46 spot bits) or by holding more
 // than 0x14 own records (1008).
@@ -857,6 +874,16 @@ function seatHoldsContact(match, side, mine) {
 // The gate alone, exported so the node arms can grade each era without a board in the way.
 export function seatAirBuyGate(match, side) {
   if (!match || !SIDES.has(side)) return { buy: false, why: "no seat" };
+  // PB-788 test fixture (lobby's fixtureNoAir), PB-791 interaction: a room DEALT with no aircraft
+  // must stay air-free for the whole window a ground leg grades, and the bot's army-pass buy is the
+  // second way a plane enters a room. The carrier is a WeakSet, not a match field, so packMatch's
+  // spread of every non-site field can never put the fixture on a saved row; only the gated door
+  // (host debug flag AND a marked test account) can mark a match, so no public seat loses its air
+  // arm to this branch.
+  if (isNoAirMatch(match)) {
+    return { buy: false, air: 0, land: 0, sea: 0, surface: 0, share: 0,
+      why: "PB-788 no-air fixture: the room is dealt and kept without aircraft" };
+  }
   const era = String(match.era ?? "");
   // 3379: the whole arm sits inside `if ((*(int *)0x19e != 0) && (local_6 == 0))`, so era 0 (1918)
   // cannot buy one however much cash and air ratio it has.

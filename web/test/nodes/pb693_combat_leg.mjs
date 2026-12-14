@@ -152,7 +152,22 @@ async function drive(seed, inspect) {
     gate.handle(user, { op: "run" });
     const roundMs = Math.max(140, Math.round(Number(speed.roundSeconds || 0.5) * 1000));
     let stamp = Date.now() + 1000;
-    const tick = () => { stamp += roundMs; gate.tickRooms(stamp); };
+    // PB-788 re-cut (live a65c16d): the walk is one ORDERED round per call, so the call must be
+    // measured against the room's own beat, not against a guessed interval. `speed` carries no
+    // roundSeconds, so roundMs is 500 ms while speed 6's beat is 600 ms; the leftover residue then
+    // decides which tick is short, and PB-791's air buy in the bot's first turn moved that residue
+    // far enough to skip a round at tick 5 - the pair met at round 5 and this leg graded round 4.
+    // The fix is the leg's own premise, enforced: a tick that does not advance the round is not a
+    // row. No engine change.
+    const roundOf = () => Number((gate.debugRoom(roomId) || {}).round || 0);
+    const tick = () => {
+      const was = roundOf();
+      for (let k = 0; k < 8; k += 1) {
+        stamp += roundMs;
+        gate.tickRooms(stamp);
+        if (roundOf() > was) return;
+      }
+    };
     return await inspect({ gate, roomId, tick, user, seed });
   } finally {
     if (saved.config === undefined) delete process.env.OPENCHQ_CONFIG; else process.env.OPENCHQ_CONFIG = saved.config;

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { deleteRoom, flushRooms, flushWindow, loadRooms, pruneRooms, saveRoom, unpackMatch, checkpointWAL } from "./rooms.mjs";
 import { tickMatch } from "./tick.mjs";
 import { forSeat, endLinesFor, resultNote, resultOf, capitalListOf } from "./view.mjs";
-import { botCeasefireAnswer, citiesHeld, ordersFor as botOrders } from "./bot.mjs";
+import { botCeasefireAnswer, citiesHeld, ordersFor as botOrders, markNoAirMatch } from "./bot.mjs";
 import { boardPayload, matchSites } from "./board.mjs";
 import { eraOf, openMatch, piecesFor } from "./match.mjs";
 import { CONCEALED_SITE_COUNT, isConcealedEra } from "./worldgen.mjs";
@@ -1260,6 +1260,10 @@ export function createLobby() {
       room.note = "No opponent: the computer gives no orders on either side. " +
         "Press Switch Sides to hand the seat over.";
     }
+    // PB-788: the fixture is only half a fixture if it stops at the deal - PB-791's army-pass buy
+    // can put a plane into this room later in the same window, and a ground leg then grades a round
+    // a purchase moved. The mark is a WeakSet in bot.mjs (never a match field, so never a saved row).
+    if (noAir === true && room.match) markNoAirMatch(room.match);
     if (layout) {
       const applied = applyLayout(room.match, mine, layout);
       if (applied.error) return applied;
