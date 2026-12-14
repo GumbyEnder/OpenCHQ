@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """PB-806 mutant battery - 1ede's tail air order: its latch, its budget, its mode, its scan.
 
-web/test/nodes/pb806_tail_air.mjs grades FUN_107e_1ede (decompiled.c 1949-1973) and the call site
-that owns it (1238-1245): the tail asks the ready air slots for ONE strike after the loop, only while
+web/test/nodes/pb806_tail_air.mjs grades FUN_107e_1ede (decompiled.c 1954-1971) and the call site
+that owns it (1241-1245): the tail asks the ready air slots for ONE strike after the loop, only while
 the pass's air latch (bVar2) is clear and the shared counter is under three, with 22ee's mode argument
 at 2 and a scan that advances past every slot 22ee declined.
 
 Mutants:
   M-1-tail-air-ignores-latch     `!bVar2` dropped from 1241            -> PB806-tail-skip-flown
   M-2-tail-air-ignores-budget    `local_c < 3` dropped from 1241       -> PB806-tail-skip-spent
-  M-3-tail-mode-one              22ee's mode 2 forced to 1 (1968)      -> PB806-tail-strike
-  M-4-scan-stops-at-first-slot   1969-1970's advance stopped after one -> PB806-scan-continues
-  M-5-ready-bit-ignored          1967's `0x1364 & 8` dropped           -> PB806-ready-gate
+  M-3-tail-mode-one              22ee's mode 2 forced to 1 (1967)      -> PB806-tail-strike
+  M-4-scan-stops-at-first-slot   1968's advance stopped after one -> PB806-scan-continues
+  M-5-ready-bit-ignored          1966's `0x1364 & 8` dropped           -> PB806-ready-gate
   M-6-tail-never-flies           the tail returns 0 unconditionally    -> PB806-tail-strike
 
 "red as required" means rc != 0 AND the output carries the arm's own token. The clean tree is graded
@@ -53,26 +53,26 @@ MUTANTS = [
     tailAirAsked = 1;""",
         "PB806-tail-skip-spent",
     ),
-    # 1968: the mode argument is 2, so the second admission draw admits a 1. Mode 1 refuses it. The
+    # 1967: the mode argument is 2, so the second admission draw admits a 1. Mode 1 refuses it. The
     # constants arm reads the same number and fires first; PB806-tail-strike is the behavioural arm
     # behind it (mode 1 leaves the tail declining on a board built to strike).
     (
         "M-3-tail-mode-one", BOT,
-        "export const AIR_TAIL_MODE = 2;           // 1968: FUN_107e_22ee(local_6, 2)",
+        "export const AIR_TAIL_MODE = 2;           // 1967: FUN_107e_22ee(local_6, 2)",
         "export const AIR_TAIL_MODE = 1;           // MUTANT M-3",
         "PB806-constants",
     ),
-    # 1969-1970: a declined slot does not end the scan - `local_6 = local_6 + 1` walks on.
+    # 1966-1970: a declined slot does not end the scan - `local_6 = local_6 + 1` walks on.
     (
         "M-4-scan-stops-at-first-slot", BOT,
         "    slots += 1;",
         "    slots += 1;\n    if (slots > 1) return 0; // MUTANT M-4",
         "PB806-scan-continues",
     ),
-    # 1967: `0x1364 & 0xc8` needs bit 3 - an aircraft still charging is not in the table's scan.
+    # 1966: `0x1364 & 0xc8` needs bit 3 - an aircraft still charging is not in the table's scan.
     (
         "M-5-ready-bit-ignored", BOT,
-        """    // 1967: `0x1364 & 0xc8` needs bit 3 set - an aircraft still charging its last flight is not in
+        """    // 1966: `0x1364 & 0xc8` needs bit 3 set - an aircraft still charging its last flight is not in
     // the scan at all.
     if (inactiveRounds(piece, round) > 0) continue;""",
         "    if (false) continue; // MUTANT M-5",
