@@ -177,13 +177,13 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/server/bot-c20dba7.mjs:491` -> R-65  // PORT DECISION, not a recovered rule. The original's AI both offers and answers a cease fire -
 - `web/server/bot-c20dba7.mjs:494` -> R-65  // recorded UNVERIFIED on PB-250). So the shipped rule is stated here instead of guessed at:
 - `web/server/bot.mjs:487` -> R-64  // site, relative to the site's owner. UNVERIFIED: the original also folds in each piece's distance
-- `web/server/bot.mjs:1007` -> R-65  // PORT DECISION, not a recovered rule. The original's AI both offers and answers a cease fire -
-- `web/server/bot.mjs:1010` -> R-65  // recorded UNVERIFIED on PB-250). So the shipped rule is stated here instead of guessed at:
-- `web/server/bot.mjs:1043` -> R-66  // PORT DECISION (PM 12122 §2): the exe's 0xe488 is MATCH-wide - one admiral finding the other's
-- `web/server/bot.mjs:1360` -> R-67  // player-visible residue of the marker stays UNVERIFIED (DOSBox), as 14707 records.
-- `web/server/bot.mjs:1440` -> R-68  // PORT DECISION: the port's site ids are not a byte (the era tables carry 84 rows, the board's asset
-- `web/server/bot.mjs:1564` -> R-69  // PORT DECISION: the port's own "moving" is the `path` the movement module writes (issueOrder), and
-- `web/server/bot.mjs:1580` -> R-70  // meaning and no port field: it stays UNVERIFIED (GROUNDWORK.md §8) and is not modelled here. The
+- `web/server/bot.mjs:1028` -> R-65  // PORT DECISION, not a recovered rule. The original's AI both offers and answers a cease fire -
+- `web/server/bot.mjs:1031` -> R-65  // recorded UNVERIFIED on PB-250). So the shipped rule is stated here instead of guessed at:
+- `web/server/bot.mjs:1064` -> R-66  // PORT DECISION (PM 12122 §2): the exe's 0xe488 is MATCH-wide - one admiral finding the other's
+- `web/server/bot.mjs:1381` -> R-67  // player-visible residue of the marker stays UNVERIFIED (DOSBox), as 14707 records.
+- `web/server/bot.mjs:1465` -> R-68  // PORT DECISION: the port's site ids are not a byte (the era tables carry 84 rows, the board's asset
+- `web/server/bot.mjs:1589` -> R-69  // PORT DECISION: the port's own "moving" is the `path` the movement module writes (issueOrder), and
+- `web/server/bot.mjs:1605` -> R-70  // meaning and no port field: it stays UNVERIFIED (GROUNDWORK.md §8) and is not modelled here. The
 - `web/server/capitals.mjs:152` -> R-71  // (FUN_23aa_0e1c, FUN_23aa_054c) actually do is still UNVERIFIED. This rule is recorded here and in
 - `web/server/discoveries.mjs:60` -> R-53  // PORT DECISION, UNVERIFIED (PM 12033): the exe's 84-row subtype table has no ???? row to copy from,
 - `web/server/economy.mjs:577` -> R-72  // states that this is UNVERIFIED and needs a DOSBox experiment before anyone flips it.
