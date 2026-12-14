@@ -73,4 +73,7 @@ tests/e2e/pb604-invite-handover-*/
 tests/e2e/pb607-capital-live-*/
 tests/e2e/pb611-coldwar-held-*/
 tests/e2e/pb590-combat-log-*/
+
+# PB-798 air-witness leg: screenshots + a JSON + the teed server log per run, same rule.
+tests/e2e/pb798-air-*/
 tests/e2e/pb157a-*/
