@@ -1995,6 +1995,79 @@ export function airDispatch(match, side, events = []) {
   return 0;
 }
 
+// ---- PB-806: 0bd6's TAIL air order (FUN_107e_1ede) --------------------------------------------
+//
+// The site loop is not the last place 0bd6 flies from. When the loop leaves with the pass's air latch
+// (bVar2) still clear and the counter under three, the TAIL asks 1ede for one strike
+// (decompiled.c md5 547f99f9, 1238-1245):
+//
+//   1238-1242  if (film_mode == 0 && local_c < 3) && (!bVar2 && (iVar4 = FUN_107e_1ede(), iVar4 != 0))
+//   1243         *(int *)0x3e87 += (uint)*(byte *)0xf0ca * 0x3c;   /* the AI's think-time budget */
+//   1244         local_c = local_c + 1;
+//
+// and FUN_107e_1ede itself (1949-1973) is a SCAN, not a site pass:
+//
+//   local_6 = 0;
+//   while (true) {
+//     if (0x1d < local_6) return 0;                                  /* 1965: 30 slots        */
+//     if (((byte[0x1364 + local_6] & 200) == (*(uint *)0xe942 | 8))  /* 1967: OUR side, READY */
+//         && (iVar1 = FUN_107e_22ee(local_6, 2), iVar1 == 0xff)) break;
+//     local_6 = local_6 + 1;
+//   }
+//   return 1;
+//
+// 200/0xc8 keeps the owner bits (0x40/0x80) and the ready bit (0x08); `0xe942 | 8` is this turn's
+// side with the ready bit set - the same selector 1bec uses at 1843-1849. The mode argument is 2, not
+// 1: 22ee's `param_2` is the limb handed to the SECOND admission draw (`(bVar5 & 7) < local_c`), so
+// mode 1 admits a 0 roll only and mode 2 admits 0 or 1. 22ee returns 0xff exactly when the order was
+// queued (`render_sprite(7, ...) == 0`), so the scan CONTINUES past every slot that declined and
+// returns 1 on the first that flew: one air action, and no second tail ask exists.
+//
+// The 0xff contract, stated because it is the one thing 1ede's return means: 0xff = the strike is
+// queued = 1ede returns 1 = the caller spends 1244's action. Any other return = 1ede keeps scanning
+// and, at 1965, returns 0 with nothing filed - a decline is SILENT, and it leaves the facility tail's
+// own row as the only thing the pass can still add.
+//
+// NOT PORTED, named rather than smoothed over:
+//   * 1243's think-time spend (`0x3e87 += 0xf0ca * 0x3c`, 0xf0ca being the level table's own byte at
+//     0xfe) - this port has no think-time model; the same accumulator is spent at 105-123 per pass
+//     and 12374 per film frame, so it is a tempo device, not an order;
+//   * 1240's film_mode (0x1478) is the replay flag and is 0 in a live room - the standing treatment
+//     this file already states in garrisonPin();
+//   * the exe's slot index spans BOTH sides' records, and the port sweeps only its own ready planes
+//     (the same disclosed mapping 1bec carries: `match.pieces` order, bound 0x1e).
+export const AIR_TAIL_MODE = 2;           // 1968: FUN_107e_22ee(local_6, 2)
+
+// FUN_107e_1ede. Returns the actions it spent: 1 when one strike was queued (0xff), else 0.
+export function airTailDispatch(match, side, events = []) {
+  if (!match || !Array.isArray(match.pieces)) return 0;
+  const round = Number(match.round) || 0;
+  let slots = 0;
+  for (const piece of match.pieces) {
+    if (!piece || piece.side !== side || !isAircraft(piece)) continue;
+    // 1967: `0x1364 & 0xc8` needs bit 3 set - an aircraft still charging its last flight is not in
+    // the scan at all.
+    if (inactiveRounds(piece, round) > 0) continue;
+    slots += 1;
+    if (slots > AIR_TABLE_SLOTS) break; // 1965: `0x1d < local_6` -> return 0
+    const before = events.length;
+    if (airStrike(match, side, piece, AIR_TAIL_MODE, events)) {
+      // PB-801's loop/tail split reads this mark. The printed service line is untouched: the arm is
+      // a witness field on the event, never part of airLine().
+      for (let index = before; index < events.length; index += 1) {
+        if (events[index] && events[index].type === "bot_air") events[index].arm = "tail";
+      }
+      return 1;
+    }
+    // A refusal is a witness row too, so the arm's own attempts are marked: the strip below keeps the
+    // loop-only notes apart from the tail's when the two are compared.
+    for (let index = before; index < events.length; index += 1) {
+      if (events[index] && events[index].type === "bot_skip") events[index].arm = "tail";
+    }
+  }
+  return 0;
+}
+
 // PB-796: the exact service-log line for ONE accepted bot air order (frodo 16126 item 5). Exported so
 // the node leg grades the string, and the lobby prints it verbatim next to the buy/order lines. The
 // event is the witness `bot_air` the two accept sites below emit; only strike and transfer exist in
@@ -2204,6 +2277,22 @@ export function ordersFor(match, side, options = {}) {
   // for FUN_107e_0fa4's full score, that is a model gap for its own card - not a reason to move the
   // verb.
 
+  // 1241-1245 (FUN_107e_1ede): the TAIL air order. The loop's gate is not the pass's only air beat:
+  // after the loop leaves, while bVar2 is still clear and the counter is under three, the tail scans
+  // the ready air slots and strikes with the first plane 22ee admits. It sits HERE, between the loop
+  // and the 1253 garrison repeat, because that is where 1241 sits. PB-805 retired the port's own
+  // off-loop ask; this is the exe's line, and the difference is that it is gated on the latch.
+  const loopLocalC = spent;
+  let tailAirAsked = 0;
+  let tailAirFired = 0;
+  if (spent < budget && !airFired) {
+    tailAirAsked = 1;
+    const tailActions = airTailDispatch(match, side, events);
+    if (tailActions > 0) {
+      spent += tailActions;
+      tailAirFired = 1;
+    }
+  }
   // 1253: the tail repeats the garrison hold while the counter has room: `while (local_c < 3 &&
   // 0x1478 == 0 && FUN_107e_1ace())`. The port does not model 0x1478; the hold is unconditional.
   while (spent < budget) {
@@ -2218,7 +2307,9 @@ export function ordersFor(match, side, options = {}) {
   //              that can fire on a board with nothing to defend.
   //   action   - 1202's first limb, `2 < local_c`: the loop spent its three actions.
   //   visit    - 1202's second limb, `9 < local_8`: the site-visit cap, not the action cap.
-  const loopExit = { localC: spent, visits, kind: loopKind, visitCounter: localEight };
+  // PB-806: the record is the LOOP's exit, so it is captured before 1241's tail spends its slot.
+  // The pass's closing counter is `trace.localC`, below.
+  const loopExit = { localC: loopLocalC, visits, kind: loopKind, visitCounter: localEight };
   // PB-805 (1256-1265): the dry side's facility tail runs AFTER the site loop, so after air. The
   // slot arithmetic is unchanged from PB-671: `local_e = 4 - local_c`, this port's budget is the
   // three-action cap, so local_e is `budget - spent + 1` and the exe's own `1 < local_e` test is
@@ -2234,6 +2325,8 @@ export function ordersFor(match, side, options = {}) {
     trace.airAsked = airAsked;
     trace.airFired = airFired;
     trace.airSpend = airSpend;
+    trace.tailAirAsked = tailAirAsked;
+    trace.tailAirFired = tailAirFired;
     trace.facilityRan = facilityActions > 0;
     trace.localC = spent;
   }
