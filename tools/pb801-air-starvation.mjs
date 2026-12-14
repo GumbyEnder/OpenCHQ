@@ -60,8 +60,11 @@
 //   min(garrison,1), and that read must be kept in step with the pass order in bot.mjs.
 //
 // UNVERIFIED, stated rather than smoothed over:
-//   * the exe's site loop can visit up to 10 sites and re-try 1ace/1bec on each; the port has a
-//     single pass over sites (PB-671/PB-687 port decisions). This tool measures the port's shape.
+//   * the exe's loop answers up to eleven sites (ten increments, 1202 read before 1203) and re-tries
+//     1ace/1bec on each. PB-805 ports that loop, so the port's shape IS the loop's; what is still not
+//     ported is the buy's position inside it (1185 is unreachable with nothing to defend, the port
+//     hoists the buy to the pass head) - that is a buy delta, not an air one, and the AC 3 split
+//     below reports the loop's own exit so the two cannot be confused.
 //   * FUN_107e_1ede (1241-1245) sits between the loop exit and the facility tail and is not ported
 //     to that beat; it is not modelled here and no number below depends on it.
 //
@@ -75,7 +78,7 @@ import path from "node:path";
 import { boardPayload, matchSites } from "../web/server/board.mjs";
 import { openMatch } from "../web/server/match.mjs";
 import { tickMatch } from "../web/server/tick.mjs";
-import { ordersFor, airDispatch, ATTACK_TAIL_CAP, AIR_TABLE_SLOTS } from "../web/server/bot.mjs";
+import { ordersFor, airDispatch, aiEconomyWords, ATTACK_TAIL_CAP, AIR_TABLE_SLOTS } from "../web/server/bot.mjs";
 import { isAircraft, inactiveRounds, restrictedReach } from "../web/server/air.mjs";
 import { seedOwners } from "../web/server/economy.mjs";
 import { peaceActive, resumeWar } from "../web/server/peace.mjs";
@@ -243,7 +246,12 @@ function runRoom(era, seed) {
       }
       // --- red, the measured seat -------------------------------------------------------------
       const pre = clone(match);
-      const liveEvents = ordersFor(match, side, { setup: peaceActive(match) });
+      // PB-805: the pass's own loop record. `loopExit.kind` is WHICH exit ran - 1183 (`no-site`),
+      // 1202's action limb (`action`) or 1202's visit limb (`visit`) - because the AC 3 discriminator
+      // is exactly that split: a dry round that leaves at 1183 never asks the gate, and one that leaves
+      // on the visit cap ground ten increments with nought to do.
+      const trace = {};
+      const liveEvents = ordersFor(match, side, { setup: peaceActive(match), trace });
       const replay = clone(pre);
       const replayEvents = ordersFor(replay, side, { setup: peaceActive(match) });
       const domainOf = (pieceId) => {
@@ -254,14 +262,20 @@ function runRoom(era, seed) {
       const replayRows = classify(replayEvents, domainOf);
       const reproduction = deepEqual(live.sequence, replayRows.sequence);
       const readiness = airReadiness(pre, side);
-      // The spend the air gate sees. PB-805 moved the call onto the exe's beat (buy 1185, ONE
-      // defence 1190, ONE garrison 1194, then the gate 1197), so it is buy + at most one of each —
-      // not the plain sum of all four passes, which is what this read before the reorder and what
-      // made an after-air defence or garrison look like pre-air spend. The facility tail (1256) runs
-      // after the loop and never sees the gate.
-      const spendBeforeAir = live.byPass.buy + Math.min(live.byPass.defend, 1)
-        + Math.min(live.byPass.garrison, 1);
-      const airReached = spendBeforeAir < budget;
+      // AC 3: the facility tail's OWN gates, read before the pass so the row can say whether a
+      // no-facility round was the counter (1258) or the economy (1259 dry, 3221 In < Out).
+      const economy = aiEconomyWords(pre, side);
+      // The spend the air gate saw on its FIRST ask. PB-805 put the call on the exe's beat (buy 1185,
+      // ONE defence 1190, ONE garrison 1194, then the gate 1197, re-tested every visit), so the read is
+      // the pass's own `trace.airSpend` and not a sum over the whole pass - a defence or a garrison
+      // that fires AFTER the first ask is not pre-air spend, and the old sum called it that.
+      const loopExit = trace.loopExit || null;
+      const spendBeforeAir = Number.isFinite(Number(trace.airSpend))
+        ? Number(trace.airSpend)
+        : live.byPass.buy + Math.min(live.byPass.defend, 1) + Math.min(live.byPass.garrison, 1);
+      // 1197 is a per-visit test: the gate counts as reached if it was ASKED at least once, whatever
+      // it answered.
+      const airReached = Number(trace.airAsked) > 0;
       let counterfactual = null;
       if (live.byPass.air === 0 && readiness.planesWithTarget > 0) {
         // The probe starts from the pre-pass clone, which is sound: nothing between the pass head
@@ -308,6 +322,11 @@ function runRoom(era, seed) {
         actions: live.sequence.length,
         spendBeforeAir,
         airReached,
+        airAsked: Number(trace.airAsked) || 0,
+        airFired: Number(trace.airFired) || 0,
+        visits: Number(trace.visits) || 0,
+        loopExit,
+        economy,
         firstToBudget,
         ready: readiness.ready,
         planesWithTarget: readiness.planesWithTarget,
@@ -431,22 +450,38 @@ function main() {
       refusalReasons[key] = (refusalReasons[key] || 0) + 1;
     }
     const facilityThird = starvedNoAir.filter((row) => row.firstToBudget === "facility");
-    // What the pre-air spend consisted of, and how much of it the ORIGINAL could have contained.
-    // In the exe the air call sits inside the site loop, after at most ONE buy (1185, latched by
-    // local_a), ONE defence (1190) and ONE garrison (1194) in that iteration, and the loop re-checks
-    // it every iteration (1197). So the exe starves air only when buy + defence + garrison ALL fired
-    // before the first air check. Any other pre-air vector here is the port's batched passes spending
-    // the whole allowance in one call before air is asked once.
+    // WHICH EXIT the pass took, which is the AC 3 discriminator (PM 16287): 1183 leaves before 1197,
+    // so a `no-site` round is not the bot declining to fly - the exe would not fly either. Only the
+    // two 1202 limbs (the counter at 3, or the visit cap ground out) are starvation, and the exe takes
+    // both of them itself.
+    const exitOf = (row) => (row.loopExit && row.loopExit.kind) || "none";
+    const exitSplit = (list) => {
+      const out = { "no-site": 0, action: 0, visit: 0, none: 0 };
+      for (const row of list) out[exitOf(row)] = (out[exitOf(row)] || 0) + 1;
+      return out;
+    };
     const vectors = {};
     for (const row of starvedNoAir) {
       const key = "buy " + row.spent.buy + " / def " + row.spent.defend
         + " / fac " + row.spent.facility + " / gar " + row.spent.garrison;
       vectors[key] = (vectors[key] || 0) + 1;
     }
-    const faithful = starvedNoAir.filter((row) => row.spent.buy >= 1
-      && row.spent.defend >= 1 && row.spent.garrison >= 1);
-    const portOnly = starvedNoAir.filter((row) => !(row.spent.buy >= 1
-      && row.spent.defend >= 1 && row.spent.garrison >= 1));
+    const exeShaped = starvedNoAir.filter((row) => exitOf(row) === "action" || exitOf(row) === "visit");
+    // 1183 is the EXE's own exit, not a port defect: when no own site scores negative the original
+    // leaves the loop before 1bec too. Counting it as "port-only starvation" would charge the port
+    // for the model's threat sign (0xea6e is FUN_107e_0fa4's full score; the port keeps only the
+    // sign and the radius), so it is reported apart. Port-only is what is left: an exit the exe does
+    // not have.
+    const exeOwnExit = starvedNoAir.filter((row) => exitOf(row) === "no-site");
+    const portOnly = starvedNoAir.filter((row) => exitOf(row) === "none");
+    const dryRounds = rows.filter((row) => row.actions === 0);
+    // AC 3, mechanically: the rounds where 1258's `1 < 4 - local_c` holds (the loop left at local_c
+    // <= 2), split by whether the tail's other two gates were open. A round with all three open and
+    // no facility row is a tail-gate read that is wrong; a round whose loop left at 3 cannot have one.
+    const tailGateOpen = rows.filter((row) => (row.loopExit ? Number(row.loopExit.localC) <= 2 : true));
+    const tailEconomyOpen = tailGateOpen.filter((row) => row.economy && row.economy.dry
+      && Number(row.economy.inflow) < Number(row.economy.outgo));
+    const tailFired = rows.filter((row) => row.spent.facility > 0);
     summary.push({
       era,
       rounds,
@@ -457,8 +492,21 @@ function main() {
       starvedButWouldHaveFlown: wouldFly.length,
       starvedByFacilitySlot: facilityThird.length,
       starvedPreAirVectors: vectors,
-      starvedOriginalShape: faithful.length,
-      starvedOriginalShapeWouldFly: faithful.filter((row) => row.counterfactual && row.counterfactual.wouldFly).length,
+      exitKindsAllRounds: exitSplit(rows),
+      exitKindsStarved: exitSplit(starvedNoAir),
+      exitKindsDryRounds: exitSplit(dryRounds),
+      facilityGate: {
+        localCLe2: tailGateOpen.length,
+        localCLe2AndEconomyOpen: tailEconomyOpen.length,
+        filedARow: tailFired.length,
+        economyOpenWithoutRow: tailEconomyOpen.filter((row) => row.spent.facility === 0).length,
+      },
+      dryRounds: dryRounds.length,
+      dryRoundsWithFacility: dryRounds.filter((row) => row.spent.facility > 0).length,
+      starvedOriginalShape: exeShaped.length,
+      starvedOriginalShapeWouldFly: exeShaped.filter((row) => row.counterfactual && row.counterfactual.wouldFly).length,
+      gateNeverAskedAtNoSite: exeOwnExit.length,
+      gateNeverAskedAtNoSiteWouldFly: exeOwnExit.filter((row) => row.counterfactual && row.counterfactual.wouldFly).length,
       starvedPortOnlyShape: portOnly.length,
       starvedPortOnlyShapeWouldFly: portOnly.filter((row) => row.counterfactual && row.counterfactual.wouldFly).length,
       starvedByFacilitySlotWouldFly: facilityThird.filter((row) => row.counterfactual && row.counterfactual.wouldFly).length,
@@ -484,9 +532,21 @@ function main() {
       console.log("        " + count + " x " + reason);
     }
     console.log("    of those starved rounds, whole-pass spend (buy/def/fac/gar): " + JSON.stringify(era.starvedPreAirVectors));
-    console.log("    exe-shaped starvation (buy+defence+garrison all fired before the first air check): "
+    console.log("    EXIT-LIMB SPLIT (PM 16287 AC 3): all rounds " + JSON.stringify(era.exitKindsAllRounds));
+    console.log("      of the starved rounds: " + JSON.stringify(era.exitKindsStarved)
+      + "   (no-site = 1183: the exe does not fly either, so 0 strikes there is expected)");
+    console.log("      of the " + era.dryRounds + " dry rounds (zero actions): " + JSON.stringify(era.exitKindsDryRounds)
+      + ", of which filed a facility row: " + era.dryRoundsWithFacility);
+    console.log("    FACILITY TAIL GATES (AC 3): loop left at local_c <= 2: " + era.facilityGate.localCLe2
+      + ", of those dry AND In < Out: " + era.facilityGate.localCLe2AndEconomyOpen
+      + ", rows filed: " + era.facilityGate.filedARow
+      + ", economy-open-with-no-row: " + era.facilityGate.economyOpenWithoutRow);
+    console.log("    exe-shaped starvation (the loop left on 1202, action or visit limb): "
       + era.starvedOriginalShape + ", of which would have flown: " + era.starvedOriginalShapeWouldFly);
-    console.log("    not the exe's shape (the gate was reached with slots left and still found no strike): "
+    console.log("    gate never asked at 1183 (the EXE's own exit - not starvation; the model's threat"
+      + " sign): " + era.gateNeverAskedAtNoSite + ", of which the counterfactual would have flown: "
+      + era.gateNeverAskedAtNoSiteWouldFly);
+    console.log("    port-only starvation (an exit the exe does not have): "
       + era.starvedPortOnlyShape + ", of which would have flown: " + era.starvedPortOnlyShapeWouldFly);
     console.log("    first pass to reach the " + spareActionPassCap() + "-action cap (all rounds): "
       + JSON.stringify(era.firstToBudget));

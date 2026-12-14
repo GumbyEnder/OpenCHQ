@@ -26,7 +26,7 @@ import { warMatch } from "../wartime.mjs";
 import { matchSites } from "../../server/board.mjs";
 import { seedOwners } from "../../server/economy.mjs";
 import { millionsPerBillion, spareActionPassCap } from "../../server/rules.mjs";
-import { ordersFor } from "../../server/bot.mjs";
+import { ordersFor, threatenedSites } from "../../server/bot.mjs";
 
 export const name = "pb797_floor_ends_buying_only";
 
@@ -114,13 +114,22 @@ function fixture(era, cashBillions) {
 
 // One pass, graded. Returns the event list so a caller can print it.
 function pass(era, cashBillions) {
-  const { match } = fixture(era, cashBillions);
+  const { match, hot } = fixture(era, cashBillions);
+  // Read BEFORE the pass: the dispatch is graded against the set 1176-1182 could pick from, and the
+  // pass itself mutates threats (a dispatched unit starts moving).
+  const threatened = threatenedSites(match, BOT).map((row) => String(row.site.id));
   const events = ordersFor(match, BOT) || [];
-  return { match, events };
+  return { match, hot, threatened, events };
 }
 
+// The seat's spend on the pass, by name (PM 16287 item 4): under the floor this pass is
+//   buy 0 (the floor) + the threatened-site dispatch (1190) + the air action (1197) = 2,
+//   the garrison hold (1194) is INELIGIBLE on this fixture (no piece carries an orderCell on its own
+//   site), so 1216-1218 hands the army pass `3 - 2` = 1 and exactly one march goes out.
+// A fixture that let 1ace fire would spend the third slot on a hold and hand the march 0 - which is
+// what the exe does on that board too, and why this one is built without a pinnable piece.
 function grade(arm, era, cashBillions) {
-  const { events } = pass(era, cashBillions);
+  const { events, hot, threatened } = pass(era, cashBillions);
   const bought = buys(events);
   const aircraft = bought.filter((event) => event.kind === "aircraft");
   const orders = byType(events, "bot_order");
@@ -139,6 +148,20 @@ function grade(arm, era, cashBillions) {
   must(orders.length >= 1, arm + " the march never ran: the pass issued " + orders.length
     + " orders for a seat under the floor, which is the PB-481 reading coming back");
   must(spent <= CAP, arm + " the under-floor pass spent " + spent + " actions against a cap of " + CAP);
+  // PM 16287 item 4, by name: the floor ends BUYING - zero buys, the threatened-site dispatch, the
+  // air action, and exactly ONE march, with the garrison hold ineligible so the army pass gets the
+  // third slot.
+  must(defence.length === 1, arm + " the pass filed " + defence.length + " site defences, not the one"
+    + " the threatened cell buys at 1190");
+  must(threatened.includes(String(defence[0].site)), arm + " the defence went to site "
+    + String(defence[0].site) + ", which was not in the threatened set the pass picked from ("
+    + JSON.stringify(threatened) + "; hot cell " + hot.id + ")");
+  must(byType(events, "bot_garrison").length === 0, arm + " a garrison hold fired, but this fixture is"
+    + " built with no piece carrying an orderCell on its own site - 1ace must find nothing, or the"
+    + " hold takes the slot the army pass is graded on");
+  must(air.length === 1, arm + " the pass filed " + air.length + " air actions, not the one 1197 allows");
+  must(orders.length === 1, arm + " the pass issued " + orders.length + " marches; buy 0 + dispatch 1"
+    + " + air 1 leaves 1216-1218 `3 - 2` = 1 slot for the army pass");
 
   const note = notes[0];
   must(Number.isInteger(Number(note.floor)),

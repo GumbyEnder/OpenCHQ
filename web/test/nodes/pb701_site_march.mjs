@@ -206,9 +206,21 @@ export async function run(ctx) {
     must(before.ok, "PB701-idle: defendAdmission refused an idle unit: " + JSON.stringify(before));
   }
 
-  // ---- PB701-verbs: the three-action cap, on the real 1986 board ---------------------------
-  // The facility tail is graded by pb679_bot_facility_log, which the suite runs; the widening's
-  // risk there is that admitting every mover starved it (PB-695). This arm pins the cap.
+  // ---- PB701-visit: the pass is 0bd6's site loop, and it stays inside the three-action cap -----
+  // PB-805 re-cut (PM 16282 item 4). The arm this replaces counted "two defences plus a buy" as
+  // PB-679's tail; that was the port's BATCHED shape, where both site passes were handed the whole
+  // allowance so one pass could answer two sites and then buy. The exe's loop (1173-1204) gives each
+  // VISIT one defence (1190), one garrison hold (1194) and one air ask (1197), marks the site
+  // visited (1184), and leaves the loop at `2 < local_c` (1202). What this arm now asserts, on the
+  // real 1986 board:
+  //   1. no pass spends more than three verbs before the combat tail, and never more than four
+  //      including it (unchanged: 1216-1218, 1220-1228);
+  //   2. every bot_defend row in a pass names a DIFFERENT site - 1184's mark, so no site takes a
+  //      second defence in one pass (the shape bug PB-805 reds);
+  //   3. the pass's own trace agrees with the rows: one defence per visit, and the loop's exit
+  //      counter is at most 3;
+  //   4. the tail is alive on the shipped board: rounds file buy + defence + air, so the arm is not
+  //      grading a pass that spends its slots on nothing.
   {
     const match = real();
     // PB-787: 0bd6's combat tail reads the SAME counter one step above this cap (`local_c < 4` at
@@ -219,13 +231,24 @@ export async function run(ctx) {
     const isTail = (row) => row.type === "bot_order" && seaIds.has(String(row.pieceId));
     const tailVerbs = (events) => rows(events, "bot_order").filter(isTail).length;
     let worst = 0;
-    let tail = 0;
+    let airTails = 0;
     for (let round = 1; round <= 12; round += 1) {
       match.round = round;
-      const events = ordersFor(match, "blue");
-      const defends = rows(events, "bot_defend").length;
+      const trace = {};
+      const events = ordersFor(match, "blue", { trace });
+      const defends = rows(events, "bot_defend");
       const buys = rows(events, "bot_buy").length + rows(events, "bot_facility").length;
-      if (defends === 2 && buys === 1) tail += 1;
+      const sites = defends.map((row) => String(row.site));
+      must(new Set(sites).size === sites.length,
+        "PB701-visit: round " + round + " filed two bot_defend rows at one site (" + JSON.stringify(sites)
+        + "); 1184 marks a site visited, so one pass visits it once");
+      must(defends.length <= Number(trace.visits || 0),
+        "PB701-visit: round " + round + " filed " + defends.length + " defences over " + trace.visits
+        + " site visits; 1190 is one dispatch per visit");
+      must(Number(trace.loopExit && trace.loopExit.localC) <= 3,
+        "PB701-visit: round " + round + " left the site loop at local_c " + JSON.stringify(trace.loopExit)
+        + "; 1202 exits at 2 < local_c and 1194/1197 are the only two beats that test it");
+      if (buys === 1 && defends.length >= 1 && rows(events, "bot_air").length >= 1) airTails += 1;
       const passive = verbs(events) - tailVerbs(events);
       worst = Math.max(worst, passive);
       must(passive <= 3,
@@ -237,11 +260,86 @@ export async function run(ctx) {
     }
     must(worst === 3, "PB701-verbs: twelve passes never reached the cap, so it was not exercised: " +
       "worst " + worst);
-    // Frodo 14896 §6(b): the budget is graded on PB-679's tail (two defences + a buy), not on the
-    // count alone - three marches would pass a bare "<=3" while the tail was eaten. The 1986
-    // opening is exactly that tail: measured r1-r3 = bot_buy + 2x bot_defend, 3 verbs.
-    must(tail > 0, "PB701-verbs: no pass spent two defences plus a buy, so PB-679's tail was never " +
-      "the thing under the cap (rounds with that shape: " + tail + ")");
+    // Frodo 14896 §6(b) kept, re-based: the arm must still see the pass that PB-679's tail lives in,
+    // which is now the exe's own - the buy, then the first visit's defence, then the air ask fired
+    // at 1197 (measured r1-r3 on this board: buy + defence + air, 3 verbs).
+    must(airTails > 0, "PB701-visit: no pass filed buy + a site defence + an air order, so the beat " +
+      "PB-679 and PB-788 both read was never exercised (rounds with that shape: " + airTails + ")");
+  }
+
+  // ---- PB701-tail-absent / PB701-tail-present: 1256-1258 reads the LOOP's counter, both ways ----
+  // Frodo 16287 item 3. The arm this replaces ("the facility tail still runs") was written against
+  // the batched port, where both site passes were handed the whole allowance and the tail could only
+  // appear on a pass that spent nothing. The exe's tail is `local_e = 4 - local_c`, then `1 < local_e`
+  // (1256-1258), and the loop is what sets local_c - so the rule is graded as a PAIR, because an
+  // absence is only the exe's rule if a presence on the other limb is too:
+  //   absent  - three contests, one dispatch per visit: local_c 3 on 1202's action limb,
+  //             `1 < 4 - 3` false, NO bot_facility row.
+  //   present - one contest: the loop runs out of sites at 1183 with local_c 1, `1 < 4 - 1` true,
+  //             one bot_facility row, and it comes after the pass's unit rows.
+  // Plain match, not a dealt room: aiEconomyWords reads oilFlow off the dealt tables and answers
+  // In == Out, so only a hand-built dry board can be dry AND In < Out. Rows carry no `type` byte -
+  // a non-zero type reads as a city to siteTypeOf and moves Out.
+  {
+    const dryRow = (id, name, x, y, kind, owner) => ({ id, name, x, y, kind, owner });
+    const dryBoard = (contests) => {
+      const sites = [
+        dryRow(70, "NEUTRAL FIELD", 30, 30, "facility", null),
+        dryRow(50, "NEUTRAL TOWN", 28, 30, "city", null),
+        dryRow(72, "OWN FIELD", 22, 30, "facility", "blue"),
+        dryRow(10, "HOME", 20, 30, "city", "blue"),
+        dryRow(40, "FOE CITY", 60, 30, "city", "red"),
+      ];
+      const pieces = [piece("spare:a", 26, 30), piece("spare:b", 25, 31)];
+      for (let i = 0; i < contests; i += 1) {
+        const at = { x: 40 + i * 10, y: 70 };
+        sites.push(dryRow(400 + i, "C" + i, at.x, at.y, "city", "blue"));
+        for (let k = 0; k < 9; k += 1) {
+          pieces.push({ id: "e" + i + "_" + k, side: "red", domain: "land", kind: "infantry",
+            x: at.x + 1 + k, y: at.y, path: [], pace: 1, strength: 100, maxStrength: 100 });
+        }
+        pieces.push(piece("d" + i, at.x, at.y + 6));
+      }
+      const match = {
+        era: "1986", sites, pieces,
+        capitals: { blue: { x: 20, y: 30 }, red: { x: 60, y: 30 } },
+        seats: { blue: { kind: "bot" }, red: { kind: "human" } },
+        sides: { blue: { cash: 0, bought: 0 }, red: { cash: 100000, bought: 0 } },
+        opponentLevel: 5, round: 3,
+      };
+      match.sides.blue.resources = { fuel: { held: 0, dry: true } };
+      match.sides.red.resources = { fuel: { held: 3000, dry: false } };
+      return match;
+    };
+
+    const full = dryBoard(3);
+    const fullTrace = {};
+    const fullEvents = ordersFor(full, "blue", { trace: fullTrace });
+    must(rows(fullEvents, "bot_defend").length === 3, "PB701-tail-absent: the three-contest board"
+      + " filed " + rows(fullEvents, "bot_defend").length + " defences, so the loop never reached the"
+      + " cap: " + JSON.stringify(fullEvents.map((row) => row.type)));
+    must(fullTrace.loopExit && fullTrace.loopExit.kind === "action",
+      "PB701-tail-absent: the loop left on " + JSON.stringify(fullTrace.loopExit)
+      + ", not on 1202's action limb");
+    must(!rows(fullEvents, "bot_facility").length, "PB701-tail-absent: local_c was "
+      + JSON.stringify(fullTrace.loopExit) + " and the dry tail still filed a facility row;"
+      + " 1258 needs `1 < 4 - local_c`");
+
+    const lean = dryBoard(1);
+    const leanTrace = {};
+    const leanEvents = ordersFor(lean, "blue", { trace: leanTrace });
+    const facility = rows(leanEvents, "bot_facility");
+    must(leanTrace.loopExit && leanTrace.loopExit.kind === "no-site",
+      "PB701-tail-present: the one-contest loop left on " + JSON.stringify(leanTrace.loopExit)
+      + ", not at 1183 with no unvisited site left");
+    must(facility.length === 1, "PB701-tail-present: local_c was "
+      + JSON.stringify(leanTrace.loopExit && leanTrace.loopExit.localC) + ", so `1 < 4 - local_c` holds"
+      + " and the dry tail must file one row; it filed " + facility.length + ": "
+      + JSON.stringify(leanEvents.map((row) => row.type)));
+    const unitAt = leanEvents.findIndex((row) => row.type === "bot_defend" || row.type === "bot_air");
+    const facilityAt = leanEvents.findIndex((row) => row.type === "bot_facility");
+    must(unitAt >= 0 && facilityAt > unitAt, "PB701-tail-present: the facility row is not after the"
+      + " pass's unit rows: " + JSON.stringify(leanEvents.map((row) => row.type)));
   }
 
   // ---- marchSiteFor: the site is read off the cells, not invented ---------------------------

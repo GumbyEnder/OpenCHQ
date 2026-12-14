@@ -565,11 +565,12 @@ export function threatenedSites(match, side) {
 // allowance is NOT spent here — it belongs to the army pass (ai_turn_process, 3230-3422) and to the
 // buy (1649-1651). A site cell its own garrison already stands on refuses the order, so the
 // fallback is the nearest free neighbour — a bot decision, not a combat rule.
-export function defendSites(match, side, events, threatened = null, limit = 1, claimedIn = null) {
-  // PB-805: the caller may pass the pass's own claimed set in, so a second call on the same pass
-  // (the exe re-tests the air gate after every action, 1193-1200) cannot re-dispatch a unit the
-  // first call sent or the garrison hold pinned.
+export function defendSites(match, side, events, threatened = null, limit = 1, claimedIn = null, visitedIn = null) {
+  // PB-805: the caller may pass the pass's own claimed AND visited sets in, so 0bd6's loop can call
+  // this once per site visit: a site 0xeb78-bit-1 marked is never revisited (1184), and a piece the
+  // first call sent or the garrison hold pinned takes no second action.
   const claimed = claimedIn instanceof Set ? claimedIn : new Set();
+  const visited = visitedIn instanceof Set ? visitedIn : null;
   const rows = threatened || threatenedSites(match, side);
   const budget = Math.max(0, Math.floor(Number(limit) || 0));
   const perSite = 1;
@@ -583,6 +584,13 @@ export function defendSites(match, side, events, threatened = null, limit = 1, c
   // (1192, 1770-1773); the level does not enter this loop.
   for (const row of rows) {
     const site = row.site;
+    // 1184: `*(byte *)(local_6 + 0xeb78) |= 1` - the visit mark is set BEFORE the site acts, so a
+    // site is visited once per pass whether or not it had a unit to send.
+    const key = Number.isInteger(Number(site.id)) ? "id:" + Number(site.id) : Number(site.x) + "," + Number(site.y);
+    if (visited) {
+      if (visited.has(key)) continue;
+      visited.add(key);
+    }
     // 1750's own candidate set is the nearest IDLE land unit (decompiled.c 1727-1728). PB-701 adds
     // the army dispatch's admission pair as a FALLBACK, not as a widening of that set: when no idle
     // unit is in range, a mover is admitted under 1474 (no march order, or it stands at this site)
@@ -606,7 +614,12 @@ export function defendSites(match, side, events, threatened = null, limit = 1, c
     const candidates = (idle.length > 0 ? idle
       : inRange.filter((candidate) => defendAdmission(match, candidate.piece, site).ok))
       .sort((a, b) => a.d2 - b.d2);
-    if (candidates.length === 0) continue;
+    if (candidates.length === 0) {
+      // 1184 was still set: the site WAS visited, so the loop's next iteration must move on. A
+      // one-shot caller keeps walking the rows.
+      if (visited) break;
+      continue;
+    }
 
     const targets = [{ x: site.x, y: site.y }];
     for (let oy = -1; oy <= 1; oy++) {
@@ -654,6 +667,11 @@ export function defendSites(match, side, events, threatened = null, limit = 1, c
       if (sent > 0 && siteThreat(match, site, side) >= 0) break;
     }
     if (sent > 0) actions += 1;
+    // 1184 in the exe's loop: when the caller passes its own visit set, this IS one call per site
+    // visit - the mark is set, the site is answered or it is not, and the loop's next iteration
+    // picks the next unvisited site. Without the set the caller is a one-shot pass (pb701's direct
+    // arms) and keeps batching, which is why the break is keyed on the set and not on an option.
+    if (visited) break;
     if (actions >= budget) break;
   }
   return { claimed, actions };
@@ -2093,6 +2111,12 @@ export function ordersFor(match, side, options = {}) {
   // repeat where one is left and never refuses on the counter (1649-1651). PB-797: the era floor
   // is a BUY gate, so a floored seat does not call this at all (0bd6's buy is a purchase like the
   // army pass's, and the card's ruling is that the floor ends buying).
+  // PB-805 note: 1185 is inside the site loop, so on a board where nothing scores negative the exe
+  // never reaches the buy. The port's buy stays where PB-671 put it - hoisted to the head of the
+  // pass, anchored on threatened[0] - and therefore still buys once on such a board. That delta is
+  // NOT this card's to move: it changes every calm board's stream (pb671-funded pins it byte for
+  // byte) and it belongs to a card that rules on the hoist itself, with the cite that 1185 is
+  // unreachable when no site is picked.
   if (spent < budget && !buysFloored()
     && botBuy(match, side, events, threatened.length ? threatened[0].site : null, level)) {
     spent += 1;
@@ -2104,43 +2128,115 @@ export function ordersFor(match, side, options = {}) {
   // marches. The purchase itself is legal at peace - p.31's cold war is the window in which both
   // sides buy their army - and it is the only thing that puts a red piece on a 2023 board.
   if (setupOnly) return events;
-  const defence = defendSites(match, side, events, threatened, Math.max(0, Math.min(1, budget - spent)));
-  const claimed = defence.claimed;
-  spent += defence.actions;
-  // PB-805 (decompiled.c 1197-1200): the exe re-tests the air gate after EVERY action, once per
-  // site visit, and this port used to test it once - after two passes had each been handed the whole
-  // allowance (defendSites(budget - spent), garrisonPin(budget - spent)) and after facilityPass. So
-  // 461 of 1200 measured rounds were starved, 226 of them rounds the exe would have flown. The
-  // defence and the garrison hold now each take ONE action on the 1192/1195 beats, the air call asks
-  // its `local_c < 3 && !bVar2` gate on that beat, and only the REMAINDER of either pass runs after
-  // it, out of what is left.
-  const garrison = garrisonPin(match, side, events, Math.max(0, Math.min(1, budget - spent)), claimed);
-  if (garrison.actions > 0) {
+  // ---- 0bd6's SITE LOOP (decompiled.c 1173-1204) ------------------------------------------------
+  //
+  //   do {                                                     // 1173
+  //     pick the most-threatened own site not yet visited      // 1176-1182
+  //     if none, goto tail                                     // 1183
+  //     mark it visited;                                       // 1184
+  //     buy a defender AT it, once per pass (local_a)          // 1185-1189
+  //     send an existing land unit TO it, score still < 0      // 1190-1193
+  //     garrison hold, while local_c < 3                       // 1194-1196
+  //     air dispatch, while local_c < 3 and !bVar2             // 1197-1201
+  //     if (2 < local_c || 9 < local_8) goto tail              // 1202
+  //   } while (1);                                             // 1204
+  //
+  // The buy is the pass-head purchase above: it is 1185's own arm, hoisted to the head of the pass
+  // so the port keeps its pre-loop site anchor (threatened[0] is exactly the site the first visit
+  // picks). Everything else runs on the exe's beat, ONE ACTION PER VISIT: a defence that sent a unit
+  // this visit counts once, the garrison hold pins once, and the air gate is asked again after every
+  // action - which is the whole of PB-805. Each site is visited once (1184's mark), so no site can
+  // take two bot_defend rows in a pass.
+  const visited = new Set();
+  const claimed = new Set();
+  const pinned = new Set();             // every piece the 1194/1253 hold marked this pass
+  const trace = options && options.trace && typeof options.trace === "object" ? options.trace : null;
+  let visits = 0;
+  let airAsked = 0;
+  let airFired = 0;
+  let airSpend = null;
+  let garrisonReset = true;
+  // 1144 sets local_8 = 0; 1202 is the exit test and 1203 is the increment, so the test reads the
+  // number of COMPLETED increments: the do-while answers one more site before `9 < local_8` trips
+  // (eleven answered sites for ten increments). Reachable only when eleven own sites score negative
+  // in one pass; pb805_air_beat grades both limbs by name rather than assuming which one fires.
+  let localEight = 0;
+  let loopKind = "none";
+  for (;;) {
+    const before = visited.size;
+    const defence = defendSites(match, side, events, threatened, 1, claimed, visited);
+    if (visited.size === before) { loopKind = "no-site"; break; }   // 1183: no unvisited site left
+    visits += 1;
+    spent += defence.actions;
+    // 1194: the garrison hold - one pin per visit, gated `local_c < 3`. 0xcae is rebuilt once per
+    // PASS, so only the first call clears the mark.
+    if (spent < budget) {
+      const garrison = garrisonPin(match, side, events, 1, claimed, garrisonReset);
+      garrisonReset = false;
+      if (garrison.actions > 0) {
+        spent += garrison.actions;
+        for (const id of garrison.pinned) { claimed.add(id); pinned.add(id); }
+      }
+    }
+    // 1197: the air gate, re-tested on every visit and latched by bVar2 once it fires.
+    if (spent < budget && !airFired) {
+      airAsked += 1;
+      if (airSpend === null) airSpend = spent;
+      const airActions = airDispatch(match, side, events);
+      if (airActions > 0) {
+        spent += airActions;
+        airFired = 1;
+      }
+    }
+    // 1202: two limbs, in the exe's order. The action limb first (it is the one every live round
+    // takes), then the visit cap.
+    if (spent > 2) { loopKind = "action"; break; }
+    if (localEight > 9) { loopKind = "visit"; break; }
+    localEight += 1;                                                // 1203
+  }
+  // 1183 is the only entrance to the tail: a pass in which no own site scores negative leaves the
+  // loop before 1185 and before 1197, so the exe's buy at 1185 and its 1bec are never reached. The
+  // port's buy is hoisted to the pass head (PB-671's decision) and therefore still fires on such a
+  // board - a disclosed delta on the BUY, not on the air gate, and deliberately not moved here.
+  // The port also carried an off-loop air ask (PB-805-a) and it is retired: an air action outside
+  // the loop is the same class of change as a march action outside the army pass, and the PB-801
+  // table reads it as a port-only round. If the bot stops flying because 0xea6e's sign is a stand-in
+  // for FUN_107e_0fa4's full score, that is a model gap for its own card - not a reason to move the
+  // verb.
+
+  // 1253: the tail repeats the garrison hold while the counter has room: `while (local_c < 3 &&
+  // 0x1478 == 0 && FUN_107e_1ace())`. The port does not model 0x1478; the hold is unconditional.
+  while (spent < budget) {
+    const garrison = garrisonPin(match, side, events, 1, claimed, garrisonReset);
+    garrisonReset = false;
+    if (!(garrison.actions > 0)) break;
     spent += garrison.actions;
-    for (const id of garrison.pinned) claimed.add(id);
+    for (const id of garrison.pinned) { claimed.add(id); pinned.add(id); }
   }
-  if (spent < budget) {
-    const airActions = airDispatch(match, side, events);
-    if (airActions > 0) spent += airActions;
-  }
-  // The rest of the site loop with what the air call left: more threatened sites (1190) and then
-  // more garrison holds (1194), in the exe's per-visit order. Both get the same claimed set, so a
-  // unit already sent or already pinned takes no second action.
-  if (spent < budget) {
-    const rest = defendSites(match, side, events, threatened, budget - spent, claimed);
-    spent += rest.actions;
-  }
-  if (spent < budget) {
-    const rest = garrisonPin(match, side, events, budget - spent, claimed, false);
-    if (rest.actions > 0) spent += rest.actions;
-  }
+  // PB-805: the loop's exit is part of the record, because AC3's discriminator is WHICH limb ran.
+  //   no-site  - 1183, no unvisited negative-scoring own site: the dry-round exit, and the only one
+  //              that can fire on a board with nothing to defend.
+  //   action   - 1202's first limb, `2 < local_c`: the loop spent its three actions.
+  //   visit    - 1202's second limb, `9 < local_8`: the site-visit cap, not the action cap.
+  const loopExit = { localC: spent, visits, kind: loopKind, visitCounter: localEight };
   // PB-805 (1256-1265): the dry side's facility tail runs AFTER the site loop, so after air. The
   // slot arithmetic is unchanged from PB-671: `local_e = 4 - local_c`, this port's budget is the
   // three-action cap, so local_e is `budget - spent + 1` and the exe's own `1 < local_e` test is
   // applied inside facilityPass; the first pass takes one of those slots and hands the rest to the
-  // normal pass as `3 - local_c` (1263), which is the march loop's `budget - spent` below.
+  // normal pass as `3 - local_c` (1263), which is the march loop's `budget - spent` below. The gate
+  // is therefore the exe's: a facility row can only appear on a round whose loop left local_c <= 2.
   const facilityActions = facilityPass(match, side, events, budget - spent + 1, claimed);
   if (facilityActions > 0) spent += facilityActions;
+  if (trace) {
+    trace.threatened = threatened.length;
+    trace.loopExit = loopExit;
+    trace.visits = visits;
+    trace.airAsked = airAsked;
+    trace.airFired = airFired;
+    trace.airSpend = airSpend;
+    trace.facilityRan = facilityActions > 0;
+    trace.localC = spent;
+  }
   // One focus for the whole army: a weak point of the enemy line once there is contact, the
   // capital until then.
   const focus = focusTarget(match, side, foe, capital);
@@ -2217,7 +2313,7 @@ export function ordersFor(match, side, options = {}) {
     aiCommandProcess(match, side, piece, events);
     // 3bd0's has-acted gate: a pinned piece takes no new destination, no re-path, no combat paths
     // and no site search this pass (3710-3714, 3739-3755, 3757, 3765, 3785-3812).
-    if (garrison.pinned.has(piece.id)) continue;
+    if (pinned.has(piece.id)) continue;
     if (hasPath(piece)) {
       if (Number(piece.holdRounds || 0) <= HOLD_STALL_ROUNDS) continue;
       piece.holdRounds = 0;

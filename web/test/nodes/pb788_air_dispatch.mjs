@@ -320,26 +320,44 @@ export async function run(ctx) {
       "the second plane moved to " + home2.x + "," + home2.y + " in the same pass");
   }
 
-  // (a8) the <3 cap: the air arm is inside the same counter as the buy and the site defence.
+  // (a8) the <3 cap, on 0bd6's per-visit shape.
+  //
+  // PB-805 re-cut (PM 16282 item 4). The old fixture spent the cap with TWO site defences because the
+  // port's batched passes could each answer a site; the exe's loop answers ONE site per VISIT, so the
+  // only way a pass reaches local_c == 3 before the 1197 gate is buy (1185) + that visit's defence
+  // (1190) + that visit's garrison hold (1194). The fixture is therefore the exe's own starvation
+  // shape, and what it asserts is: with those three fired, the air gate at 1197 was never even ASKED
+  // (its `local_c < 3` test is false), and no air order is queued.
   {
-    // Two more own sites, each under as many enemy units as the defence pass needs, and an idle land
-    // unit within reach of each: the fixture's way of spending the pass's actions BEFORE the air arm
-    // reads `local_c` (the march comes after it, so it cannot be used to exhaust the cap).
     const contested = (id, at, defenders) => {
       const site = siteRow(id, at.x, at.y, BOT);
       const enemy = [];
-      for (let i = 0; i < 5; i += 1) enemy.push(landPiece("c" + id + "e" + i, FOE, "infantry", at.x + 1 + i, at.y));
+      // Nine enemies = -36 of threat: MORE than the launch site's -32, so the loop's most-threatened
+      // first pick (1176-1182) is this site and the encounter is the one the cap is graded on.
+      // TEN enemies = -40 of threat against the launch site's -32, so 1176-1182 visits THIS site
+      // first: the cap fixture must spend its defence on the visit that also asks the gate.
+      for (let i = 0; i < 10; i += 1) enemy.push(landPiece("c" + id + "e" + i, FOE, "infantry", at.x + 1 + i, at.y));
       const idle = [];
-      for (let i = 0; i < defenders; i += 1) idle.push(landPiece("c" + id + "d" + i, BOT, "infantry", at.x, at.y + 2 + i));
+      // 1750 admits an infantry candidate only past `0x18 < local_8` (24 of squared distance).
+      for (let i = 0; i < defenders; i += 1) idle.push(landPiece("c" + id + "d" + i, BOT, "infantry", at.x, at.y + 6 + i));
       return { site, pieces: enemy.concat(idle) };
     };
-    const board = (contests) => {
+    // The garrison hold needs a piece 1ace accepts: ours, land, arrived (orderCell == its own cell),
+    // over 0x4f of strength, standing on an own site, and not a bare kind-2 tank.
+    const holder = (at) => landPiece("hold", BOT, "infantry", at.x, at.y,
+      { orderCell: { x: at.x, y: at.y }, strength: 100 });
+    const board = (contests, hold) => {
       const home = siteRow(0, HOME.x, HOME.y, BOT);
       const best = siteRow(1, BEST.x, BEST.y, BOT);
-      const match = airMatch([home, best], enemyStack(best, 8).concat([plane(0, HOME.x, HOME.y)]));
+      // The holder's own city is parked away from both threatened sites: 1750's reach is 2500 of
+      // squared distance, and a holder inside it would be dispatched by 1190 before 1194 could pin
+      // it (measured: the defence took the piece and stamped it a moving order).
+      const park = siteRow(2, 5, 5, BOT);
+      const match = airMatch([home, best, park], enemyStack(best, 8).concat([plane(0, HOME.x, HOME.y)]));
       // PB-797 moved the floor to the buys (`billions < botCashFloor()` ends buying, not the pass),
       // so the bank sits exactly at the floor here: the buy (one action) is allowed and fires.
       match.sides[BOT].cash = millionsPerBillion() * 30;
+      if (hold) match.pieces.push(holder(park));
       for (let i = 0; i < contests; i += 1) {
         const row = contested(300 + i, { x: 60 + i * 20, y: 60 }, 1);
         match.sites.push(row.site);
@@ -347,14 +365,21 @@ export async function run(ctx) {
       }
       return match;
     };
-    const roomy = board(0);
+    const roomy = board(0, false);
     const roomyEvents = ordersFor(roomy, BOT, {});
     expect(transfers(roomyEvents).length === 1,
       "with nothing spent on the ground the air arm queued " + transfers(roomyEvents).length + " orders, not one");
-    const full = board(2);
-    const fullEvents = ordersFor(full, BOT, {});
+    const full = board(1, true);
+    const trace = {};
+    const fullEvents = ordersFor(full, BOT, { trace });
     const defends = fullEvents.filter((e) => e && e.type === "bot_defend").length;
-    expect(defends >= 2, "the cap fixture raised " + defends + " site defences, so `spent` is not three before the air arm");
+    const holds = fullEvents.filter((e) => e && e.type === "bot_garrison").length;
+    expect(defends === 1 && holds === 1,
+      "the cap fixture raised " + defends + " site defences and " + holds + " garrison holds, so the exe's"
+      + " buy + one defence + one garrison shape was not the one spent before the gate");
+    expect(Number(trace.airAsked) === 0,
+      "the air gate was asked " + trace.airAsked + " time(s) with local_c already at " + trace.airSpend
+      + ": 1197 tests `local_c < 3`");
     const spentOrders = airOrders(fullEvents);
     expect(spentOrders.length === 0,
       "with the three-action cap already spent the air arm still queued " + spentOrders.length + " orders: " +
