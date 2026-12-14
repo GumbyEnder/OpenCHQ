@@ -9,7 +9,7 @@ by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigne
 **1 hit is out of bank** - each is its own open question, named and counted and
 never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's start-money VALUE (PB-265), not the width of the 0x148e field).
 
-**10 rows link to `docs/re/DOSBOX_RUNBOOK.md`** (the link rides in the status cell): R-02, R-15, R-33, R-53, R-59, R-63, R-67, R-72, R-89, R-92. The runbook is not swept by this generator - it repeats these rows' status cells, so its own text would mint a second copy of each.
+**10 rows link to `docs/re/DOSBOX_RUNBOOK.md`** (the link rides in the status cell): R-02, R-15, R-33, R-53, R-59, R-63, R-67, R-73, R-90, R-93. The runbook is not swept by this generator - it repeats these rows' status cells, so its own text would mint a second copy of each.
 
 | id | rule | manual | Ghidra / DS | port value | last card | method | status |
 |---|---|---|---|---|---|---|---|
@@ -84,8 +84,8 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 | R-69 | function siteOrderHolder | manual not cited | // PORT DECISION: the port's own "moving" is the `path` the movement module writes (issueOrder), and | no open value read here (1 hit in web/server/bot.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-70 | function diversionAllowed | manual not cited | // meaning and no port field: it stays UNVERIFIED (GROUNDWORK.md §8) and is not modelled here. The | no open value read here (1 hit in web/server/bot.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-71 | function airDispatch | manual not cited | // PORT DECISION (PB-806, PM 16328 item 4): both lines below are ACCEPTED as not-ported, with a ledger | no open value read here (2 hits in web/server/bot.mjs) | PB-806 | DISASSEMBLY | OPEN |
-| R-72 | function holdable | manual not cited | // (FUN_23aa_0e1c, FUN_23aa_054c) actually do is still UNVERIFIED. This rule is recorded here and in | no open value read here (1 hit in web/server/capitals.mjs) | unrecorded | DISASSEMBLY | OPEN [runbook](DOSBOX_RUNBOOK.md#r-72) |
-| R-73 | function occupy | manual not cited | // states that this is UNVERIFIED and needs a DOSBox experiment before anyone flips it. | no open value read here (3 hits in web/server/economy.mjs) | unrecorded | DOSBOX | OPEN |
+| R-72 | function holdable | manual not cited | // (FUN_23aa_0e1c, FUN_23aa_054c) actually do is still UNVERIFIED. This rule is recorded here and in | no open value read here (1 hit in web/server/capitals.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-73 | function occupy | manual not cited | // states that this is UNVERIFIED and needs a DOSBox experiment before anyone flips it. | no open value read here (3 hits in web/server/economy.mjs) | unrecorded | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-73) |
 | R-74 | function pay | manual not cited | // barrel figure. UNVERIFIED: which word carries the count at render time (the `local_14 + 0xf` slot | no open value read here (1 hit in web/server/economy.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-75 | function charge | manual not cited | // (9999) shows the 1986 set too, labelled UNVERIFIED in config. | no open value read here (1 hit in web/server/late.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-76 | function homeCountries | manual not cited | // number of gifts per city is UNVERIFIED (Open RE Q52), so it is config (`loyalty.giftsPerCity`) | no open value read here (1 hit in web/server/late.mjs) | unrecorded | DISASSEMBLY | OPEN |
@@ -101,11 +101,11 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 | R-86 | function captureReward | manual not cited | // Whether an aircraft away on a mission survives the capture of its base. Q50(a), UNVERIFIED: the | no open value read here (1 hit in web/server/rules.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-87 | function readinessRules | manual not cited | // them is invented here. PB-507 replaced the UNVERIFIED round count with the MEASURED wall clock: | no open value read here (1 hit in web/server/rules.mjs) | PB-507 | DISASSEMBLY | OPEN |
 | R-88 | function satelliteRules | manual not cited | // the archive never printed a rate and Q53 is still open, so this is a PORT DECISION in config | no open value read here (1 hit in web/server/satellite.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-89 | function regionLabel | manual not cited | // choice: whether the 1990 original plays the hidden year on the 2023 map is UNVERIFIED. | no open value read here (1 hit in web/server/territory.mjs) | unrecorded | DISASSEMBLY | OPEN [runbook](DOSBOX_RUNBOOK.md#r-89) |
-| R-90 | function tickMatch | manual not cited | // of the manual's undefined word (PORT DECISION, UNVERIFIED: docs/re/SYSTEMS.md §21 recovers the | no open value read here (2 hits in web/server/tick.mjs) | unrecorded | DOSBOX | OPEN |
+| R-89 | function regionLabel | manual not cited | // choice: whether the 1990 original plays the hidden year on the 2023 map is UNVERIFIED. | no open value read here (1 hit in web/server/territory.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-90 | function tickMatch | manual not cited | // of the manual's undefined word (PORT DECISION, UNVERIFIED: docs/re/SYSTEMS.md §21 recovers the | no open value read here (2 hits in web/server/tick.mjs) | unrecorded | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-90) |
 | R-91 | !/usr/bin/env python3 | manual not cited | (source still carries "UNVERIFIED", so an entry-wide match stays green) | no open value read here (10 hits in 5 files) | unrecorded | DISASSEMBLY | OPEN |
-| R-92 | (label, anchor, replacement, marker the RED must name, must this one be red?) | manual not cited | '"PB-609 / PB-733", "DISASSEMBLY", "UNVERIFIED",', | no open value read here (1 hit in web/test/mutants/pb733_ledger_mutants.py) | PB-733 | DISASSEMBLY | OPEN [runbook](DOSBOX_RUNBOOK.md#r-92) |
-| R-93 | function run | p.31 | // ---- what this node leaves UNVERIFIED, by the doc's own marks -------------------------------- | no open value read here (73 hits in 32 files) | PB-150 | DOSBOX | OPEN |
+| R-92 | (label, anchor, replacement, marker the RED must name, must this one be red?) | manual not cited | '"PB-609 / PB-733", "DISASSEMBLY", "UNVERIFIED",', | no open value read here (1 hit in web/test/mutants/pb733_ledger_mutants.py) | PB-733 | DISASSEMBLY | OPEN |
+| R-93 | function run | p.31 | // ---- what this node leaves UNVERIFIED, by the doc's own marks -------------------------------- | no open value read here (73 hits in 32 files) | PB-150 | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-93) |
 | R-94 | function eq | manual not cited | const TAG = /\b(UNVERIFIED/UNMEASURED/STAND-IN)\b/archive's (own )?note/i; | no open value read here (1 hit in web/test/nodes/pb240_shop_text.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-95 | function fail | manual not cited | const TAG = /\b(UNVERIFIED/UNMEASURED/STAND-IN)\b/archive's (own )?note/never recovered/i; | no open value read here (1 hit in web/test/nodes/pb244_plain_text.mjs) | unrecorded | DISASSEMBLY | OPEN |
 
