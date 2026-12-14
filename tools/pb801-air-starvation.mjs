@@ -505,8 +505,9 @@ function main() {
     // the round's stream diverges, so the base table is not the denominator. Every round that filed a
     // tail row is checked on its OWN pass, against 1241's own gate: the latch is clear (bVar2), the
     // loop's counter is under the cap 1238-1242 tests (`local_c < 3`), and the pass filed exactly one
-    // tail row. The latch is `airFired`, NOT `airAsked`: the exe assigns bVar2 at 1199 inside the
-    // SUCCESS arm, so a 1197 ask that declined leaves the tail legal - and both eras have such passes.
+    // tail row. The latch is `airFired`, NOT `airAsked`: the exe sets bVar2 = true at 1200, inside the
+    // SUCCESS arm (1199 is local_c's own increment), so a 1197 ask that declined leaves the tail legal
+    // - and both eras have such passes.
     const tailRows = rows.filter((row) => Number(row.spent.tail) > 0);
     const tailChecks = tailRows.map((row) => {
       const loopC = Number(row.loopExit && row.loopExit.localC);
@@ -608,7 +609,7 @@ function main() {
       + " violations (latch cold, loop counter < " + spareActionPassCap() + ", exactly one tail row)"
       + " | latch cold with loop airAsked 0: " + era.tailPerPass.latchColdWithLoopAskZero
       + ", after a DECLINED loop ask: " + era.tailPerPass.latchColdAfterDeclinedAsk
-      + " (legal: bVar2 is assigned at 1199 inside the success arm)"
+      + " (legal: bVar2 is set at 1200 inside the success arm)"
       + " | loop counter at the tail " + JSON.stringify(era.tailPerPass.counterAtTail)
       + " | tailAsked at or over the cap: " + era.tailPerPass.tailAskedAtOrOverCap);
     if (era.tailPerPass.violations) {
