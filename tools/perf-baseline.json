@@ -2,19 +2,19 @@
   "dbe25fc951db8270e579019718bf7f569ffb1c7f": {
     "short": "dbe25fc",
     "source": "railway",
-    "measuredAt": "2026-12-14T11:45:44.657Z",
+    "measuredAt": "2026-12-14T12:04:02.589Z",
     "era": "1942",
     "side": "blue",
     "speed4": {
-      "seconds": 120.15,
+      "seconds": 120.13,
       "speedApplied": 4,
       "roundFrom": 0,
       "roundTo": 75,
       "frames": {
-        "n": 7198,
+        "n": 7180,
         "p50": 16.7,
         "p95": 16.7,
-        "max": 33.3
+        "max": 66.7
       },
       "longTasks": {
         "supported": true,
@@ -24,15 +24,15 @@
       }
     },
     "speed6": {
-      "seconds": 120.11,
+      "seconds": 120.12,
       "speedApplied": 6,
       "roundFrom": 75,
-      "roundTo": 270,
+      "roundTo": 272,
       "frames": {
-        "n": 7196,
+        "n": 7179,
         "p50": 16.7,
-        "p95": 16.7,
-        "max": 33.4
+        "p95": 16.8,
+        "max": 83.3
       },
       "longTasks": {
         "supported": true,
@@ -45,28 +45,40 @@
       16.8,
       16.8,
       16.8,
-      16.7,
-      16.8,
       16.8,
       16.7,
       16.7,
-      16.7,
+      16.8,
+      16.8,
+      16.8,
       16.7
     ],
     "zoomsP95": [
       16.8,
-      16.8,
-      16.8,
       16.7,
       16.7,
-      16.8
+      16.8,
+      16.7,
+      16.7
     ],
-    "orderMedianMs": 220.3,
-    "orderP95Ms": 1231.3,
+    "orderMedianMs": 218.3,
+    "orderP95Ms": 342.3,
     "orderAnswered": 10,
     "phases": [
+      "a",
+      "b",
       "c"
     ],
-    "orderAttempts": 13
+    "orderAttempts": 13,
+    "phaseAt": {
+      "a": "2026-12-14T12:04:02.589Z",
+      "b": "2026-12-14T12:04:02.589Z",
+      "c": "2026-12-14T12:04:02.589Z"
+    },
+    "phaseEvidence": {
+      "a": "perf-dbe25fc-2026-12-14T12-03-55-662Z.json",
+      "b": "perf-dbe25fc-2026-12-14T12-03-55-662Z.json",
+      "c": "perf-dbe25fc-2026-12-14T12-03-55-662Z.json"
+    }
   }
 }
