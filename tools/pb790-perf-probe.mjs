@@ -532,15 +532,39 @@ async function main() {
   let baseline = {};
   try { baseline = JSON.parse(readFileSync(BASELINE_PATH, "utf8")); } catch { baseline = {}; }
   // A --phases run merges into the same sha's entry: re-taking one phase must not erase the
-  // numbers another invocation measured on the same build.
+  // numbers another invocation measured on the same build. So `phases` is the UNION over every
+  // invocation that has measured this build, and `phaseAt` / `phaseEvidence` say WHEN and FROM WHICH
+  // evidence file each phase's numbers came. Without them an entry stamped only with the last run's
+  // clock reads as if that run produced the windows it merely carried forward.
+  const prev = baseline[sha] || {};
+  const phaseAt = { ...(prev.phaseAt || {}) };
+  const phaseEvidence = { ...(prev.phaseEvidence || {}) };
+  const phases = new Set(prev.phases || []);
   const entry = {
     short: result.short,
     source: result.source,
     measuredAt: result.generatedAt,
     era: result.era,
     side: result.side,
-    phases: [...PHASES],
   };
+  if (result.windows.speed4) {
+    phases.add("a");
+    phaseAt.a = result.generatedAt;
+    phaseEvidence.a = path.basename(file);
+  }
+  if (result.gestures.pans.length) {
+    phases.add("b");
+    phaseAt.b = result.generatedAt;
+    phaseEvidence.b = path.basename(file);
+  }
+  if (result.order.medianMs !== null) {
+    phases.add("c");
+    phaseAt.c = result.generatedAt;
+    phaseEvidence.c = path.basename(file);
+  }
+  entry.phases = [...phases].sort();
+  entry.phaseAt = phaseAt;
+  entry.phaseEvidence = phaseEvidence;
   if (result.windows.speed4) entry.speed4 = result.windows.speed4;
   if (result.windows.speed6) entry.speed6 = result.windows.speed6;
   if (result.gestures.pans.length) entry.pansP95 = result.gestures.pans.map((p) => p.frames && p.frames.p95);
