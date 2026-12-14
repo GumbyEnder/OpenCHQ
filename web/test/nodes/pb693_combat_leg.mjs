@@ -14,16 +14,17 @@
 //   pins the BOT's draws here, not the formation. The pair is therefore asserted against the served
 //   room's own dump (PB693-pair) instead of trusted from this header - a re-baked table reds the leg.
 //
-// THE FIXTURE, NOT A SEED (PB-788, PM 16069 item 1)
+// WHAT THE FIXTURE DOES TO THE ROOM (PB-788, PM 16069 item 1; PM 16081 items A-C)
 //   PB-792 gave 1942 its own starting aircraft and PB-788 gave the bot an air dispatch, so the bot
 //   can put a strike into the very tank this leg grades - and the strike's halving rule is NOT this
 //   exchange (see pb788_strike_exchange.mjs, which grades it). Moving the door's seed off 32 only
-//   hid that: the strike follows whichever seed's draws admit it, so any RNG or dispatch change
-//   flips the leg again. The leg therefore asks the door for the test-only no-air deal
-//   (lobby's fixtureNoAir -> match.openingPieces' `noAir`) and keeps seed 32. The fixture removes
-//   the era's aircraft rows and nothing else, it is refused unless the host debug flag AND a marked
-//   test account are present, and PB693-noair proves the served room carries no aircraft at all and
-//   still carries the pair.
+//   hid that. The leg therefore asks the door for the test-only no-air ROOM (lobby's fixtureNoAir),
+//   and the fixture is two-sided: match.openingPieces drops the era's aircraft rows, and PB-791's
+//   army-pass buy is refused in the same room (bot.seatAirBuyGate -> isNoAirMatch), because a
+//   purchase is the second way a plane enters it. It is refused unless the host debug flag AND a
+//   marked test account are present, and the mark rides a WeakSet rather than a match field so it
+//   can never reach a saved row. PB693-noair grades the room, not the deal: zero aircraft in the
+//   served room at r0 AND at every graded round to r4. The seed stays 32; 35/37/38 are the ruling's.
 //
 // THE PAIR (any seed through the door; the cells are the era's, read off the served board)
 //   blue:open:tank:27 at 181,25   red:open:tank:2 at 177,22   (Chebyshev 4 at the opening)
@@ -257,8 +258,21 @@ export async function run() {
           round: Number(now.round),
           blue: { x: Number(b.x), y: Number(b.y), strength: Number(b.strength), fighting: b.fighting || null },
           red: { x: Number(r.x), y: Number(r.y), strength: Number(r.strength), fighting: r.fighting || null },
+          // PM 16081 item B: the fixture is graded as a ROOM property at every round, so each row
+          // carries the whole room's aircraft census - the deal at r0 is only the first of them.
+          aircraft: (Array.isArray(now.pieces) ? now.pieces : [])
+            .filter((piece) => piece && String(piece.kind) === "aircraft").length,
           log: Array.isArray(now.log && now.log.blue) ? now.log.blue : [],
         });
+      }
+
+      // ---- PB693-noair (room half): zero aircraft at EVERY graded round, not only in the deal ----
+      // PB-791's army-pass buy is the second way a plane enters a room: with only the deal stripped,
+      // the red bot buys one at r1 and the arm below reds even though the fixture "worked".
+      for (const row of rows.filter((walked) => walked.round <= CONTACT_ROUND)) {
+        eq(row.aircraft, 0, "PB693-noair" + tag + ": the served room carries " + row.aircraft
+          + " aircraft at round " + row.round + ", so the room gained a plane after the deal"
+          + " (the buy side of the fixture is not holding)");
       }
 
       const atContact = rows.find((row) => row.round === CONTACT_ROUND);

@@ -34,6 +34,7 @@ NODE_FILE = "pb693_combat_leg.mjs"
 RUNNER = "web/test/run-one-node.mjs"
 COMBAT = "web/server/combat.mjs"
 MATCH = "web/server/match.mjs"
+BOT = "web/server/bot.mjs"
 
 HIT_HEAD = "  piece.strength = after;\n"
 HIT_MUTANT = "  piece.strength = before; // MUTANT M-1: the hit never lands\n"
@@ -47,11 +48,18 @@ AMOUNT_MUTANT = "        amount: 0, // MUTANT M-3: the event forgets the figure 
 NOAIR_HEAD = '        if (options && options.noAir === true && String(row.kind) === "aircraft") continue;\n'
 NOAIR_MUTANT = "        // MUTANT M-4: the no-air fixture is gone; the deal is the era's full roster\n"
 
+# PM 16081 item A: the fixture's BUY side, mutated on its own so the room-half arm has a mutant of
+# its own. With the deal still stripped, only PB-791's army-pass purchase can put a plane in the
+# room - so a green run here means PB693-noair is grading the deal and not the room.
+BUYSIDE_HEAD = "  if (isNoAirMatch(match)) {\n"
+BUYSIDE_MUTANT = "  if (false && isNoAirMatch(match)) { // MUTANT M-5: the buy side of the fixture is gone\n"
+
 MUTANTS = [
     ("M-1-hit-off", COMBAT, HIT_HEAD, HIT_MUTANT, "PB693-exchange"),
     ("M-2-beat-off", COMBAT, BEAT_HEAD, BEAT_MUTANT, "PB693-beat"),
     ("M-3-amount-off", COMBAT, AMOUNT_HEAD, AMOUNT_MUTANT, "PB693-line"),
     ("M-4-noair-off", MATCH, NOAIR_HEAD, NOAIR_MUTANT, "PB693-noair"),
+    ("M-5-buyside-off", BOT, BUYSIDE_HEAD, BUYSIDE_MUTANT, "PB693-noair"),
 ]
 
 
