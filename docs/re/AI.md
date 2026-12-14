@@ -447,7 +447,9 @@ last two arms also need `0x157e < 2000` (1224, 1228); a call that returns 0 spen
 each arm adds its own return.
 Port: **DIFFERS.** The three-action cap is carried (`bot.mjs` `ordersFor`, `armyBudget = Math.max(0,
 budget - spent)` at the head of the army pass), but the sea/attack tail loops every idle hull with no
-remainder read. PB-787 carries the `4 - local_c` ceiling.
+remainder read. PB-787 carries the `4 - local_c` ceiling AND the `0x157e < 2000` clock gate on the
+1224/1228 arms (`bot.mjs:2249-2265`: `:2252` `clockOpen`, `:2265` the `break` that enforces it); the
+1256 entry cadence stays recorded-not-coded, and `PB671-clock` is its tripwire.
 
 **Q2 — what is `FUN_107e_1bec`? The AI's air dispatch, and it acts by queueing the player's own
 verbs (6 launch / 7 strike); it writes no mission-queue entry.**
