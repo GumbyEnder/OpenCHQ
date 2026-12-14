@@ -1897,9 +1897,15 @@ function airStrike(match, side, plane, kindArg, events) {
     if (!(score > 0)) continue;
     if (!(airDrawFor(match, 256) < score)) continue;
     if (!(airDrawFor(match, 8) < localC)) continue;
+    // PB-796 (frodo 16126 item 3): `from` is read BEFORE the mission call. A strike does not move the
+    // plane today, but reading it here keeps the line honest if that ever changes.
+    const origin = { x: Number(plane.x), y: Number(plane.y) };
     const result = sendMission(match, side, plane.id, "strike", { x: Number(unit.x), y: Number(unit.y) });
     if (result && result.ok) {
       for (const event of result.events || []) events.push(event);
+      // PB-796: the strike ACCEPT site's witness. The lobby prints it in the buy/order loop; it is a
+      // local witness event and never enters a seat's frame.
+      events.push({ type: "bot_air", side, pieceId: plane.id, verb: "strike", from: origin, to: { x: Number(unit.x), y: Number(unit.y) } });
       return true;
     }
     // A refused mission (no oil, out of the restricted circle this port recomputes, an inactive
@@ -1946,16 +1952,35 @@ export function airDispatch(match, side, events = []) {
     }
     // 1936-1941: verb 6 - the launch/retarget to the best site's own cell, which is
     // `transferPlane`: x/y written, the berth written, and the unready nibble +8 (air.transferRounds).
+    // PB-796 (frodo 16126 item 3): verb 6 WRITES the plane's x/y and berth, so `from` is captured
+    // before the call - reading it after would print the destination as the origin too.
+    const from = { x: Number(plane.x), y: Number(plane.y) };
     const launched = transferPlane(match, side, plane.id, { x: best.site.x, y: best.site.y });
     if (launched && launched.ok) {
       for (const event of launched.events || []) events.push(event);
+      // PB-796: the launch ACCEPT site's witness, printed by the lobby next to the buy/order lines.
+      events.push({ type: "bot_air", side, pieceId: plane.id, verb: "transfer", from, to: { x: Number(best.site.x), y: Number(best.site.y) } });
       return 1;
     }
   }
   return 0;
 }
 
-// The original kind byte for a piece, off the same 9-kind matrix the combat code indexes.
+// PB-796: the exact service-log line for ONE accepted bot air order (frodo 16126 item 5). Exported so
+// the node leg grades the string, and the lobby prints it verbatim next to the buy/order lines. The
+// event is the witness `bot_air` the two accept sites below emit; only strike and transfer exist in
+// this port, so those are the only two verbs the line can carry.
+//   bot <room> rN air <strike|transfer> <planeId> from x,y to x,y
+export function airLine(roomId, round, event) {
+  const verb = String((event && event.verb) || "strike");
+  const cell = (point) => (point && Number.isInteger(Number(point.x)) && Number.isInteger(Number(point.y))
+    ? Number(point.x) + "," + Number(point.y)
+    : "?,?");
+  const from = event && event.from ? event.from : null;
+  const to = event && event.to ? event.to : null;
+  return `bot ${roomId} r${Number(round) || 0} air ${verb} ${event ? event.pieceId : ""} from ${cell(from)} to ${cell(to)}`;
+}
+
 function kindByteOf(piece) {
   const name = piece && piece.transport === true ? "transport" : piece && piece.kind;
   const code = Number(combatRules().damageKind[String(name)]);
