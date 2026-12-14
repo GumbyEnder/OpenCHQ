@@ -14,17 +14,35 @@
 //   pins the BOT's draws here, not the formation. The pair is therefore asserted against the served
 //   room's own dump (PB693-pair) instead of trusted from this header - a re-baked table reds the leg.
 //
-// THE PAIR (seed 35 through the door - 32 drew an air strike after PB-788; cells read off the served board)
+// THE FIXTURE, NOT A SEED (PB-788, PM 16069 item 1)
+//   PB-792 gave 1942 its own starting aircraft and PB-788 gave the bot an air dispatch, so the bot
+//   can put a strike into the very tank this leg grades - and the strike's halving rule is NOT this
+//   exchange (see pb788_strike_exchange.mjs, which grades it). Moving the door's seed off 32 only
+//   hid that: the strike follows whichever seed's draws admit it, so any RNG or dispatch change
+//   flips the leg again. The leg therefore asks the door for the test-only no-air deal
+//   (lobby's fixtureNoAir -> match.openingPieces' `noAir`) and keeps seed 32. The fixture removes
+//   the era's aircraft rows and nothing else, it is refused unless the host debug flag AND a marked
+//   test account are present, and PB693-noair proves the served room carries no aircraft at all and
+//   still carries the pair.
+//
+// THE PAIR (any seed through the door; the cells are the era's, read off the served board)
 //   blue:open:tank:27 at 181,25   red:open:tank:2 at 177,22   (Chebyshev 4 at the opening)
 //   One order to 178,23: the red tank closes, contact lands in round 4 on cells
 //   blue 179,24 / red 178,24 - four cells that carry NO site, so no militia can join the exchange
 //   and the fall is the raw matrix cell, not a defended one.
 //
+//   SEEDS is the answer to "green at seed 32 and at 35/37/38": with the aircraft gone the deal is
+//   the era's constant and the four seeds grade the same exchange. A seed that the bot's draws
+//   could still move (a ground order into the pair's cells) reds the run instead of being papered
+//   over by picking a friendlier seed.
+//
 // WHAT THE EXCHANGE IS (docs/re/COMBAT.md Q4, p.22)
 //   tank -> tank on plain ground = 20 in the measured matrix; the pair fires on its own beat
 //   (combat.shotEveryRounds = 2), so round 4 and round 6 exchange and round 5 does not.
 //
-// ARMS (each failure names its token)
+// ARMS (each failure names its token, and names the seed it was grading)
+//   PB693-noair     the served room carries NO aircraft on either side, and its piece count is the
+//                   era's ARMY rows - the fixture removed the planes and nothing else
 //   PB693-pair      the served room holds the pinned pair at the pinned cells, and none of the four
 //                   cells carries a site (no militia can enter the arithmetic)
 //   PB693-order     the order to 178,23 is accepted and the piece carries a path
@@ -37,7 +55,9 @@
 //   PB693-beat      round 5 carries no hit line on either cell and neither strength moves; round 6
 //                   exchanges again - the configured every-other-round cadence, measured
 //
-// Mutant that must red this file: web/test/mutants/pb693_combat_mutants.py (the hit application off).
+// Mutants that must red this file: web/test/mutants/pb693_combat_mutants.py (the hit application
+// off, the beat off, the event's amount lost, and M-4-noair-off - the fixture removed from the deal,
+// which puts PB-788's red strike back into the graded round and reds PB693-noair first).
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -48,14 +68,9 @@ export const name = "pb693_combat_leg";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..", "..");
 const ERA = "1942";
-// PB-788 (rebased onto c95c2e3) moved this from 32 to 35, and the reason is the arm on the other
-// side of the door: PB-792 put aircraft in the baked 1942 roster, and PB-788's air dispatch then
-// has something to strike with. At seed 32 the bot's two admission draws accept a strike that lands
-// on the blue tank in round 4, so its fall is 71 (the 20 matrix cell plus the air hit) instead of
-// the 20 this leg grades; seeds 37 and 38 do the same. 35 is a door seed whose bot declines the air
-// order, which is what this leg's premise ("one exchange, nothing else in those cells") needs.
-// Re-run seed 32 to see the arm working: the red is PB-788's evidence, not a flake.
-const SEED = 35; // the door's seed: it pins the bot, not the baked 1942 roster
+// PB-788: 32 is back, and it is no longer load-bearing - the fixture, not the seed, is what keeps
+// the bot's air arm out of the graded round. 35/37/38 are here because the ruling named them.
+const SEEDS = [32, 35, 37, 38];
 const BLUE_ID = "blue:open:tank:27";
 const BLUE_CELL = { x: 181, y: 25 };
 const RED_ID = "red:open:tank:2";
@@ -87,7 +102,7 @@ const hitsAt = (lines, x, y) => (Array.isArray(lines) ? lines : []).filter((line
   && Number(line.x) === Number(x) && Number(line.y) === Number(y)
   && / (landed a hit on|was hit by) /.test(String(line.text || "")));
 
-async function drive(inspect) {
+async function drive(seed, inspect) {
   const cfgDir = mkdtempSync(path.join(tmpdir(), "openchq-pb693-cfg-"));
   const dataDir = mkdtempSync(path.join(tmpdir(), "openchq-pb693-data-"));
   const cfg = JSON.parse(readFileSync(path.join(root, "config", "game.json"), "utf8"));
@@ -111,29 +126,34 @@ async function drive(inspect) {
   try {
     const { createLobby } = await import("../../server/lobby.mjs");
     const gate = createLobby();
-    const user = "pb693_blue";
+    // One seat per seed: the lobby keeps its seat map across createLobby() calls in one process,
+    // so a second open on the same account answers "Leave the current match first".
+    const user = "pb693_blue_" + seed;
     const frameBox = [];
     const peer = { send(message) { frameBox.push(message); }, close() {}, onclose: null };
     gate.join(user, peer, { test: true });
-    const opened = gate.handle(user, { op: "bot", era: ERA, side: "blue", seed: SEED });
-    ok(opened && !opened.error, "PB693-pair: could not open the " + ERA + " room: " + JSON.stringify(opened));
+    // PB-788: `noAir` is the test-only fixture (lobby.fixtureNoAir); the seed is still sent so the
+    // leg keeps grading a room opened the way a pinned door opens one.
+    const opened = gate.handle(user, { op: "bot", era: ERA, side: "blue", seed, noAir: true });
+    ok(opened && !opened.error, "PB693-noair (seed " + seed + "): could not open the " + ERA
+      + " room: " + JSON.stringify(opened));
     gate.handle(user, { op: "fullframes", on: true });
     const rooms = frameBox.filter((message) => message && message.op === "room" && message.room);
-    ok(rooms.length, "PB693-pair: the seat received no room frame");
+    ok(rooms.length, "PB693-pair (seed " + seed + "): the seat received no room frame");
     const roomId = rooms[rooms.length - 1].room.id;
-    ok(roomId, "PB693-pair: the room has no id");
+    ok(roomId, "PB693-pair (seed " + seed + "): the room has no id");
     // The concealed-era legs call resume_war because they open at peace; 1942 opens AT WAR, so
     // "not at peace" is the expected answer here and any other refusal is still a failure.
     const pressed = gate.handle(user, { op: "resume_war" });
     ok(pressed && (!pressed.error || /not at peace/i.test(String(pressed.error))),
-      "PB693-order: could not begin hostilities: " + JSON.stringify(pressed));
+      "PB693-order (seed " + seed + "): could not begin hostilities: " + JSON.stringify(pressed));
     const speed = gate.handle(user, { op: "speed", speed: 6 });
-    ok(speed && !speed.error, "PB693-order: could not set the speed: " + JSON.stringify(speed));
+    ok(speed && !speed.error, "PB693-order (seed " + seed + "): could not set the speed: " + JSON.stringify(speed));
     gate.handle(user, { op: "run" });
     const roundMs = Math.max(140, Math.round(Number(speed.roundSeconds || 0.5) * 1000));
     let stamp = Date.now() + 1000;
     const tick = () => { stamp += roundMs; gate.tickRooms(stamp); };
-    return await inspect({ gate, roomId, tick, user });
+    return await inspect({ gate, roomId, tick, user, seed });
   } finally {
     if (saved.config === undefined) delete process.env.OPENCHQ_CONFIG; else process.env.OPENCHQ_CONFIG = saved.config;
     if (saved.data === undefined) delete process.env.OPENCHQ_WEB_DATA; else process.env.OPENCHQ_WEB_DATA = saved.data;
@@ -147,6 +167,7 @@ async function drive(inspect) {
 export async function run() {
   const { matchSites } = await import("../../server/board.mjs");
   const { combatRules } = await import("../../server/rules.mjs");
+  const { openingForce } = await import("../../server/dispositions.mjs");
 
   // ---- The exchange this leg grades, read from the config the room will use ---------------------
   const rules = combatRules();
@@ -162,94 +183,116 @@ export async function run() {
       + " now carries a site, so the exchange would include a defender this leg does not model");
   }
 
-  await drive(async ({ gate, roomId, tick, user }) => {
-    // ---- PB693-pair: the served room deals the pair this leg pinned ------------------------------
-    let dbg = gate.debugRoom(roomId);
-    ok(dbg, "PB693-pair: the room vanished from the lobby");
-    const blue = pieceOf(dbg, BLUE_ID);
-    const red = pieceOf(dbg, RED_ID);
-    ok(blue, "PB693-pair: the served " + ERA + " room carries no " + BLUE_ID + ": "
-      + JSON.stringify((dbg.pieces || []).map((piece) => piece.id).slice(0, 40)));
-    ok(red, "PB693-pair: the served " + ERA + " room carries no " + RED_ID);
-    eq([blue.side, blue.kind, blue.x, blue.y], ["blue", "tank", BLUE_CELL.x, BLUE_CELL.y],
-      "PB693-pair: " + BLUE_ID + " is no longer the blue tank at " + BLUE_CELL.x + "," + BLUE_CELL.y);
-    eq([red.side, red.kind, red.x, red.y], ["red", "tank", RED_CELL.x, RED_CELL.y],
-      "PB693-pair: " + RED_ID + " is no longer the red tank at " + RED_CELL.x + "," + RED_CELL.y);
-    const startBlue = Number(blue.strength);
-    const startRed = Number(red.strength);
+  // ---- The fixture's own arithmetic: what the era deals without aircraft --------------------------
+  const force = openingForce(ERA);
+  ok(force, "PB693-noair: the committed dispositions table has no " + ERA + " opening at all");
+  const armyRows = ["blue", "red"].reduce((sum, side) => sum + force.sides[side]
+    .filter((row) => String(row.kind) !== "aircraft").length, 0);
+  const airRows = ["blue", "red"].reduce((sum, side) => sum + force.sides[side]
+    .filter((row) => String(row.kind) === "aircraft").length, 0);
+  ok(airRows > 0, "PB693-noair: the " + ERA + " opening carries no aircraft in the table, so the"
+    + " fixture has nothing to remove and this leg would grade nothing new");
+  ok(armyRows > 4, "PB693-noair: the " + ERA + " army is " + armyRows + " rows, which is not a dealt army");
 
-    // ---- PB693-order: one order, accepted, and the piece carries a path --------------------------
-    const ordered = gate.handle(user, { op: "order", piece: BLUE_ID, x: ORDER.x, y: ORDER.y });
-    ok(ordered && !ordered.error, "PB693-order: the order to " + ORDER.x + "," + ORDER.y
-      + " was refused: " + JSON.stringify(ordered));
-    const moving = pieceOf(gate.debugRoom(roomId), BLUE_ID);
-    ok(moving && Number(moving.steps) > 0, "PB693-order: the piece carries no path after the order: "
-      + JSON.stringify(moving || null));
+  for (const seed of SEEDS) {
+    await drive(seed, async ({ gate, roomId, tick, user, seed: which }) => {
+      const tag = " (seed " + which + ")";
+      // ---- PB693-noair: the fixture removed the planes and nothing else --------------------------
+      let dbg = gate.debugRoom(roomId);
+      ok(dbg, "PB693-noair" + tag + ": the room vanished from the lobby");
+      const dealt = Array.isArray(dbg.pieces) ? dbg.pieces : [];
+      eq(dealt.filter((piece) => String(piece.kind) === "aircraft").length, 0,
+        "PB693-noair" + tag + ": the served room carries aircraft, so the no-air fixture was not honoured"
+        + " (a red here without the fixture is PB-788's strike walking into this leg's exchange)");
+      eq(dealt.length, armyRows, "PB693-noair" + tag + ": the room deals " + dealt.length
+        + " pieces, not the era's " + armyRows + " army rows - the fixture moved more than the aircraft");
 
-    // ---- The walk: one row per round, so the exchange round is measured, not assumed --------------
-    const rows = [];
-    for (let i = 0; i < MAX_ROUNDS; i += 1) {
-      tick();
-      const now = gate.debugRoom(roomId);
-      if (!now) fail("PB693-exchange: the room vanished mid-march");
-      if (now.over) fail("PB693-exchange: the room ended at round " + now.round + " before the exchange");
-      const b = pieceOf(now, BLUE_ID);
-      const r = pieceOf(now, RED_ID);
-      if (!b || !r) fail("PB693-exchange: a member of the pair left the board at round " + now.round);
-      rows.push({
-        round: Number(now.round),
-        blue: { x: Number(b.x), y: Number(b.y), strength: Number(b.strength), fighting: b.fighting || null },
-        red: { x: Number(r.x), y: Number(r.y), strength: Number(r.strength), fighting: r.fighting || null },
-        log: Array.isArray(now.log && now.log.blue) ? now.log.blue : [],
-      });
-    }
+      // ---- PB693-pair: the served room deals the pair this leg pinned ------------------------------
+      const blue = pieceOf(dbg, BLUE_ID);
+      const red = pieceOf(dbg, RED_ID);
+      ok(blue, "PB693-pair" + tag + ": the served " + ERA + " room carries no " + BLUE_ID + ": "
+        + JSON.stringify(dealt.map((piece) => piece.id).slice(0, 40)));
+      ok(red, "PB693-pair" + tag + ": the served " + ERA + " room carries no " + RED_ID);
+      eq([blue.side, blue.kind, blue.x, blue.y], ["blue", "tank", BLUE_CELL.x, BLUE_CELL.y],
+        "PB693-pair" + tag + ": " + BLUE_ID + " is no longer the blue tank at " + BLUE_CELL.x + "," + BLUE_CELL.y);
+      eq([red.side, red.kind, red.x, red.y], ["red", "tank", RED_CELL.x, RED_CELL.y],
+        "PB693-pair" + tag + ": " + RED_ID + " is no longer the red tank at " + RED_CELL.x + "," + RED_CELL.y);
+      const startBlue = Number(blue.strength);
+      const startRed = Number(red.strength);
 
-    const atContact = rows.find((row) => row.round === CONTACT_ROUND);
-    ok(atContact, "PB693-contact: the walk never reached round " + CONTACT_ROUND
-      + ": " + JSON.stringify(rows.map((row) => row.round)));
-    const before = rows.find((row) => row.round === CONTACT_ROUND - 1);
-    ok(before, "PB693-contact: round " + (CONTACT_ROUND - 1) + " is missing from the walk");
-    eq([atContact.blue.fighting, atContact.red.fighting], [RED_ID, BLUE_ID],
-      "PB693-contact: at round " + CONTACT_ROUND + " the pair does not name each other: "
-      + JSON.stringify([atContact.blue.fighting, atContact.red.fighting]));
-    eq([before.blue.fighting, before.red.fighting], [null, null],
-      "PB693-contact: the pair was already engaged at round " + (CONTACT_ROUND - 1)
-      + ", so the round pinned for the FIRST exchange is wrong");
+      // ---- PB693-order: one order, accepted, and the piece carries a path --------------------------
+      const ordered = gate.handle(user, { op: "order", piece: BLUE_ID, x: ORDER.x, y: ORDER.y });
+      ok(ordered && !ordered.error, "PB693-order" + tag + ": the order to " + ORDER.x + "," + ORDER.y
+        + " was refused: " + JSON.stringify(ordered));
+      const moving = pieceOf(gate.debugRoom(roomId), BLUE_ID);
+      ok(moving && Number(moving.steps) > 0, "PB693-order" + tag + ": the piece carries no path after the order: "
+        + JSON.stringify(moving || null));
 
-    // ---- PB693-exchange: both fall by exactly the matrix cell -------------------------------------
-    const blueFall = Number((startBlue - atContact.blue.strength).toFixed(2));
-    const redFall = Number((startRed - atContact.red.strength).toFixed(2));
-    eq(blueFall, cell, "PB693-exchange: the blue tank lost " + blueFall + " at round " + CONTACT_ROUND
-      + ", not the matrix's tank->tank " + cell);
-    eq(redFall, cell, "PB693-exchange: the red tank lost " + redFall + " at round " + CONTACT_ROUND
-      + ", not the matrix's tank->tank " + cell);
+      // ---- The walk: one row per round, so the exchange round is measured, not assumed --------------
+      const rows = [];
+      for (let i = 0; i < MAX_ROUNDS; i += 1) {
+        tick();
+        const now = gate.debugRoom(roomId);
+        if (!now) fail("PB693-exchange" + tag + ": the room vanished mid-march");
+        if (now.over) fail("PB693-exchange" + tag + ": the room ended at round " + now.round + " before the exchange");
+        const b = pieceOf(now, BLUE_ID);
+        const r = pieceOf(now, RED_ID);
+        if (!b || !r) fail("PB693-exchange" + tag + ": a member of the pair left the board at round " + now.round);
+        rows.push({
+          round: Number(now.round),
+          blue: { x: Number(b.x), y: Number(b.y), strength: Number(b.strength), fighting: b.fighting || null },
+          red: { x: Number(r.x), y: Number(r.y), strength: Number(r.strength), fighting: r.fighting || null },
+          log: Array.isArray(now.log && now.log.blue) ? now.log.blue : [],
+        });
+      }
 
-    // ---- PB693-line: the seat's own log narrates that exchange, with amount, left and cell ---------
-    const redCellHits = hitsAt(atContact.log, atContact.red.x, atContact.red.y);
-    const blueCellHits = hitsAt(atContact.log, atContact.blue.x, atContact.blue.y);
-    eq(redCellHits.length, 1, "PB693-line: the blue seat's log holds " + redCellHits.length
-      + " hit line(s) on the red tank's cell " + atContact.red.x + "," + atContact.red.y);
-    eq(blueCellHits.length, 1, "PB693-line: the blue seat's log holds " + blueCellHits.length
-      + " hit line(s) on the blue tank's cell " + atContact.blue.x + "," + atContact.blue.y);
-    eq(redCellHits[0].text, "your tank landed a hit on an enemy tank for " + cell
-      + " (" + atContact.red.strength + " left)",
-      "PB693-line: the attacking sentence is not the one the exchange wrote");
-    eq(blueCellHits[0].text, "an enemy tank landed a hit on your tank for " + cell
-      + " (" + atContact.blue.strength + " left)",
-      "PB693-line: the defending sentence is not the one the exchange wrote");
-    eq([redCellHits[0].round, Number(redCellHits[0].x), Number(redCellHits[0].y)], [CONTACT_ROUND, atContact.red.x, atContact.red.y],
-      "PB693-line: the attacking sentence is filed on the wrong round or cell");
+      const atContact = rows.find((row) => row.round === CONTACT_ROUND);
+      ok(atContact, "PB693-contact" + tag + ": the walk never reached round " + CONTACT_ROUND
+        + ": " + JSON.stringify(rows.map((row) => row.round)));
+      const before = rows.find((row) => row.round === CONTACT_ROUND - 1);
+      ok(before, "PB693-contact" + tag + ": round " + (CONTACT_ROUND - 1) + " is missing from the walk");
+      eq([atContact.blue.fighting, atContact.red.fighting], [RED_ID, BLUE_ID],
+        "PB693-contact" + tag + ": at round " + CONTACT_ROUND + " the pair does not name each other: "
+        + JSON.stringify([atContact.blue.fighting, atContact.red.fighting]));
+      eq([before.blue.fighting, before.red.fighting], [null, null],
+        "PB693-contact" + tag + ": the pair was already engaged at round " + (CONTACT_ROUND - 1)
+        + ", so the round pinned for the FIRST exchange is wrong");
 
-    // ---- PB693-beat: no exchange on the round between, another on the one after -------------------
-    const quiet = rows.find((row) => row.round === CONTACT_ROUND + 1);
-    ok(quiet, "PB693-beat: round " + (CONTACT_ROUND + 1) + " is missing from the walk");
-    eq(hitsAt(quiet.log, quiet.red.x, quiet.red.y), [], "PB693-beat: round " + quiet.round
-      + " carries a hit line on the red tank's cell, so the pair fired out of its beat");
-    eq(quiet.blue.strength, atContact.blue.strength, "PB693-beat: the blue tank moved on the quiet round");
-    eq(quiet.red.strength, atContact.red.strength, "PB693-beat: the red tank moved on the quiet round");
-    const second = rows.find((row) => row.round === SECOND_ROUND);
-    ok(second, "PB693-beat: round " + SECOND_ROUND + " is missing from the walk");
-    eq(Number((atContact.blue.strength - second.blue.strength).toFixed(2)), cell,
-      "PB693-beat: the second exchange (round " + SECOND_ROUND + ") is not the matrix cell again");
-  });
+      // ---- PB693-exchange: both fall by exactly the matrix cell -------------------------------------
+      const blueFall = Number((startBlue - atContact.blue.strength).toFixed(2));
+      const redFall = Number((startRed - atContact.red.strength).toFixed(2));
+      eq(blueFall, cell, "PB693-exchange" + tag + ": the blue tank lost " + blueFall + " at round " + CONTACT_ROUND
+        + ", not the matrix's tank->tank " + cell);
+      eq(redFall, cell, "PB693-exchange" + tag + ": the red tank lost " + redFall + " at round " + CONTACT_ROUND
+        + ", not the matrix's tank->tank " + cell);
+
+      // ---- PB693-line: the seat's own log narrates that exchange, with amount, left and cell ---------
+      const redCellHits = hitsAt(atContact.log, atContact.red.x, atContact.red.y);
+      const blueCellHits = hitsAt(atContact.log, atContact.blue.x, atContact.blue.y);
+      eq(redCellHits.length, 1, "PB693-line" + tag + ": the blue seat's log holds " + redCellHits.length
+        + " hit line(s) on the red tank's cell " + atContact.red.x + "," + atContact.red.y);
+      eq(blueCellHits.length, 1, "PB693-line" + tag + ": the blue seat's log holds " + blueCellHits.length
+        + " hit line(s) on the blue tank's cell " + atContact.blue.x + "," + atContact.blue.y);
+      eq(redCellHits[0].text, "your tank landed a hit on an enemy tank for " + cell
+        + " (" + atContact.red.strength + " left)",
+        "PB693-line" + tag + ": the attacking sentence is not the one the exchange wrote");
+      eq(blueCellHits[0].text, "an enemy tank landed a hit on your tank for " + cell
+        + " (" + atContact.blue.strength + " left)",
+        "PB693-line" + tag + ": the defending sentence is not the one the exchange wrote");
+      eq([redCellHits[0].round, Number(redCellHits[0].x), Number(redCellHits[0].y)], [CONTACT_ROUND, atContact.red.x, atContact.red.y],
+        "PB693-line" + tag + ": the attacking sentence is filed on the wrong round or cell");
+
+      // ---- PB693-beat: no exchange on the round between, another on the one after -------------------
+      const quiet = rows.find((row) => row.round === CONTACT_ROUND + 1);
+      ok(quiet, "PB693-beat" + tag + ": round " + (CONTACT_ROUND + 1) + " is missing from the walk");
+      eq(hitsAt(quiet.log, quiet.red.x, quiet.red.y), [], "PB693-beat" + tag + ": round " + quiet.round
+        + " carries a hit line on the red tank's cell, so the pair fired out of its beat");
+      eq(quiet.blue.strength, atContact.blue.strength, "PB693-beat" + tag + ": the blue tank moved on the quiet round");
+      eq(quiet.red.strength, atContact.red.strength, "PB693-beat" + tag + ": the red tank moved on the quiet round");
+      const second = rows.find((row) => row.round === SECOND_ROUND);
+      ok(second, "PB693-beat" + tag + ": round " + SECOND_ROUND + " is missing from the walk");
+      eq(Number((atContact.blue.strength - second.blue.strength).toFixed(2)), cell,
+        "PB693-beat" + tag + ": the second exchange (round " + SECOND_ROUND + ") is not the matrix cell again");
+    });
+  }
 }

@@ -197,13 +197,13 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/server/late.mjs:424` -> R-76  // (`loyalty.swayGifts`, shipped 1) and is labelled UNVERIFIED - it is a stand-in, not a decoded
 - `web/server/late.mjs:540` -> R-77  // enemy's hands (PORT DECISION, PM 10873 §5) - the remainder comes over, the foothold has to be
 - `web/server/late.mjs:870` -> R-78  // 20 x popcount ladder are UNVERIFIED (aftermath.mjs header); `fixedMoved` of `eligible`
-- `web/server/lobby.mjs:2106` -> R-79  // UNVERIFIED. This comment claims only what this build does; the ticket records the measurements.
-- `web/server/lobby.mjs:2677` -> R-80  // decided whether to accept is UNVERIFIED (it needs disassembly; the card records this), so
-- `web/server/lobby.mjs:2678` -> R-80  // the answer is a stated PORT DECISION - bot.mjs's botCeasefireAnswer: it accepts only when
+- `web/server/lobby.mjs:2121` -> R-79  // UNVERIFIED. This comment claims only what this build does; the ticket records the measurements.
+- `web/server/lobby.mjs:2692` -> R-80  // decided whether to accept is UNVERIFIED (it needs disassembly; the card records this), so
+- `web/server/lobby.mjs:2693` -> R-80  // the answer is a stated PORT DECISION - bot.mjs's botCeasefireAnswer: it accepts only when
 - `web/server/log.mjs:917` -> R-81  // player chose), otherwise the first city the walk moved. UNVERIFIED, as PM 12202 §4 asked
 - `web/server/log.mjs:948` -> R-81  // PORT DECISION: this REPLACES the PB-236 announcement for this one step instead of
-- `web/server/match.mjs:296` -> R-82  // is a concealed-information leak, not just a replay quirk. The exe's own seeding is UNVERIFIED
-- `web/server/match.mjs:297` -> R-82  // (no seed routine was named in the disassembly), so a per-match random seed is a PORT DECISION.
+- `web/server/match.mjs:301` -> R-82  // is a concealed-information leak, not just a replay quirk. The exe's own seeding is UNVERIFIED
+- `web/server/match.mjs:302` -> R-82  // (no seed routine was named in the disassembly), so a per-match random seed is a PORT DECISION.
 - `web/server/peace.mjs:25` -> R-53  // PB-504 NOTE, UNVERIFIED, and deliberately not copied: the exe has a SECOND seed path beside the
 - `web/server/peace.mjs:29` -> R-53  // which is a PORT DECISION; it stays UNVERIFIED until a 2023 DOSBox run reads DS:0x157E on the
 - `web/server/provenance.mjs:10` -> R-53  //                          PB-379, verify-first and UNVERIFIED, so a garrison has no effect.
