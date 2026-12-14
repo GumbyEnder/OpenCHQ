@@ -501,6 +501,21 @@ function main() {
     const tailEconomyOpen = tailGateOpen.filter((row) => row.economy && row.economy.dry
       && Number(row.economy.inflow) < Number(row.economy.outgo));
     const tailFired = rows.filter((row) => row.spent.facility > 0);
+    // PM 16328 item 3: GRADE THE TAIL PER PASS, not against the base population - once the tail spends,
+    // the round's stream diverges, so the base table is not the denominator. Every round that filed a
+    // tail row is checked on its OWN pass, against 1241's own gate: the latch is clear (bVar2), the
+    // loop's counter is under the cap 1238-1242 tests (`local_c < 3`), and the pass filed exactly one
+    // tail row. The latch is `airFired`, NOT `airAsked`: the exe assigns bVar2 at 1199 inside the
+    // SUCCESS arm, so a 1197 ask that declined leaves the tail legal - and both eras have such passes.
+    const tailRows = rows.filter((row) => Number(row.spent.tail) > 0);
+    const tailChecks = tailRows.map((row) => {
+      const loopC = Number(row.loopExit && row.loopExit.localC);
+      return { row, loopC, latchClear: Number(row.airFired) === 0,
+        underCap: loopC < Number(row.budget), oneRow: Number(row.spent.tail) === 1 };
+    });
+    const tailViolations = tailChecks.filter((t) => !(t.latchClear && t.underCap && t.oneRow));
+    const counterAtTail = {};
+    for (const t of tailChecks) counterAtTail[t.loopC] = (counterAtTail[t.loopC] || 0) + 1;
     summary.push({
       era,
       rounds,
@@ -535,6 +550,18 @@ function main() {
       transfers: rows.reduce((acc, row) => acc + row.transfers, 0),
       tailRoundsAsked: rows.filter((row) => row.tailAsked > 0).length,
       tailRoundsFired: rows.filter((row) => row.tailFired > 0).length,
+      tailPerPass: {
+        rowsChecked: tailChecks.length,
+        violations: tailViolations.length,
+        violationDetail: tailViolations.map((t) => "seed " + t.row.seed + " r" + t.row.round
+          + " local_c " + t.loopC + " latchCold " + t.latchClear + " underCap " + t.underCap
+          + " tailRows " + t.row.spent.tail),
+        latchColdWithLoopAskZero: tailChecks.filter((t) => Number(t.row.airAsked) === 0).length,
+        latchColdAfterDeclinedAsk: tailChecks.filter((t) => Number(t.row.airAsked) > 0).length,
+        counterAtTail,
+        tailAskedAtOrOverCap: rows.filter((row) => Number(row.loopExit && row.loopExit.localC)
+          >= Number(row.budget) && Number(row.tailAsked) > 0).length,
+      },
       firstToBudget: firstTo,
       actionsPerPass: perPassSpend,
       actionsByBucket: bucketTotals,
@@ -576,6 +603,17 @@ function main() {
     console.log("    actions by pass: " + JSON.stringify(era.actionsPerPass));
     console.log("    actions by bucket (army/sea/air): " + JSON.stringify(era.actionsByBucket));
     console.log("    strikes " + era.strikes + ", transfers " + era.transfers);
+    console.log("    TAIL PER-PASS (PM 16328 item 3, graded on each tail round's OWN pass): "
+      + era.tailPerPass.rowsChecked + " tail rows, " + era.tailPerPass.violations
+      + " violations (latch cold, loop counter < " + spareActionPassCap() + ", exactly one tail row)"
+      + " | latch cold with loop airAsked 0: " + era.tailPerPass.latchColdWithLoopAskZero
+      + ", after a DECLINED loop ask: " + era.tailPerPass.latchColdAfterDeclinedAsk
+      + " (legal: bVar2 is assigned at 1199 inside the success arm)"
+      + " | loop counter at the tail " + JSON.stringify(era.tailPerPass.counterAtTail)
+      + " | tailAsked at or over the cap: " + era.tailPerPass.tailAskedAtOrOverCap);
+    if (era.tailPerPass.violations) {
+      console.log("    TAIL VIOLATIONS: " + JSON.stringify(era.tailPerPass.violationDetail));
+    }
     if (era.notesDisagreements) {
       console.log("    WARNING: " + era.notesDisagreements + " refused rounds disagreed with the counterfactual probe");
     }

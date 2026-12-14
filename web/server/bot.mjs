@@ -1999,18 +1999,18 @@ export function airDispatch(match, side, events = []) {
 //
 // The site loop is not the last place 0bd6 flies from. When the loop leaves with the pass's air latch
 // (bVar2) still clear and the counter under three, the TAIL asks 1ede for one strike
-// (decompiled.c md5 547f99f9, 1238-1245):
+// (decompiled.c md5 547f99f9, 1241-1245; the next row is 1246-1248):
 //
-//   1238-1242  if (film_mode == 0 && local_c < 3) && (!bVar2 && (iVar4 = FUN_107e_1ede(), iVar4 != 0))
+//   1241-1242  if (film_mode == 0 && local_c < 3) && (!bVar2 && (iVar4 = FUN_107e_1ede(), iVar4 != 0))
 //   1243         *(int *)0x3e87 += (uint)*(byte *)0xf0ca * 0x3c;   /* the AI's think-time budget */
 //   1244         local_c = local_c + 1;
 //
-// and FUN_107e_1ede itself (1949-1973) is a SCAN, not a site pass:
+// and FUN_107e_1ede itself (1954-1971; the scan is 1961-1970) is a SCAN, not a site pass:
 //
 //   local_6 = 0;
 //   while (true) {
-//     if (0x1d < local_6) return 0;                                  /* 1965: 30 slots        */
-//     if (((byte[0x1364 + local_6] & 200) == (*(uint *)0xe942 | 8))  /* 1967: OUR side, READY */
+//     if (0x1d < local_6) return 0;                                  /* 1963: 30 slots        */
+//     if (((byte[0x1364 + local_6] & 200) == (*(uint *)0xe942 | 8))  /* 1966-67: OUR side, RDY */
 //         && (iVar1 = FUN_107e_22ee(local_6, 2), iVar1 == 0xff)) break;
 //     local_6 = local_6 + 1;
 //   }
@@ -2025,18 +2025,20 @@ export function airDispatch(match, side, events = []) {
 //
 // The 0xff contract, stated because it is the one thing 1ede's return means: 0xff = the strike is
 // queued = 1ede returns 1 = the caller spends 1244's action. Any other return = 1ede keeps scanning
-// and, at 1965, returns 0 with nothing filed - a decline is SILENT, and it leaves the facility tail's
+// and, at 1964, returns 0 with nothing filed - a decline is SILENT, and it leaves the facility tail's
 // own row as the only thing the pass can still add.
 //
-// NOT PORTED, named rather than smoothed over:
+// PORT DECISION (PB-806, PM 16328 item 4): both lines below are ACCEPTED as not-ported, with a ledger
+// row (docs/re/UNVERIFIED_LEDGER.md, regenerated with tools/pb719-ledger.py), not a silent delta:
 //   * 1243's think-time spend (`0x3e87 += 0xf0ca * 0x3c`, 0xf0ca being the level table's own byte at
 //     0xfe) - this port has no think-time model; the same accumulator is spent at 105-123 per pass
 //     and 12374 per film frame, so it is a tempo device, not an order;
 //   * 1240's film_mode (0x1478) is the replay flag and is 0 in a live room - the standing treatment
 //     this file already states in garrisonPin();
-//   * the exe's slot index spans BOTH sides' records, and the port sweeps only its own ready planes
-//     (the same disclosed mapping 1bec carries: `match.pieces` order, bound 0x1e).
-export const AIR_TAIL_MODE = 2;           // 1968: FUN_107e_22ee(local_6, 2)
+// DISCLOSED MAPPING (not a port decision): the exe's slot index spans BOTH sides' records, and the
+// port sweeps only its own ready planes (the same disclosed mapping 1bec carries: `match.pieces`
+// order, bound 0x1e).
+export const AIR_TAIL_MODE = 2;           // 1967: FUN_107e_22ee(local_6, 2)
 
 // FUN_107e_1ede. Returns the actions it spent: 1 when one strike was queued (0xff), else 0.
 export function airTailDispatch(match, side, events = []) {
@@ -2045,11 +2047,11 @@ export function airTailDispatch(match, side, events = []) {
   let slots = 0;
   for (const piece of match.pieces) {
     if (!piece || piece.side !== side || !isAircraft(piece)) continue;
-    // 1967: `0x1364 & 0xc8` needs bit 3 set - an aircraft still charging its last flight is not in
+    // 1966: `0x1364 & 0xc8` needs bit 3 set - an aircraft still charging its last flight is not in
     // the scan at all.
     if (inactiveRounds(piece, round) > 0) continue;
     slots += 1;
-    if (slots > AIR_TABLE_SLOTS) break; // 1965: `0x1d < local_6` -> return 0
+    if (slots > AIR_TABLE_SLOTS) break; // 1963: `0x1d < local_6` -> return 0
     const before = events.length;
     if (airStrike(match, side, piece, AIR_TAIL_MODE, events)) {
       // PB-801's loop/tail split reads this mark. The printed service line is untouched: the arm is
@@ -2282,6 +2284,14 @@ export function ordersFor(match, side, options = {}) {
   // the ready air slots and strikes with the first plane 22ee admits. It sits HERE, between the loop
   // and the 1253 garrison repeat, because that is where 1241 sits. PB-805 retired the port's own
   // off-loop ask; this is the exe's line, and the difference is that it is gated on the latch.
+  //
+  // THE BOUNDARY, because `4 - local_c` is the facility gate and NOT this one: 1241-1242 tests
+  // `local_c < 3`, with 1244's increment INSIDE the accept arm, so the LAST count that flies is 2 and
+  // 3 is the FIRST that does not - three skips (PM 16328 item 2: the byte wins over 16314's
+  // "local_c <= 3"). `spent < budget` is that test exactly, budget being spareActionPassCap() = 3.
+  // The latch is bVar2, and the exe assigns it at 1200 INSIDE the success arm (1197-1201), so a 1197
+  // ask that DECLINED leaves bVar2 clear and the tail legal - `airFired`, never `airAsked`, is the
+  // latch, and the PB-801 table has such passes in both eras.
   const loopLocalC = spent;
   let tailAirAsked = 0;
   let tailAirFired = 0;

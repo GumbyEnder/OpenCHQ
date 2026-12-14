@@ -2,12 +2,12 @@
 //
 // THE LITERAL (decompiled.c md5 547f99f9)
 //
-//   1238-1245  if ((film_mode == 0 && local_c < 3) &&
+//   1241-1245  if ((film_mode == 0 && local_c < 3) &&
 //                 ((!bVar2 && (iVar4 = FUN_107e_1ede(), iVar4 != 0)))) {
 //                *(int *)0x3e87 += (uint)*(byte *)0xf0ca * 0x3c;   /* PB-806: not ported */
 //                local_c = local_c + 1;
 //              }
-//   1949-1973  FUN_107e_1ede:
+//   1954-1971  FUN_107e_1ede (the scan is 1961-1970):
 //                local_6 = 0;
 //                while (true) {
 //                  if (0x1d < local_6) return 0;                       /* 30 slots            */
@@ -26,14 +26,22 @@
 //                          NOTHING, and spends no action. A decline is silent, not a zero row.
 //   PB806-tail-skip-flown  bVar2 set by the LOOP's own gate: the tail is never even asked, and the
 //                          pass keeps the loop's single air row.
-//   PB806-tail-skip-spent  the counter at 3 with the gate never asked: the tail files nothing, while
-//                          airTailDispatch alone on the same board strikes - so the arm reads the
-//                          budget gate and not an idle fixture.
+//   PB806-tail-skip-spent  HAND-BUILT, the byte's FIRST REFUSED count: the counter at 3 with the gate
+//                          never asked, so the tail files nothing while airTailDispatch alone on the
+//                          same board strikes - the arm reads the budget gate, not an idle fixture.
+//                          No seed is used because 1241-1242's `local_c < 3` is a boundary, and the
+//                          PB-801 table only reaches it on passes the fixture cannot pin to one action.
+//   PB806-tail-boundary-flies  HAND-BUILT, the byte's LAST count that flies: the SAME board with the
+//                          pass-head buy refused (cash 0), so the loop leaves at local_c 2 on 1183
+//                          after a 1197 ask that DECLINED. bVar2 is assigned inside the success arm
+//                          (1197-1201), so a declined loop ask does not latch the tail: 1241 asks and
+//                          1ede strikes, and 1244 closes the pass at 3. This is the other side of
+//                          skip-spent: `local_c < 3` flies at 2 and refuses at 3.
 //   PB806-tail-files-one   the 0xff contract on a 1986 dry board where 1256's facility tail is OPEN:
 //                          the strike is the pass's air row, it carries arm "tail", it is ONE row, and
 //                          the facility row follows it - an accepted 1ede "files nothing" beyond the
 //                          order it queued.
-//   PB806-scan-continues   1967-1970: a slot that declines does not end the scan; the SECOND ready
+//   PB806-scan-continues   1966-1970: a slot that declines does not end the scan; the SECOND ready
 //                          plane flies.
 //   PB806-ready-gate       `0x1364 & 0xc8` needs bit 3: an own plane still charging is not scanned.
 //
@@ -42,7 +50,7 @@ import { warMatch } from "../wartime.mjs";
 import { matchSites } from "../../server/board.mjs";
 import { seedOwners } from "../../server/economy.mjs";
 import { draw } from "../../server/rng.mjs";
-import { AIR_TABLE_SLOTS, AIR_TAIL_MODE, airTailDispatch, ordersFor } from "../../server/bot.mjs";
+import { AIR_TABLE_SLOTS, AIR_TAIL_MODE, airDispatch, airTailDispatch, ordersFor } from "../../server/bot.mjs";
 
 export const name = "pb806_tail_air";
 
@@ -100,15 +108,30 @@ function stateForSecondDraw(second) {
   return null;
 }
 
+// The boundary arm needs ONE stream state that carries both answers a single pass can give: the loop's
+// 1197 ask refused at mode 1 (which admits a 0 roll only) and then the tail's 1241 ask admitted at
+// mode 2 (which admits 0 or 1). That is a scan of the match's own stream, not a hand-picked number, so
+// the fixture cannot drift if the admission order changes.
+function stateForLoopRefusalThenTailStrike(makeProbe) {
+  for (let state = 1; state < 65536; state += 1) {
+    const probe = makeProbe();
+    probe.botAirRng = { state: state >>> 0 };
+    if (airDispatch(probe, BOT, []) !== 0) continue;      // 1197: mode 1 refused this draw
+    if (airTailDispatch(probe, BOT, []) !== 1) continue;  // 1241: mode 2 admitted the next one
+    return state >>> 0;
+  }
+  return null;
+}
+
 export async function run(ctx) {
   const { fail } = ctx;
   const must = (cond, label) => { if (!cond) fail(label); };
 
   // ---- PB806-constants ------------------------------------------------------------------------
   must(AIR_TABLE_SLOTS === 0x1e, "PB806-constants: the scan bound is " + AIR_TABLE_SLOTS
-    + ", not the exe's 0x1e (1965, `0x1d < local_6`)");
+    + ", not the exe's 0x1e (1963, `0x1d < local_6`)");
   must(AIR_TAIL_MODE === 2, "PB806-constants: 1ede's mode is " + AIR_TAIL_MODE
-    + ", not the exe's 2 (1968, `FUN_107e_22ee(local_6, 2)`)");
+    + ", not the exe's 2 (1967, `FUN_107e_22ee(local_6, 2)`)");
 
   const limbOne = stateForSecondDraw(1);
   must(limbOne !== null, "PB806-constants: the fixture found no stream state whose second draw reads 1");
@@ -138,7 +161,7 @@ export async function run(ctx) {
     must(Number(trace.tailAirFired) === 1, "PB806-tail-strike: the tail asked and filed nothing on a"
       + " board built to strike: " + JSON.stringify(types(events)));
     must(airs.length === 1, "PB806-tail-strike: the pass filed " + airs.length + " air rows, not the"
-      + " one 1949-1973 can queue: " + JSON.stringify(types(events)));
+      + " one 1954-1971 can queue: " + JSON.stringify(types(events)));
     const row = airs[0] || {};
     must(row.arm === "tail", "PB806-tail-strike: the air row carries arm " + JSON.stringify(row.arm)
       + ", not \"tail\" - the pass must attribute it to 1241, not to the loop's 1197");
@@ -157,7 +180,7 @@ export async function run(ctx) {
 
   // ---- PB806-tail-decline ---------------------------------------------------------------------
   // The same board with the prey carrying no pending order: 22ee's admission set is empty, 1ede keeps
-  // scanning to 1965 and returns 0. Nothing is filed and no slot is spent - the decline is silent.
+  // scanning to 1963 and returns 0. Nothing is filed and no slot is spent - the decline is silent.
   {
     const pieces = quietBoard().slice(1);
     pieces[1] = prey("prey", 155, 100, { path: [] }); // no path, no order word
@@ -234,6 +257,65 @@ export async function run(ctx) {
       + " time(s) at local_c 3; 1241 tests `local_c < 3`");
     must(!rows(events, "bot_air").length, "PB806-tail-skip-spent: a pass at local_c 3 filed "
       + rows(events, "bot_air").length + " air row(s): " + JSON.stringify(types(events)));
+  }
+
+  // ---- PB806-tail-boundary-flies --------------------------------------------------------------
+  // THE OTHER SIDE OF 1241's TEST, on the SAME board: only the pass-head buy differs. 1241-1242 reads
+  // `local_c < 3` and 1244's increment sits INSIDE the accept arm, so the last count that flies is 2
+  // and the first that does not is 3 - the byte says 3 skips (PM 16328 item 2: this settles the (a)/(b)
+  // wording, and the byte wins). With cash 0 the buy is refused, the one visit spends a defence and a
+  // garrison pin, the 1197 ask at local_c 2 DECLINES (mode 1 admits a 0 roll only) and 1183 leaves at
+  // 2 with the latch still clear - bVar2 is assigned at 1200, inside the SUCCESS arm - so 1241 asks
+  // and 1ede's mode-2 strike is admitted. Hand-built: the PB-801 table's own rows at local_c 2 (70 in
+  // 1942, 123 in 1986) all carry a declined loop ask, so no seed pins "2 with the gate never asked".
+  {
+    const makeBoundary = (cash) => {
+      const contested = siteRow(300, 60, 60, BOT);
+      const park = siteRow(2, 5, 5, BOT);
+      const pieces = [plane(0, 150, 100), prey("prey", 155, 100),
+        piece("hold", BOT, "infantry", park.x, park.y, { orderCell: { x: park.x, y: park.y } }),
+        piece("guard", BOT, "infantry", contested.x, contested.y + 6)];
+      for (let i = 0; i < 10; i += 1) pieces.push(piece("ce" + i, FOE, "infantry", contested.x + 1 + i, contested.y));
+      return board([siteRow(0, 100, 100, BOT), contested, park], pieces, cash);
+    };
+    const boundaryState = stateForLoopRefusalThenTailStrike(() => makeBoundary(0));
+    must(boundaryState !== null, "PB806-tail-boundary-flies: no stream state in 65536 leaves the loop's"
+      + " mode-1 ask refused AND the tail's mode-2 ask admitted");
+
+    const match = makeBoundary(0);
+    match.botAirRng = { state: boundaryState };
+    const trace = {};
+    const events = ordersFor(match, BOT, { trace });
+    const airs = rows(events, "bot_air");
+    must(trace.loopExit && trace.loopExit.kind === "no-site" && Number(trace.loopExit.localC) === 2,
+      "PB806-tail-boundary-flies: the loop left as " + JSON.stringify(trace.loopExit)
+      + ", not on 1183 at local_c 2 - the last count 1241-1242 admits");
+    must(Number(trace.airAsked) >= 1 && Number(trace.airFired) === 0,
+      "PB806-tail-boundary-flies: loop airAsked " + trace.airAsked + ", airFired " + trace.airFired
+      + "; this arm needs the 1197 ask to DECLINE so the latch is proved cold at the boundary");
+    must(Number(trace.tailAirAsked) === 1 && Number(trace.tailAirFired) === 1,
+      "PB806-tail-boundary-flies: at local_c 2 the tail asked " + trace.tailAirAsked + " and fired "
+      + trace.tailAirFired + " - `local_c < 3` admits 2: " + JSON.stringify(types(events)));
+    must(airs.length === 1 && airs[0].arm === "tail" && airs[0].verb === "strike",
+      "PB806-tail-boundary-flies: the boundary pass filed " + JSON.stringify(airs.map((row) => row.arm + "/" + row.verb))
+      + ", not one tail strike");
+    must(Number(trace.localC) === 3, "PB806-tail-boundary-flies: the pass closed at local_c " + trace.localC
+      + ", not 3 - 1244 spends one slot on the accepted order and 1253 then has no room");
+
+    // The first refused count on the identical board: the funded buy takes the third action, so the
+    // loop exits on 1202's action limb at 3 and 1241 is never reached. Same pieces, same stream.
+    const spentMatch = makeBoundary(1e9);
+    spentMatch.botAirRng = { state: boundaryState };
+    const spentTrace = {};
+    const spentEvents = ordersFor(spentMatch, BOT, { trace: spentTrace });
+    must(Number(spentTrace.loopExit && spentTrace.loopExit.localC) === 3
+      && Number(spentTrace.airAsked) === 0,
+      "PB806-tail-boundary-flies control: the funded board left as " + JSON.stringify(spentTrace.loopExit)
+      + " with airAsked " + spentTrace.airAsked + ", not at 3 with the gate never asked");
+    must(Number(spentTrace.tailAirAsked) === 0 && !rows(spentEvents, "bot_air").length,
+      "PB806-tail-boundary-flies control: the tail was asked " + spentTrace.tailAirAsked
+      + " at local_c 3 and filed " + rows(spentEvents, "bot_air").length + " air row(s); 1241-1242 is"
+      + " `< 3`, so 3 is the first count that does not fly");
   }
 
   // ---- PB806-tail-files-one -------------------------------------------------------------------
@@ -332,7 +414,7 @@ export async function run(ctx) {
   }
 
   // ---- PB806-scan-continues -------------------------------------------------------------------
-  // 1967-1970: the scan advances past a slot that declined. Plane 0 sits 40 cells from the only prey
+  // 1966-1970: the scan advances past a slot that declined. Plane 0 sits 40 cells from the only prey
   // (outside 1942's 10-cell restricted circle), plane 1 sits 5 cells from it. A scan that stops at the
   // first slot files nothing; the exe's `local_6 = local_6 + 1` reaches plane 1.
   {
@@ -346,7 +428,7 @@ export async function run(ctx) {
       + JSON.stringify(types(events)));
     must(airs[0] && airs[0].pieceId === BOT + ":plane:1",
       "PB806-scan-continues: the strike names " + (airs[0] && airs[0].pieceId) + ", not the second"
-      + " ready slot - the scan stopped at the slot 22ee declined (1967-1970)");
+      + " ready slot - the scan stopped at the slot 22ee declined (1966-1970)");
     must(Number(trace.tailAirFired) === 1, "PB806-scan-continues: the tail recorded " + trace.tailAirFired
       + " fired");
   }
@@ -370,7 +452,7 @@ export async function run(ctx) {
       "PB806-ready-gate: an aircraft with four rounds left was scanned and flew (" + charges + " action(s))");
     must(!rows(chargesEvents, "bot_skip").length, "PB806-ready-gate: a charging slot was HANDED to 22ee"
       + " and refused (" + JSON.stringify(rows(chargesEvents, "bot_skip").map((row) => row.reason))
-      + "); 1967's `& 0xc8` keeps the slot out of the scan entirely");
+      + "); 1966's `& 0xc8` keeps the slot out of the scan entirely");
     const ready = build(0);
     const readyEvents = [];
     const flew = airTailDispatch(ready, BOT, readyEvents);
