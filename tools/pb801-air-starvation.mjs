@@ -65,8 +65,10 @@
 //     ported is the buy's position inside it (1185 is unreachable with nothing to defend, the port
 //     hoists the buy to the pass head) - that is a buy delta, not an air one, and the AC 3 split
 //     below reports the loop's own exit so the two cannot be confused.
-//   * FUN_107e_1ede (1241-1245) sits between the loop exit and the facility tail and is not ported
-//     to that beat; it is not modelled here and no number below depends on it.
+//   * FUN_107e_1ede (1241-1245, 1949-1973) sits between the loop exit and the facility tail: the
+//     TAIL air order. PB-806 ports it, so every air row below is split by its arm - the loop's 1197
+//     gate (`air`) or the tail's 1ede (`tail`, marked on the event by bot.mjs) - and the totals are
+//     printed apart. Before 806 the tail did not exist and no row could carry it.
 //
 // Usage:
 //   node tools/pb801-air-starvation.mjs [--era 1942,1986] [--seeds 10] [--rounds 60] [--level 3]
@@ -169,10 +171,13 @@ const PASS_OF_EVENT = {
 // piece's own domain; bot_buy is shared by the head buy (1612) and 3bd0's army-pass purchase,
 // which stamps arm: "army-pass" on its own row (bot.mjs 977-986).
 function classify(events, domainOf) {
-  const byPass = { buy: 0, defend: 0, facility: 0, garrison: 0, air: 0, armyBuy: 0, march: 0, sea: 0 };
+  const byPass = { buy: 0, defend: 0, facility: 0, garrison: 0, air: 0, tail: 0, armyBuy: 0, march: 0, sea: 0 };
   const sequence = [];
   let strikes = 0;
   let transfers = 0;
+  let loopStrikes = 0;
+  let tailStrikes = 0;
+  let tailTransfers = 0;
   const notes = [];
   for (const event of events || []) {
     if (!event || !event.type) continue;
@@ -196,16 +201,23 @@ function classify(events, domainOf) {
       continue;
     }
     if (event.type === "bot_air") {
-      byPass.air += 1;
-      if (event.verb === "transfer") transfers += 1;
-      else strikes += 1;
-      sequence.push("air");
+      const arm = event.arm === "tail" ? "tail" : "air";
+      byPass[arm] += 1;
+      if (event.verb === "transfer") {
+        transfers += 1;
+        if (arm === "tail") tailTransfers += 1;
+      } else {
+        strikes += 1;
+        if (arm === "tail") tailStrikes += 1;
+        else loopStrikes += 1;
+      }
+      sequence.push(arm);
       continue;
     }
     byPass[PASS_OF_EVENT[event.type]] += 1;
     sequence.push(PASS_OF_EVENT[event.type]);
   }
-  return { byPass, sequence, strikes, transfers, notes };
+  return { byPass, sequence, strikes, transfers, loopStrikes, tailStrikes, tailTransfers, notes };
 }
 
 function deepEqual(a, b) {
@@ -277,7 +289,7 @@ function runRoom(era, seed) {
       // it answered.
       const airReached = Number(trace.airAsked) > 0;
       let counterfactual = null;
-      if (live.byPass.air === 0 && readiness.planesWithTarget > 0) {
+      if (live.byPass.air === 0 && live.byPass.tail === 0 && readiness.planesWithTarget > 0) {
         // The probe starts from the pre-pass clone, which is sound: nothing between the pass head
         // and the air call makes an aircraft (the head buy is infantry, bot.mjs 777; the defence,
         // facility and garrison spend move existing land pieces; armyAirBuy's plane purchase runs
@@ -290,7 +302,8 @@ function runRoom(era, seed) {
           .filter((piece) => piece && piece.side === side && isAircraft(piece))
           .map((piece) => piece.id));
         const airNotes = (list) => (list || [])
-          .filter((event) => event && event.type === "bot_skip" && planeIds.has(event.pieceId))
+          .filter((event) => event && event.type === "bot_skip" && planeIds.has(event.pieceId)
+            && event.arm !== "tail")
           .map((event) => String(event.reason || ""));
         const probeNotes = airNotes(probeEvents);
         const liveNotes = airNotes(liveEvents);
@@ -333,6 +346,11 @@ function runRoom(era, seed) {
         targetsInReach: readiness.targetsInReach,
         strikes: live.strikes,
         transfers: live.transfers,
+        strikesLoop: live.loopStrikes,
+        strikesTail: live.tailStrikes,
+        tailAir: live.tailTransfers,
+        tailAsked: Number(trace.tailAirAsked) || 0,
+        tailFired: Number(trace.tailAirFired) || 0,
         counterfactual,
         reproduction,
       };
@@ -351,17 +369,17 @@ function bucket(row) {
   return {
     army: s.buy + s.defend + s.facility + s.garrison + s.armyBuy + s.march,
     sea: s.sea,
-    air: s.air,
+    air: s.air + s.tail,
   };
 }
 
 function fmtSpend(row) {
   const s = row.spent;
-  return [s.buy, s.defend, s.facility, s.garrison, s.air, s.armyBuy, s.march, s.sea]
+  return [s.buy, s.defend, s.facility, s.garrison, s.air, s.tail, s.armyBuy, s.march, s.sea]
     .map((value) => String(value)).join("/");
 }
 
-const HEAD = "era   seed  rnd  buy/def/fac/gar/air/abuy/mch/sea  before  air?  ready  wTgt  targets  strike  transfer  first-to-budget";
+const HEAD = "era   seed  rnd  buy/def/fac/gar/air/tail/abuy/mch/sea  before  air?  ready  wTgt  targets  strike  transfer  tail(strike)  first-to-budget";
 
 // The pin. A measurement is only about the literal it ran on, so the tool prints the commit, the
 // tree, whether the worktree is dirty, and the bot.mjs blob it imported — the same triple the gate
@@ -416,6 +434,7 @@ function main() {
           String(row.targetsInReach).padStart(8),
           String(row.strikes).padStart(7),
           String(row.transfers).padStart(9),
+          String(row.strikesTail).padStart(6),
           "  " + String(row.firstToBudget || "-")].join(" "));
     }
     console.log("");
@@ -436,7 +455,7 @@ function main() {
       const key = row.firstToBudget || "none (spend < " + row.budget + ")";
       firstTo[key] = (firstTo[key] || 0) + 1;
     }
-    const perPassSpend = { buy: 0, defend: 0, facility: 0, garrison: 0, air: 0, armyBuy: 0, march: 0, sea: 0 };
+    const perPassSpend = { buy: 0, defend: 0, facility: 0, garrison: 0, air: 0, tail: 0, armyBuy: 0, march: 0, sea: 0 };
     for (const row of rows) for (const key of Object.keys(perPassSpend)) perPassSpend[key] += row.spent[key];
     const bucketTotals = rows.reduce((acc, row) => {
       const b = bucket(row);
@@ -511,7 +530,11 @@ function main() {
       starvedPortOnlyShapeWouldFly: portOnly.filter((row) => row.counterfactual && row.counterfactual.wouldFly).length,
       starvedByFacilitySlotWouldFly: facilityThird.filter((row) => row.counterfactual && row.counterfactual.wouldFly).length,
       strikes: rows.reduce((acc, row) => acc + row.strikes, 0),
+      strikesLoop: rows.reduce((acc, row) => acc + row.strikesLoop, 0),
+      strikesTail: rows.reduce((acc, row) => acc + row.strikesTail, 0),
       transfers: rows.reduce((acc, row) => acc + row.transfers, 0),
+      tailRoundsAsked: rows.filter((row) => row.tailAsked > 0).length,
+      tailRoundsFired: rows.filter((row) => row.tailFired > 0).length,
       firstToBudget: firstTo,
       actionsPerPass: perPassSpend,
       actionsByBucket: bucketTotals,
