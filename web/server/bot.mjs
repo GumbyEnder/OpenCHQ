@@ -21,6 +21,7 @@ import {
   defaultOpponentLevel,
   dispatchRepeatPool,
   forceAdvantageUnits,
+  insideSight,
   isRefused,
   millionsPerBillion,
   opponentLevelOf,
@@ -769,6 +770,180 @@ export function botBuy(match, side, events, urgentSite = null, level = null) {
     return true;
   }
   return false;
+}
+
+// ---- PB-791: the army pass's own purchase, and the one arm of it this port ships ---------------
+//
+// The card asked whether the original's AI buys aircraft, and how. The answer is not in the
+// defender buy: `FUN_107e_1612 @ 107e:1612` (decompiled.c 1607-1657) never picks a kind - it calls
+// `FUN_1ac5_0008(0)` at 1629, `FUN_107e_307a(param_1, 0)` at 1635 and `FUN_107e_40a8(..., 0)` at
+// 1644, all with the literal 0, so that routine can only ever buy purchase slot 0.
+//
+// The routine that picks what the AI buys is `ai_turn_process @ 107e:3bd0` (3230-3424), which 0bd6
+// hands `3 - local_c` to at 1216-1218 and whose RETURN is the number of units it bought (`local_4`,
+// incremented at 3414, returned at 3418; the caller adds it back into the shared three-action
+// budget at 1218). It is a purchase loop: each iteration resolves ONE of the seat's own mustering
+// sites out of the mission queue at 0x6df4/0x6df6 (the queue is filled from own units' 0xcb46 at
+// 3336-3352 and picked by select_next_mission), finds a free cell in that site's ring
+// (`calculate_movement_cost(&x, &y, kind, 2, foe)`, 3402; `FUN_188b_0b62` accepts a site cell at
+// 6999-7005 for kind 5, or land), and queues the same create verb the player's confirm posts
+// (`render_sprite(5, kind, ...)`, 3408 -> `FUN_1ac5_008e`, 8105+/8160-8222).
+//
+// The kinds it can buy, by era (`0x19e` 0..4 = 1918/1942/1986/2023/9999; STRUCTS.md line 28):
+//   2..4        the "force" arm, 3264-3285: one random ladder over the hull slots (rand < 0x20 -> 2,
+//               < 0x80 -> 3, else 4), era 0 clamped down to 3 (3281-3283), gated by the seat's own
+//               land share against `0xe934` or by own hulls against the enemy's (3275).
+//   6, 7        era 2/3 only, 3286-3328: the ten-slot 0xf54 satellite/killer table; the buy RETURNS
+//               1 at 3322, so it ends the pass's buying rather than falling through.
+//   1           3374-3378: a tank, only when the force arm picked nothing, round > 0x1e or a film
+//               (0x1478), cash above 0x13, and a random odds test against the enemy's exposure.
+//   5           THE AIRCRAFT ARM, 3379-3384: taken when `0x19e != 0` (never 1918), the force arm
+//               picked nothing, the contact latch `0xe488` is set, and the seat's own air force is
+//               under a fifth of its own surface force - `(0xc3b6 + 0xc3b7) / 5 <= 0xc3b8` is the
+//               OTHER branch (the land/tank one), so the aircraft arm is that test FALSIFIED.
+//               Then `uVar2 < 0x14 -> return`, i.e. the price byte 0x2e16[5] = 20 must be affordable.
+//
+// The counters 3370 reads are rebuilt every pass by `FUN_107e_04ae` (796-876): the 100-record army
+// table splits into land (`0xc3b6`, kind nibble <= 6) and hulls (`0xc3b7`, nibble > 6) per seat, and
+// the 30-slot air table into own (`0xc3b8`) and enemy (`0xc3bb`) planes. `0xe488` is a latch: set at
+// setup to `0x19e != 4` (516), to 1 by an enemy piece whose 0xc46 spot bits are up (821), and to 1
+// when the seat holds more than 0x14 own records (1008); nothing in a game clears it.
+//
+// three named port decisions, and why each one is a number the port does not invent:
+//   * ONE purchase per pass. The exe loops `param_1` times, but the loop's other kinds and its
+//     0xe934 gate are not ported, so a loop here would multiply an arm the port cannot yet reproduce
+//     at the exe's rate.
+//   * The force arm's gate is NOT evaluated: it needs `0xe934`, a home-garrison percentage computed
+//     by `FUN_107e_065c` (1010-1026) from a test (`FUN_16ee_0728`, 0xe2ae) the port does not carry.
+//     So the port can reach the aircraft arm on a pass where the exe's force arm would have bought a
+//     hull first; the measured consequence is printed under PB791-FORCEARM and the rate is an upper
+//     bound until the DOSBox leg in Q88 counts real aircraft buys.
+//   * The mustering site is anchored on the army's focus - the own city/base cell nearest it - not on
+//     the mission queue's weighted pick, which the port does not model.
+const AIR_BUY_RATIO = 5;        // 3370: `(uint)*(byte *)0xc3b6 + (uint)*(byte *)0xc3b7) / 5`
+const AIR_CONTACT_MASS = 0x14;  // 1008: `if (0x14 < local_4) *(undefined1 *)0xe488 = 1;`
+
+// Does this seat hold the 0xe488 latch? Eras 0-3 hold it from setup (516 `0x19e != 4`); era 4
+// starts clear and earns it by seeing an enemy piece (821, the 0xc46 spot bits) or by holding more
+// than 0x14 own records (1008).
+function seatHoldsContact(match, side, mine) {
+  const era = String((match && match.era) ?? "");
+  if (era !== "9999") return true;
+  if (mine.length > AIR_CONTACT_MASS) return true;
+  const foe = opposite(side);
+  const theirs = (match.pieces || []).filter((piece) => piece && piece.side === foe);
+  for (const own of mine) {
+    for (const enemy of theirs) {
+      if (insideSight(own, enemy)) return true;
+    }
+  }
+  return false;
+}
+
+// The gate alone, exported so the node arms can grade each era without a board in the way.
+export function seatAirBuyGate(match, side) {
+  if (!match || !SIDES.has(side)) return { buy: false, why: "no seat" };
+  const era = String(match.era ?? "");
+  // 3379: the whole arm sits inside `if ((*(int *)0x19e != 0) && (local_6 == 0))`, so era 0 (1918)
+  // cannot buy one however much cash and air ratio it has.
+  if (era === "1918") return { buy: false, why: "era 0 (1918): the arm is inside `0x19e != 0` (:3379)" };
+  const mine = (match.pieces || []).filter((piece) => piece && piece.side === side);
+  const air = mine.filter((piece) => layerOf(piece) === "air").length;
+  const land = mine.filter((piece) => String(piece.domain) === "land" && layerOf(piece) !== "air").length;
+  const sea = mine.filter((piece) => String(piece.domain) === "sea").length;
+  const surface = land + sea;
+  const share = Math.floor(surface / AIR_BUY_RATIO);
+  // 3370-3371 falsified: the aircraft arm is the `else`, so the seat buys a plane only while its own
+  // planes number FEWER than a fifth of its own land + hull records.
+  if (share <= air) {
+    return { buy: false, air, land, sea, surface, share,
+      why: `air ${air} is not under a fifth of the surface force ${surface} (:3370)` };
+  }
+  if (!seatHoldsContact(match, side, mine)) {
+    return { buy: false, air, land, sea, surface, share,
+      why: "era 4 with 0xe488 clear: no sighting, and no more than 0x14 own records (516, 821, 1008)" };
+  }
+  const price = priceOf("aircraft");
+  const seat = match.sides && match.sides[side];
+  const cash = seat ? Number(seat.cash) : NaN;
+  if (!Number.isFinite(price) || !Number.isFinite(cash) || cash < price) {
+    return { buy: false, air, land, sea, surface, share,
+      why: `cash ${cash} under the aircraft price (0x2e16 row 0x5, 3381)` };
+  }
+  return { buy: true, air, land, sea, surface, share, price };
+}
+
+// The purchase. The cell is the placement module's: a friendly city, base or carrier cell, which is
+// the only cell the port's own rule lets a plane stand on - and the exe's ring search around the
+// mustering site accepts exactly a site cell for kind 5 (FUN_188b_0b62, 6999-7005). The nearest such
+// cell to the army's focus wins, so the plane joins the war instead of appearing in a corner.
+export function armyAirBuy(match, side, events, level = null, focus = null) {
+  const gate = seatAirBuyGate(match, side);
+  if (!gate.buy) return false;
+  const sink = Array.isArray(events) ? events : [];
+  let board;
+  try {
+    board = boardPayload();
+  } catch {
+    return false;
+  }
+  try {
+    seedOwners(match);
+  } catch {
+    return false;
+  }
+  let mask;
+  try {
+    mask = placementMask(match, side, "aircraft", board);
+  } catch {
+    return false;
+  }
+  if (mask.error || !mask.mask) return false;
+  const anchor = focus && Number.isFinite(Number(focus.x)) && Number.isFinite(Number(focus.y)) ? focus : null;
+  let target = null;
+  let best = Infinity;
+  for (let id = 0; id < mask.mask.length; id++) {
+    if (mask.mask[id] !== 1) continue;
+    const x = id % CELL_W;
+    const y = (id - x) / CELL_W;
+    if (!anchor) {
+      target = { x, y };
+      break;
+    }
+    const dx = Math.abs(Number(anchor.x) - x);
+    const gap = Math.max(Math.min(dx, CELL_W - dx), Math.abs(Number(anchor.y) - y));
+    if (gap < best) {
+      best = gap;
+      target = { x, y };
+    }
+  }
+  if (!target) {
+    sink.push({ type: "bot_skip", side, kind: "aircraft",
+      reason: "the aircraft arm wanted a plane but no friendly city, base or carrier cell is free" });
+    return false;
+  }
+  let bought;
+  try {
+    bought = buy(match, side, "aircraft", target.x, target.y, board, level);
+  } catch {
+    return false;
+  }
+  if (!bought || !bought.ok) {
+    sink.push({ type: "bot_skip", side, kind: "aircraft",
+      reason: "the aircraft arm wanted a plane but the buy refused: " + (bought && bought.error ? bought.error : "unknown") });
+    return false;
+  }
+  sink.push({
+    type: "bot_buy", side, kind: "aircraft",
+    at: { x: bought.piece.x, y: bought.piece.y },
+    pieceId: bought.piece.id,
+    // Which arm bought it: the defender buy (1612) never buys a kind, so this is 3bd0's.
+    arm: "army-pass",
+    // The gate's own numbers, so a leg can read the ratio it fired at without re-deriving it.
+    air: gate.air, land: gate.land, sea: gate.sea, surface: gate.surface,
+    share: gate.share,
+  });
+  return true;
 }
 
 // PB-250: how many CITIES a seat holds. The manual's cease-fire question is about ground held, so
@@ -1644,6 +1819,17 @@ export function ordersFor(match, side, options = {}) {
       type: "bot_skip", side,
       reason: "the army pass returns at 3385: no free unit record (FUN_1ac5_0008 == 0xff; table 8115-8133)",
     });
+  }
+
+  // PB-791: the army pass BUYS before it marches - `ai_turn_process @ 107e:3bd0` (3230-3424) is a
+  // purchase loop, and 0bd6 hands it `3 - local_c` at 1216-1218, so each purchase it makes spends one
+  // of the same three actions the buy and the defence above spend. One purchase per pass here (see
+  // the three port decisions at armyAirBuy); the plane lands on the friendly city/base cell nearest
+  // this army's focus, which is the port's stand-in for the mission queue's mustering-site pick.
+  if (!armyTableFull && spent < budget && armyAirBuy(match, side, events, level, focus)) {
+    spent += 1;
+    spendRepeat(repeat);
+    syncRepeatPool();
   }
 
   // The army marches on the player's capital. A piece already on a path keeps it; the army is

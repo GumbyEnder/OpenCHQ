@@ -503,3 +503,78 @@ cites come from `DOSBOX_DERIVATIONS.md` R-72 (103-113) and `COMBAT.md` (350), wh
 live-dumped air table. §4 now carries the air-table labels with the old reading kept as SUPERSEDED,
 and `SYSTEMS.md`'s pointer rows carry the same labels; the region index stays `0xcb46 + i`
 (`site_region`, §3), which is what "which of 84 regions" in §3 means.
+
+## 11. `ai_turn_process` — what the AI buys (PB-791, lines 3230-3424)
+
+Literal: `decompiled.c` md5 `547f99f909c3e6dc737f71219cefc207`, 49,686 lines. The buy routine is
+`ai_turn_process @ 107e:3bd0`. 0bd6 calls it at 1216-1218 as `ai_turn_process(3 - local_c)`: the
+argument is the number of shared actions still unspent, and the **return** is the number of units it
+bought (`local_4`, incremented at 3414, returned at 3418), which 1218 adds straight back into the
+same `local_c` budget. Purchases and marches therefore share one counter.
+
+It is a purchase loop, one unit per iteration:
+
+- **3336-3352** fill a mission queue from the seat's own units' `0xcb46` (region index) and pick with
+  `select_next_mission` — the mustering site is chosen by the queue, not by distance.
+- **3402** `calculate_movement_cost(&x, &y, kind, 2, foe)` finds a free placement cell in that site's
+  ring; `FUN_188b_0b62` (6999-7005) accepts a site cell for kind 5.
+- **3408** `render_sprite(5, kind, ...)` queues the create verb, the same one the player's confirm
+  posts (`FUN_1ac5_008e`, 8105+ / 8160-8222).
+
+### The kinds it can buy, by era
+
+`0x19e` 0..4 = 1918 / 1942 / 1986 / 2023 / 9999 (STRUCTS.md line 28).
+
+| kind | lines | when |
+| --- | --- | --- |
+| 2, 3, 4 (hulls) | 3264-3285 | the "force" arm: one random ladder (`rand < 0x20 -> 2`, `< 0x80 -> 3`, else 4), era 0 clamped to 3 at 3281-3283, gated by own land share against `0xe934` or own hulls against the enemy's (3275) |
+| 6, 7 (satellite / killer) | 3286-3328 | era 2/3 only, over the ten-slot `0xf54` table; **returns 1** at 3322, ending the pass's buying |
+| 1 (tank) | 3374-3378 | force arm picked nothing, round > `0x1e` or a film (`0x1478`), cash above `0x13`, and a random odds test against the enemy's exposure |
+| 5 (aircraft) | 3379-3384 | see below |
+
+### The aircraft arm (3379-3384)
+
+Four conditions, all required:
+
+1. `0x19e != 0` — 1918 can never buy one.
+2. the force arm picked nothing this iteration (`local_6 == 0`).
+3. the contact latch `0xe488` is set.
+4. `(0xc3b6 + 0xc3b7) / 5 > 0xc3b8` — own planes strictly under a fifth of own land + hulls. The
+   `<=` branch is the land/tank side, so the aircraft arm is that test **falsified**, not satisfied.
+
+then `uVar2 < 0x14 -> return`, i.e. the price byte `0x2e16[5] = 20` must be affordable. The exe's cash
+word is 40/billion and the port's is 1000/billion, so the same byte buys 20 billion.
+
+The counters 3370 reads are rebuilt every pass by `FUN_107e_04ae` (796-876): the 100-record army table
+splits into land (`0xc3b6`, kind nibble <= 6) and hulls (`0xc3b7`, nibble > 6) per seat, and the
+30-slot air table into own (`0xc3b8`) and enemy (`0xc3bb`) planes. `0xe488` is a latch with three
+setters and no clearing write: setup (`0x19e != 4`, line 516), an enemy piece with its `0xc46` spot
+bits up (821), and more than `0x14` own records (1008).
+
+### What the port does with it
+
+`botBuy` is `FUN_107e_1612` (1607-1657), the **defender** buy, which passes the literal `0` as the
+kind three times (1629, 1635, 1644) — it cannot buy an aircraft and never could. The army pass marched
+where this routine buys, so before PB-791 the AI never bought a plane in any era.
+
+PB-791 adds `seatAirBuyGate` + `armyAirBuy` (`web/server/bot.mjs`), called at the head of the army
+pass and spending one pass action. Three named port decisions, each one a place the port does not
+invent a number:
+
+- **one purchase per pass** — the exe loops `param_1` times, but the loop's other kinds and its
+  `0xe934` gate are not ported, so a loop would multiply the rate past what the port can reproduce;
+- **the force arm's `0xe934` gate is not evaluated** — it needs a home-garrison percentage from
+  `FUN_107e_065c` (1010-1026) over `FUN_16ee_0728` (0xe2ae), which the port does not carry; the
+  aircraft arm is therefore reachable on a pass where the exe's force arm would have bought a hull
+  first, and the printed rate is an upper bound;
+- **the mustering site is the own city/base cell nearest the army's focus**, not the mission queue's
+  weighted pick, which the port does not model.
+
+Measured deviation in the node: 1 aircraft of 37 bot buys over 30 rounds in each of 1942 and 1986.
+
+Still unverified, and carried as Q88: the real aircraft-buy rate and its spawn cell under DOSBox
+(break at `107e:3381`, 1942 Blue, cash held >= 800, count kind-5 create-verb events over N rounds),
+the `0xe934` force-arm rate that decides how often the exe even reaches 3379, and whether the return
+at 3384 leaves `local_c` unchanged when the price test fails. The exe spends its shared 3-action
+count on purchases; the port spends it on marches. That difference is filed as PB-794 (army-pass
+budget) and is not fixed here.

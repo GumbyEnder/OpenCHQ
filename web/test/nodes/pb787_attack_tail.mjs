@@ -61,6 +61,14 @@ function landPiece(id, side, kind, x, y, extra = {}) {
     shots: 0, strength: 100, maxStrength: 100, ...extra,
   };
 }
+// PB-791: the layer a plane stands on (`layerOf` reads kind "aircraft" or domain "air"). `inactive`
+// 0 is a READY plane; nothing in these arms orders one, it only pins the air-buy ratio.
+function airPiece(id, side, x, y) {
+  return {
+    id, side, domain: "air", kind: "aircraft", x, y, path: [], pace: 1, facing: null,
+    fighting: null, shots: 0, strength: 100, maxStrength: 100, inactive: 0,
+  };
+}
 
 // A water cell, and a route from it to `target` - the pair the tail's own sea arm needs. Read off
 // the served board, not assumed: the lane table snaps and refuses on its own terms.
@@ -148,6 +156,16 @@ function seaBoard(match, board, hullCount, opts = {}) {
     pieces.push(seaPiece(BOT + ":hull:" + i, BOT, "cruiser", cell.x, cell.y, extra));
   });
   match.pieces = pieces;
+  // PB-791 moved this fixture: `ai_turn_process` (3379-3384) buys an aircraft when the seat's own
+  // planes are under a fifth of its own land + hulls, and this fixture's bank (the era floor, 30)
+  // is always above the aircraft price (20). A pass with 5-9 hulls AND no plane therefore spent TWO
+  // buys, and `spent` - the whole point of these arms - stopped being one. The fixture's own plane
+  // pins the ratio at the refusal side (`floor(surface/5) <= 1 <= air`), so the defender buy is the
+  // only purchase on the counter, whatever hull count the arm passes in. It is one own piece on the
+  // red capital: a plane occupies no ground cell, and the march sweep and the sea tail both skip
+  // the air layer, so nothing else in these arms can read it.
+  const home = (match.capitals && match.capitals[BOT]) || { x: 1, y: 1 };
+  pieces.push(airPiece(BOT + ":plane:0", BOT, home.x, home.y));
   return { pieces, cells };
 }
 
