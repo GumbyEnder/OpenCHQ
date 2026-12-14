@@ -2737,10 +2737,18 @@ export function createLobby() {
         // opening pieces - so a Solo to Two-Player handover gave the second human an empty seat
         // (red's frame carried 0 pieces, measured on the served 78c5de1). The pass now runs in setup
         // mode there: the buy, and nothing else.
+        // PB-805: the pass hands back its own counters (0bd6's local_c/local_8 and the air gate's
+        // two asks) so a leg can grade the SHAPE the exe's site loop left without re-deriving it
+        // from console lines. DEBUG only: debugRoom ships it behind OPENCHQ_DEBUG like the rest.
+        const passTrace = {};
         try {
-          issued = botOrders(room.match, side, { setup: peaceActive(room.match) }) || [];
+          issued = botOrders(room.match, side, { setup: peaceActive(room.match), trace: passTrace }) || [];
         } catch (err) {
           console.error("bot orders failed:", err && err.message ? err.message : err);
+        }
+        if (Object.keys(passTrace).length) {
+          if (!room.botPass || typeof room.botPass !== "object") room.botPass = {};
+          room.botPass[side] = { round: Number(room.match.round) + 1, ...passTrace };
         }
         // Every bot decision is a line an operator can read without opening a browser, and the
         // owner's debug view keeps the last ten. Silent bots are indistinguishable from fog.
@@ -3095,6 +3103,8 @@ export function createLobby() {
       },
       pendingEvents: Array.isArray(match.pendingEvents) ? match.pendingEvents.slice(-20) : [],
       botActions: Array.isArray(room.botActions) ? room.botActions.slice(-10) : [],
+      // PB-805: the last pass's own counters per side (0bd6's site loop), DEBUG only.
+      botPass: room.botPass && typeof room.botPass === "object" ? room.botPass : {},
       log: {
         blue: ((room.log && room.log.blue) || []).slice(-15),
         red: ((room.log && room.log.red) || []).slice(-15),

@@ -238,6 +238,50 @@ export async function run(ctx) {
       if (sent !== actions - buys) say("level " + level + " sent " + sent + " defenders for " + actions + " pass actions minus " + buys + " buy(s)", events);
     }
 
+    // PB-805 (PM 16282 item 2): the pass-level double-defend test. 0bd6 marks a site visited
+    // (1184, `0xeb78 |= 1`) BEFORE it acts on it and never clears that bit inside the pass, so one
+    // PASS answers a site at most once (1190). The batched port handed the whole allowance to two
+    // calls of the same site walk, so the first answered the site and the second answered it again.
+    // This arm is keyed the way the ruling grades it - (round, siteId) AND (round, site) - and it
+    // reads several passes of the same board, because the bug is a PASS shape and a single hand-built
+    // call cannot show it.
+    for (const level of [2, 3, 4, 5]) {
+      const match = budgetRoom(level);
+      const seen = new Map();
+      let filed = 0;
+      for (let round = 1; round <= 4; round += 1) {
+        match.round = round;
+        const trace = {};
+        const events = ordersFor(match, "blue", { trace }) || [];
+        const rows = events.filter((event) => event.type === "bot_defend");
+        filed += rows.length;
+        if (rows.length > Number(trace.visits || 0)) {
+          say("level " + level + " round " + round + " filed " + rows.length + " defences over "
+            + trace.visits + " visits - 1190 is one per visit", trace);
+        }
+        if (Number(trace.loopExit && trace.loopExit.localC) > 3) {
+          say("level " + level + " round " + round + " left the site loop at local_c "
+            + JSON.stringify(trace.loopExit) + "; 1202 exits at 2 < local_c", trace);
+        }
+        for (const row of rows) {
+          const keys = ["round " + round + " siteId " + String(row.siteId),
+            "round " + round + " site " + String(row.site)];
+          for (const key of keys) {
+            if (seen.has(key)) {
+              say("level " + level + " answered " + key + " twice - once in the pass that filed "
+                + seen.get(key) + " and once in this one; 1184 marks the site, so a pass cannot "
+                + "answer it again", { seen: [...seen.keys()], rows });
+            }
+            seen.set(key, "defence " + row.pieceId);
+          }
+        }
+      }
+      if (filed === 0) {
+        say("level " + level + " filed no defence in four passes, so the pass-level site test "
+          + "graded nothing", { trace: seen.size });
+      }
+    }
+
     // Both branches of 3410-3416. A repeat spends the counter and leaves the cell eligible; the step
     // that finds the counter empty records the cell.
     {
