@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { deleteRoom, flushRooms, flushWindow, loadRooms, pruneRooms, saveRoom, unpackMatch, checkpointWAL } from "./rooms.mjs";
 import { tickMatch } from "./tick.mjs";
 import { forSeat, endLinesFor, resultNote, resultOf, capitalListOf } from "./view.mjs";
-import { botCeasefireAnswer, citiesHeld, ordersFor as botOrders, markNoAirMatch } from "./bot.mjs";
+import { botCeasefireAnswer, citiesHeld, ordersFor as botOrders, markNoAirMatch, airLine } from "./bot.mjs";
 import { boardPayload, matchSites } from "./board.mjs";
 import { eraOf, openMatch, piecesFor } from "./match.mjs";
 import { CONCEALED_SITE_COUNT, isConcealedEra } from "./worldgen.mjs";
@@ -2770,6 +2770,11 @@ export function createLobby() {
             } else if (event.type === "bot_order") {
               console.log(`bot ${room.id} r${Number(room.match.round) + 1} order ${event.pieceId} -> ${event.to ? event.to.x + "," + event.to.y : "?"}`);
               room.botActions.push({ round: Number(room.match.round) + 1, type: "order", piece: event.pieceId, to: event.to || null });
+            } else if (event.type === "bot_air") {
+              // PB-796: an ACCEPTED bot air order, printed next to the buy/order lines above with the
+              // same r${round+1} form, so one room's console reads as one pass. console.log ONLY - a
+              // row here would ship a field to the owner's frame, which is what the card forbids.
+              console.log(airLine(room.id, Number(room.match.round) + 1, event));
             }
           }
           if (room.botActions.length > 10) room.botActions = room.botActions.slice(-10);
