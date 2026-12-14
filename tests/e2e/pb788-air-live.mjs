@@ -38,8 +38,9 @@
 // is what makes a red site threatened (siteThreat) and puts a blue unit with a pending order inside
 // the restricted air circle — the two preconditions airStrike shares with the original
 // (FUN_107e_1bec 1851-1869, FUN_107e_22ee's candidate scan). Nothing here reopens airDispatch.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { evidenceDir } from "./evidence.mjs";
 import { loadPlaywright } from "./playwright.mjs";
 import { registerLegAccount, liveTestToken } from "./testaccount.mjs";
 import { pinAtStartup } from "./pin.mjs";
@@ -60,9 +61,9 @@ const ROUND_CAP = Math.max(6, Number(argOf("rounds", "90")) || 90);
 // PB-798: the server's own stdout, teed by `tools/pinned-leg.mjs --server-log`. Without it there is
 // no witness to grade and the leg says SKIPPED rather than guessing.
 const SERVER_LOG = argOf("server-log", process.env.OPENCHQ_SERVER_LOG || "");
-const OUT = path.resolve(argOf("out", "/mnt/nas/host-ops/openchq/pb798/live/air-" +
-  new Date().toISOString().replace(/[:.]/g, "-")));
-mkdirSync(OUT, { recursive: true });
+// Evidence goes INSIDE the worktree by default (PB-301): an absolute NAS default throws on a host
+// with no NAS and lets two lanes overwrite each other's rows. `--out=<dir>` still takes a path.
+const OUT = evidenceDir("pb798-air", argOf("out", ""));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const evidence = [];
