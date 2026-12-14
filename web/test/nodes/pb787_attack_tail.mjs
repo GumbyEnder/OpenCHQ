@@ -11,10 +11,14 @@
 // site defence, the facility pass, the garrison hold and the march write.
 //
 // `0x157e` is the round clock in 1/64 s (0x1dde = 2:00.0 at speed 0, STRUCTS.md:79; -1 stopped, and
-// -1 < 2000 is TRUE because the load is compared signed at decompiled.c 10027/30742). This pass runs
-// at the ROUND END, when the clock has run out, so the gate is open where the port runs it and is
-// read-not-modelled (the same position COMBAT.md:702-724 already takes on 1256). No port op ends a
-// round early, so the only way it could read shut is a future early-end door - the tripwire below.
+// -1 < 2000 is TRUE because the load is compared signed at decompiled.c 10027/30742). The 1224/1228
+// arms are READ + ENFORCED, which is what the re-cut COMBAT.md:702-724 says (the older single
+// verdict covered 1256 only): bot.mjs:1399 `ROUND_CLOCK_GATE = 2000`, :1400
+// `roundClockOpen()`, :2472-2485 the refusal - a `bot_skip` naming the byte, and `if (!clockOpen)
+// break` on both arms. What stays recorded-not-coded is 1256's ENTRY CADENCE: this pass runs at the
+// ROUND END, when the clock has run out, so the live shape is an ABSENT clock, which roundClockOpen()
+// reads as open (the port's own round-end shape). No port op ends a round early, so the only way the
+// gate could read shut is a future early-end door - the tripwire in (a9).
 //
 // Arms:
 //   (a1) five idle hulls with an enemy in reach and one action already spent on the buy: the tail

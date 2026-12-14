@@ -115,3 +115,51 @@ def battery(name=None, argv=None, env_prefix=None):
     print(head_line(worktree), flush=True)
     install_fail_line(name)
     return worktree, log
+
+
+# PB-803: one rule about which rows a battery may contain.
+#
+# A row names a file, edits it, runs the node and requires red. A row whose file IS that node moves
+# the grader instead of the product: it can green by deleting the assertion it fails, or red by
+# carrying the arm token the edit just wrote, and "red as required" then proves nothing about the
+# tree. Two pins in a row can also drift together - the same failure as a constant defined twice.
+# So a battery hands its rows through refuse_self_mutation() with the node it grades, and gets a
+# refusal that names the row rather than a green row that means nothing.
+SELF_MUTATION = "SELF_MUTATION"
+SELF_MUTATION_EXIT = 65
+
+
+def self_mutation_rows(graded, rows):
+    """(row name, file) for every row that edits the node this battery grades.
+
+    `graded` is the node file the battery runs and requires green - a string, or an iterable of
+    them for a battery that runs several. `rows` is the battery's own MUTANTS list; only the first
+    two fields (row name, relative path) are read, so every battery's row shape works.
+    """
+    nodes = {graded} if isinstance(graded, str) else set(graded)
+    bad = []
+    for row in rows or []:
+        try:
+            row_name, rel = row[0], row[1]
+        except (TypeError, IndexError):
+            continue
+        if rel in nodes:
+            bad.append((str(row_name), str(rel)))
+    return bad
+
+
+def refuse_self_mutation(name, graded, rows):
+    """Refuse the battery when any row edits its own node: name the row, name the node, exit 65.
+
+    Called by a battery before its clean run, so a self-mutating row costs nothing and cannot be
+    mistaken for a mutant that the product changed.
+    """
+    bad = self_mutation_rows(graded, rows)
+    if not bad:
+        return
+    detail = "; ".join("%s edits %s" % (row, rel) for row, rel in bad)
+    sys.stderr.write(
+        "FAIL %s :: %s: %d row(s) mutate the node this battery grades, so the battery refuses to "
+        "run - a row that edits its own node moves the grader, and its red would not name a product "
+        "change: %s\n" % (name, SELF_MUTATION, len(bad), detail))
+    sys.exit(SELF_MUTATION_EXIT)

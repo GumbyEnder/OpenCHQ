@@ -21,6 +21,7 @@ import { spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { SHIPPED_LOAD_FLOOR } from "../loadfloor.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
@@ -61,7 +62,12 @@ export const BASELINE_MS = 3000;
 // readings printed. The floor itself is untouched here: PM 15849 §2 keeps the shipped floor at 10x
 // and PB-785 (d) leaves the 9-vs-10 decision to the (c) numbers, so the four pins that assert 10 stay
 // as they are and this card never moves the constant.
-export const DEFAULT_HEADROOM = 10;
+//
+// PB-803: the value is not DEFINED here. web/test/loadfloor.mjs is the one source - it prints the
+// floor, gates WEB_OK with it, and gate-suite.sh reads it - so this is an alias. A literal here
+// would be a second pin that can move with its twin and red nothing;
+// web/test/nodes/pb803_load_floor_pins.mjs (a) fails by name if one comes back.
+export const DEFAULT_HEADROOM = SHIPPED_LOAD_FLOOR;
 
 // PB-779: the SAMPLE fixture door - the readings the probe would report, one "tick/round" pair per
 // sample, comma-separated. A node leg that grades the GRADE must not run the 1000-room bench (it costs

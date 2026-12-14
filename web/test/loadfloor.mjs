@@ -8,6 +8,12 @@
 //
 // This module is the only place that decides either thing: run.mjs calls it, and
 // web/test/nodes/pb785_load_floor.mjs grades it, so the entry point and the rule cannot drift.
+//
+// PB-803: it is also the only place that DEFINES the floor. web/test/nodes/load_test.mjs used to
+// carry its own `DEFAULT_HEADROOM = 10` beside this one, which is the failure mode of any second
+// pin: both can be edited together and still agree, so nothing reds when the floor moves. load_test
+// now aliases this constant and defines no literal (web/test/nodes/pb803_load_floor_pins.mjs (a)
+// reds by name if one comes back). gate-suite.sh reads the constant from here too.
 
 export const SHIPPED_LOAD_FLOOR = 10;
 

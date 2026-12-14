@@ -3,8 +3,10 @@
 What the shipped 10x load floor actually reads on the machine the suite runs on, measured at the
 default floor — `env -u OPENCHQ_LOAD_HEADROOM`, never a lowered value labelled 10x.
 
-The floor itself is unchanged: `web/test/nodes/load_test.mjs` still has `DEFAULT_HEADROOM = 10`
-(PB-785 (d)). This note exists so the next decision about this host class is made on numbers.
+The floor itself is unchanged at 10x: `web/test/loadfloor.mjs` holds `SHIPPED_LOAD_FLOOR = 10`, and
+`web/test/nodes/load_test.mjs` aliases it as `DEFAULT_HEADROOM` (PB-785 (d); one pin since PB-803, so
+this note quotes the same number the suite stamps and `gate-suite.sh` reads). This note exists so the
+next decision about this host class is made on numbers.
 
 ## Host class
 

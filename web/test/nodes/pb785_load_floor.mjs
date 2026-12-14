@@ -37,7 +37,17 @@ const SELF_MUTATION = [
   { id: "python-os.environ-set", re: new RegExp("os\\.environ\\[\\s*[\"']" + KEY + "[\"']\\s*\\]\\s*=(?!=)"), why: "assignment to this process' own environment" },
   { id: "python-os.putenv", re: new RegExp("os\\.putenv\\(\\s*[\"']" + KEY), why: "putenv mutates this process' own environment" },
   { id: "node-process.env-set", re: new RegExp("process\\.env\\." + KEY + "\\s*=(?!=)"), why: "assignment to the runner's own environment" },
-  { id: "node-process.env-bracket-set", re: new RegExp("process\\.env\\[\\s*[\"']" + KEY + "[\"']\\s*\\]\\s*=(?!=)"), why: "assignment to the runner's own environment" },
+  { id: "node-process.env-bracket-set", re: new RegExp("process\\.env\\[\\s*[\\\"']" + KEY + "[\\\"']\\s*\\]\\s*=(?!=)"), why: "assignment to the runner's own environment" },
+  // PB-803: a bare assignment LINE in a shell script - the variable alone on its line - stays set for
+  // every later command in that script, which is the leak the other five rules catch in their own
+  // languages. The one-command prefix (`KEY=8 node ...`, the shape tools/ and the batteries use to
+  // hand a floor to a child) carries a command after the value and is scoped to it, so the pattern is
+  // anchored at both ends rather than at the start alone.
+  {
+    id: "shell-bare-assignment",
+    re: new RegExp("^[ \\t]*" + KEY + "=[^\\s=]*[ \\t]*(?:#.*)?$", "m"),
+    why: "a bare assignment line sets the floor for every later command in that script",
+  },
 ];
 
 function scanSource(text) {
@@ -125,6 +135,14 @@ export async function run(ctx = {}) {
   ok(scanSource(planted).includes("export"), "the scan does not catch an exported floor");
   ok(scanSource(plantedPy).includes("python-os.environ-set"), "the scan does not catch a python own-env assignment");
   ok(scanSource(plantedNode).includes("node-process.env-set"), "the scan does not catch a node own-env assignment");
+  // PB-803: the bare assignment line, the shape the five rules above could not see. A shell script
+  // that sets the floor on its own line leaves it set for every later command in that script.
+  ok(scanSource(KEY + "=8\n").includes("shell-bare-assignment"),
+    "the scan does not catch a bare floor assignment line (PB-803)");
+  ok(scanSource("if true; then\n  " + KEY + "=9  # a pinned floor\nfi\n").includes("shell-bare-assignment"),
+    "the scan does not catch an indented bare floor assignment line, comment and all (PB-803)");
+  ok(scanSource(KEY + "=8 node -e \"process.exit(0)\"\n").length === 0,
+    "the scan flags a one-command floor prefix, which is scoped to its own command (PB-803)");
   // ...and must not fire on the shapes the tree actually uses.
   ok(scanSource('env = dict(os.environ)\nenv.update({"OPENCHQ_LOAD_HEADROOM": "8"})\n').length === 0,
     "the scan flags a child env dict as a self-mutation");
