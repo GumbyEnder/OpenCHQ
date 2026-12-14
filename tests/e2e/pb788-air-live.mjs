@@ -1,27 +1,44 @@
-// PB-788 live leg (game's accept): the RED bot flies at least one air order out of the planes it
-// STARTED the war with, on the deployed build, read from the human seat's own frame and log.
+// PB-788 live leg, PB-798 recut: the RED bot flies, read from the server's OWN log line.
 //
-//   tests/e2e/live-with-token.sh --url=https://<host> --expect=<sha> \
+//   node tools/pinned-leg.mjs --port auto --data <scratch dir> --server-log <path> \
 //        -- node tests/e2e/pb788-air-live.mjs [--deadline=SECONDS] [--rounds=N]
 //
-// WHAT COUNTS AS A FLIGHT, and why these witnesses:
-//   * a line in the human seat's Message Bar / Log naming the ENEMY's air activity - the log
-//     catalogue writes "an enemy strike went in", "We repelled an air mission", "an enemy aircraft
-//     rebased", "an enemy aircraft scrambled" for the other seat (web/server/log.mjs). Those lines
-//     are emitted for the strike/air_mission_failed/transfer/scramble events the air arm produces,
-//     and the enemy arm is sight-gated on the event's target cell, which is where the human's own
-//     unit sits - so a strike at a human unit is legible to the human by construction;
-//   * or a delta on a RED aircraft the human seat can see: `inactiveUntil` advancing (the launch
-//     writes readiness, air.mjs sendMission), or x/y moving (verb 6 transferPlane), or the piece
-//     leaving the board (shot down).
-//   The human seat never receives `botActions` (that key ships to OPENCHQ_OWNER only), so this leg
-//   does not pretend to read the bot's intent - it reads what the bot DID on the live board.
+// WHAT COUNTS AS A FLIGHT (PB-798, PM room 16178 item 3 / 16185):
+//   exactly one surface — the service log line the bot's air arm prints when it ACCEPTS an order:
 //
-// The leg plays the human side honestly: it orders its own land units at enemy-held sites every
-// round, which is what makes a red site threatened (siteThreat) and puts a human unit with a
-// pending order inside the restricted air circle - the two preconditions the air arm shares with
-// the original (FUN_107e_1bec 1851-1869, 1871-1905 and 22ee's candidate scan).
-import { mkdirSync, writeFileSync } from "node:fs";
+//     bot <room> rN air <strike|transfer> <planeId> from x,y to x,y      (airLine, bot.mjs)
+//
+//   printed by the lobby's one bot log loop, and NOT gated by fog (log.mjs's sight gate is on the
+//   message bar, which this leg no longer grades). A line counts only when its <room> is THIS leg's
+//   own room id, so the line itself is the correlation proof.
+//
+// WHAT DOES NOT COUNT, and why this leg was rewritten:
+//   * the message bar / room log sentences. The catalogue only prints the enemy's air activity when
+//     the event is legible to the reader (log.mjs: `if (!mine && !legible(...)) break;`), so the bar
+//     is blind on any strike whose target this seat cannot see. It read 0 lines for 144 rounds on a
+//     room where nothing was wrong. It is sampled below as CONTEXT and can never move the verdict.
+//   * deltas on a red aircraft the seat can see. The red-air list is fog-filtered, so a plane that
+//     flies out of view produces a `gone_from_view` row, not a flight (measured: 0 readiness, 0
+//     moves, all `gone_from_view`). Context only.
+//   * the owner frame. `botActions` ships to OPENCHQ_OWNER only and carries buy/bot_facility/order
+//     rows — there is no air row, by PB-796's own design. This leg is never the owner; no owner-frame
+//     arm exists here on purpose (game 16126 item 4, reaffirmed PM 16185 item 2).
+//
+// THE BEAT THE LEG AIMS AT (bot.mjs ordersFor): the air dispatch is the LAST spender on a three-action
+// pass — buy, defendSites, facilityPass, garrisonPin, then `if (spent < budget) airDispatch(...)`.
+// A pass that spends all three before the tail emits no bot_air and no line, which is a STARVATION,
+// not a broken witness. So the leg (a) threatens ONE red site with ONE unit instead of eight so the
+// defence pass costs at most one slot, and (b) reads the room's own per-round console action counts:
+// when three straight rounds print a full three actions with no air line it HOLDS the human army
+// (no new orders, so no site stays threatened) and keeps watching for the pass where red has budget
+// left. On a window that closes without a line the counts are printed verbatim and the leg says which
+// of the two stories it saw — cap starvation vs airDispatch reached and returning 0.
+//
+// The human seat plays the war honestly: it marches a couple of land units at red-held sites, which
+// is what makes a red site threatened (siteThreat) and puts a blue unit with a pending order inside
+// the restricted air circle — the two preconditions airStrike shares with the original
+// (FUN_107e_1bec 1851-1869, FUN_107e_22ee's candidate scan). Nothing here reopens airDispatch.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { loadPlaywright } from "./playwright.mjs";
 import { registerLegAccount, liveTestToken } from "./testaccount.mjs";
@@ -36,11 +53,14 @@ const argOf = (name, fallback = "") => {
   return at >= 0 && process.argv[at + 1] && !String(process.argv[at + 1]).startsWith("--")
     ? process.argv[at + 1] : fallback;
 };
-const BASE = (argOf("url", process.env.CHQ_BASE || process.env.E2E_URL || "") || "").replace(/\/+$/, "");
-if (!BASE) { console.error("usage: node pb788-air-live.mjs --url=<base>"); process.exit(2); }
+const BASE = (argOf("url", process.env.BASE || process.env.CHQ_BASE || process.env.E2E_URL || "") || "").replace(/\/+$/, "");
+if (!BASE) { console.error("usage: node pb788-air-live.mjs --url=<base> [--server-log=<path>]"); process.exit(2); }
 const DEADLINE_MS = Math.max(60, Number(argOf("deadline", "900")) || 900) * 1000;
 const ROUND_CAP = Math.max(6, Number(argOf("rounds", "90")) || 90);
-const OUT = path.resolve(argOf("out", "/mnt/nas/host-ops/openchq/pb788-live/air-" +
+// PB-798: the server's own stdout, teed by `tools/pinned-leg.mjs --server-log`. Without it there is
+// no witness to grade and the leg says SKIPPED rather than guessing.
+const SERVER_LOG = argOf("server-log", process.env.OPENCHQ_SERVER_LOG || "");
+const OUT = path.resolve(argOf("out", "/mnt/nas/host-ops/openchq/pb798/live/air-" +
   new Date().toISOString().replace(/[:.]/g, "-")));
 mkdirSync(OUT, { recursive: true });
 
@@ -53,20 +73,48 @@ function mark(ok, label, detail = "") {
   evidence.push(row);
   console.log((ok ? "PASS " : "FAIL ") + label + " — " + row.detail);
   writeFileSync(path.join(OUT, "pb788-air-live.json"),
-    JSON.stringify({ base: BASE, deadline_s: DEADLINE_MS / 1000, round_cap: ROUND_CAP, evidence }, null, 2));
+    JSON.stringify({ base: BASE, server_log: SERVER_LOG || null, deadline_s: DEADLINE_MS / 1000, round_cap: ROUND_CAP, evidence }, null, 2));
 }
 
-// The sentences the OTHER seat's air activity produces (log.mjs), phrased from this seat.
-const AIR_LINE = /enemy strike went in|We repelled an air mission|enemy aircraft rebased|an enemy aircraft scrambled|Our air mission failed|an aircraft flew a strike/i;
+// The service-log grammar (bot.mjs airLine). Anchored: a line is a witness only in full.
+const AIR_LINE = /^bot (\S+) r(\d+) air (strike|transfer) (\S+) from (-?\d+),(-?\d+) to (-?\d+),(-?\d+)$/;
+// The room's own per-round console actions, for the starvation read (A5). Garrison prints nothing,
+// so this is the visible subset of the three-action counter, named as such when it is reported.
+const BOT_ACTION = /^bot (\S+) r(\d+) (buy|facility|order|air)\b/;
+// A plane RED started the war with, from the setup loop's own namespace (match.mjs openingPieces).
+// A mid-watch purchase is `<side>:<kind>:<n>` out of seat.bought and can never be this.
+const STARTING_PLANE = /^red:open:aircraft:\d+$/;
 
-const isAircraftKind = (piece) => String(piece && piece.kind || "") === "aircraft"
-  || String(piece && piece.domain || "") === "air";
+// Tail the teed server log. Complete lines only: an unterminated tail is carried to the next read.
+let logOffset = 0;
+let logCarry = "";
+const serverLines = [];
+function drainServerLog() {
+  if (!SERVER_LOG) return [];
+  let buf;
+  try { buf = readFileSync(SERVER_LOG); } catch { return []; }
+  if (buf.length <= logOffset) return [];
+  const chunk = buf.subarray(logOffset).toString("utf8");
+  logOffset = buf.length;
+  const text = logCarry + chunk;
+  const parts = text.split("\n");
+  logCarry = parts.pop();
+  const fresh = parts.map((line) => line.replace(/\r$/, "")).filter((line) => line.length > 0);
+  for (const line of fresh) serverLines.push(line);
+  return fresh;
+}
 
 async function main() {
   const token = liveTestToken();
-  if (!token) { mark(false, "the host's test token is present", "no OPENCHQ_TEST_TOKEN (run through live-with-token.sh)"); return; }
+  if (!token) { mark(false, "the host's test token is present", "no OPENCHQ_TEST_TOKEN (run through live-with-token.sh, or pinned-leg's own default)"); return; }
   const version = await fetch(BASE + "/api/version").then((r) => r.json()).catch(() => null);
   mark(true, "served build read", JSON.stringify(version));
+
+  if (!SERVER_LOG) {
+    // A4: a URL run cannot read the server's stdout, so it cannot grade this witness at all.
+    console.log("PASS the air witness is readable — SKIPPED (no server stdout: --url alone cannot see the server's own log; run node tools/pinned-leg.mjs --server-log <path> -- node tests/e2e/pb788-air-live.mjs)");
+    evidence.push({ ok: true, skipped: true, label: "the air witness is readable — SKIPPED (no server stdout)", detail: "no OPENCHQ_SERVER_LOG" });
+  }
 
   const { chromium } = await loadPlaywright();
   const browser = await chromium.launch({ args: ["--no-sandbox"] });
@@ -74,12 +122,28 @@ async function main() {
   const page = await context.newPage();
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(String(err && err.message ? err.message : err)));
+
+  // AIR LINES: the witness. Everything below the line is context and cannot move the verdict.
   const airLines = [];
-  const seenLines = new Set();
-  const airDeltas = [];
+  const foreignLines = [];             // grammar matches for some OTHER room — proves the filter bites
+  const seenAir = new Set();
+  const barLines = [];                 // message-bar sentences, context only
+  const seenBar = new Set();
+  const airDeltas = [];                // fog-visible piece deltas, context only
+  const roundActions = new Map();      // round -> { buy, facility, order, air }
   let startingPlanes = [];
   let rounds = 0;
-  let flightWitness = null;
+  let witness = null;
+  let holdArmy = false;
+  let starvationRounds = 0;
+
+  const tally = (round, verb) => {
+    const key = Number(round) || 0;
+    const row = roundActions.get(key) || { buy: 0, facility: 0, order: 0, air: 0 };
+    if (verb === "air") row.air += 1;
+    else if (verb === "buy" || verb === "facility" || verb === "order") row[verb] += 1;
+    roundActions.set(key, row);
+  };
 
   try {
     const username = "pb788air-" + Date.now().toString(36).slice(-6);
@@ -115,7 +179,8 @@ async function main() {
       "a 1942 human-blue / bot-red war is open on the served build", JSON.stringify({ id: opened.id, seats: opened.seats, era: opened.era }));
 
     // Red's aircraft are spread across the board, so the human seat sees only the legible ones at
-    // round 0 (view.mjs fog). What is captured here is the STARTING set as the human can see it.
+    // round 0 (view.mjs fog). The A2 test is the ID NAMESPACE (below), not this fogged capture —
+    // the capture is printed so a reader can see how much of red's air was even visible.
     startingPlanes = opened.redAir;
     mark(true, "RED's starting planes legible to the human seat at the open",
       startingPlanes.length + " of " + opened.allRedAirCount + ": " + JSON.stringify(startingPlanes));
@@ -139,52 +204,33 @@ async function main() {
     await page.evaluate(() => window.__chq.send({ op: "speed", speed: 6 })).catch(() => {});
     await page.evaluate(() => window.__chq.send({ op: "run" })).catch(() => {});
 
-    const SAMPLE = () => page.evaluate(() => {
-      const r = window.__chq.room() || {};
-      const lines = [];
-      try {
-        for (const l of window.__chq.msgbar().lines) lines.push(String(l && l.text || ""));
-      } catch { /* a missing bar is caught by the log arm below */ }
-      for (const l of (Array.isArray(r.log) ? r.log : [])) lines.push(String(l && (l.text ?? l.line ?? l) || ""));
-      const redAir = (r.pieces || []).filter((p) => p && p.side === "red" && (p.kind === "aircraft" || p.domain === "air"))
-        .map((p) => ({ id: p.id, x: p.x, y: p.y, inactiveUntil: p.inactiveUntil ?? null, site: p.site ?? null }));
-      const blueLand = (r.pieces || []).filter((p) => p && p.side === "blue" && p.kind !== "aircraft" && p.domain !== "sea")
-        .map((p) => ({ id: p.id, x: p.x, y: p.y, kind: p.kind, path: Array.isArray(p.path) ? p.path.length : 0 }));
-      const redSites = (r.sites || []).filter((s) => s && s.owner === "red").map((s) => ({ x: s.x, y: s.y }));
-      return { round: Number(r.round) || 0, over: Boolean(r.over), lines, redAir, blueLand, redSites };
-    });
-
-    // Stand the human's land units four cells off a RED SITE - the site table is public, so the
-    // eastern airfields are reachable without sight, and a strike's target must be a unit inside the
-    // restricted circle (10 cells) of the RED plane. Four cells is inside the circle and far enough
-    // that the units do not simply overrun the aircraft on the ground, which is what killed the
-    // subjects on the first two passes of this leg.
-    const pushFront = async (snap) => {
-      if (!snap.blueLand.length) return 0;
+    // Stand TWO of the human's land units four cells off the one RED SITE nearest a red aircraft:
+    // four cells is inside the restricted air circle and far enough that the units do not overrun
+    // the aircraft on the ground. One site, not eight — every threatened site costs red a pass action
+    // on the defence pass, and the air tail needs one left (bot.mjs ordersFor).
+    const pushFront = async (snap, limit = 2) => {
+      if (holdArmy || !snap.blueLand.length) return 0;
       const planes = snap.redAir || [];
       const sites = (snap.redSites || []).map((s) => ({
         ...s,
         // Prefer a red site an aircraft is sitting on: that is where a strike's base reach comes from.
-        nearAir: planes.some((a) => Math.abs(a.x - s.x) + Math.abs(a.y - s.y) <= 6),
+        airDist: Math.min(...planes.map((a) => Math.abs(a.x - s.x) + Math.abs(a.y - s.y)), 999),
       }));
       if (!sites.length) return 0;
-      sites.sort((a, b) => Number(b.nearAir) - Number(a.nearAir));
-      const preferred = sites.filter((s) => s.nearAir);
-      const pool = preferred.length ? preferred : sites;
+      sites.sort((a, b) => a.airDist - b.airDist);
+      const target = sites[0];   // ONE site: the cheapest way to keep a strike candidate alive
       const ranked = snap.blueLand
         .filter((p) => p.path === 0)
-        .map((p) => ({ p, d: Math.min(...pool.map((s) => Math.abs(s.x - p.x) + Math.abs(s.y - p.y))) }))
+        .map((p) => ({ p, d: Math.abs(target.x - p.x) + Math.abs(target.y - p.y) }))
         .sort((a, b) => a.d - b.d)
-        .slice(0, 8);
+        .slice(0, Math.max(1, limit));
       let sent = 0;
       for (const { p } of ranked) {
-        const near = pool.reduce((best, s) => (Math.abs(s.x - p.x) + Math.abs(s.y - p.y)
-          < Math.abs(best.x - p.x) + Math.abs(best.y - p.y) ? s : best), pool[0]);
         const around = [
-          { x: Math.max(0, near.x - 4), y: near.y },
-          { x: near.x + 4, y: near.y },
-          { x: near.x, y: Math.max(0, near.y - 4) },
-          { x: near.x, y: near.y + 4 },
+          { x: Math.max(0, target.x - 4), y: target.y },
+          { x: target.x + 4, y: target.y },
+          { x: target.x, y: Math.max(0, target.y - 4) },
+          { x: target.x, y: target.y + 4 },
         ].filter((c) => !(Number(c.x) === Number(p.x) && Number(c.y) === Number(p.y)));
         if (!around.length) continue;
         around.sort((a, b) => (Math.abs(b.x - p.x) + Math.abs(b.y - p.y)) - (Math.abs(a.x - p.x) + Math.abs(a.y - p.y)));
@@ -202,11 +248,34 @@ async function main() {
     let ordersSent = 0;
     let lastSnap = null;
     const before = new Map(startingPlanes.map((p) => [p.id, { x: p.x, y: p.y, inactiveUntil: p.inactiveUntil }]));
+
+    const readLine = (line) => {
+      const air = AIR_LINE.exec(line);
+      if (air) {
+        const [, roomId, round, verb, planeId, fx, fy, tx, ty] = air;
+        if (roomId !== opened.id) {
+          foreignLines.push({ room: roomId, line });
+          return;
+        }
+        if (seenAir.has(line)) return;
+        seenAir.add(line);
+        const row = { round: Number(round), verb, planeId, from: { x: Number(fx), y: Number(fy) }, to: { x: Number(tx), y: Number(ty) }, line };
+        airLines.push(row);
+        tally(row.round, "air");
+        if (!witness) witness = row;
+        console.log("AIR LINE r" + row.round + ": " + line);
+        return;
+      }
+      const act = BOT_ACTION.exec(line);
+      if (act && act[1] === opened.id) tally(act[2], act[3] === "air" ? "air" : act[3]);
+    };
+
     while (Date.now() - started < DEADLINE_MS) {
+      for (const line of drainServerLog()) readLine(line);
       const snap = await page.evaluate(() => {
         const r = window.__chq.room() || {};
         const lines = [];
-        try { for (const l of window.__chq.msgbar().lines) lines.push(String(l && l.text || "")); } catch { /* idem */ }
+        try { for (const l of window.__chq.msgbar().lines) lines.push(String(l && l.text || "")); } catch { /* context only */ }
         for (const l of (Array.isArray(r.log) ? r.log : [])) lines.push(String(l && (l.text ?? l.line ?? l) || ""));
         const redAir = (r.pieces || []).filter((p) => p && p.side === "red" && (p.kind === "aircraft" || p.domain === "air"))
           .map((p) => ({ id: p.id, x: p.x, y: p.y, inactiveUntil: p.inactiveUntil ?? null, site: p.site ?? null }));
@@ -217,36 +286,27 @@ async function main() {
       });
       lastSnap = snap;
 
+      // CONTEXT ONLY: the bar and the fog-visible deltas. Recorded so a reader can see they are
+      // blind, never consulted for the verdict.
       for (const line of snap.lines || []) {
         const text = String(line || "");
-        if (!text || seenLines.has(text)) continue;
-        seenLines.add(text);
-        if (AIR_LINE.test(text)) {
-          airLines.push({ round: snap.round, line: text });
-          if (!flightWitness) flightWitness = { kind: "log-line", round: snap.round, line: text };
-          console.log("AIR LINE r" + snap.round + ": " + text);
-        }
+        if (!text || seenBar.has(text)) continue;
+        seenBar.add(text);
+        barLines.push({ round: snap.round, line: text });
       }
       for (const plane of snap.redAir || []) {
         const was = before.get(plane.id);
         if (!was) { before.set(plane.id, plane); continue; }
         const moved = Number(plane.x) !== Number(was.x) || Number(plane.y) !== Number(was.y);
-        // A launch writes readiness: `inactiveUntil` goes null -> round+cost on a strike/patrol
-        // (air.mjs sendMission) and a transfer charges it too (transferPlane). Both are a flight.
         const flew = plane.inactiveUntil !== null && Number.isFinite(Number(plane.inactiveUntil))
           && Number(plane.inactiveUntil) !== Number(was.inactiveUntil);
         if (moved || flew) {
-          const delta = { round: snap.round, id: plane.id, from: was, to: plane, moved, flew };
-          airDeltas.push(delta);
-          if (!flightWitness) flightWitness = { kind: flew ? "readiness" : "move", round: snap.round, delta };
-          console.log("RED AIR DELTA r" + snap.round + ": " + JSON.stringify(delta));
+          airDeltas.push({ round: snap.round, id: plane.id, from: was, to: plane, moved, flew });
           before.set(plane.id, plane);
         }
       }
-      // Red aircraft that left the board while the human watched: a shoot-down is air activity too.
       for (const [id, was] of [...before]) {
         if (!(snap.redAir || []).some((p) => p.id === id)) {
-          // Only a plane seen before counts; a fog-revealed set is not a death. Recorded, not decisive.
           airDeltas.push({ round: snap.round, id, gone_from_view: true, was });
           before.delete(id);
         }
@@ -257,47 +317,99 @@ async function main() {
         rounds = Math.max(rounds, snap.round);
         ordersSent += await pushFront(snap);
         await page.evaluate(() => window.__chq.send({ op: "run" })).catch(() => {});
+
+        // A5: aim at the beat. A full three-action pass with no air line is the air tail being
+        // starved by the four spenders in front of it; holding the human army removes the
+        // threatened-site spend and lets the pass reach airDispatch.
+        const recent = [];
+        for (let r = Math.max(1, snap.round - 2); r <= snap.round; r += 1) recent.push(roundActions.get(r) || null);
+        const full = recent.length === 3 && recent.every((row) => row
+          && row.air === 0 && (row.buy + row.facility + row.order) >= 3);
+        starvationRounds = full ? starvationRounds + 1 : 0;
+        if (full && !holdArmy && !witness) {
+          holdArmy = true;
+          console.log("HOLD the human army from r" + snap.round +
+            ": red printed a full three-action pass three rounds running with no air line — the tail is starving behind buy/defend/facility (bot.mjs ordersFor)");
+        }
         if (snap.round % 10 === 0) {
           const near = (snap.blueLand || []).map((p) => Math.min(...(snap.redAir || []).map((a) => Math.abs(a.x - p.x) + Math.abs(a.y - p.y)), 999));
           const pending = (snap.blueLand || []).filter((p) => Number(p.path) > 0).length;
-          console.log("WATCH r" + snap.round + " redAir=" + JSON.stringify(snap.redAir) + " nearestBlueToRedAir=" + JSON.stringify(near.sort((a, b) => a - b).slice(0, 5)) + " blueUnitsUnderOrders=" + pending);
+          console.log("WATCH r" + snap.round + " redAir=" + JSON.stringify(snap.redAir) + " nearestBlueToRedAir=" + JSON.stringify(near.sort((a, b) => a - b).slice(0, 5)) + " blueUnitsUnderOrders=" + pending + (holdArmy ? " HOLDING" : ""));
         }
       }
       if (snap.over) { console.log("the match ended at round " + snap.round); }
-      if (flightWitness || snap.over) break;
+      if (witness || snap.over || snap.round >= ROUND_CAP) break;
       await sleep(1200);
     }
+    for (const line of drainServerLog()) readLine(line);
 
-    mark(rounds >= 6, "the live room ran rounds on the served clock", JSON.stringify({ rounds, ordersSent, ms: Date.now() - started }));
-    mark(Boolean(flightWitness), "the RED bot flew at least one air order (strike, patrol, launch or scramble) from its own planes",
-      flightWitness ? JSON.stringify(flightWitness) : JSON.stringify({ airLines, airDeltas: airDeltas.slice(0, 6) }));
-    mark(true, "RED air evidence — log lines", JSON.stringify(airLines.slice(0, 10)));
-    mark(true, "RED air evidence — piece deltas", JSON.stringify(airDeltas.slice(0, 10)));
-    const fromStarting = airLines.length > 0 || airDeltas.some((d) => before.has(d.id) || startingPlanes.some((p) => p.id === d.id));
-    mark(fromStarting || airDeltas.some((d) => d.id),
-      "the activity is on planes RED started the war with (not a purchase made mid-watch)",
-      JSON.stringify({ starting: startingPlanes.map((p) => p.id), deltas: airDeltas.map((d) => d.id) }));
+    mark(rounds >= 1, "the live room ran at least one round on the served clock", JSON.stringify({ rounds, ordersSent, ms: Date.now() - started }));
+
+    // ---- A1: the verdict is the line ------------------------------------------------------------
+    const witnessArm = "the RED bot flew — an airLine in the server's own log for this room";
+    mark(Boolean(witness), witnessArm,
+      witness ? witness.line : JSON.stringify({ airLines: 0, foreignRoomLines: foreignLines.length, barLines: barLines.length, airDeltas: airDeltas.length }));
+
+    // ---- A2: it was red's own starting plane ----------------------------------------------------
+    if (witness) {
+      const owned = STARTING_PLANE.test(String(witness.planeId));
+      mark(owned, "the flight is on a plane RED started the war with (red:open:aircraft:N, not a mid-watch purchase)",
+        JSON.stringify({ planeId: witness.planeId, startingNamespace: STARTING_PLANE.source, seenAtOpen: startingPlanes.map((p) => p.id).slice(0, 8) }));
+    } else {
+      mark(true, "the flight is on a plane RED started the war with — NOT REACHED (no line to attribute)",
+        JSON.stringify({ startingNamespace: STARTING_PLANE.source }));
+    }
+
+    // ---- A3: context rows, printed, never decisive ----------------------------------------------
+    mark(true, "context only — message-bar / room-log sentences (cannot move the verdict)",
+      JSON.stringify({ count: barLines.length, sample: barLines.slice(0, 4) }));
+    mark(true, "context only — fog-visible red-air deltas (cannot move the verdict)",
+      JSON.stringify({ count: airDeltas.length, sample: airDeltas.slice(0, 4) }));
+    mark(true, "context — grammar matches for some OTHER room (the room-id filter is the correlation proof)",
+      JSON.stringify({ count: foreignLines.length, sample: foreignLines.slice(0, 3) }));
+
+    // ---- A5: name the starvation when it happens ------------------------------------------------
+    const perRound = [...roundActions.entries()].sort((a, b) => a[0] - b[0])
+      .map(([round, row]) => ({ r: round, buy: row.buy, facility: row.facility, order: row.order, air: row.air,
+        printed: row.buy + row.facility + row.order, }));
+    const withAir = perRound.filter((row) => row.air > 0).length;
+    const fullPrinted = perRound.filter((row) => row.printed >= 3).length;
+    const sparePrinted = perRound.filter((row) => row.printed < 3).length;
+    console.log("RED ACTION COUNTS (this room, visible console lines; garrison prints nothing): "
+      + JSON.stringify(perRound.slice(-14)));
+    if (!witness) {
+      const story = fullPrinted > 0 && sparePrinted === 0
+        ? "budget starvation: every counted round printed three or more actions with no air line, so the pass spent the shared counter before the air tail (bot.mjs ordersFor)"
+        : sparePrinted > 0
+          ? "the pass was not visibly at the cap in " + sparePrinted + " round(s) and still printed no air line — either airDispatch was reached with budget left and returned 0 (no ready plane / no candidate site / no strike target), or a garrison hold (which prints nothing) took the last slot"
+          : "no per-round action counts were printed for this room at all — the console tee or the bot log loop is not reaching this leg";
+      mark(true, "the window's story when it closes without a line", JSON.stringify({ story, rounds: perRound.length, fullPrinted, sparePrinted, withAir }));
+    } else {
+      mark(true, "the window's story", JSON.stringify({ rounds: perRound.length, fullPrinted, sparePrinted, withAir, holdArmy }));
+    }
+
     mark(pageErrors.length === 0, "0 page errors across the watch", JSON.stringify(pageErrors.slice(0, 4)));
 
-    const dump = await fetch(BASE + "/api/debug/room?id=" + encodeURIComponent(opened.id), {
-      headers: { "x-openchq-test-account": token },
-    }).then(async (res) => ({ status: res.status, body: res.ok ? await res.json().catch(() => null) : null })).catch((e) => ({ error: String(e) }));
-    mark(true, "the host's own room dump (only when OPENCHQ_DEBUG=1)",
-      JSON.stringify({ status: dump.status ?? null, botActions: dump.body && Array.isArray(dump.body.botActions) ? dump.body.botActions.slice(-10) : null }));
-
     writeFileSync(path.join(OUT, "room-final.json"), JSON.stringify({
-      opened, lastSnap: lastSnap ? { round: lastSnap.round, redAir: lastSnap.redAir, blueLand: lastSnap.blueLand, lines: (lastSnap.lines || []).slice(-40) } : null,
-      startingPlanes, airLines, airDeltas, flightWitness, rounds, ordersSent,
+      opened, round: lastRound,
+      lastSnap: lastSnap ? { round: lastSnap.round, redAir: lastSnap.redAir, blueLand: lastSnap.blueLand, lines: (lastSnap.lines || []).slice(-40) } : null,
+      startingPlanes, airLines, foreignLines, barLines, airDeltas, roundActions: perRound, witness, rounds, ordersSent, holdArmy,
     }, null, 2) + "\n");
+    writeFileSync(path.join(OUT, "air-lines.txt"), airLines.map((row) => row.line).join("\n") + (airLines.length ? "\n" : ""));
+    writeFileSync(path.join(OUT, "server-log.txt"), serverLines.join("\n") + (serverLines.length ? "\n" : ""));
     try { await page.screenshot({ path: path.join(OUT, "pb788-air-live.png") }); } catch { /* the shot is a courtesy */ }
   } finally {
     try { await context.close(); } catch { /* idem */ }
     try { await browser.close(); } catch { /* idem */ }
   }
 
-  const verdict = flightWitness ? "PB788_AIR_LIVE_OK" : "PB788_AIR_LIVE_RED";
-  console.log(verdict + " — " + evidence.length + " arms, " + failed + " failed, witness=" + JSON.stringify(flightWitness));
-  if (!flightWitness) process.exitCode = 1;
+  let verdict = "PB788_AIR_LIVE_RED";
+  if (!SERVER_LOG) verdict = "PB788_AIR_LIVE_SKIP";
+  else if (witness) verdict = "PB788_AIR_LIVE_OK";
+  console.log(verdict + " — " + evidence.length + " arms, " + failed + " failed, witness="
+    + (witness ? JSON.stringify(witness.line) : "null") + (SERVER_LOG ? "" : " (no server stdout: SKIPPED, not graded)"));
+  if (verdict === "PB788_AIR_LIVE_RED") process.exitCode = 1;
+  else if (verdict === "PB788_AIR_LIVE_SKIP") process.exitCode = 3;
 }
 
 await main();

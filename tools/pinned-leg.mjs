@@ -2,7 +2,14 @@
 // PB-730 — run a pinned loopback leg, or refuse. Never grade a port you did not bind.
 //
 //   node tools/pinned-leg.mjs [--port N|auto] [--data DIR] [--node web/server/main.mjs] \
-//                             [--timeout MS] -- <leg command ...>
+//                             [--timeout MS] [--server-log PATH] -- <leg command ...>
+//
+// --server-log (PB-798): append every chunk the child server writes to stdout to PATH, and hand the
+// leg the path in OPENCHQ_SERVER_LOG. Before this, `watchForListen` was the only reader of that pipe
+// and it detaches when the listen line arrives, so nothing drained the child's stdout and a leg could
+// not read the server's own `bot … air …` lines from it. The tee is a second, permanent listener; the
+// watch still owns only its own handler, so neither removes the other. stderr goes to PATH + ".err",
+// keeping the air lines in a file whose every line is stdout.
 //
 // What it refuses (each with its own exit code, and a line a log can be read from):
 //   3  the port handed to us is already held (names the holder: ss, then lsof)
@@ -16,7 +23,7 @@
 // from that server graded as a result.
 
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, rmSync } from "node:fs";
+import { createWriteStream, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,7 +34,7 @@ import {
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 function parse(argv) {
-  const opts = { port: "auto", data: null, node: "web/server/main.mjs", timeout: 30000, leg: [] };
+  const opts = { port: "auto", data: null, node: "web/server/main.mjs", timeout: 30000, serverLog: null, leg: [] };
   let i = 0;
   for (; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -39,6 +46,7 @@ function parse(argv) {
     else if (arg === "--data") opts.data = argv[++i];
     else if (arg === "--node") opts.node = argv[++i];
     else if (arg === "--timeout") opts.timeout = Number(argv[++i]);
+    else if (arg === "--server-log") opts.serverLog = argv[++i];
     else break;
   }
   opts.leg = argv.slice(i);
@@ -76,6 +84,12 @@ async function main() {
   mkdirSync(data, { recursive: true });
 
   console.log("LEG_PORT=" + port + " (how=" + resolved.how + ")");
+  const serverLog = opts.serverLog ? path.resolve(opts.serverLog) : null;
+  if (serverLog) {
+    mkdirSync(path.dirname(serverLog), { recursive: true });
+    writeFileSync(serverLog, "");
+    console.log("LEG_SERVER_LOG=" + serverLog);
+  }
   const child = spawn(process.execPath, [opts.node], {
     cwd: ROOT,
     env: {
@@ -90,6 +104,18 @@ async function main() {
     stdio: ["ignore", "pipe", "pipe"],
   });
   console.log("LEG_PID=" + child.pid);
+  // PB-798: drain the child's pipes for the whole run. `watchForListen` detaches after the listen
+  // line, so without this the server's own `bot …` lines were written into a pipe nobody read.
+  if (serverLog) {
+    const outLog = createWriteStream(serverLog, { flags: "a" });
+    const errLog = createWriteStream(serverLog + ".err", { flags: "a" });
+    child.stdout.on("data", (chunk) => outLog.write(chunk));
+    child.stderr.on("data", (chunk) => errLog.write(chunk));
+    child.once("exit", () => {
+      outLog.end();
+      errLog.end();
+    });
+  }
 
   let exited = null;
   child.once("exit", (code, signal) => {
@@ -112,7 +138,15 @@ async function main() {
 
   const leg = spawn(opts.leg[0], opts.leg.slice(1), {
     cwd: ROOT,
-    env: { ...process.env, BASE: base, PORT: String(port), OPENCHQ_DATA: data },
+    env: {
+      ...process.env,
+      BASE: base,
+      PORT: String(port),
+      OPENCHQ_DATA: data,
+      // The leg registers its throwaway account with the same token the child was started with.
+      OPENCHQ_TEST_TOKEN: process.env.OPENCHQ_TEST_TOKEN || "pinned-leg-token",
+      ...(serverLog ? { OPENCHQ_SERVER_LOG: serverLog } : {}),
+    },
     stdio: "inherit",
   });
   const code = await new Promise((resolve) => leg.once("exit", (c, s) => resolve(c === null ? s : c)));
