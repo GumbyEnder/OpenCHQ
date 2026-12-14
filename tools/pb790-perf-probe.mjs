@@ -36,6 +36,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "../tests/e2e/playwright.mjs";
 import { registerLegAccount } from "../tests/e2e/testaccount.mjs";
+import { evidenceDir } from "../tests/e2e/evidence.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const arg = (name, fallback = "") => {
@@ -53,7 +54,12 @@ if (!BASE) {
 const SECONDS = Math.max(5, Number(arg("seconds", "120")) || 120);
 const ERA = arg("era", "1942");
 const SIDE = arg("side", "blue");
-const OUT_ROOT = arg("out", "/mnt/nas/host-ops/openchq/pb790/live");
+// PB-790 (3/3): the default used to be /mnt/nas/host-ops/openchq/pb790/live — the same class
+// PB-798 (2/2b) fixed in its own leg, and the suite's census reds on it by name
+// (pb301_evidence_paths: "tools/pb790-perf-probe.mjs:56 absolute NAS path"). It now resolves
+// through the shared resolver into the worktree, beside the leg's siblings, and the directory is
+// gitignored like the rest of the per-run evidence. An explicit --out is still honoured verbatim.
+const OUT_ROOT = evidenceDir("pb790-perf-probe-live", arg("out", ""));
 // Which ACs this invocation measures. A probe that has to re-take one phase (an order phase on a
 // board that has moved 270 rounds is not the board the AC describes) must be able to do it without
 // pretending the other phases were measured again.

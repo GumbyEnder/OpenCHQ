@@ -76,4 +76,6 @@ tests/e2e/pb590-combat-log-*/
 
 # PB-798 air-witness leg: screenshots + a JSON + the teed server log per run, same rule.
 tests/e2e/pb798-air-*/
+# PB-790 perf probe: one screenshots+JSON dir per build sha per run, same rule.
+tests/e2e/pb790-perf-probe-live*/
 tests/e2e/pb157a-*/
