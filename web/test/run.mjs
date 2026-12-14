@@ -9,6 +9,7 @@ import { colorForTerrain, PALETTE, paintBoard, SCHEMATIC } from "../public/paint
 import { buyMessage, purseText, shopDisabled, shopLabel } from "../public/command.mjs";
 import { priceOf } from "../server/rules.mjs";
 import { LOCAL_TEST_TOKEN } from "./localtoken.mjs";
+import { floorLine, floorRefusal, webOkAllowed } from "./loadfloor.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 // PB-417: lazy, because run-one-node.mjs imports this module for makeContext and must not leave a
@@ -176,6 +177,9 @@ function printSummary() {
     "node tests: " + results.passed + " passed, " + results.failed + " failed, " +
       results.skipped + " skipped"
   );
+  // PB-785 (b): the counts are only attributable if the floor they were taken at is beside them.
+  // The line is the loadfloor module's own producer, so no caller can print a different sentence.
+  console.log(floorLine());
   for (const line of results.failedNames) console.log("failed: " + line);
   for (const line of results.skippedNames) console.log("skipped: " + line);
 }
@@ -1036,6 +1040,12 @@ if (invokedDirectly) {
     cleanSuiteDir();
     printSummary();
     if (results.failed > 0) process.exit(1);
+    // PB-785 (b): a run that inherited a lowered OPENCHQ_LOAD_HEADROOM is a calibration reading,
+    // not a suite verdict. It gets no WEB_OK and a non-zero exit, so a gate cannot pass on it.
+    if (!webOkAllowed()) {
+      console.log(floorRefusal());
+      process.exit(1);
+    }
     console.log("WEB_OK");
   } catch (err) {
     console.error(err && err.stack ? err.stack : err);
