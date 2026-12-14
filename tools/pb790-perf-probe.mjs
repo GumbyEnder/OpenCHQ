@@ -10,11 +10,14 @@
 //   (a) rAF frame time p50/p95/max over a 120 s window at speed 4 and again at speed 6, plus the
 //       count/total/max of long tasks (> 50 ms) the page reported through PerformanceObserver.
 //   (b) 10 drag pans and 6 wheel zooms; frame p95 inside each gesture's own window.
-//   (c) 10 samples of click-to-order latency: pointerdown on the destination cell -> the frame
-//       after the client's wire log first carries the server's `ordered` answer. That predicate is
-//       the E2E legs' own completion (tests/e2e/run.mjs moveOrder, /^ordered/); the probe does not
-//       invent a second one. The extra rAF hop is there because the AC says "route drawn": the ack
-//       arrives between frames, and the frame after it is the first one that can carry the paint.
+//   (c) 10 samples of click-to-order latency (--order-samples=N for more; PB-800 asks 30):
+//       pointerdown on the destination cell -> the frame after the client's wire log first carries
+//       the server's `ordered` answer. That predicate is the E2E legs' own completion
+//       (tests/e2e/run.mjs moveOrder, /^ordered/); the probe does not invent a second one. The extra
+//       rAF hop is there because the AC says "route drawn": the ack arrives between frames, and the
+//       frame after it is the first one that can carry the paint. Each sample also carries the
+//       outbound send mark, so a slow one splits into page / server / paint instead of being called
+//       latency whole.
 //   (d) JSON keyed by build sha into the evidence dir, merged into tools/perf-baseline.json.
 //   (e) the numbers are printed; the row that ships them is the report.
 //
@@ -48,7 +51,7 @@ const arg = (name, fallback = "") => {
 
 const BASE = (arg("url", process.env.E2E_URL || "") || "").replace(/\/+$/, "");
 if (!BASE) {
-  console.error("usage: node tools/pb790-perf-probe.mjs --url=<live base url> [--seconds=120] [--out=<dir>]");
+  console.error("usage: node tools/pb790-perf-probe.mjs --url=<live base url> [--seconds=120] [--out=<dir>] [--order-samples=30] [--max-boards=6]");
   process.exit(2);
 }
 const SECONDS = Math.max(5, Number(arg("seconds", "120")) || 120);
@@ -64,6 +67,16 @@ const OUT_ROOT = evidenceDir("pb790-perf-probe-live", arg("out", ""));
 // board that has moved 270 rounds is not the board the AC describes) must be able to do it without
 // pretending the other phases were measured again.
 const PHASES = new Set(String(arg("phases", "a,b,c")).split(",").map((s) => s.trim()).filter(Boolean));
+// PB-800: the order phase's sample count is an arm, not a literal. Ten is PB-790's number; PB-800's
+// AC asks for at least 30 answered samples on the SAME predicate, and a run that has to carry 30
+// must not reach for a second, looser completion to do it. Every extra sample still lands on the
+// wire /^ordered/ test the E2E legs own.
+const ORDER_SAMPLES = Math.max(1, Number(arg("order-samples", "10")) || 10);
+// A 30-sample phase cannot come off one board: a 1942 seat has ~24 land pieces, and half of what is
+// left is unselectable at the fit. So the phase opens a fresh match whenever the pool runs dry,
+// which is also the board PB-790's AC describes (a player's first clicks, not a 270-round board).
+// The cap is there so a live board that stops offering orders ends the phase with a count, not a hang.
+const MAX_BOARDS = Math.max(1, Number(arg("max-boards", "6")) || 6);
 const BASELINE_PATH = path.join(here, "perf-baseline.json");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -263,9 +276,14 @@ async function orderSample(page, piece) {
       if (!/^Route:/.test(note)) continue;
       // The wire ring is capped at 40 lines, so the mark is a COUNT of the E2E's own `ordered`
       // lines, plus an uncapped socket tap of the same frame. `via` says which saw it first.
+      // PB-800 marks the other three surfaces too (sent frames, route ops, room log rows) so the
+      // sample can say which path carried the answer instead of only that one did.
       const marks = await page.evaluate(() => ({
         ordered: window.__chq.wire().filter((line) => /^ordered/.test(line)).length,
         acks: window.__pb790acks.length,
+        sent: window.__pb790sent.length,
+        routes: window.__pb790routes.length,
+        logs: window.__chq.log().length,
       }));
       await page.evaluate(() => {
         window.__pb790Click = null;
@@ -287,15 +305,41 @@ async function orderSample(page, piece) {
               requestAnimationFrame(() => {
                 clearTimeout(timer);
                 const t0 = window.__pb790Click;
-                resolve(t0 === null
-                  ? { error: "no pointerdown was seen" }
-                  : {
-                    ms: +(performance.now() - t0).toFixed(2),
-                    t0,
-                    t1: +performance.now().toFixed(2),
-                    via,
-                    ackId: acks.length > m.acks ? acks[acks.length - 1].id : null,
-                  });
+                if (t0 === null) { resolve({ error: "no pointerdown was seen" }); return; }
+                const t1 = +performance.now().toFixed(2);
+                const ack = acks.length > m.acks ? acks[acks.length - 1] : null;
+                // The outbound frame this sample's order actually went out on. Matched by the
+                // order's own id (sendOrder stamps one), falling back to the last order frame
+                // after the pointerdown when the answer carried no id.
+                const after = window.__pb790sent.filter((s) => s.op === "order" && s.t >= t0);
+                const matched = ack && ack.id !== null ? after.filter((s) => s.id === ack.id) : [];
+                const frame = (matched.length ? matched : after).slice(-1)[0] || null;
+                const tAck = ack ? +ack.t.toFixed(2) : t1;
+                const newLogs = window.__chq.log().slice(m.logs);
+                const newRoutes = window.__pb790routes.slice(m.routes);
+                resolve({
+                  ms: +(t1 - t0).toFixed(2),
+                  t0,
+                  t1,
+                  via,
+                  ackId: ack ? ack.id : null,
+                  tSend: frame ? +frame.t.toFixed(2) : null,
+                  tAck,
+                  // PB-800 AC 3: every sample carries the split, so the >500 ms rows and the rest
+                  // are read off one arithmetic. Nulls (not zeros) when the send frame was missed:
+                  // a missing mark must not read as a fast one.
+                  split: frame ? {
+                    inputMs: +(frame.t - t0).toFixed(2),
+                    serverMs: +(tAck - frame.t).toFixed(2),
+                    paintMs: +(t1 - tAck).toFixed(2),
+                  } : null,
+                  path: {
+                    wire: orderedNow > m.ordered,
+                    socket: Boolean(ack),
+                    route: newRoutes.length ? { rounds: newRoutes[newRoutes.length - 1].rounds, error: newRoutes[newRoutes.length - 1].error } : null,
+                    log: newLogs.length ? newLogs[newLogs.length - 1] : null,
+                  },
+                });
               });
               return;
             }
@@ -335,10 +379,31 @@ async function main() {
   // phase (a slice taken from 40 is empty). Two taps instead: a count of the E2E's own `ordered`
   // lines in the ring, and a socket-level timestamp of the same server frame, which has no cap.
   // They are the same event; the row reports which one resolved each sample.
+  //
+  // PB-800 adds the OTHER end of the same round trip: the client's own send() of the order frame.
+  // Without it a 500 ms sample can only be called "slow" -- with it the sample splits into the page
+  // (pointerdown -> frame on the wire), the server (frame out -> `ordered` in) and the paint (rAF).
+  // The outbound tap is a timestamp, never a change: send() is still the page's own send().
   await context.addInitScript(() => {
     window.__pb790acks = [];
+    window.__pb790sent = [];
+    window.__pb790routes = [];
     const Native = window.WebSocket;
     class TappedSocket extends Native {
+      send(data) {
+        try {
+          const m = JSON.parse(data);
+          if (m && m.op) {
+            window.__pb790sent.push({
+              t: performance.now(),
+              op: String(m.op),
+              id: m.id === undefined ? null : m.id,
+              piece: m.piece || null,
+            });
+          }
+        } catch { /* not a JSON frame */ }
+        return super.send(data);
+      }
       constructor(...args) {
         super(...args);
         this.addEventListener("message", (ev) => {
@@ -346,6 +411,11 @@ async function main() {
             const m = JSON.parse(ev.data);
             if (m && m.op === "ordered") {
               window.__pb790acks.push({ t: performance.now(), id: m.id === undefined ? null : m.id, piece: m.piece || null });
+            } else if (m && m.op === "route") {
+              // The route op is the board's other spoken answer to a destination click. It is NOT
+              // the completion (the AC's predicate is `ordered`), but a sample that saw only a route
+              // is a different failure than one that saw nothing at all, and the row says which.
+              window.__pb790routes.push({ t: performance.now(), rounds: m.rounds === undefined ? null : m.rounds, error: m.error || null });
             }
           } catch { /* not our frame */ }
         });
@@ -471,13 +541,17 @@ async function main() {
   console.log("pans p95: " + JSON.stringify(result.gestures.pans.map((p) => p.frames && p.frames.p95)));
   console.log("zooms p95: " + JSON.stringify(result.gestures.zooms.map((z) => z.frames && z.frames.p95)));
 
-  // (c) click-to-order, 10 samples, distinct own land pieces where the seat has them.
+  // (c) click-to-order, ORDER_SAMPLES (PB-790's 10, PB-800's 30+) answered samples, distinct own
+  // land pieces where the seat has them.
   //
   // On a FRESH board: after the two 120 s windows the room has run ~270 rounds, every unit has a
   // path and half the seat is in flight, which is not the click a player makes. So the phase opens
   // its own 1942 match at speed 1 and measures that.
   const runOrders = PHASES.has("c");
-  if (runOrders) {
+  // A pool runs dry long before 30 answered samples: the seat has ~24 land pieces and the
+  // unselectable ones are dropped, not retried for ever. So the phase opens another fresh match
+  // rather than either reusing an already-ordered piece or ending short. `board` counts them.
+  const freshBoard = async () => {
     const open = await roomOf(page);
     if (open) {
       await page.click("#quitBtn", { timeout: 5000 }).catch(() => {});
@@ -489,19 +563,30 @@ async function main() {
     await setSpeed(page, 1);
     await page.click("#camFit", { timeout: 5000 }).catch(() => {});
     await sleep(250);
-  }
-  const room = await roomOf(page);
-  const ids = ((room && room.pieces) || [])
-    // `domain` defaults to "land" in the payload (layouts.mjs:79), so the id's own kind token is
-    // what keeps aircraft and satellites out of a ground-order sample.
-    .filter((p) => p.side === room.you && p.domain === "land" && !/:(aircraft|sat|carrier):/.test(p.id))
-    .map((p) => p.id);
+    const fresh = await roomOf(page);
+    return ((fresh && fresh.pieces) || [])
+      // `domain` defaults to "land" in the payload (layouts.mjs:79), so the id's own kind token is
+      // what keeps aircraft and satellites out of a ground-order sample.
+      .filter((p) => p.side === fresh.you && p.domain === "land" && !/:(aircraft|sat|carrier):/.test(p.id))
+      .map((p) => p.id);
+  };
+  let pool = runOrders ? await freshBoard() : [];
+  let board = 1;
   const samples = [];
   // The pool is a queue, not a rotation: a piece the page will not select (it can sit under a
-  // neighbour's badge at the fit) is dropped for another, so the phase still lands ten answered
-  // samples instead of spending four attempts on the same unclickable cell.
-  const pool = ids.slice();
-  while (runOrders && samples.filter((s) => Number.isFinite(s.ms)).length < 10 && pool.length && samples.length < 25) {
+  // neighbour's badge at the fit) is dropped for another, so the phase lands its answered samples
+  // instead of spending four attempts on the same unclickable cell.
+  while (
+    runOrders &&
+    samples.filter((s) => Number.isFinite(s.ms)).length < ORDER_SAMPLES &&
+    board <= MAX_BOARDS &&
+    samples.length < ORDER_SAMPLES * 3
+  ) {
+    if (!pool.length) {
+      if (board >= MAX_BOARDS) break;
+      pool = await freshBoard();
+      board += 1;
+    }
     const id = pool.shift();
     const i = samples.length;
     // The piece's cell is read fresh per sample: at speed 1 the previous order's walk has moved it,
@@ -509,24 +594,44 @@ async function main() {
     const live = await page.evaluate((wanted) => {
       const r = window.__chq.room();
       const p = ((r && r.pieces) || []).find((row) => row.id === wanted);
-      return p ? { id: p.id, x: p.x, y: p.y } : null;
+      return p ? { id: p.id, x: p.x, y: p.y, round: r && r.round } : null;
     }, id);
-    if (!live) { samples.push({ i, piece: id, error: "the piece is gone" }); continue; }
+    if (!live) { samples.push({ i, board, piece: id, error: "the piece is gone" }); continue; }
     const lat = await orderSample(page, live);
-    samples.push({ i, piece: live.id, ...lat });
+    // PB-800 AC 2: a sample that never selected is a SELECTION failure, not latency. It is kept in
+    // the table (so the count of them is visible) and excluded from every ms statistic below.
+    const tries = Array.isArray(lat.attempts) ? lat.attempts : [];
+    samples.push({
+      i,
+      board,
+      round: live.round,
+      piece: live.id,
+      selectionRetries: tries.filter((a) => /did not select/.test(a)).length,
+      ...lat,
+    });
     await sleep(180);
   }
   const good = samples.filter((s) => Number.isFinite(s.ms)).map((s) => s.ms);
+  const failures = samples.filter((s) => !Number.isFinite(s.ms));
+  const outliers = samples.filter((s) => Number.isFinite(s.ms) && s.ms > 500);
   result.order = {
+    target: ORDER_SAMPLES,
+    boardsOpened: board,
     attempts: samples.length,
     answered: good.length,
+    // The two failure kinds the AC separates: a click that never selected the piece, and a click
+    // that selected but never drew an `ordered` answer.
+    selectionFailures: failures.filter((s) => (s.selectionRetries || 0) > 0).length,
+    unanswered: failures.length,
     medianMs: good.length ? stats(good).p50 : null,
     p95Ms: good.length ? stats(good).p95 : null,
     maxMs: good.length ? stats(good).max : null,
+    over500: outliers.length,
     predicate: "pointerdown on the destination cell -> the rAF after the server's `ordered` answer; the page's own wire line /^ordered/ is the E2E legs' completion (tests/e2e/run.mjs moveOrder), and a socket-level tap of the same frame is the uncapped cross-check",
     samples,
   };
-  console.log("order: " + JSON.stringify({ answered: result.order.answered, median: result.order.medianMs, p95: result.order.p95Ms }));
+  console.log("order: " + JSON.stringify({ answered: result.order.answered, median: result.order.medianMs, p95: result.order.p95Ms, over500: result.order.over500, selectionFailures: result.order.selectionFailures }));
+  for (const s of outliers) console.log("  outlier " + s.i + ": " + s.ms + " ms split " + JSON.stringify(s.split));
 
   result.pageErrors = pageErrors;
   result.finishedAt = new Date().toISOString();
@@ -580,6 +685,10 @@ async function main() {
     entry.orderP95Ms = result.order.p95Ms;
     entry.orderAnswered = result.order.answered;
     entry.orderAttempts = result.order.attempts;
+    // PB-800: the count the row was asked for, so a 10-sample carry-forward cannot read as a
+    // 30-sample measurement of the same build.
+    entry.orderTarget = result.order.target;
+    entry.orderOver500 = result.order.over500;
   }
   baseline[sha] = { ...(baseline[sha] || {}), ...entry };
   writeFileSync(BASELINE_PATH, JSON.stringify(baseline, null, 2) + "\n");
@@ -598,7 +707,9 @@ async function main() {
   console.log("  zooms p95 " + JSON.stringify(result.gestures.zooms.map((z) => z.frames && z.frames.p95)));
   if (result.order.medianMs !== null) {
     console.log("  order median " + result.order.medianMs + " ms / p95 " + result.order.p95Ms + " ms (" +
-      result.order.answered + " answered of " + result.order.attempts + " attempts)");
+      result.order.answered + " answered of " + result.order.attempts + " attempts, target " +
+      result.order.target + ", " + result.order.over500 + " over 500 ms, " +
+      result.order.selectionFailures + " selection failures)");
   } else {
     console.log("  order phase not measured in this invocation");
   }
