@@ -7,13 +7,18 @@ Every arm is taken away here, one at a time, and the owning arm has to red:
   M-1-1918-fallback   match.openingPieces ignores 1918's measured force and answers the four-piece
                       set instead -> "1918: 42 disposed pieces missing" (42, not 44: two of the
                       four fallback cells are cells the layout also puts a piece on)
-  M-2-1986-fallback   the same for 1986 -> "1986: 66 disposed pieces missing"
+  M-2-1986-fallback   the same for 1986 -> "1986: 78 disposed pieces missing" (78 = the layout's
+                      whole roster; the count is READ from dispositions.json at run time, never
+                      frozen - PB-792 added the era's 12 aircraft rows and left the old literal 66
+                      pointing at the army-only count, so M-2 reported "red without the expected
+                      arm" on a tree that had never stopped reding)
   M-3-no-cargo-stamp  match.openMatch stops stamping the layout's water placements (PB-625's
                       transport bit is still in placement.mjs; only the setup call is gone)
                       -> "is on water and not cargo"
 
 Usage:  python3 web/test/mutants/pb633_fallback_mutants.py [--worktree <path>] [--log <path>]
 """
+import json
 import pathlib
 import re
 import subprocess
@@ -35,13 +40,27 @@ NO_SETUP_STAMP = "    // MUTANT M-3: the layout no longer stamps its water place
 
 FORCE = "  const force = openingForce(year);"
 
+
+def roster(era):
+    """The era's whole layout roster, read from the same file the node grades against.
+
+    M-2's sentence carries a COUNT, and that count is a property of the data (PB-792 put 12
+    aircraft rows into 1986), so pinning it as a literal makes the arm drift the moment the
+    layout grows. Read it here instead. A layout that is actually broken is caught by the clean
+    run above, which reds before any mutant is taken away.
+    """
+    sheet = json.loads(DISPOSITIONS.read_text())
+    rows = sheet[era]
+    return sum(len(rows[side]) for side in ("blue", "red"))
+
+
 MUTANTS = [
     ("M-1-1918-fallback", MATCH_MJS,
      FORCE, '  const force = year === "1918" ? null : openingForce(year);',
      "1918: 42 disposed pieces missing"),
     ("M-2-1986-fallback", MATCH_MJS,
      FORCE, '  const force = year === "1986" ? null : openingForce(year);',
-     "1986: 66 disposed pieces missing"),
+     lambda: "1986: %d disposed pieces missing" % roster("1986")),
     ("M-3-no-cargo-stamp", MATCH_MJS,
      SETUP_STAMP, NO_SETUP_STAMP,
      "is on water and not cargo"),
@@ -65,6 +84,7 @@ def main():
     if rc != 0:
         print("the clean tree is already red - mutants prove nothing")
     for name, path, old, new, needle in MUTANTS:
+        needle = needle() if callable(needle) else needle
         original = path.read_bytes()
         text = original.decode("utf-8")
         if text.count(old) != 1:
