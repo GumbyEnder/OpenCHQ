@@ -28,7 +28,7 @@ import {
   spareActionPassCap,
 } from "./rules.mjs";
 import { buy, seedOwners } from "./economy.mjs";
-import { placementMask } from "./placement.mjs";
+import { placementMask, layerOf } from "./placement.mjs";
 import { meterOf, oilFlow } from "./resources.mjs";
 import { siteTypeOf } from "./sitetype.mjs";
 // PB-481: the concealed-era floor is gated on the same predicate the page uses to hide a capital,
@@ -477,6 +477,11 @@ export function siteThreat(match, site, side) {
   let score = 0;
   for (const piece of match.pieces || []) {
     if (!piece) continue;
+    // PB-792: FUN_107e_0fa4 walks the 100-record ARMY record set (0x906); a plane lives in the
+    // separate 30-slot air table (0x1364, PB-788's 107e:1bec read), so it does not make a site
+    // threatened and is not a defender. Without this every site within a plane's radius scored
+    // negative and the bot spent its pass defending, starving PB-671's facility entry.
+    if (layerOf(piece) === "air") continue;
     const strength = Number(piece.strength);
     if (!Number.isFinite(strength) || strength <= 0) continue;
     if (squaredDistance(site, piece) >= limit) continue;
@@ -512,7 +517,9 @@ export function capitalCells(match, side) {
 }
 
 export function holdsOwnCapital(match, side, piece, cells = null) {
-  if (!piece || piece.domain !== "land" || piece.entrenched !== true) return false;
+  // PB-792: a plane is domain "land" (that is the shape a purchase gives it) but it is not army:
+  // it sits on the AIR layer, and a plane overhead does not garrison the capital.
+  if (!piece || piece.domain !== "land" || layerOf(piece) === "air" || piece.entrenched !== true) return false;
   const held = cells || capitalCells(match, side);
   return held.has(Number(piece.x) + "," + Number(piece.y));
 }
@@ -567,7 +574,7 @@ export function defendSites(match, side, events, threatened = null, limit = 1) {
     // rows) — PB-671's funded stream moved with it.
     const inRange = (match.pieces || [])
       .filter((piece) => piece && piece.side === side && piece.domain === "land" &&
-        Number(piece.strength) > 0 && !claimed.has(piece.id))
+        layerOf(piece) !== "air" && Number(piece.strength) > 0 && !claimed.has(piece.id))
       // A dug-in garrison standing on its own capital is not a spare defender: sending it at a
       // threatened neighbour empties the capital, and a lone tank then walks in. Measured live on
       // ad71410: Paris' garrison left at r6 and the tank took Paris at r20
@@ -966,7 +973,7 @@ function claimedSites(match, side) {
   const out = [];
   const seen = new Set();
   for (const piece of match.pieces || []) {
-    if (!piece || piece.side !== side || piece.domain !== "land") continue;
+    if (!piece || piece.side !== side || piece.domain !== "land" || layerOf(piece) === "air") continue;
     if (!hasPath(piece)) continue;
     const dest = piece.path[piece.path.length - 1];
     if (!dest) continue;
@@ -991,7 +998,7 @@ function claimedSites(match, side) {
 function claimedSiteCells(match, side, extra = []) {
   const out = new Set();
   for (const piece of match.pieces || []) {
-    if (!piece || piece.side !== side || piece.domain !== "land") continue;
+    if (!piece || piece.side !== side || piece.domain !== "land" || layerOf(piece) === "air") continue;
     if (!hasPath(piece)) continue;
     const dest = piece.path[piece.path.length - 1];
     if (dest) out.add(cellKey(dest));
@@ -1048,7 +1055,8 @@ export function facilityPass(match, side, events, localE, claimed = null) {
     !claimedCells.has(cellKey(site)));
   if (targets.length === 0) return 0;
   const available = (match.pieces || []).filter((piece) => piece && piece.side === side &&
-    piece.domain === "land" && !hasPath(piece) && !(claimed && claimed.has(piece.id)));
+    piece.domain === "land" && layerOf(piece) !== "air" &&
+    !hasPath(piece) && !(claimed && claimed.has(piece.id)));
   if (available.length === 0) return 0;
   // Cheapest pair: the exe scores every attacker against every neutral site (2925-2949) and takes
   // the lowest cost. The port's cost is the march's own grid distance.
@@ -1170,7 +1178,7 @@ export function garrisonPin(match, side, events, allow = 0, claimed = null) {
   // 1795-1815: slots in order, and the first match is the one that is marked.
   for (const piece of mine) {
     if (left <= 0) break;
-    if (!piece || piece.side !== side || piece.domain !== "land") continue;
+    if (!piece || piece.side !== side || piece.domain !== "land" || layerOf(piece) === "air") continue;
     if (hasPath(piece)) continue;                                  // 1801: not moving
     if (claimed && claimed.has(piece.id)) continue;                // already acted this pass
     if (!(Number(piece.strength) > GARRISON_STRENGTH)) continue;   // 1808
@@ -1319,7 +1327,7 @@ export function siteOrderHolder(match, side, site, exceptId = null, actor = null
   const limit = dedupeRadius(match, actor);
   if (limit === null) return null;
   for (const row of match.pieces || []) {
-    if (!row || row.side !== side || row.domain !== "land") continue;
+    if (!row || row.side !== side || row.domain !== "land" || layerOf(row) === "air") continue;
     if (exceptId !== null && row.id === exceptId) continue;
     const order = orderOf(row);
     if (!order) continue;
@@ -1438,7 +1446,7 @@ export function defendAdmission(match, piece, site) {
 // same arrival as "standing on the ordered site", which is what the equality half of the test
 // already says. Disclosed, not silently dropped.
 export function aiCommandProcess(match, side, piece, events = []) {
-  if (!match || !piece || piece.side !== side || piece.domain !== "land") return null;
+  if (!match || !piece || piece.side !== side || piece.domain !== "land" || layerOf(piece) === "air") return null;
   const order = orderOf(piece);
   if (!order) return null;
   const site = Number.isFinite(Number(order.site)) ? siteById(match, order.site) : null;
@@ -1653,7 +1661,7 @@ export function ordersFor(match, side, options = {}) {
   for (const piece of mine) {
     if (armyTableFull) break;
     if (armyBudget <= 0) break;
-    if (piece.domain !== "land") continue;
+    if (piece.domain !== "land" || layerOf(piece) === "air") continue;
     if (claimed.has(piece.id)) continue;
     // PB-695: the order word is executed before any new dispatch (ai_command_process, 3683-3868) -
     // moving-arrival collapses it, a dead chase partner clears it, and an answered site is

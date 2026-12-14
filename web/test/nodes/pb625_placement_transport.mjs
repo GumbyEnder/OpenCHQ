@@ -44,7 +44,10 @@ export async function run(ctx) {
   // The measured layout (web/data/dispositions.json, read out of the original's unit arrays) puts
   // two land pieces on ocean cells. They open as cargo, before any order and before any tick.
   const open = openMatch("1942", matchSites("1942"));
-  const openingWater = open.pieces.filter((piece) => piece.domain === "land" && water(piece.x, piece.y));
+  // PB-792: a plane is domain "land" and may stand on a carrier at sea; it is air, never cargo, so
+  // the cargo arm grades the ground kinds only and checks the planes separately.
+  const openingWater = open.pieces.filter((piece) => piece.domain === "land"
+    && piece.kind !== "aircraft" && water(piece.x, piece.y));
   if (openingWater.length !== 2) {
     fail("the 1942 layout no longer has its two water placements: " + JSON.stringify(openingWater.map((p) => [p.id, p.x, p.y])));
   }
@@ -52,6 +55,11 @@ export async function run(ctx) {
     if (piece.transport !== true) {
       fail("an opening land piece on water is not cargo: " + piece.id + " at " + piece.x + "," + piece.y);
     }
+  }
+  const seaPlanes = open.pieces.filter((piece) => piece.kind === "aircraft" && water(piece.x, piece.y));
+  if (!seaPlanes.length) fail("no 1942 aircraft opens on a carrier, so the air/cargo split is not graded");
+  for (const plane of seaPlanes) {
+    if (plane.transport === true) fail("an opening aircraft on a carrier was stamped cargo: " + plane.id);
   }
   const openingLand = open.pieces.find((piece) => piece.domain === "land" && !water(piece.x, piece.y));
   if (!openingLand) fail("the 1942 layout has no land opening piece to use as a control");

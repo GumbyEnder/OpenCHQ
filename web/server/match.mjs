@@ -107,6 +107,9 @@ export function openingPieces(era, seats = SEATS) {
         // seat.bought), so a bought unit can never collide with a setup piece (T-013b).
         let id = `${side}:open:${row.kind}:${serial}`;
         while (out.some((unit) => unit.id === id)) id = `${side}:open:${row.kind}:${++serial}`;
+        // PB-792: an aircraft row rides this same loop. Its kind is what makes it air
+        // (`placement.layerOf`), its domain is "land" like a purchased plane, and it arrives ready
+        // - the original's layout has no readiness byte, so `inactiveUntil` is simply absent.
         out.push(piece(side, row.domain, row.x, row.y, row.kind, {
           id,
           strength: row.strength,

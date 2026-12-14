@@ -11,6 +11,32 @@
     "count": {
      "blue": 29,
      "red": 31
+    },
+    "air": {
+     "method": "static read of the layout file's air section; FUN_20b1_2688 (decompiled.c 14411-14505): count at 0x1f, then per record 3 bytes [x hi][x lo][y], created as kind 5",
+     "date": "2026-12-14",
+     "blue": {
+      "file": "HQLAYOUT.100",
+      "count": 7,
+      "md5": "4f20f6ca6b76d281c9bee60a08afbe90",
+      "berths": {
+       "recordCell": 5,
+       "footprint": 2,
+       "carrier": 0
+      },
+      "tailRecords": 0
+     },
+     "red": {
+      "file": "HQLAYOUT.110",
+      "count": 9,
+      "md5": "4472cb77c1ddbaaef8a3639c2ed73333",
+      "berths": {
+       "recordCell": 7,
+       "footprint": 0,
+       "carrier": 2
+      },
+      "tailRecords": 0
+     }
     }
    },
    "1918": {
@@ -25,7 +51,33 @@
      "blue": 400,
      "red": 400
     },
-    "note": "Decoded from the layout bytes, not captured live: header 0x1c money, 0x1e live count, then 7-byte records [kind][x hi][x lo][y][cell again]. The same reader reproduces orig-1942-round0.txt exactly, so it is trusted here. Entrench is NOT carried - the layout record has no bit for it (1942's dug-in flags came from the live 0x906 read). frodo's DOSBox record count is the independent check."
+    "note": "Decoded from the layout bytes, not captured live: header 0x1c money, 0x1e live count, then 7-byte records [kind][x hi][x lo][y][cell again]. The same reader reproduces orig-1942-round0.txt exactly, so it is trusted here. Entrench is NOT carried - the layout record has no bit for it (1942's dug-in flags came from the live 0x906 read). frodo's DOSBox record count is the independent check.",
+    "air": {
+     "method": "static read of the layout file's air section; FUN_20b1_2688 (decompiled.c 14411-14505): count at 0x1f, then per record 3 bytes [x hi][x lo][y], created as kind 5",
+     "date": "2026-12-14",
+     "blue": {
+      "file": "HQLAYOUT.000",
+      "count": 0,
+      "md5": "76f0895a31a87f0c15ca8015e31639fc",
+      "berths": {
+       "recordCell": 0,
+       "footprint": 0,
+       "carrier": 0
+      },
+      "tailRecords": 0
+     },
+     "red": {
+      "file": "HQLAYOUT.010",
+      "count": 0,
+      "md5": "eb01d3fcea21e98e857bb30019aea844",
+      "berths": {
+       "recordCell": 0,
+       "footprint": 0,
+       "carrier": 0
+      },
+      "tailRecords": 0
+     }
+    }
    },
    "1986": {
     "capture": "HQLAYOUT.200 / 210 (COMMAND/, the original's own layout files)",
@@ -39,7 +91,33 @@
      "blue": 2000,
      "red": 2000
     },
-    "note": "Decoded from the layout bytes, not captured live: header 0x1c money, 0x1e live count, then 7-byte records [kind][x hi][x lo][y][cell again]. The same reader reproduces orig-1942-round0.txt exactly, so it is trusted here. Entrench is NOT carried - the layout record has no bit for it (1942's dug-in flags came from the live 0x906 read). frodo's DOSBox record count is the independent check."
+    "note": "Decoded from the layout bytes, not captured live: header 0x1c money, 0x1e live count, then 7-byte records [kind][x hi][x lo][y][cell again]. The same reader reproduces orig-1942-round0.txt exactly, so it is trusted here. Entrench is NOT carried - the layout record has no bit for it (1942's dug-in flags came from the live 0x906 read). frodo's DOSBox record count is the independent check.",
+    "air": {
+     "method": "static read of the layout file's air section; FUN_20b1_2688 (decompiled.c 14411-14505): count at 0x1f, then per record 3 bytes [x hi][x lo][y], created as kind 5",
+     "date": "2026-12-14",
+     "blue": {
+      "file": "HQLAYOUT.200",
+      "count": 6,
+      "md5": "4fd065339d39a11db929d9d07e89c4a2",
+      "berths": {
+       "recordCell": 5,
+       "footprint": 0,
+       "carrier": 1
+      },
+      "tailRecords": 1
+     },
+     "red": {
+      "file": "HQLAYOUT.210",
+      "count": 6,
+      "md5": "2c60b3a9ced6d821606d70f65ef7e90c",
+      "berths": {
+       "recordCell": 5,
+       "footprint": 1,
+       "carrier": 0
+      },
+      "tailRecords": 1
+     }
+    }
    }
   },
   "unmeasured": {
@@ -54,7 +132,11 @@
    "9": "carrier"
   },
   "kindMapNote": "kind names are UNVERIFIED in docs/re/STRUCTS.md; mapping is by allowance value and (3) the entrench flip. 3 = infantry, dug in.",
-  "strengthNote": "DERIVED: the original carries no per-piece hit points at round 0; strength is the remake's combat.maxStrength opening value."
+  "strengthNote": "DERIVED: the original carries no per-piece hit points at round 0; strength is the remake's combat.maxStrength opening value.",
+  "air": {
+   "what": "The `aircraft` rows are PB-792's static read of the same layout file's air section (HQLAYOUT.<era><side>, count at 0x1f, 3-byte [x hi][x lo][y] records created as kind 5 by FUN_20b1_2688, decompiled.c 14411-14505). They are placed like a bought plane: kind `aircraft`, domain `land`, air by layerOf. Every cell is graded against the board: that side's own carrier on the cell, or a site whose painted 3x3 footprint covers it (22 record cells, 3 one cell off, 3 carriers). Aircraft records carry NO entrench bit and no strength; the port opens them at the config's maximum.",
+   "manual": "Manual p.10 (tutorial, Air Power): the enemy has an air unit at Bombay that dies when the city is taken, and 'the air strip is the most certain way of destroying enemy air units'. That is context for the section existing at all, NOT a count: the tutorial is a hand-built scenario with no layout file identified, so the 1942/1986 campaign numbers below are the static read and stay UNVERIFIED against a live DOSBox dump until PB-792's DOSBox leg is run."
+  }
  },
  "1918": {
   "blue": [
@@ -543,6 +625,48 @@
     "y": 25,
     "strength": 100,
     "entrenched": true
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 149,
+    "y": 30
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 10,
+    "y": 62
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 80,
+    "y": 46
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 183,
+    "y": 26
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 148,
+    "y": 30
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 39,
+    "y": 44
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 183,
+    "y": 25
    }
   ],
   "red": [
@@ -774,6 +898,60 @@
     "y": 38,
     "strength": 100,
     "entrenched": true
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 270,
+    "y": 46
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 277,
+    "y": 53
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 150,
+    "y": 34
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 175,
+    "y": 20
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 153,
+    "y": 39
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 255,
+    "y": 68
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 261,
+    "y": 46
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 174,
+    "y": 31
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 155,
+    "y": 32
    }
   ]
  },
@@ -964,6 +1142,42 @@
     "domain": "land",
     "x": 272,
     "y": 45
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 155,
+    "y": 32
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 157,
+    "y": 15
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 80,
+    "y": 46
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 39,
+    "y": 44
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 158,
+    "y": 44
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 180,
+    "y": 52
    }
   ],
   "red": [
@@ -1176,6 +1390,42 @@
     "domain": "sea",
     "x": 164,
     "y": 49
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 76,
+    "y": 60
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 267,
+    "y": 39
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 178,
+    "y": 37
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 167,
+    "y": 35
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 161,
+    "y": 30
+   },
+   {
+    "kind": "aircraft",
+    "domain": "land",
+    "x": 162,
+    "y": 30
    }
   ]
  }

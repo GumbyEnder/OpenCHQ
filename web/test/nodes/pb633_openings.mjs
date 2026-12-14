@@ -26,6 +26,7 @@ import { matchSites, boardPayload, CELL_W } from "../../server/board.mjs";
 import { openMatch } from "../../server/match.mjs";
 import { seedOwners } from "../../server/economy.mjs";
 import { DOMAIN_BY_KIND } from "../../server/shop.mjs";
+import { layerOf } from "../../server/placement.mjs";
 
 export const name = "pb633_openings";
 
@@ -95,9 +96,34 @@ function gradeEra(era, sheet, board) {
   // water: the original's layout puts hulls in port on land cells in every era, including the
   // captured 1942 file (red submarine 165,23 and cruiser 160,25), so the rule grades the LAND side
   // of PB-625 and only counts the hulls-in-port as a fact.
+  //
+  // Aircraft (PB-792) are their own layer and answer their own rule: a plane based on water must
+  // stand on one of its OWN side's carriers in the same file, and a plane on dry ground must stand
+  // on a site cell. A plane is never cargo and never occupies the ground under it.
   let inPort = 0;
+  let onCarrier = 0;
+  const carriers = new Set(pieces.filter((unit) => unit.kind === "carrier")
+    .map((unit) => `${unit.side}|${unit.x},${unit.y}`));
+  // A site's painted footprint is its 3x3 block (D-026), so a berth is a site within one cell of
+  // the plane - 22 of PB-792's 28 cells are the record cell itself, 3 are one cell off.
+  const berthed = (unit) => (match.sites || []).some((site) => site.kind === "city"
+    || site.kind === "capital" || site.kind === "base")
+    && (match.sites || []).some((site) => Math.abs(Number(site.x) - unit.x) <= 1
+      && Math.abs(Number(site.y) - unit.y) <= 1);
   for (const unit of pieces) {
     const water = Number(terrain[unit.y * CELL_W + unit.x]) <= 2;
+    if (layerOf(unit) === "air") {
+      if (water) {
+        if (!carriers.has(`${unit.side}|${unit.x},${unit.y}`)) {
+          fail(`${era}: ${unit.side} aircraft at ${unit.x},${unit.y} is on water with no own carrier there`);
+        }
+        onCarrier += 1;
+      } else if (!berthed(unit)) {
+        fail(`${era}: ${unit.side} aircraft at ${unit.x},${unit.y} is on dry ground with no site footprint to base at`);
+      }
+      if (unit.transport === true) fail(`${era}: ${unit.side} aircraft at ${unit.x},${unit.y} was stamped cargo`);
+      continue;
+    }
     const domain = DOMAIN_BY_KIND[unit.kind] || unit.domain;
     if (domain === "sea") {
       if (!water) inPort += 1;
@@ -116,7 +142,8 @@ function gradeEra(era, sheet, board) {
     const site = bySite.get(Number(capital.siteId));
     if (!site) continue;
     const roster = want.filter((row) => row.x === Number(site.x) && row.y === Number(site.y));
-    const standing = pieces.filter((unit) => unit.x === Number(site.x) && unit.y === Number(site.y));
+    const standing = pieces.filter((unit) => layerOf(unit) !== "air"
+      && unit.x === Number(site.x) && unit.y === Number(site.y));
     if (roster.length) {
       const ok = roster.some((row) => standing.some((unit) => unit.side === row.side && unit.kind === row.kind));
       if (!ok) fail(`${era}: capital ${capital.name} at ${site.x},${site.y} has no ${roster.map((r) => r.side + " " + r.kind).join(" + ")} garrison`);
@@ -136,6 +163,7 @@ function gradeEra(era, sheet, board) {
     red: pieces.filter((unit) => unit.side === "red").length,
     cargo: pieces.filter((unit) => unit.transport === true).length,
     inPort,
+    onCarrier,
     kinds,
     garrison,
   };

@@ -5,6 +5,13 @@
 // kinds, cells and the dug-in flag; every other year is UNMEASURED and has no entry, so
 // match.openingPieces keeps the four-piece opening it has always shipped for those years.
 //
+// PB-792: the same layout files carry the era's starting AIRCRAFT, a second section the loader
+// reads right after the army (FUN_20b1_2688, decompiled.c 14411-14505). Those rows are in the same
+// list - kind `aircraft`, domain `land`, air by `placement.layerOf`, exactly the shape a purchase
+// gives a plane - so 1942 now opens 76 pieces (60 army + 16 aircraft) and 1986 78 (66 + 12).
+// docs/re/DISPOSITIONS.md carries the counts, the byte accounting, and the one item that is still
+// an open question (Q87: neither count has been dumped live yet).
+//
 // Why this file exists at all: the original loads its starting army from HQLAYOUT.<era><side>
 // (era index 1 for 1942 -> HQLAYOUT.100 blue, HQLAYOUT.110 red). Measured 2026-11-13: with both
 // files renamed the game prints CAN'T OPEN LAYOUT! and the live unit array reads 0 records; with

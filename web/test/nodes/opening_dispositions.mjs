@@ -120,7 +120,12 @@ function checkArmy() {
       continue;
     }
     have.delete(k);
-    if (unit.domain !== (row.kind === "infantry" || row.kind === "tank" ? "land" : "sea")) {
+    // PB-792: a plane is kind `aircraft`, domain `land` - the same shape a purchase gives it
+    // (economy's DOMAIN_BY_KIND). The match's piece shape names land and sea only; `layerOf` is
+    // what makes it air.
+    const wantDomain = row.kind === "infantry" || row.kind === "tank" || row.kind === "aircraft"
+      ? "land" : "sea";
+    if (unit.domain !== wantDomain) {
       different.push(`${k} domain ${unit.domain}`);
     }
     if (row.entrenched === true && unit.entrenched !== true) different.push(`${k} is not dug in`);
@@ -130,7 +135,14 @@ function checkArmy() {
   if (different.length) fail(`${different.length} disposed pieces different: ${different.slice(0, 6).join(" ")}`);
   if (have.size) fail(`${have.size} pieces have no disposition record: ${[...have.keys()].slice(0, 6).join(" ")}`);
   if (pieces.length !== want.length) fail(`spawned ${pieces.length} pieces, the capture has ${want.length}`);
-  if (pieces.length !== 60) fail(`1942 opened with ${pieces.length} pieces, the capture has 60`);
+  // The 60 is the live capture's army, and it stays pinned at 60 (T-013b). PB-792's aircraft rows
+  // are a SECOND section of the same layout file, graded on their own card and counted here as
+  // army 60 + air 16 = 76, so a dropped air row still reds.
+  const armyRows = want.filter((row) => row.kind !== "aircraft").length;
+  const airRows = want.length - armyRows;
+  if (armyRows !== 60) fail(`1942's army rows are ${armyRows}, the capture has 60`);
+  if (airRows !== 16) fail(`1942's air rows are ${airRows}, the layout files hold 16`);
+  if (pieces.length !== armyRows + airRows) fail(`1942 opened with ${pieces.length} pieces, 60 army + ${airRows} air expected`);
   const dugIn = pieces.filter((unit) => unit.entrenched === true).length;
   if (dugIn === 0) fail("no 1942 piece opened dug in, but the capture carries kind 3");
   return { pieces: pieces.length, dugIn, blue: pieces.filter((p) => p.side === "blue").length };
@@ -181,6 +193,6 @@ export async function run() {
   }
 
   const army = checkArmy();
-  report.push(`1942 army 60: blue ${army.blue}, dug in ${army.dugIn}, 0 missing / 0 different`);
+  report.push(`1942 army 60 + air 16: blue ${army.blue}, dug in ${army.dugIn}, 0 missing / 0 different`);
   for (const line of report) console.log("    " + line);
 }

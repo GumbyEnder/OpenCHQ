@@ -93,6 +93,21 @@ function openRoomShell(gate, fail, tag) {
   };
 }
 
+// PB-792: the starting air force puts a plane on eight sites' own record cells, and one air piece
+// per cell is the stacking rule, so a purchase clicks the first free cell of the site's footprint
+// (D-026 paints a 3x3 block) exactly as a player would. Record cell first: it is what the arm used
+// before and what a player aims at.
+function buyCells(site) {
+  const out = [{ x: Number(site.x), y: Number(site.y) }];
+  for (let oy = -1; oy <= 1; oy += 1) {
+    for (let ox = -1; ox <= 1; ox += 1) {
+      if (ox === 0 && oy === 0) continue;
+      out.push({ x: Number(site.x) + ox, y: Number(site.y) + oy });
+    }
+  }
+  return out;
+}
+
 // A strike aims at a standing enemy unit, bought inside the restricted radius of a friendly city.
 function strikeSetup(gate, fail, tag) {
   const shell = openRoomShell(gate, fail, tag);
@@ -114,12 +129,14 @@ function strikeSetup(gate, fail, tag) {
   }
   const before = new Set(pieces.map((p) => String(p.id)));
   for (const pair of pairs) {
-    const buy = gate.handle(user, { op: "buy", kind: "aircraft", x: pair.city.x, y: pair.city.y });
-    if (!buy || buy.error) continue;
-    const plane = (debugNow().pieces || []).find((p) => p.side === "blue" && p.kind === "aircraft" &&
-      !before.has(String(p.id)));
-    if (!plane) continue;
-    return { ...shell, plane, target: pair.target };
+    for (const cell of buyCells(pair.city)) {
+      const buy = gate.handle(user, { op: "buy", kind: "aircraft", x: cell.x, y: cell.y });
+      if (!buy || buy.error) continue;
+      const plane = (debugNow().pieces || []).find((p) => p.side === "blue" && p.kind === "aircraft" &&
+        !before.has(String(p.id)));
+      if (!plane) continue;
+      return { ...shell, plane, target: pair.target };
+    }
   }
   fail(tag + ": the aircraft could not buy from any city holding a strike target");
 }
@@ -131,9 +148,12 @@ function strikeSetup(gate, fail, tag) {
 function bombSetup(gate, fail, tag) {
   const shell = openRoomShell(gate, fail, tag);
   const { user, blueCities, sites, debugNow } = shell;
+  // PB-792: a plane is domain "land" and may be based on the bomb target's city; it is air, so it
+  // does not shield the site from a bomb. `placement.layerOf`'s test, inline: air is kind aircraft
+  // or domain air.
+  const airPiece = (p) => String(p.kind || "") === "aircraft" || String(p.domain || "") === "air";
   const shieldsOn = (site) => (debugNow().pieces || []).filter((p) => p &&
-    Number(p.x) === Number(site.x) && Number(p.y) === Number(site.y) &&
-    String(p.domain || "land") !== "air");
+    Number(p.x) === Number(site.x) && Number(p.y) === Number(site.y) && !airPiece(p));
   const bombableSites = sites.filter((s) => s.owner === "red" && BOMBABLE.includes(String(s.kind)));
   const pairs = [];
   for (const city of blueCities) {
@@ -178,8 +198,15 @@ function bombSetup(gate, fail, tag) {
   }
 
   const before = new Set((debugNow().pieces || []).map((p) => String(p.id)));
-  const buy = gate.handle(user, { op: "buy", kind: "aircraft", x: pair.city.x, y: pair.city.y });
-  if (!buy || buy.error) fail(tag + ": the aircraft would not buy from " + pair.city.name + ": " + JSON.stringify(buy));
+  let bought = null;
+  let refused = null;
+  for (const cell of buyCells(pair.city)) {
+    const buy = gate.handle(user, { op: "buy", kind: "aircraft", x: cell.x, y: cell.y });
+    if (!buy || buy.error) { refused = buy; continue; }
+    bought = buy;
+    break;
+  }
+  if (!bought) fail(tag + ": the aircraft would not buy from " + pair.city.name + ": " + JSON.stringify(refused));
   const plane = (debugNow().pieces || []).find((p) => p.side === "blue" && p.kind === "aircraft" &&
     !before.has(String(p.id)));
   if (!plane) fail(tag + ": the purchase did not put an aircraft on the board");
