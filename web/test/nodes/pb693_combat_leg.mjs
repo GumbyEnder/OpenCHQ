@@ -57,11 +57,12 @@
 //                   exchanges again - the configured every-other-round cadence, measured
 //
 // Mutants that must red this file: web/test/mutants/pb693_combat_mutants.py (the hit application
-// off, the beat stretched, the event's amount lost, and the fixture's two sides broken one at a
-// time: M-4-noair-off removes the deal-side skip, which puts PB-788's red strike back into the
-// graded round and reds PB693-noair on the deal; M-5-buyside-off leaves the deal stripped and
-// removes only the buy gate, so PB-791's army-pass plane appears at r1 and reds the ROOM half of
-// PB693-noair - "carries 1 aircraft at round 1").
+// off, the beat off - the pair fires every round, which reds the quiet-round arm, not the death
+// row; the event's amount lost; and the fixture's two sides broken one at a time: M-4-noair-off
+// removes the deal-side skip, which puts PB-788's red strike back into the graded round and reds
+// PB693-noair on the deal; M-5-buyside-off leaves the deal stripped and removes only the buy gate,
+// so PB-791's army-pass plane appears at r1 and reds the ROOM half of PB693-noair - "carries 1
+// aircraft at round 1").
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -248,25 +249,31 @@ export async function run() {
         + JSON.stringify(moving || null));
 
       // ---- The walk: one row per round, so the exchange round is measured, not assumed --------------
+      // PM 16098 (frodo's first option): a death is a ROW, not an abort. The walk keeps collecting
+      // past CONTACT_ROUND+1 so the beat arm can speak on the quiet round and the second exchange;
+      // the death itself is graded after that arm, by the exchange token. Failing here instead made
+      // the every-round-fire mutant red at PB693-exchange - a red by the wrong name.
       const rows = [];
       for (let i = 0; i < MAX_ROUNDS; i += 1) {
         tick();
         const now = gate.debugRoom(roomId);
         if (!now) fail("PB693-exchange" + tag + ": the room vanished mid-march");
-        if (now.over) fail("PB693-exchange" + tag + ": the room ended at round " + now.round + " before the exchange");
+        if (now.over && Number(now.round) < CONTACT_ROUND) {
+          fail("PB693-exchange" + tag + ": the room ended at round " + now.round + " before the exchange");
+        }
         const b = pieceOf(now, BLUE_ID);
         const r = pieceOf(now, RED_ID);
-        if (!b || !r) fail("PB693-exchange" + tag + ": a member of the pair left the board at round " + now.round);
         rows.push({
           round: Number(now.round),
-          blue: { x: Number(b.x), y: Number(b.y), strength: Number(b.strength), fighting: b.fighting || null },
-          red: { x: Number(r.x), y: Number(r.y), strength: Number(r.strength), fighting: r.fighting || null },
+          blue: b ? { x: Number(b.x), y: Number(b.y), strength: Number(b.strength), fighting: b.fighting || null } : null,
+          red: r ? { x: Number(r.x), y: Number(r.y), strength: Number(r.strength), fighting: r.fighting || null } : null,
           // PM 16081 item B: the fixture is graded as a ROOM property at every round, so each row
           // carries the whole room's aircraft census - the deal at r0 is only the first of them.
           aircraft: (Array.isArray(now.pieces) ? now.pieces : [])
             .filter((piece) => piece && String(piece.kind) === "aircraft").length,
           log: Array.isArray(now.log && now.log.blue) ? now.log.blue : [],
         });
+        if (now.over) break;
       }
 
       // ---- PB693-noair (room half): zero aircraft at EVERY graded round, not only in the deal ----
@@ -278,10 +285,10 @@ export async function run() {
           + " (the buy side of the fixture is not holding)");
       }
 
-      const atContact = rows.find((row) => row.round === CONTACT_ROUND);
-      ok(atContact, "PB693-contact" + tag + ": the walk never reached round " + CONTACT_ROUND
-        + ": " + JSON.stringify(rows.map((row) => row.round)));
-      const before = rows.find((row) => row.round === CONTACT_ROUND - 1);
+      const atContact = rows.find((row) => row.round === CONTACT_ROUND && row.blue && row.red);
+      ok(atContact, "PB693-contact" + tag + ": the pair is not on the board together at round " + CONTACT_ROUND
+        + ": " + JSON.stringify(rows.map((row) => [row.round, Boolean(row.blue && row.red)])));
+      const before = rows.find((row) => row.round === CONTACT_ROUND - 1 && row.blue && row.red);
       ok(before, "PB693-contact" + tag + ": round " + (CONTACT_ROUND - 1) + " is missing from the walk");
       eq([atContact.blue.fighting, atContact.red.fighting], [RED_ID, BLUE_ID],
         "PB693-contact" + tag + ": at round " + CONTACT_ROUND + " the pair does not name each other: "
@@ -316,7 +323,8 @@ export async function run() {
 
       // ---- PB693-beat: no exchange on the round between, another on the one after -------------------
       const quiet = rows.find((row) => row.round === CONTACT_ROUND + 1);
-      ok(quiet, "PB693-beat" + tag + ": round " + (CONTACT_ROUND + 1) + " is missing from the walk");
+      ok(quiet && quiet.blue && quiet.red, "PB693-beat" + tag + ": round " + (CONTACT_ROUND + 1)
+        + " is missing the pair from the walk");
       eq(hitsAt(quiet.log, quiet.red.x, quiet.red.y), [], "PB693-beat" + tag + ": round " + quiet.round
         + " carries a hit line on the red tank's cell, so the pair fired out of its beat");
       eq(quiet.blue.strength, atContact.blue.strength, "PB693-beat" + tag + ": the blue tank moved on the quiet round");
@@ -325,6 +333,14 @@ export async function run() {
       ok(second, "PB693-beat" + tag + ": round " + SECOND_ROUND + " is missing from the walk");
       eq(Number((atContact.blue.strength - second.blue.strength).toFixed(2)), cell,
         "PB693-beat" + tag + ": the second exchange (round " + SECOND_ROUND + ") is not the matrix cell again");
+
+      // ---- PB693-exchange, the death case: graded here, by this token, AFTER the beat arm ----------
+      // PM 16098: the pair survived the first exchange but a member left the board before the beat's
+      // second exchange. That is an exchange failure, so it wears the exchange name - and it is
+      // checked after PB693-beat so a cadence break is never reported as a death, or the reverse.
+      const left = rows.find((row) => row.round > CONTACT_ROUND && (!row.blue || !row.red));
+      ok(!left, "PB693-exchange" + tag + ": a member of the pair left the board at round "
+        + (left && left.round) + ", so the beat's second exchange could not be graded");
     });
   }
 }
