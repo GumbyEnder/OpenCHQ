@@ -52,9 +52,12 @@
 //                  resolve_combat(local_e, 1) at 1264 -> local_c at 1265.
 //   So the original's order is: buy, defence, garrison, AIR (all inside the site loop) then the
 //   facility tail, then the army pass, then the combat/sea tail. The port (web/server/bot.mjs
-//   2062-2320) runs buy, defendSites, facilityPass, garrisonPin, airDispatch, the army buy loop,
-//   the march, the sea tail: facilityPass sits where the original has garrison+air, i.e. BEFORE
-//   air. That is the order inversion this card measures.
+//   2062-2320) ran buy, defendSites, facilityPass, garrisonPin, airDispatch, the army buy loop, the
+//   march, the sea tail: facilityPass sat where the original has garrison+air, i.e. BEFORE air, and
+//   both site passes were handed the whole remaining allowance. PB-805 reordered the port onto the
+//   exe's beat (one defence, one garrison, then the air gate, then the rest of both passes, then the
+//   facility tail). The pre-air spend this tool grades is therefore buy + min(defence,1) +
+//   min(garrison,1), and that read must be kept in step with the pass order in bot.mjs.
 //
 // UNVERIFIED, stated rather than smoothed over:
 //   * the exe's site loop can visit up to 10 sites and re-try 1ace/1bec on each; the port has a
@@ -251,10 +254,13 @@ function runRoom(era, seed) {
       const replayRows = classify(replayEvents, domainOf);
       const reproduction = deepEqual(live.sequence, replayRows.sequence);
       const readiness = airReadiness(pre, side);
-      // The pre-air spend is what the buy, the site defence, the facility pass and the garrison
-      // hold spent: those are the four calls above the air gate at bot.mjs 2119.
-      const spendBeforeAir = live.byPass.buy + live.byPass.defend + live.byPass.facility
-        + live.byPass.garrison;
+      // The spend the air gate sees. PB-805 moved the call onto the exe's beat (buy 1185, ONE
+      // defence 1190, ONE garrison 1194, then the gate 1197), so it is buy + at most one of each —
+      // not the plain sum of all four passes, which is what this read before the reorder and what
+      // made an after-air defence or garrison look like pre-air spend. The facility tail (1256) runs
+      // after the loop and never sees the gate.
+      const spendBeforeAir = live.byPass.buy + Math.min(live.byPass.defend, 1)
+        + Math.min(live.byPass.garrison, 1);
       const airReached = spendBeforeAir < budget;
       let counterfactual = null;
       if (live.byPass.air === 0 && readiness.planesWithTarget > 0) {
@@ -477,10 +483,10 @@ function main() {
     for (const [reason, count] of Object.entries(era.refusalReasons)) {
       console.log("        " + count + " x " + reason);
     }
-    console.log("    of those starved rounds, pre-air spend (buy/def/fac/gar): " + JSON.stringify(era.starvedPreAirVectors));
+    console.log("    of those starved rounds, whole-pass spend (buy/def/fac/gar): " + JSON.stringify(era.starvedPreAirVectors));
     console.log("    exe-shaped starvation (buy+defence+garrison all fired before the first air check): "
       + era.starvedOriginalShape + ", of which would have flown: " + era.starvedOriginalShapeWouldFly);
-    console.log("    port-only starvation (the batched passes took the allowance before air was asked): "
+    console.log("    not the exe's shape (the gate was reached with slots left and still found no strike): "
       + era.starvedPortOnlyShape + ", of which would have flown: " + era.starvedPortOnlyShapeWouldFly);
     console.log("    first pass to reach the " + spareActionPassCap() + "-action cap (all rounds): "
       + JSON.stringify(era.firstToBudget));
