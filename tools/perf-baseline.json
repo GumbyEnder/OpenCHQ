@@ -1,0 +1,72 @@
+{
+  "dbe25fc951db8270e579019718bf7f569ffb1c7f": {
+    "short": "dbe25fc",
+    "source": "railway",
+    "measuredAt": "2026-12-14T11:45:44.657Z",
+    "era": "1942",
+    "side": "blue",
+    "speed4": {
+      "seconds": 120.15,
+      "speedApplied": 4,
+      "roundFrom": 0,
+      "roundTo": 75,
+      "frames": {
+        "n": 7198,
+        "p50": 16.7,
+        "p95": 16.7,
+        "max": 33.3
+      },
+      "longTasks": {
+        "supported": true,
+        "count": 0,
+        "totalMs": 0,
+        "maxMs": 0
+      }
+    },
+    "speed6": {
+      "seconds": 120.11,
+      "speedApplied": 6,
+      "roundFrom": 75,
+      "roundTo": 270,
+      "frames": {
+        "n": 7196,
+        "p50": 16.7,
+        "p95": 16.7,
+        "max": 33.4
+      },
+      "longTasks": {
+        "supported": true,
+        "count": 0,
+        "totalMs": 0,
+        "maxMs": 0
+      }
+    },
+    "pansP95": [
+      16.8,
+      16.8,
+      16.8,
+      16.7,
+      16.8,
+      16.8,
+      16.7,
+      16.7,
+      16.7,
+      16.7
+    ],
+    "zoomsP95": [
+      16.8,
+      16.8,
+      16.8,
+      16.7,
+      16.7,
+      16.8
+    ],
+    "orderMedianMs": 220.3,
+    "orderP95Ms": 1231.3,
+    "orderAnswered": 10,
+    "phases": [
+      "c"
+    ],
+    "orderAttempts": 13
+  }
+}
