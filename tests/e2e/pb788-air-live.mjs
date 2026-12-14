@@ -24,15 +24,20 @@
 //     rows — there is no air row, by PB-796's own design. This leg is never the owner; no owner-frame
 //     arm exists here on purpose (game 16126 item 4, reaffirmed PM 16185 item 2).
 //
-// THE BEAT THE LEG AIMS AT (bot.mjs ordersFor): the air dispatch is the LAST spender on a three-action
-// pass — buy, defendSites, facilityPass, garrisonPin, then `if (spent < budget) airDispatch(...)`.
-// A pass that spends all three before the tail emits no bot_air and no line, which is a STARVATION,
-// not a broken witness. So the leg (a) threatens ONE red site with ONE unit instead of eight so the
-// defence pass costs at most one slot, and (b) reads the room's own per-round console action counts:
-// when three straight rounds print a full three actions with no air line it HOLDS the human army
-// (no new orders, so no site stays threatened) and keeps watching for the pass where red has budget
-// left. On a window that closes without a line the counts are printed verbatim and the leg says which
-// of the two stories it saw — cap starvation vs airDispatch reached and returning 0.
+// THE BEAT THE LEG AIMS AT (bot.mjs ordersFor): the air dispatch is a spender on a three-action pass
+// — buy, defendSites, facilityPass, garrisonPin, then `if (spent < budget) airDispatch(...)`.
+// A pass that spends all three before the air call emits no bot_air and no line, which is a
+// STARVATION, not a broken witness. So the leg (a) threatens ONE red site with ONE unit instead of
+// eight so the defence pass costs at most one slot, and (b) counts the room's own per-round ACTIONS
+// (PB-802): one accepted order is ONE pass action (bot.mjs increments `spent` beside every accept
+// site), so the counts come from the records the server's lines carry, never from the number of
+// lines. A line count is wrong in both directions: the combat tail is budgeted separately
+// (ATTACK_TAIL_CAP, `4 - local_c`), so a three-action pass can print four order lines, and the site
+// defence (bot_defend) and the garrison hold (bot_garrison) print nothing at all. When three
+// straight rounds reach the shared cap with no air line the leg HOLDS the human army (no new orders,
+// so no site stays threatened) and keeps watching for the pass where red has budget left. On a
+// window that closes without a line the counts are printed verbatim and the leg says which story
+// the console can and cannot separate — cap starvation vs airDispatch reached and returning 0.
 //
 // The human seat plays the war honestly: it marches a couple of land units at red-held sites, which
 // is what makes a red site threatened (siteThreat) and puts a blue unit with a pending order inside
@@ -40,6 +45,12 @@
 // (FUN_107e_1bec 1851-1869, FUN_107e_22ee's candidate scan). Nothing here reopens airDispatch.
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+// PB-802: the budget A5 compares against is the SHIPPED one, read from the code that spends it, so
+// the leg cannot drift from the product. `spareActionPassCap()` is the shared three-action counter
+// (rules.mjs; 0bd6 reads ONE counter against 3 at nine places); ATTACK_TAIL_CAP is the separate
+// combat tail (`4 - local_c`, bot.mjs), which is why a 3-action pass can print 4 order lines.
+import { spareActionPassCap } from "../../web/server/rules.mjs";
+import { ATTACK_TAIL_CAP } from "../../web/server/bot.mjs";
 import { evidenceDir } from "./evidence.mjs";
 import { loadPlaywright } from "./playwright.mjs";
 import { registerLegAccount, liveTestToken } from "./testaccount.mjs";
@@ -79,9 +90,22 @@ function mark(ok, label, detail = "") {
 
 // The service-log grammar (bot.mjs airLine). Anchored: a line is a witness only in full.
 const AIR_LINE = /^bot (\S+) r(\d+) air (strike|transfer) (\S+) from (-?\d+),(-?\d+) to (-?\d+),(-?\d+)$/;
-// The room's own per-round console actions, for the starvation read (A5). Garrison prints nothing,
-// so this is the visible subset of the three-action counter, named as such when it is reported.
-const BOT_ACTION = /^bot (\S+) r(\d+) (buy|facility|order|air)\b/;
+// THE ACTION GRAMMAR (PB-802). lobby.mjs prints ONE line per accepted event, and bot.mjs increments
+// `spent` beside every accept site, so one action is one record — but the record identity, not the
+// line count, is what A5 grades:
+//   bot <room> rN buy <kind> at x,y                  (bot_buy, one per purchase = one action)
+//   bot <room> rN facility <side> site <id> at x,y   (bot_facility, one per facility action)
+//   bot <room> rN order <pieceId> -> x,y             (bot_order; the march AND the sea tail)
+//   bot <room> rN air <verb> <planeId> from ... to ...  (bot_air, the witness above)
+// NOT printed at all: bot_defend (the site-defence dispatch) and bot_garrison (the hold) — both
+// spend the same shared counter — so any count from this log is a share of the spend, named as such.
+const BOT_LINE = /^bot (\S+) r(\d+) (buy|facility|order|air)\b(.*)$/;
+// placement.mjs SEA_KINDS: an `order` line on a hull is the 1224/1228 combat tail, not the march.
+const SEA_KINDS = new Set(["cruiser", "carrier", "submarine", "destroyer", "battleship"]);
+const pieceKind = (pieceId) => {
+  const m = /^[a-z]+:(?:open:)?([a-z]+):\d+$/.exec(String(pieceId || ""));
+  return m ? m[1] : "";
+};
 // A plane RED started the war with, from the setup loop's own namespace (match.mjs openingPieces).
 // A mid-watch purchase is `<side>:<kind>:<n>` out of seat.bought and can never be this.
 const STARTING_PLANE = /^red:open:aircraft:\d+$/;
@@ -131,19 +155,47 @@ async function main() {
   const barLines = [];                 // message-bar sentences, context only
   const seenBar = new Set();
   const airDeltas = [];                // fog-visible piece deltas, context only
-  const roundActions = new Map();      // round -> { buy, facility, order, air }
+  // PB-802: round -> { records: Map(recordKey -> pass), lines }. `records` is the ACTION count
+  // (deduped on the identity the line carries, so the same record printed twice is one action);
+  // `lines` is kept beside it as the raw line count, labelled, and is never the graded number.
+  const roundActions = new Map();
   let startingPlanes = [];
   let rounds = 0;
   let witness = null;
   let holdArmy = false;
   let starvationRounds = 0;
 
-  const tally = (round, verb) => {
+  const tally = (round, verb, rest) => {
     const key = Number(round) || 0;
-    const row = roundActions.get(key) || { buy: 0, facility: 0, order: 0, air: 0 };
-    if (verb === "air") row.air += 1;
-    else if (verb === "buy" || verb === "facility" || verb === "order") row[verb] += 1;
+    const row = roundActions.get(key) || { records: new Map(), lines: 0 };
+    row.lines += 1;
+    const ident = key + "|" + verb + "|" + String(rest || "").trim();
+    if (!row.records.has(ident)) {
+      let pass = verb;
+      if (verb === "order") {
+        const piece = /^(\S+)\s+->/.exec(String(rest || "").trim());
+        pass = SEA_KINDS.has(pieceKind(piece ? piece[1] : "")) ? "sea" : "march";
+      }
+      row.records.set(ident, pass);
+    }
     roundActions.set(key, row);
+  };
+
+  // The per-pass action counts of one round. The shared three-action counter is spent by buy,
+  // defend, facility, garrison, air and the march; the hull dispatch is the separate combat tail.
+  const byPassOf = (row) => {
+    const byPass = { buy: 0, facility: 0, march: 0, air: 0, sea: 0 };
+    if (!row) return byPass;
+    for (const pass of row.records.values()) byPass[pass] += 1;
+    return byPass;
+  };
+  // What the console can SHOW of the shared counter before the air call: buy and facility are
+  // above the air gate, the march and the hull tail are below it, and the defence and garrison
+  // are invisible. So `shared` (buy + facility + march) is a lower bound on the spend, never a
+  // ceiling, and the leg says so wherever it prints the number.
+  const sharedOf = (row) => {
+    const byPass = byPassOf(row);
+    return byPass.buy + byPass.facility + byPass.march;
   };
 
   try {
@@ -251,6 +303,8 @@ async function main() {
     const before = new Map(startingPlanes.map((p) => [p.id, { x: p.x, y: p.y, inactiveUntil: p.inactiveUntil }]));
 
     const readLine = (line) => {
+      const act = BOT_LINE.exec(line);
+      if (act && act[1] === opened.id) tally(act[2], act[3], act[4]);
       const air = AIR_LINE.exec(line);
       if (air) {
         const [, roomId, round, verb, planeId, fx, fy, tx, ty] = air;
@@ -262,13 +316,9 @@ async function main() {
         seenAir.add(line);
         const row = { round: Number(round), verb, planeId, from: { x: Number(fx), y: Number(fy) }, to: { x: Number(tx), y: Number(ty) }, line };
         airLines.push(row);
-        tally(row.round, "air");
         if (!witness) witness = row;
         console.log("AIR LINE r" + row.round + ": " + line);
-        return;
       }
-      const act = BOT_ACTION.exec(line);
-      if (act && act[1] === opened.id) tally(act[2], act[3] === "air" ? "air" : act[3]);
     };
 
     while (Date.now() - started < DEADLINE_MS) {
@@ -319,18 +369,20 @@ async function main() {
         ordersSent += await pushFront(snap);
         await page.evaluate(() => window.__chq.send({ op: "run" })).catch(() => {});
 
-        // A5: aim at the beat. A full three-action pass with no air line is the air tail being
-        // starved by the four spenders in front of it; holding the human army removes the
-        // threatened-site spend and lets the pass reach airDispatch.
+        // A5 (PB-802): aim at the beat. Three straight rounds at the shared cap with no air record
+        // is the air call being starved or refused; holding the human army removes the
+        // threatened-site spend and lets the pass reach airDispatch with budget left.
         const recent = [];
         for (let r = Math.max(1, snap.round - 2); r <= snap.round; r += 1) recent.push(roundActions.get(r) || null);
+        const BUDGET_SHARED = spareActionPassCap();
         const full = recent.length === 3 && recent.every((row) => row
-          && row.air === 0 && (row.buy + row.facility + row.order) >= 3);
+          && byPassOf(row).air === 0 && sharedOf(row) >= BUDGET_SHARED);
         starvationRounds = full ? starvationRounds + 1 : 0;
         if (full && !holdArmy && !witness) {
           holdArmy = true;
           console.log("HOLD the human army from r" + snap.round +
-            ": red printed a full three-action pass three rounds running with no air line — the tail is starving behind buy/defend/facility (bot.mjs ordersFor)");
+            ": red reached the shared cap of " + BUDGET_SHARED +
+            " actions three rounds running with no air record — holding so no site stays threatened (bot.mjs ordersFor)");
         }
         if (snap.round % 10 === 0) {
           const near = (snap.blueLand || []).map((p) => Math.min(...(snap.redAir || []).map((a) => Math.abs(a.x - p.x) + Math.abs(a.y - p.y)), 999));
@@ -369,24 +421,53 @@ async function main() {
     mark(true, "context — grammar matches for some OTHER room (the room-id filter is the correlation proof)",
       JSON.stringify({ count: foreignLines.length, sample: foreignLines.slice(0, 3) }));
 
-    // ---- A5: name the starvation when it happens ------------------------------------------------
-    const perRound = [...roundActions.entries()].sort((a, b) => a[0] - b[0])
-      .map(([round, row]) => ({ r: round, buy: row.buy, facility: row.facility, order: row.order, air: row.air,
-        printed: row.buy + row.facility + row.order, }));
-    const withAir = perRound.filter((row) => row.air > 0).length;
-    const fullPrinted = perRound.filter((row) => row.printed >= 3).length;
-    const sparePrinted = perRound.filter((row) => row.printed < 3).length;
-    console.log("RED ACTION COUNTS (this room, visible console lines; garrison prints nothing): "
+    // ---- A5: the pass's action spend, counted by ACTION (PB-802) --------------------------------
+    // The field is `actions`: distinct accepted order records, one per pass action. `lines` is kept
+    // beside it as the raw console-line count and is never the graded number. The budget it is
+    // compared with is the shipped one: the shared three-action counter (spareActionPassCap) plus
+    // the separate combat tail (ATTACK_TAIL_CAP, `4 - local_c`) that runs after it.
+    const BUDGET_SHARED = spareActionPassCap();
+    const BUDGET_TAIL = ATTACK_TAIL_CAP;
+    mark(true, "the pass budget A5 compares against (shared counter / combat tail), read from the product",
+      JSON.stringify({ shared: BUDGET_SHARED, tail: BUDGET_TAIL,
+        source: "web/server/rules.mjs spareActionPassCap(); web/server/bot.mjs ATTACK_TAIL_CAP" }));
+    const perRound = [...roundActions.entries()].sort((a, b) => a[0] - b[0]).map(([round, row]) => {
+      const byPass = byPassOf(row);
+      return {
+        r: round,
+        byPass,
+        actions: row.records.size,
+        shared: byPass.buy + byPass.facility + byPass.march,
+        tail: byPass.sea,
+        lines: row.lines,
+      };
+    });
+    const withAir = perRound.filter((row) => row.byPass.air > 0).length;
+    const atCap = perRound.filter((row) => row.shared >= BUDGET_SHARED).length;
+    const underCap = perRound.filter((row) => row.shared < BUDGET_SHARED).length;
+    console.log("RED ACTION COUNTS (actions = distinct accepted order records, one per pass action;"
+      + " shared cap " + BUDGET_SHARED + ", combat tail " + BUDGET_TAIL
+      + "; bot_defend/bot_garrison print nothing, so `shared` is the visible share of the counter,"
+      + " and `lines` is the raw line count kept for comparison): "
       + JSON.stringify(perRound.slice(-14)));
     if (!witness) {
-      const story = fullPrinted > 0 && sparePrinted === 0
-        ? "budget starvation: every counted round printed three or more actions with no air line, so the pass spent the shared counter before the air tail (bot.mjs ordersFor)"
-        : sparePrinted > 0
-          ? "the pass was not visibly at the cap in " + sparePrinted + " round(s) and still printed no air line — either airDispatch was reached with budget left and returned 0 (no ready plane / no candidate site / no strike target), or a garrison hold (which prints nothing) took the last slot"
-          : "no per-round action counts were printed for this room at all — the console tee or the bot log loop is not reaching this leg";
-      mark(true, "the window's story when it closes without a line", JSON.stringify({ story, rounds: perRound.length, fullPrinted, sparePrinted, withAir }));
+      const story = atCap > 0 && underCap === 0
+        ? "the visible shared spend reached the cap of " + BUDGET_SHARED + " in every counted round and no"
+          + " air record was filed; the march prints AFTER the air call (bot.mjs ordersFor), so this is"
+          + " either airDispatch reached with budget left and returning 0, or a defence/garrison action"
+          + " (both print nothing) took the last slot — the console cannot separate the two"
+        : underCap > 0
+          ? "the visible shared spend stayed under the cap in " + underCap + " round(s) and still filed no"
+            + " air record — airDispatch was reached with budget left and returned 0 (no ready plane / no"
+            + " candidate site / no strike target), or a garrison hold (which prints nothing) took the"
+            + " last slot"
+          : "no action records were matched for this room at all — the console tee or the bot log loop is"
+            + " not reaching this leg";
+      mark(true, "the window's story when it closes without a line",
+        JSON.stringify({ story, rounds: perRound.length, atCap, underCap, withAir, budget: { shared: BUDGET_SHARED, tail: BUDGET_TAIL } }));
     } else {
-      mark(true, "the window's story", JSON.stringify({ rounds: perRound.length, fullPrinted, sparePrinted, withAir, holdArmy }));
+      mark(true, "the window's story",
+        JSON.stringify({ rounds: perRound.length, atCap, underCap, withAir, holdArmy, budget: { shared: BUDGET_SHARED, tail: BUDGET_TAIL } }));
     }
 
     mark(pageErrors.length === 0, "0 page errors across the watch", JSON.stringify(pageErrors.slice(0, 4)));
