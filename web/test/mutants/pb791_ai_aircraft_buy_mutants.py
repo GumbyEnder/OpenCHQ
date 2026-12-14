@@ -63,8 +63,9 @@ MUTANTS = [
     # 1216-1218: 0bd6 hands the army pass its share of the counter, and the arm spends it.
     (
         "M-5-wiring-cut", BOT,
-        "  if (!armyTableFull && spent < budget && armyAirBuy(match, side, events, level, focus)) {",
-        "  if (false && !armyTableFull && spent < budget && armyAirBuy(match, side, events, level, focus)) { // MUTANT M-5",
+        # PB-794 moved this call site into a loop; the anchor is the arm's own break.
+        "      if (!armyAirBuy(match, side, events, level, focus)) break;",
+        "      if (false && !armyAirBuy(match, side, events, level, focus)) break; // MUTANT M-5",
         "(e) the pass did not take the arm",
     ),
 ]

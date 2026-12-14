@@ -561,20 +561,33 @@ PB-791 adds `seatAirBuyGate` + `armyAirBuy` (`web/server/bot.mjs`), called at th
 pass and spending one pass action. Three named port decisions, each one a place the port does not
 invent a number:
 
-- **one purchase per pass** — the exe loops `param_1` times, but the loop's other kinds and its
-  `0xe934` gate are not ported, so a loop would multiply the rate past what the port can reproduce;
-- **the force arm's `0xe934` gate is not evaluated** — it needs a home-garrison percentage from
-  `FUN_107e_065c` (1010-1026) over `FUN_16ee_0728` (0xe2ae), which the port does not carry; the
-  aircraft arm is therefore reachable on a pass where the exe's force arm would have bought a hull
-  first, and the printed rate is an upper bound;
+- **the force arm's `0xe934` gate is not evaluated** — PB-794 read it (`FUN_107e_065c`, 065c:331-343:
+  100, or 50 with no enemy records counted, else `50 + (own-records-at-home * 100 / records) / 2`,
+  averaged toward 100 while `0xe488` is clear) but the port does not carry `FUN_16ee_0728`'s
+  distance term, so the hull arm (kinds 2/3/4) still cannot be ported faithfully; the aircraft arm is
+  therefore reachable on a pass where the exe's force arm would have bought a hull first, and the
+  printed rate is an upper bound;
+- **the satellite/killer arm (kinds 6/7, 3286-3328) is not ported** — the port has no such unit
+  kinds, so the ten-slot `0xf54` table has nothing to buy;
 - **the mustering site is the own city/base cell nearest the army's focus**, not the mission queue's
   weighted pick, which the port does not model.
 
-Measured deviation in the node: 1 aircraft of 37 bot buys over 30 rounds in each of 1942 and 1986.
+PB-794 then made the call site a LOOP, which is what 3bd0 is (`do { … } while (true)`, 3230-3424).
+`param_1` is `3 - local_c` (0bd6:1217) and `local_4` (:22, :186) counts the units bought; the routine
+returns when it has bought `param_1` (:187), when no arm picks a kind (:117-119), or when its own
+**per-iteration cash floor** refuses (:33-34: `uVar2 = cash / 0x28` against `local_a`, which is 30 in
+every era but the two named rows, 10 in 1918 whatever the round, and 10 -> 20 in a concealed era
+until that seat's latch is set, :25-32). 0bd6:1218 adds the return into `local_c`, so a pass that buys
+two units marches with one and a pass that buys three does not march at all. The port's earlier
+one-buy shape had that bias in one direction only: one purchase, then the march took the rest.
+
+Measured deviation in the node: at a 55b bank the pass buys one aircraft and stops at 25b (under the
+30b floor, above the 20b price); at 60b it buys two and stops at 10b; a 200b seat still stops at the
+three-action cap with two aircraft and one infantry. The `pb794_army_pass_budget` node grades those
+edges and `pb794_army_pass_budget_mutants` reds a buy that does not charge the counter, a loop cut
+back to one purchase, a dropped floor, and a dropped cap.
 
 Still unverified, and carried as Q88: the real aircraft-buy rate and its spawn cell under DOSBox
 (break at `107e:3381`, 1942 Blue, cash held >= 800, count kind-5 create-verb events over N rounds),
 the `0xe934` force-arm rate that decides how often the exe even reaches 3379, and whether the return
-at 3384 leaves `local_c` unchanged when the price test fails. The exe spends its shared 3-action
-count on purchases; the port spends it on marches. That difference is filed as PB-794 (army-pass
-budget) and is not fixed here.
+at 3384 leaves `local_c` unchanged when the price test fails.

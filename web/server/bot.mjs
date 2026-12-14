@@ -2099,10 +2099,35 @@ export function ordersFor(match, side, options = {}) {
   // of the same three actions the buy and the defence above spend. One purchase per pass here (see
   // the three port decisions at armyAirBuy); the plane lands on the friendly city/base cell nearest
   // this army's focus, which is the port's stand-in for the mission queue's mustering-site pick.
-  if (!armyTableFull && spent < budget && armyAirBuy(match, side, events, level, focus)) {
-    spent += 1;
-    spendRepeat(repeat);
-    syncRepeatPool();
+  //
+  // PB-794: it is a LOOP, not one purchase. `param_1` is `3 - local_c`; `local_4` (:22, incremented at
+  // :186) counts the units bought and is what 0bd6:1218 adds back into the shared counter. The routine
+  // returns only when it has bought `param_1` (:187), when no arm picks a kind (:117-119), or when its
+  // own per-iteration cash floor refuses (:23-36). So a pass with three free slots may buy three
+  // units and then have nothing left to march with, and a pass with none left marches with three -
+  // the accounting the port previously got wrong in one direction only (one buy, then the march got
+  // whatever was left).
+  //
+  // The floor is read per iteration, not once: `uVar2 = cash / 0x28` against `local_a`, where
+  // `local_a` is 0x1e (30) every era but the two named rows, 10 in era 0/1918 whatever the round, and
+  // 10 -> 0x14 (20) in a concealed era until that seat's own latch is set (:25-32). `botCashFloor` is
+  // that same row and `botCashBillions` the same division; PB-481 applies it at the pass head, which
+  // this loop also re-reads after every purchase it makes (a buy that drops the bank under the floor
+  // ends the buying, not the pass: `return local_4`, never `return` from 0bd6).
+  if (!armyTableFull) {
+    for (;;) {
+      if (spent >= budget) break;
+      const loopBillions = botCashBillions(match, side);
+      if (loopBillions !== null && loopBillions < botCashFloor(match, side)) break;
+      // 3385 is asked before every purchase in the loop, not once per pass.
+      if (!hasFreeUnitSlot(match)) break;
+      if (!armyAirBuy(match, side, events, level, focus)) break;
+      spent += 1;
+      // :179-185: a purchase with no repeat left decrements 0xe94c; at zero it records the cell.
+      // armyAirBuy has no cell to record (it picks its own mustering site), so the pool is spent bare.
+      spendRepeat(repeat);
+      syncRepeatPool();
+    }
   }
 
   // The army marches on the player's capital. A piece already on a path keeps it; the army is
