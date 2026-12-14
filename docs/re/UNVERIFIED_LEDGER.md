@@ -215,7 +215,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/server/ranking.mjs:22` -> R-53  // Two card items are RULED (PM 11566, PORT DECISION) and are built as ruled: a player appears after
 - `web/server/ranking.mjs:32` -> R-53  // Card §7.4 as RULED (PM 11566, PORT DECISION): one rated war puts you on the board; the rating is
 - `web/server/resources.mjs:452` -> R-83  //       delegation), mechanism label UNVERIFIED". Do not "fix" the asymmetry without a PM ruling.
-- `web/server/resources.mjs:561` -> R-84  // UNVERIFIED): oil flashes when income is "less than what you are using" AND "your reserves are
+- `web/server/resources.mjs:570` -> R-84  // UNVERIFIED): oil flashes when income is "less than what you are using" AND "your reserves are
 - `web/server/rules.mjs:386` -> R-85  // Whether an aircraft away on a mission survives the capture of its base. Q50(a), UNVERIFIED: the
 - `web/server/rules.mjs:444` -> R-86  // them is invented here. PB-507 replaced the UNVERIFIED round count with the MEASURED wall clock:
 - `web/server/satellite.mjs:94` -> R-87  // the archive never printed a rate and Q53 is still open, so this is a PORT DECISION in config

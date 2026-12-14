@@ -478,7 +478,16 @@ export function oilFlow(match, side) {
   const countedWells = Math.max(minWells, fields);
   const inAmount = Number.isFinite(inRate) ? countedWells * inRate : null;
   const cityOut = Number.isFinite(outRate) ? cities * outRate + base : null;
-  const pieceOut = roundFrame ? perPiece * pieces : 0;
+  // PB-792: the per-piece term bills the ARMY, not the air force. The original's piece walk is the
+  // 100-record unit table at 0x906; aircraft live in their own 30-slot table at 0x1364 (the same
+  // split PB-788's literal reads at 107e:1bec), so a plane is not one of the pieces this term walks.
+  // The MEASURED frames arbitrate it: 1986 Blue reads 1812 = 31 x 50 + 200 + 2 x 31 on a board whose
+  // layout file places 31 army pieces AND 6 aircraft, and 1942 Blue reads 1808 = 1750 + 2 x 29 with
+  // 29 army + 7 aircraft - both bills count the army alone (PB-792's card).
+  // Before PB-792 no board in the port carried a plane at round 0, so `pieces` and `charged` were
+  // the same number and the difference could not show.
+  const charged = Math.max(0, pieces - air);
+  const pieceOut = roundFrame ? perPiece * charged : 0;
   // PB-661: 5 + the piece's own type rate, once for every piece that still carries an order. This
   // is the original's 15f4:4798/4803 charge, and it is ZERO at an opening frame (no orders exist
   // before round 1), so the PB-659 r0 pins do not move.
@@ -488,7 +497,7 @@ export function oilFlow(match, side) {
   const flagOut = roundFrame ? (side === "red" ? 20 * allFlags : 0) : 20 * ownFlags;
   const outAmount = Number.isFinite(cityOut) ? cityOut + pieceOut + flagOut + orderOut : null;
   return {
-    fields, cities, pieces, air, cityOut,
+    fields, cities, pieces, air, charged, cityOut,
     pieceOut, flagOut, flags: ownFlags, roundFrame,
     ordered: ordered.count, orderOut,
     in: inAmount, out: outAmount,

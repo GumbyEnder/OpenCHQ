@@ -123,7 +123,8 @@ export async function run(ctx) {
     const redRound = oilFlow(crewed, "red");
     eq(redRound.out, redRound.cityOut + Number(fuel.perPiece) + 20 * (blueFlags + redFlags),
       "round-frame red pays BOTH seats' flags", fail);
-    // An aircraft is a piece, not its own Out term: it pays the same 2 and no standing 20.
+    // PB-792: an aircraft is COUNTED (flow.air) but the per-piece term bills the army only - the
+    // two measured round frames (1986 1812 = 31 army, 1942 1808 = 29 army) bill no plane.
     const winged = room([city(3, "blue")]);
     winged.round = 1;
     winged.pieces = [
@@ -132,9 +133,10 @@ export async function run(ctx) {
       { id: "r1", side: "red", kind: "aircraft", domain: "air", x: 3, y: 3, path: [] },
     ];
     const wingedFlow = oilFlow(winged, "blue");
-    eq(wingedFlow.air, 1, "only blue's aircraft bill blue", fail);
-    eq(wingedFlow.out, Number(fuel.outPerCity) + Number(fuel.outBase) + 2 * Number(fuel.perPiece),
-      "Out must charge an aircraft the 2-per-piece term only", fail);
+    eq([wingedFlow.pieces, wingedFlow.air, wingedFlow.charged], [2, 1, 1],
+      "only blue's aircraft are counted, and only its army is charged", fail);
+    eq(wingedFlow.out, Number(fuel.outPerCity) + Number(fuel.outBase) + Number(fuel.perPiece),
+      "Out must charge one army piece and no aircraft", fail);
     // ...and the bill comes out of the reserve at settlement, not only in the flow reading.
     const airSettle = room([city(3, "blue")]);
     airSettle.pieces = [{ id: "b1", side: "blue", kind: "aircraft", domain: "air", x: 1, y: 1, path: [] }];
@@ -142,8 +144,8 @@ export async function run(ctx) {
     airSettle.sides.blue.fuel = 1000;
     airSettle.round = 1;
     upkeepResources(airSettle);
-    // available 1000 + 200; Out = 250 city + 2 piece = 252 -> reserve 948. No 20 for the plane.
-    eq(meterOf(airSettle, "blue", "fuel").held, 948, "a plane pays the 2-per-piece term, not a standing 20", fail);
+    // available 1000 + 200; Out = 250 city + 0 charged pieces = 250 -> reserve 950. No 20 for the plane.
+    eq(meterOf(airSettle, "blue", "fuel").held, 950, "a plane pays no per-piece term and no standing 20", fail);
     // A world.json sketched well has no subtype and produces nothing (PB-153).
     const sketched = room([own("oilfield", 9, "blue"), own("well", 10, "blue")]);
     eq(oilFlow(sketched, "blue").in, Number(fuel.inMinWells) * Number(fuel.inPerWell),
@@ -363,6 +365,10 @@ export async function run(ctx) {
     const type4 = opening.sites.filter((site) => site && site.owner === "blue" && Number(site.type) === 4).length;
     const caps = opening.sites.filter((site) => site && site.owner === "blue" && (Number(site.type) === 1 || Number(site.type) === 2)).length;
     const pieces = opening.pieces.filter((piece) => piece && piece.side === "blue").length;
+    // PB-792: the layout files place aircraft too (6 for 1986 Blue); the measured 1812 bills the 31
+    // ARMY pieces only, so the term to compare is `flow.charged`, not the raw piece count.
+    const army = opening.pieces.filter((piece) => piece && piece.side === "blue"
+      && String(piece.kind) !== "aircraft").length;
     // In = 200 x type-5 fields. DOSBox: 2200 (11 fields).
     eq(fields, 11, "1986 Blue owns 11 type-5 oil fields (RE-E5 panel In = 2200)", fail);
     eq(flow.in, fields * Number(fuel.inPerWell), "In must be the field count times the yield", fail);
@@ -375,16 +381,17 @@ export async function run(ctx) {
     eq(flow.cities, paying, "the flow's city count must be the PB-150 paying count", fail);
     eq(flow.cityOut, paying * Number(fuel.outPerCity) + Number(fuel.outBase), "city term: 50 x paying + 200", fail);
     eq(flow.pieces, pieces, "the flow must count the side's pieces", fail);
+    eq([flow.air, flow.charged, army], [pieces - army, army, 31], "aircraft are counted, not billed", fail);
     eq(flow.roundFrame, false, "a freshly opened room is the opening frame", fail);
     eq(flow.out, flow.cityOut + 20 * Number(flags["1986"][0]),
       "opening-frame Out = city term + 20 x own flags (no per-piece)", fail);
-    eq([flow.in, flow.cityOut, pieces, flow.out], [2200, 1750, 31, 1870],
+    eq([flow.in, flow.cityOut, army, flow.out], [2200, 1750, 31, 1870],
       "the hand-worked 1986 Blue opening frame (In, city term, pieces, Out)", fail);
     // The same real board one round later: the per-piece term returns and blue's flag term leaves.
     opening.round = 1;
     const rolled = oilFlow(opening, "blue");
-    eq(rolled.out, rolled.cityOut + pieces * Number(fuel.perPiece),
-      "round-frame Out = city term + 2 per piece, flags bill red", fail);
+    eq(rolled.out, rolled.cityOut + army * Number(fuel.perPiece),
+      "round-frame Out = city term + 2 per army piece, flags bill red", fail);
     eq(rolled.out, 1812, "1986 Blue's round-frame Out is the measured 1812", fail);
   }
 

@@ -87,7 +87,7 @@ export async function run() {
         flow.out, flow.cityOut + 20 * own);
       const all = flags.blue + flags.red;
       eq("(a) " + era + " " + seat + " round-frame Out",
-        r1[seat].out, r1[seat].cityOut + r1[seat].pieces * perPiece + (seat === "red" ? 20 * all : 0));
+        r1[seat].out, r1[seat].cityOut + r1[seat].charged * perPiece + (seat === "red" ? 20 * all : 0));
       // The four war years open with owned, paying ground; the concealed year owns nothing, so its
       // frame is the bare base - which is exactly where a 100 base would show.
       if (era === "9999") {

@@ -16,8 +16,9 @@
 //   (c) config carries the flag table, in reserveByEra's shape, and every era row is present.
 //   (d) reserve cross-check: 1942's 10200 - Out = 8392/8718 (arithmetic on the port's own flow);
 //       1986 settles two real rounds from 3000 -> 3388/3590, then 3776/4180.
-//   (e) no per-air standing term: a plane moves the round frame by perPiece and the opening frame
-//       by nothing. outPerAirUnit is read by nothing.
+//   (e) no per-air standing term and no per-air piece charge: a plane moves NEITHER frame (PB-792:
+//       the measured 1812/1808 bill the army on boards that also hold 6/7 aircraft). outPerAirUnit
+//       is read by nothing.
 //   (f) the 1812 label: 1812 is the 1986 BLUE ROUND-FRAME value, and 1870 is the opening frame.
 //
 // Battery: web/test/mutants/pb659_frames_mutants.py (three declared reds: owner-billed flags,
@@ -119,9 +120,11 @@ export async function run() {
     for (const side of SIDES) {
       const flow = oilFlow(match, side);
       eq("(b) " + era + " " + side + " is the round frame", flow.roundFrame, true);
+      // PB-792: the per-piece term bills the army (`charged` = pieces - aircraft); the measured
+      // 1812/1808 read exactly that way on boards whose layout files place 6/7 aircraft.
       eq("(b) " + era + " " + side + " round-frame Out",
         flow.out,
-        flow.cities * perCity + base + perPiece * flow.pieces + (side === "red" ? 20 * all : 0));
+        flow.cities * perCity + base + perPiece * flow.charged + (side === "red" ? 20 * all : 0));
       // The asymmetry is the ported fact: blue carries NO flag charge in the round frame, red
       // carries BOTH seats'.
       eq("(b) " + era + " " + side + " flag term", flow.flagOut, side === "red" ? 20 * all : 0);
@@ -165,7 +168,10 @@ export async function run() {
     eq("(d) 1986 r2 reserve", [meterOf(match, "blue", "fuel").held, meterOf(match, "red", "fuel").held], [3776, 4180]);
   }
 
-  // ---- (e) no standing per-air term ----------------------------------------------------------
+  // ---- (e) no standing per-air term, in EITHER frame ----------------------------------------
+  // PB-792: a plane is outside the per-piece walk too. The measured frames prove it - 1986 Blue's
+  // 1812 bills 31 army pieces on a board whose layout puts 6 aircraft beside them - so the arm is
+  // that a plane moves neither frame, and that the flow counts it without charging it.
   {
     const match = board("1986");
     match.round = 1;
@@ -173,8 +179,8 @@ export async function run() {
     match.pieces.push({ id: "test:plane", side: "blue", domain: "air", kind: "aircraft", x: 1, y: 1, path: [] });
     const afterBlue = oilFlow(match, "blue");
     const afterRed = oilFlow(match, "red");
-    eq("(e) a plane moves the round frame by the per-piece term only",
-      afterBlue.out - before.blue.out, perPiece);
+    eq("(e) a plane moves the round frame by nothing", afterBlue.out, before.blue.out);
+    eq("(e) a plane is counted but not charged", [afterBlue.pieces - before.blue.pieces, afterBlue.charged - before.blue.charged], [1, 0]);
     eq("(e) a plane moves the other seat's bill by nothing", afterRed.out, before.red.out);
     match.round = 0;
     const openA = oilFlow(match, "blue");
@@ -194,7 +200,8 @@ export async function run() {
     eq("(f) 1986 blue opening frame is 1870", opening.out, 1870);
     eq("(f) 1812 is the 1986 blue ROUND-FRAME value", rolled.out, 1812);
     must(opening.out !== rolled.out, "(f) the two frames must not be the same number on 1986");
-    eq("(f) the round frame is cityOut + 2 x 31 pieces", rolled.out, rolled.cityOut + 2 * 31);
+    eq("(f) the round frame is cityOut + 2 x the 31 army pieces (6 aircraft are not billed)",
+      [rolled.charged, rolled.out], [31, rolled.cityOut + 2 * 31]);
   }
 
   console.log("pb659_frames ok: two frames, the flag table, the reserve cross-check, no per-air term, the 1812 label");
