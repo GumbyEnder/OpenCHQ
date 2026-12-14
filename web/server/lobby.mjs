@@ -316,6 +316,16 @@ export function deltaBetween(last, view) {
 
 export function createLobby() {
   const sockets = new Map();
+  // PB-809: the absence witness that does not need an event. T-034's grace window is opened by the
+  // socket's own onclose, which is the only moment a room is told a seat left. A process replaced by
+  // a deploy never gets that event for the sockets the deploy killed, and rooms.mjs restores a
+  // drain-marked room with its clock RUNNING, `resume` already spent and no window - so nothing can
+  // ever hold it again and the room ticks at its own speed for as long as the service lives (the
+  // 1.95M-round room 6a362f510e8e54c8 was exactly this). This map is the wall-clock fallback: the
+  // first stamp at which a human seat was seen with no socket, per room and side.
+  const idleSince = new Map();
+  const IDLE_HOLD_MS = Number(process.env.OPENCHQ_IDLE_HOLD_MS) || 5 * 60 * 1000;
+
   // PB-310: Show Common is a VIEW mode, not a rule. It belongs to one seat's connection in one room,
   // so it lives here and is never written onto the match or the room — the opponent's frames are
   // built for their own side and cannot carry it, which is the "opponent sees nothing" proof.
@@ -825,6 +835,54 @@ export function createLobby() {
     return { status: "no-contest", winner: null, endReason: ABSENCE.noContest };
   }
 
+  // PB-809: the sweep T-034 could not have. A room whose human seat has no socket and no window is
+  // the shape a deploy leaves behind (see idleSince), and it must not run unwatched for as long as
+  // the process lives. This only REPLAYS what that seat's own socket close would have done - arm the
+  // window, hold the clock - so an absence that never had an event is scored by the same rule as one
+  // that did, and a bot war (no human seat) is never touched: it keeps its own rate cap and runs.
+  //
+  // PORT DECISION: the original is a single machine with no session and no deploy, so no manual page
+  // covers "the socket is gone and nobody said so". Card AC (c) rules it: a room with a HUMAN seat
+  // that has had no socket for the window (config/env OPENCHQ_IDLE_HOLD_MS, 5 min) is held, and the
+  // window it arms decides the war exactly as a real socket close would. A room with no human seat -
+  // a bot war or a film - keeps its rate cap and is never held, because it is meant to run unattended.
+  function sweepIdle(now) {
+    const stamp = Number(now);
+    if (!Number.isFinite(stamp)) return;
+    for (const room of rooms.values()) {
+      if (!room.match || room.match.over || room.clock !== "running" || isLayoutRoom(room)) continue;
+      const sides = ["blue", "red"].filter((side) => {
+        const seat = room.seats ? room.seats[side] : null;
+        return seat && seat.kind === "human";
+      });
+      if (!sides.length) continue;
+      for (const side of sides) {
+        const seat = room.seats[side];
+        const key = room.id + ":" + side;
+        if (sockets.has(seat.username)) {
+          idleSince.delete(key);
+          continue;
+        }
+        if (room.grace && room.grace[side] !== undefined) continue;
+        const first = idleSince.get(key);
+        if (first === undefined) {
+          idleSince.set(key, stamp);
+          continue;
+        }
+        if (stamp - first < IDLE_HOLD_MS) continue;
+        idleSince.delete(key);
+        // Arm the window for THIS side and, if the clock is still running, hold it. A room with both
+        // seats gone arms both windows in one pass - the same state two socket closes leave - so the
+        // sweep's own no-contest rule decides the war, not this fallback.
+        armGrace(room, side);
+        if (room.clock === "running") {
+          holdRoom(room, nameOf(seat.username) + " disconnected. The match is paused and still yours.", side);
+        }
+        console.log(`[absence] ${room.id} held: ${side} had no socket for ${Math.round((stamp - first) / 1000)} s with no window open`);
+      }
+    }
+  }
+
   // The window's own clock. Called at the top of every tick (main.mjs ticks at 50 ms) and exported so
   // a test can move time instead of sleeping. Three outcomes, in the card's order:
   //   one seat's window up and the other seat PRESENT  -> that seat forfeits, 'disconnect';
@@ -969,6 +1027,8 @@ export function createLobby() {
     // outside the window it is the same act; expiry is decided by the sweep, never by a reconnect.
     const backSide = room ? seatUsername(room, username) : null;
     if (backSide) {
+      // PB-809: a seat that is back is not idle either, so the wall-clock fallback forgets it here.
+      idleSince.delete(room.id + ":" + backSide);
       if (clearGrace(room, backSide)) saveRoom(room);
     }
     const view = seatView(room, username);
@@ -2626,6 +2686,12 @@ export function createLobby() {
     } catch (err) {
       console.warn(`[absence] grace sweep failed: ${err && err.message ? err.message : err}`);
     }
+    // PB-809: and the absence that never had an event (a deploy's killed socket, a restored room).
+    try {
+      if (stamp !== null) sweepIdle(stamp);
+    } catch (err) {
+      console.warn(`[absence] idle sweep failed: ${err && err.message ? err.message : err}`);
+    }
     for (const room of rooms.values()) {
       if (!room.match || room.match.over || room.clock !== "running" || isLayoutRoom(room)) continue;
       // PB-507: the mandatory-peace window is a REAL-TIME clock (DS:0x157E in the original), so it
@@ -3155,7 +3221,7 @@ export function createLobby() {
 
   // PB-319: `debugCommonCensus` is read-only and answers nothing about a seat's mode - it is the
   // count the retention arm reads, not a route to the map itself.
-  return { join, handle, presence, tickRooms, sweepGraces, beginDrain, flushAll, broadcast, debugRoom, debugPresence, debugSeatLog, debugCommonCensus, saveSlotOp, listSlotOp, resumeSlotOp, pendingSlotOp, cancelSlotOp, saveLayoutOp, listLayoutOp, forkFilmOp };
+  return { join, handle, presence, tickRooms, sweepGraces, sweepIdle, beginDrain, flushAll, broadcast, debugRoom, debugPresence, debugSeatLog, debugCommonCensus, saveSlotOp, listSlotOp, resumeSlotOp, pendingSlotOp, cancelSlotOp, saveLayoutOp, listLayoutOp, forkFilmOp };
 }
 
 // PB-754: the cells a fork writes onto its own match, so the room save carries the board it was dealt

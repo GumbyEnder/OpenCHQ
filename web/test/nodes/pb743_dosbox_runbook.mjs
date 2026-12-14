@@ -23,7 +23,7 @@
 //       links.
 //   (g) PB-743b: every breakpoint the book spends is named in docs/re/DOSBOX_DERIVATIONS.md, and that
 //       note names the export's md5 - a runbook address with no derivation on the record reds;
-//   (h) PB-743b: R-53 and R-93 are piles of ledger hits, so each carries a `split`: one named line
+//   (h) PB-743b: R-53 and R-94 are piles of ledger hits, so each carries a `split`: one named line
 //       per hit in the ledger's own hit map, every line marked `RUNTIME` (with the row or card that
 //       owns it) or `LABEL` (pinned in the file on the same line). A hit that is neither named nor
 //       marked - or a count below the hit map's - reds, and R-53's 2023 sub-experiment must survive
@@ -47,7 +47,7 @@ const NOTE = path.join(ROOT, "docs", "re", "DOSBOX_DERIVATIONS.md");
 const GENERATOR = path.join(ROOT, "tools", "pb719-ledger.py");
 const LINK = "(DOSBOX_RUNBOOK.md#";
 
-const SPLIT_ROWS = new Set(["R-53", "R-93"]);
+const SPLIT_ROWS = new Set(["R-53", "R-94"]);
 const SPLIT_LINE = /^\s*-\s+(RUNTIME|LABEL)\b/;
 
 const COMPLETE = "COMPLETE";

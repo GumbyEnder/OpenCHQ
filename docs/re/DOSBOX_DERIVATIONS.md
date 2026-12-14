@@ -117,7 +117,7 @@ live here; the line numbers live here; the runbook only spends them.
   What it does not settle: where the surviving plane reappears, which the run watches after the
   capture round.
 
-## R-90 - the threat line's comparison (FUN_1c0d_0a0c, FUN_188b_07c4)
+## R-91 - the threat line's comparison (FUN_1c0d_0a0c, FUN_188b_07c4)
 
 - `FUN_1c0d_0a0c @ 1c0d:0a0c` (`decompiled.c:9423-9471`) is the site alarm. Its counts:
   `FUN_188b_07c4(site, enemy, 100, mode 2)` (`:9442-9443`, count << 8 | nearest squared distance),
@@ -155,8 +155,8 @@ appear here has no derivation on the record and reds.
 | R-63  | `1ac5:1156`, `1ac5:1206` | this note, section R-63 (`FUN_1ac5_1156`, `FUN_1ac5_1206`) |
 | R-67  | `107e:1ace` | this note, section R-67 (`FUN_107e_1ace`, `lookup_terrain_type`) |
 | R-73  | `1c0d:02ce`, `1ac5:09c4` | this note, section R-73 (`FUN_1c0d_02ce`, `FUN_1ac5_09c4`) |
-| R-90  | `1c0d:0a0c` | this note, section R-90 (`FUN_1c0d_0a0c`, `FUN_188b_07c4`) |
-| R-93  | none - the row has no experiment | this note, section R-53 is where its two real questions went |
+| R-91  | `1c0d:0a0c` | this note, section R-91 (`FUN_1c0d_0a0c`, `FUN_188b_07c4`) |
+| R-94  | none - the row has no experiment | this note, section R-53 is where its two real questions went |
 
 ## The sub-experiment R-53 keeps (`1eb5:03FB`)
 

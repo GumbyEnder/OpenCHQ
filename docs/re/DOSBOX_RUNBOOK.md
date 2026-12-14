@@ -2,14 +2,14 @@
 
 One entry per ledger row whose STATUS cell is open and whose work needs the original on a screen.
 PB-743a wrote the entries; PB-743b derived them - six of the seven that were marked
-`EXPERIMENT NOT YET DERIVED` are COMPLETE now (R-33, R-53, R-63, R-67, R-73, R-90) and R-93's split
+`EXPERIMENT NOT YET DERIVED` are COMPLETE now (R-33, R-53, R-63, R-67, R-73, R-91) and R-94's split
 shows the row has no question of its own. `docs/re/DOSBOX_DERIVATIONS.md` carries the derivation
 behind every breakpoint added by PB-743b: the export (md5 547f99f9), the `FUN_xxxx_yyyy` and the
 line span, so each new `seg:off` can be checked against the bytes instead of trusted.
 
 **The predicate is the STATUS cell, never the method column.** `docs/re/UNVERIFIED_LEDGER.md` at
-`7cf3ca5` marks ten needs-DOSBox rows open: R-02, R-15, R-33, R-53, R-59, R-63, R-67, R-73, R-90,
-R-93. Two rows keep `DOSBOX` in their method cell and are NOT open - R-10 is settled (verified) and
+`7cf3ca5` marks ten needs-DOSBox rows open: R-02, R-15, R-33, R-53, R-59, R-63, R-67, R-73, R-91,
+R-94. Two rows keep `DOSBOX` in their method cell and are NOT open - R-10 is settled (verified) and
 R-18 is settled with its label retired (its experiment folded into R-15) - so neither has an entry
 here and neither is owed one. R-18 also still carries one open hit, and R-12/R-17/R-19/R-20/R-21
 carry leftover hits of their own: a leftover hit is not an open row. `web/test/nodes/pb743_dosbox_runbook.mjs`
@@ -41,7 +41,7 @@ tree (the ledger's own experiment text, a module header, or the archived disasse
 checks each one against the tree so a later edit cannot quietly make one up.
 
 
-**Two rows are piles of hits, and are split here.** R-53 and R-93 each carry a `split` field: one
+**Two rows are piles of hits, and are split here.** R-53 and R-94 each carry a `split` field: one
 named line per ledger hit, marked `RUNTIME` (a question only a run settles, with the row or card
 that owns it) or `LABEL` (a port label already pinned by the node named on the same line).
 `web/test/nodes/pb743_dosbox_runbook.mjs` grades the count against the ledger's own hit map, so a
@@ -219,7 +219,7 @@ hit that is neither named nor marked reds.
   - LABEL web/test/nodes/pb245_peace.mjs:18 - pinned in that file: live in config `peace` (UNVERIFIED). This file loads a config that SETS both explicitly, so the
   - LABEL web/test/nodes/pb250_bot_ceasefire.mjs:6 - pinned in that file: now is a stated PORT DECISION (bot.mjs:botCeasefireAnswer): the bot accepts only when it holds
   - RUNTIME (bot ceasefire) web/test/nodes/pb250_bot_ceasefire.mjs:7 - the original AI's ceasefire trigger (AI.md:441) - never named in the export
-  - RUNTIME (R-90) web/test/nodes/pb263_message_level.mjs:13 - which comparison makes a threat serious - derived in this card, breakpoint 1c0d:0a0c
+  - RUNTIME (R-91) web/test/nodes/pb263_message_level.mjs:13 - which comparison makes a threat serious - derived in this card, breakpoint 1c0d:0a0c
   - LABEL web/test/nodes/pb283_sub_hide.mjs:16 - pinned in that file: l.752-756, and the card's radar-radius note (the aircraft lane is still an UNVERIFIED stand-in;
   - LABEL web/test/nodes/pb290_capture.mjs:8 - pinned in that file: UNVERIFIED: config combat.repairPerRound is a STAND-IN and the measured row is per PASS
   - LABEL web/test/nodes/pb293_air_inactivity.mjs:11 - pinned in that file: 'less effective' clause rides on a config lever labelled UNVERIFIED (no number invented in code).
@@ -239,7 +239,7 @@ hit that is neither named nor marked reds.
   - LABEL web/test/nodes/pb456_titles.mjs:39 - pinned in that file: [/\bUNVERIFIED\b/, 'a maintainer marker'],
   - LABEL web/test/nodes/pb458_previous_message.mjs:18 - pinned in that file: CAP: the manual's 'about 30' is prose, not a recovered constant (UNVERIFIED); the port uses exactly
   - LABEL web/test/nodes/pb468_air_fail.mjs:29 - pinned in that file: land kinds take nothing (config map, PORT DECISION);
-  - RUNTIME (R-90 sibling) web/test/nodes/pb483_lines.mjs:36 - which word the exe's fourth message slot renders, a count or a level - read at the same 1c0d:0a0c breakpoint
+  - RUNTIME (R-91 sibling) web/test/nodes/pb483_lines.mjs:36 - which word the exe's fourth message slot renders, a count or a level - read at the same 1c0d:0a0c breakpoint
   - RUNTIME (match seed) web/test/nodes/pb486_match_seed.mjs:11 - is there a per-match seed routine - 15f4:0608 fills d7e from FUN_2724_0031, but no match-seed store is named
   - LABEL web/test/nodes/pb486_match_seed.mjs:12 - pinned in that file: seed is a PORT DECISION.
   - LABEL web/test/nodes/pb504_notes.mjs:16 - pinned in that file: one-player start may hold 1986's seed. UNVERIFIED, PORT DECISION, written down in peace.mjs.
@@ -414,7 +414,7 @@ hit that is neither named nor marked reds.
 
 <a id="r-90"></a>
 
-### R-90 - function tickMatch
+### R-91 - function tickMatch
 
 - **status**: COMPLETE
 - **era/side/speed**: 1986, Blue, speed 1; one run at message level 3 (`DS:0x1552` = 3) and one at
@@ -444,7 +444,7 @@ hit that is neither named nor marked reds.
     sum against the level, not an adjacency test, and `FUN_188b_07c4` (`188b:07c4`, :6798-6864) is
     its meter.
   - if the line prints with the enemy five cells away at level 3 but `local_e` reads 0: the level
-    test is not the one at :9465 and the alarm's second caller (:9104) is doing something else; R-90
+    test is not the one at :9465 and the alarm's second caller (:9104) is doing something else; R-91
     re-opens with both call sites' readings.
   - if the line never prints while `local_e` >= the level and the owner is the acting side: the
     seat test `uVar1 == DS:0xc350` (:9465) or the id 0xf9 lookup is wrong, and the port's own
@@ -452,7 +452,7 @@ hit that is neither named nor marked reds.
 
 <a id="r-93"></a>
 
-### R-93 - function run
+### R-94 - function run
 
 - **status**: EXPERIMENT NOT YET DERIVED
 - **what is missing**:
