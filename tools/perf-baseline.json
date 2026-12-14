@@ -2,7 +2,7 @@
   "dbe25fc951db8270e579019718bf7f569ffb1c7f": {
     "short": "dbe25fc",
     "source": "railway",
-    "measuredAt": "2026-12-14T12:04:02.589Z",
+    "measuredAt": "2026-12-14T13:54:41.463Z",
     "era": "1942",
     "side": "blue",
     "speed4": {
@@ -61,24 +61,48 @@
       16.7,
       16.7
     ],
-    "orderMedianMs": 218.3,
-    "orderP95Ms": 342.3,
-    "orderAnswered": 10,
+    "orderMedianMs": 216.8,
+    "orderP95Ms": 272.5,
+    "orderAnswered": 30,
     "phases": [
       "a",
       "b",
       "c"
     ],
-    "orderAttempts": 13,
+    "orderAttempts": 42,
     "phaseAt": {
       "a": "2026-12-14T12:04:02.589Z",
       "b": "2026-12-14T12:04:02.589Z",
-      "c": "2026-12-14T12:04:02.589Z"
+      "c": "2026-12-14T13:54:41.463Z"
     },
     "phaseEvidence": {
       "a": "perf-dbe25fc-2026-12-14T12-03-55-662Z.json",
       "b": "perf-dbe25fc-2026-12-14T12-03-55-662Z.json",
-      "c": "perf-dbe25fc-2026-12-14T12-03-55-662Z.json"
-    }
+      "c": "perf-dbe25fc-2026-12-14T13-54-35-780Z.json"
+    },
+    "orderTarget": 30,
+    "orderOver500": 1
+  },
+  "bbce2ca48a171678e1b5f2c25675ed5216c63135": {
+    "short": "bbce2ca",
+    "source": "git",
+    "measuredAt": "2026-12-14T14:01:37.912Z",
+    "era": "1942",
+    "side": "blue",
+    "phases": [
+      "c"
+    ],
+    "phaseAt": {
+      "c": "2026-12-14T14:01:37.912Z"
+    },
+    "phaseEvidence": {
+      "c": "perf-bbce2ca-2026-12-14T14-01-35-078Z.json"
+    },
+    "orderMedianMs": 67,
+    "orderP95Ms": 78.8,
+    "orderAnswered": 30,
+    "orderAttempts": 51,
+    "orderTarget": 30,
+    "orderOver500": 0
   }
 }
