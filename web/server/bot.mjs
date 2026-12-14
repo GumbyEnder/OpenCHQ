@@ -565,8 +565,11 @@ export function threatenedSites(match, side) {
 // allowance is NOT spent here — it belongs to the army pass (ai_turn_process, 3230-3422) and to the
 // buy (1649-1651). A site cell its own garrison already stands on refuses the order, so the
 // fallback is the nearest free neighbour — a bot decision, not a combat rule.
-export function defendSites(match, side, events, threatened = null, limit = 1) {
-  const claimed = new Set();
+export function defendSites(match, side, events, threatened = null, limit = 1, claimedIn = null) {
+  // PB-805: the caller may pass the pass's own claimed set in, so a second call on the same pass
+  // (the exe re-tests the air gate after every action, 1193-1200) cannot re-dispatch a unit the
+  // first call sent or the garrison hold pinned.
+  const claimed = claimedIn instanceof Set ? claimedIn : new Set();
   const rows = threatened || threatenedSites(match, side);
   const budget = Math.max(0, Math.floor(Number(limit) || 0));
   const perSite = 1;
@@ -1384,15 +1387,19 @@ export function roundClockOpen(match) {
   return value < ROUND_CLOCK_GATE;
 }
 
-export function garrisonPin(match, side, events, allow = 0, claimed = null) {
+export function garrisonPin(match, side, events, allow = 0, claimed = null, reset = true) {
   const pinned = new Set();
   const actions = { pinned, actions: 0 };
   if (!(Number(allow) > 0)) return actions;
   const sites = match.sites || [];
   const mine = match.pieces || [];
-  // 0xcae is rebuilt every pass, so last turn's mark is gone before the scan.
-  for (const piece of mine) {
-    if (piece) piece.garrisonPin = false;
+  // 0xcae is rebuilt every pass, so last turn's mark is gone before the scan. PB-805: the pass now
+  // calls this twice (one action before the air check at 1197, the rest after), and the exe rebuilds
+  // the byte per PASS, not per call - so only the first call clears it.
+  if (reset) {
+    for (const piece of mine) {
+      if (piece) piece.garrisonPin = false;
+    }
   }
   let left = Math.floor(Number(allow)) || 0;
   // 1795-1815: slots in order, and the first match is the one that is marked.
@@ -2097,29 +2104,43 @@ export function ordersFor(match, side, options = {}) {
   // marches. The purchase itself is legal at peace - p.31's cold war is the window in which both
   // sides buy their army - and it is the only thing that puts a red piece on a 2023 board.
   if (setupOnly) return events;
-  const defence = defendSites(match, side, events, threatened, budget - spent);
+  const defence = defendSites(match, side, events, threatened, Math.max(0, Math.min(1, budget - spent)));
   const claimed = defence.claimed;
   spent += defence.actions;
-  // PB-671: the dry side's facility pass, before the normal pass and out of the same allowance.
-  // `local_c` is the shared action counter and the tail reads `local_e = 4 - local_c` (1256); this
-  // port's budget is the three-action cap, so local_e is `budget - spent + 1` and the exe's own
-  // `1 < local_e` test is applied inside facilityPass. The first pass takes one of those slots and
-  // hands the rest to the normal pass as `3 - local_c` (1263), which is the march loop's
-  // `budget - spent` below.
-  const facilityActions = facilityPass(match, side, events, budget - spent + 1, claimed);
-  if (facilityActions > 0) spent += facilityActions;
-  // PB-687: the garrison hold, on 1194's beat - after the buy, the site-defence dispatch and the
-  // facility pass, before the army pass - and out of the same three-action counter.
-  const garrison = garrisonPin(match, side, events, budget - spent, claimed);
-  if (garrison.actions > 0) spent += garrison.actions;
-  // PB-788 / 1197: the air dispatch, once per pass and inside the <3 cap, on the beat between the
-  // garrison hold (1194) and the era-gated steps (1207). 1bec returns 0 or 1 and the caller adds
-  // exactly that, so one pass can never spend two slots on the air arm and an empty air table
-  // costs nothing.
+  // PB-805 (decompiled.c 1197-1200): the exe re-tests the air gate after EVERY action, once per
+  // site visit, and this port used to test it once - after two passes had each been handed the whole
+  // allowance (defendSites(budget - spent), garrisonPin(budget - spent)) and after facilityPass. So
+  // 461 of 1200 measured rounds were starved, 226 of them rounds the exe would have flown. The
+  // defence and the garrison hold now each take ONE action on the 1192/1195 beats, the air call asks
+  // its `local_c < 3 && !bVar2` gate on that beat, and only the REMAINDER of either pass runs after
+  // it, out of what is left.
+  const garrison = garrisonPin(match, side, events, Math.max(0, Math.min(1, budget - spent)), claimed);
+  if (garrison.actions > 0) {
+    spent += garrison.actions;
+    for (const id of garrison.pinned) claimed.add(id);
+  }
   if (spent < budget) {
     const airActions = airDispatch(match, side, events);
     if (airActions > 0) spent += airActions;
   }
+  // The rest of the site loop with what the air call left: more threatened sites (1190) and then
+  // more garrison holds (1194), in the exe's per-visit order. Both get the same claimed set, so a
+  // unit already sent or already pinned takes no second action.
+  if (spent < budget) {
+    const rest = defendSites(match, side, events, threatened, budget - spent, claimed);
+    spent += rest.actions;
+  }
+  if (spent < budget) {
+    const rest = garrisonPin(match, side, events, budget - spent, claimed, false);
+    if (rest.actions > 0) spent += rest.actions;
+  }
+  // PB-805 (1256-1265): the dry side's facility tail runs AFTER the site loop, so after air. The
+  // slot arithmetic is unchanged from PB-671: `local_e = 4 - local_c`, this port's budget is the
+  // three-action cap, so local_e is `budget - spent + 1` and the exe's own `1 < local_e` test is
+  // applied inside facilityPass; the first pass takes one of those slots and hands the rest to the
+  // normal pass as `3 - local_c` (1263), which is the march loop's `budget - spent` below.
+  const facilityActions = facilityPass(match, side, events, budget - spent + 1, claimed);
+  if (facilityActions > 0) spent += facilityActions;
   // One focus for the whole army: a weak point of the enemy line once there is contact, the
   // capital until then.
   const focus = focusTarget(match, side, foe, capital);
