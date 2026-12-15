@@ -152,7 +152,7 @@ export async function run(ctx) {
     must(order.indexOf("bot_buy") < order.indexOf("bot_defend"),
       "PB687-buyslot: the dispatch is filed before the buy; 1185 sits before 1190");
     must(verbs(events) === 3,
-      "PB687-buyslot: the pass spent " + verbs(events) + " of 3 - buy (1188), dispatch (1192) and the pin (1194) fill it");
+      "PB687-buyslot: the pass spent " + verbs(events) + " of 3 - the buy (1188) plus the dispatch (1192) plus the pin (1194) must fill it exactly");
   }
 
   // ---- PB687-control: strength 0x4f or less does not pin, and the order reappears -------------
