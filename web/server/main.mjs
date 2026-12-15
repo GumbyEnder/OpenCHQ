@@ -29,7 +29,8 @@ import {
   spareActionBudget,
   startPool,
 } from "./rules.mjs";
-import { createLobby } from "./lobby.mjs";
+// PB-804: ORDER_STAMPS and orderStampArrival are the order-op measurement, flag-off by default.
+import { createLobby, ORDER_STAMPS, orderStampArrival } from "./lobby.mjs";
 import { acceptWebSocket, refuseUpgrade } from "./ws.mjs";
 import { localName } from "./names.mjs";
 
@@ -267,6 +268,16 @@ const server = createServer(async (req, res) => {
   }
   if (req.method === "GET" && url.pathname === "/api/version") {
     send(res, 200, versionInfo());
+    return;
+  }
+  // PB-804: the order stamps' reader. Measurement only, and the route does not exist with the flag
+  // off - the same 404 an unknown path gets, so a public host advertises nothing it does not hold.
+  if (req.method === "GET" && url.pathname === "/api/order-stamps") {
+    if (!ORDER_STAMPS) {
+      send(res, 404, { error: "order stamps are off; start the server with OPENCHQ_ORDER_STAMPS=1" });
+      return;
+    }
+    send(res, 200, { on: true, commit: versionInfo().commit, rows: lobby.orderStamps() || [] });
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/me") {
@@ -670,7 +681,10 @@ server.on("upgrade", (req, socket) => {
         peer.send({ op: "error", error: "Send JSON." });
         return;
       }
-      const result = lobby.handle(user.username, message);
+      // PB-804: the arrival stamp is taken here, in the reader, before the lobby parses anything -
+      // and only for the order op. With OPENCHQ_ORDER_STAMPS unset it is null and nothing changes.
+      const arrivedAt = message && message.op === "order" ? orderStampArrival() : null;
+      const result = lobby.handle(user.username, message, arrivedAt);
       // PB-172: a duplicate order was already answered by the lobby from its memory of the first
       // reply. Sending anything else here would put a second answer on the wire for one order.
       const answered = Boolean(result && result.answered);
