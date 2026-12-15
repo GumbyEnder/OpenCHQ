@@ -778,7 +778,7 @@ instead of `select_next_mission`'s weighted pick over the site queue, which this
 * **0x1478 does not gate the force arm** (3269 has no `0x1478`), so a hull buy is the one arm that
   runs identically in a replay and in a live game.
 
-**What is missing before either arm can be ported (UNVERIFIED, row R-22).** Four inputs, none of
+**What is missing before either arm can be ported (UNVERIFIED, row R-97).** Four inputs, none of
 them carried by this port, and one contradiction that a port would otherwise paper over:
 
 1. **`0xe934` is not a constant.** It is written once per pass by `FUN_107e_065c` :1013-1025:
