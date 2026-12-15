@@ -673,35 +673,38 @@ The card: the concealed `9999` room froze (60 ticks at speed 6, 0/0 pieces, no b
 live build fields armies there. The path is 3bd0's own, and it is not the defender buy.
 
 ```
-3260:  if ((0x1e < *(uint *)0x1476) || (*(int *)0x19e != 4)) {        /* the FORCE arm, kinds 2..4 */
-3374:  ...
-3383:    if ((*(int *)0x19e != 0) && (local_6 == 0)) {
-3385:      if ((*(char *)0xe488 == '\0') || (((uint)*(byte *)0xc3b6 + (uint)*(byte *)0xc3b7) / 5
-3386:          <= (uint)*(byte *)0xc3b8)) {
-3387:        if ((((0x1e < *(uint *)0x1476) || (*(int *)0x1478 != 0)) && (0x13 < uVar2)) && ...)
-3388:          local_6 = 1;                                            /* a tank */
-3389:      } else { if (uVar2 < 0x14) return local_4; local_6 = 5; }   /* an aircraft */
-3390:    }
-3391:    iVar3 = FUN_1ac5_0008(local_6);
-3392:    if (iVar3 == 0xff) return local_4;
+3269:  if ((0x1e < *(uint *)0x1476) || (*(int *)0x19e != 4)) {        /* the FORCE arm, kinds 2..4 */
+3368:  }                                                              /* ... 3287-3329 satellites */
+3369:    if ((*(int *)0x19e != 0) && (local_6 == 0)) {
+3370:      if ((*(char *)0xe488 == '\0') || (((uint)*(byte *)0xc3b6 + (uint)*(byte *)0xc3b7) / 5
+3371:          <= (uint)*(byte *)0xc3b8)) {
+3372:        if ((((0x1e < *(uint *)0x1476) || (*(int *)0x1478 != 0)) && (0x13 < uVar2)) && ...)
+3375:          local_6 = 1;                                            /* a tank */
+3378:      } else { if (uVar2 < 0x14) return local_4; local_6 = 5; }   /* an aircraft */
+3384:    }
+3385:    iVar3 = FUN_1ac5_0008(local_6);
+3386:    if (iVar3 == 0xff) return local_4;
 3402:    calculate_movement_cost(&local_c, &local_e, local_6, 2, *(undefined2 *)0xc350);
-3408:    iVar3 = FUN_107e_40a8(auStack_1a[5], local_c, local_e, local_6);
+3406:    iVar3 = FUN_107e_40a8(auStack_1a[5], local_c, local_e, local_6);
 ```
 
-(`decompiled.c` 3230-3424 is the routine; the numbers above are the spans as the file prints them.)
+(`decompiled.c` 3230-3421 is the routine; the numbers above are the spans as the file prints them at
+md5 `547f99f9`. PB-818 re-read this block: the line numbers this section carried before were
+transcribed, and three of them - the force gate, the tank gate and the `FUN_1ac5_0008` call - pointed
+at the wrong statement. The statement text was right; the numbers now match the literal.)
 
-* **3260** skips the force arm WHOLE while the era index is 4 (the concealed year) and the round is
+* **3269** skips the force arm WHOLE while the era index is 4 (the concealed year) and the round is
   `<= 0x1e`. So the 9999 board's first thirty rounds have no hull buy at all.
-* **3286-3328** (satellites/killers) is era 2/3 only, and `return 1` at 3322 ends the buying.
-* **3386** gates the tank on `0x1e < round` or a film; **3383/3385** gate the aircraft on the contact
+* **3287-3329** (satellites/killers) is era 2/3 only, and `return 1` at 3325 ends the buying.
+* **3372** gates the tank on `0x1e < round` or a film; **3369/3370** gate the aircraft on the contact
   latch `0xe488`, which setup leaves CLEAR in the concealed era (`0x19e != 4` at 516) and which
   nothing on an empty board can set — 821 needs a spotted enemy piece, 1008 needs more than `0x14`
   own records.
-* **3389** is therefore reached with `local_6 == 0`, and it is not a kind test: `FUN_1ac5_0008`
-  (8105-8133) reads its argument only to pick a table, so `param < 5` walks the 100 army records at
+* **3385** is therefore reached with `local_6 == 0`, and it is not a kind test: `FUN_1ac5_0008`
+  (8108-8131) reads its argument only to pick a table, so `param < 5` walks the 100 army records at
   `0x906` and returns the first free index. **0 is the infantry.** 3402 finds a free cell in the
-  mustering site's ring and 3408's `FUN_107e_40a8` (3426-3448) creates it, charging
-  `byte[0x2e16 + 0] * -0x28` at 3441 and re-scoring the site at 3443.
+  mustering site's ring and 3406's `FUN_107e_40a8` (3430-3448) creates it, charging
+  `byte[0x2e16 + 0] * -0x28` at 3441 and re-scoring the site at 3444.
 * The mustering site comes from the mission queue, and the queue is filled from **sites**, not units:
   `3357-3360` admits an own site (`0x1102 & 0xc0 == 0xe942`) when `local_6 == 0` — the `0xe814 & 1`
   has-a-piece filter is skipped — and its readiness countdown `0x10ae` is zero (or a film).
@@ -720,12 +723,100 @@ era index 4 and `round <= 0x1e`. One leap of faith is disclosed rather than hidd
 site is the friendly city/base cell nearest the army's focus (the same stand-in `armyAirBuy` names)
 instead of `select_next_mission`'s weighted pick over the site queue, which this port does not model.
 
-**Named gap, not ported.** Past round 30 the force and tank arms are live again in the concealed
-year, and their gates — `0xe934`'s land-share test at 3275 and the exposure draw at 3387 — are not
-ported, so the port claims no kind-0 buy there. A 9999 board that somehow reaches round 31 empty
-would stall again; no such board exists in play, because the window above fills it. The experiment
-that would close it is the same one Q88 already names for the aircraft arm: break at `107e:3387`,
-1942 Blue, and count how often the force arm declines.
+**The post-30 window (PB-818).** Past round 30 both arms come back on, and this is the read, on
+`decompiled.c` md5 `547f99f9` at the lines above.
+
+```
+3268:  local_6 = 0;
+3269:  if ((0x1e < *(uint *)0x1476) || (*(int *)0x19e != 4)) {            /* the FORCE arm, kinds 2..4 */
+3270:    local_26 = (uint)*(byte *)0xc3b6;
+3271:    local_8 = local_26 + *(byte *)0xc3b7;
+3272:    if ((local_8 != 0) &&
+3273:       ((auStack_1a[3] = (uint)(((ulong)local_26 * 100) / (ulong)local_8),
+3274:        *(byte *)0xe934 < auStack_1a[3] ||
+3275:        ((uint)(((ulong)*(byte *)0xc3b7 << 2) / 3) < (uint)*(byte *)0xc3ba)))) {
+3276:      local_a = FUN_2724_006f();
+3277:      local_a = local_a & 0xff;
+3278:      local_6 = (uint)(local_a < 0x20) + (uint)(local_a < 0x80) + 2;
+3279:      if ((3 < local_6) && (*(int *)0x19e == 0)) {
+3280:        local_6 = 3;
+3282:      if (uVar2 < *(byte *)(local_6 + 0x2e16)) {
+3283:        return local_4;
+3359-3368: /* the enemy-site scan: local_8 counts owned non-own sites, local_26 counts those whose
+            0xc394 word has the 0x80 bit CLEAR (the two counters the tank draw at 3373 reads) */
+3369:    if ((*(int *)0x19e != 0) && (local_6 == 0)) {
+3370:      if ((*(char *)0xe488 == '\0') ||
+3371:         (((uint)*(byte *)0xc3b6 + (uint)*(byte *)0xc3b7) / 5 <= (uint)*(byte *)0xc3b8)) {
+3372:        if ((((0x1e < *(uint *)0x1476) || (*(int *)0x1478 != 0)) && (0x13 < uVar2)) &&
+3373:           ((local_8 != 0 && (uVar2 = FUN_2724_006f(), (uVar2 & 0xff) < (local_26 << 9) / local_8))
+3375:          local_6 = 1;                                                  /* a tank */
+3378:      } else { if (uVar2 < 0x14) { return local_4; } local_6 = 5; }     /* an aircraft */
+3384:    }
+3385:    iVar3 = FUN_1ac5_0008(local_6);
+```
+
+* **The force gate at 3269 is a ROUND gate, not an era gate.** `0x1e < round || era != 4`, so the
+  concealed year buys hulls again from round 31 whatever else holds. Inside it the arm needs a
+  non-empty army (3272: own land + own-hull records > 0) and then ONE of two conditions: the seat's
+  land share of its own records (`local_26*100/local_8`) above `0xe934` (3274), or its hulls more
+  than a quarter under the enemy's (`(ownHull << 2) / 3 < enemyHull`, 3275). The kind is a uniform
+  byte ladder (3276-3278): `< 0x20 -> 2` (infantry-hull), `< 0x80 -> 3`, else `4`; era 0 clamps a 4
+  to a 3 (3279-3281); the price byte `0x2e16[kind]` then passes or ENDS the buying
+  (`return local_4`, 3282-3283).
+* **The tank gate at 3372 is a round gate plus the replay word.** `0x1e < round || 0x1478 != 0`.
+  `0x1478` is the film/replay word: written `0` then loaded from `0xc8cc` at :11271-11276 and masked
+  `& 0x7f` at :11450, set to 7 and 5 by the two replay modes at :13045 and :13129, and read as "a
+  film is playing" everywhere it appears. In a live game it is 0, so the tank's first legal round is
+  31 and its second limb changes nothing. Two more conditions ride on the same `if`: cash/40 above
+  0x13 (3272, i.e. 20 price units) and a draw against the EXPOSED ENEMY SITE SHARE - `local_8` is the
+  count of owned non-own sites and `local_26` the count of those whose site-by-region word
+  `0xc394[site*0x54 + region]` has the 0x80 bit CLEAR (3359-3368), so the odds are
+  `(exposed << 9) / enemySites` out of 256 (3373).
+* **The tank is the `<=` arm of 3370-3371 and the aircraft is the `else`.** The aircraft arm is the
+  latch `0xe488` SET and own air strictly under a fifth of own land + hulls, which is the reading
+  section 11 already ships; the tank arm is the latch CLEAR or air at or above that fifth.
+* **0x1478 does not gate the force arm** (3269 has no `0x1478`), so a hull buy is the one arm that
+  runs identically in a replay and in a live game.
+
+**What is missing before either arm can be ported (UNVERIFIED, row R-22).** Four inputs, none of
+them carried by this port, and one contradiction that a port would otherwise paper over:
+
+1. **`0xe934` is not a constant.** It is written once per pass by `FUN_107e_065c` :1013-1025:
+   `100`, or `0x32` when that routine's `local_4` is 0, else `50 + ((local_20*100)/local_4) >> 1`,
+   then averaged with 100 (`(x + 100) >> 1`) while `0xe488` is clear. `local_4` and `local_20`
+   accumulate at :1030-1050 over the 84 sites and read the same `0xc394` matrix bit as the tank's
+   odds, a `0xe814 & 4` site flag, and `FUN_16ee_0728`'s distance term. The port carries none of the
+   three, so the force arm's first condition cannot be evaluated at all.
+2. **The `0xc394` matrix's 0x80 bit is unread.** It appears three times on this path (:3338, :3363,
+   :1046) and every one of them treats a CLEAR bit as "counts"; nothing read here says what a SET
+   bit means. The tank's whole odds term is that counter.
+3. **The draw is the exe's own stream.** `FUN_2724_006f` (:19810) is `FUN_2724_0042`, a 17-bit shift
+   over `0x1485-0x1487` run seven times per pull and returning the byte at `0x1485` (:19793-19807).
+   This path draws at :3276, :3300, :3316 and :3373 out of the same stream every other consumer in
+   the image draws from, so an arm ported against the port's RNG cannot be validated arm-by-arm -
+   only the whole pass can.
+4. **Whose counters `0xc3b6..0xc3bb` are is NOT settled, and the arithmetic contradicts this
+   section's naming.** `FUN_107e_04ae` indexes `(owner & 0xc0) == *(uint *)0xc350` and strides the
+   OWN case by +3 (`uVar3 * 3 + (6 < kind) + -0x3c4a`, :823, and `* 3 + -0x3c48` for the air table,
+   :830-832). As printed, that puts the acting seat's records at `0xc3b9/0xc3ba/0xc3bb` and the
+   other seat's at `0xc3b6/0xc3b7/0xc3b8` - exactly the three bytes the force and aircraft arms read.
+   Every reader in 3bd0 then treats `0xc3b6..0xc3b8` as the acting seat's own, which is coherent
+   for the aircraft test and incoherent with the +3 stride. One read settles it: at the AI's turn
+   entry, `d ds:c350` and compare with the seat whose pieces the 100-record table at `0x906` holds.
+   Until then the port must not claim either arm.
+
+**Measured, so that the gap has a size:** 9999, seed 32, both seats at level 3, 60 rounds, the same
+lens section 11 uses (`tools/pb815-site-latch-ab.mjs`, pieces alive per side and cumulative buys):
+
+| tree | r20 | r30 | r40 | r60 | buys per side |
+| --- | --- | --- | --- | --- | --- |
+| 9401314 (pre-PB-807) | 5/5 | 2/2 | 1/1 | 1/1 | 5/5 |
+| the stack (bbe2869) | 4/4 | 1/1 | 1/1 | 1/1 | 5/5 |
+
+Neither tree buys after round 20 at this seed, so nothing in play exercises the post-30 window: the
+tip is one piece behind 9401314 at r30 (the r20 difference carried forward, not a buy) and level at
+r40 and r60. The gap is real in the bytes and has no live symptom yet, which is why PB-818 is a
+backlog card rather than a stop.
 
 **Graded** by `web/test/nodes/pb817_concealed_army.mjs` (the buys on a fresh empty 9999 board are all
 `arm: "army-pass-kind0"` and the PIECES are infantry; the window closes at round 31 and opens at 30;
