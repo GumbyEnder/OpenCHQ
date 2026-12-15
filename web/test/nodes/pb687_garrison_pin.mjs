@@ -68,9 +68,12 @@ function fixture(options = {}) {
 }
 
 const rows = (events, type) => events.filter((event) => event && event.type === type);
-// The buy (1188), the pin (1194) and each march dispatch (1216-1218) all increment local_c.
-const verbs = (events) => rows(events, "bot_buy").length + rows(events, "bot_garrison").length +
-  rows(events, "bot_order").length;
+// The buy (1188), the site dispatch (1192), the pin (1194/1253) and each march dispatch (1216-1218)
+// all increment 0bd6's one counter. PB-807: the dispatch was missing from this helper while the buy
+// was hoisted out of the loop (a hoisted buy never shared a pass with a dispatch on these fixtures);
+// with the buy back on 1185 the two sit in one pass and both have to be counted.
+const verbs = (events) => rows(events, "bot_buy").length + rows(events, "bot_defend").length +
+  rows(events, "bot_garrison").length + rows(events, "bot_order").length;
 
 export async function run(ctx) {
   const { fail } = ctx;
@@ -113,9 +116,43 @@ export async function run(ctx) {
     const events = ordersFor(match, "blue");
     must(verbs(events) <= 3, "PB687-verbs: the pass spent " + verbs(events) + " actions against a cap of 3");
     must(verbs(events) === 3, "PB687-verbs: the pass left an action unused (spent " + verbs(events) + " of 3)");
-    must(rows(events, "bot_buy").length === 1, "PB687-verbs: the buy did not spend its action");
+    // PB-807 re-anchor: 0bd6 picks a site only while its score is negative (`0xea6e < 0`, 1178) and
+    // leaves the loop at 1183 when none is, so the buy at 1185 is NOT reached on a board where no own
+    // site scores negative - this fixture has no enemy piece at all. The three actions here are the
+    // tail's pin (1194) and the army pass's two marches (1216-1218 hands it `3 - local_c`). The buy's
+    // own slot is graded by PB687-buyslot below, on a board where the loop does open.
+    must(rows(events, "bot_buy").length === 0,
+      "PB687-verbs: a defender buy fired on a board where no own site scores negative (1178, 1183, 1185)");
     must(rows(events, "bot_garrison").length === 1, "PB687-verbs: the pin is not one of the spent actions");
-    must(rows(events, "bot_order").length === 1, "PB687-verbs: the pin did not take a slot from the march");
+    must(rows(events, "bot_order").length === 2,
+      "PB687-verbs: the march did not take the slot the pin left (1194, 1216-1218): " + rows(events, "bot_order").length);
+  }
+
+  // ---- PB687-buyslot: on a board the loop opens, 1185's buy spends one of the three ------------
+  // The buy is INSIDE the loop (decompiled.c 1185-1189) and it increments the counter at 1188:
+  //     if ((local_a == 0) && (iVar4 = FUN_107e_1612(local_6), iVar4 != 0)) {
+  //       ...
+  //       local_c = local_c + 1;                       // 1188
+  //     }
+  // The dispatch to the same site follows at 1190-1193 and spends the next one, so the byte's order
+  // on a contested board is buy -> dispatch -> hold. Two enemy records beside OUTPOST put its score
+  // under the garrison's own weight, which is what makes the loop pick it (1178).
+  {
+    const match = fixture();
+    match.pieces.push(
+      { id: "red:1", side: "red", domain: "land", kind: "infantry", x: 58, y: 30, path: [], pace: 1,
+        strength: 100, maxStrength: 100 },
+      { id: "red:2", side: "red", domain: "land", kind: "infantry", x: 58, y: 31, path: [], pace: 1,
+        strength: 100, maxStrength: 100 });
+    const events = ordersFor(match, "blue");
+    const order = events.map((event) => event && event.type);
+    must(rows(events, "bot_buy").length === 1,
+      "PB687-buyslot: the loop opened but 1185's buy did not fire: " + JSON.stringify(order));
+    must(rows(events, "bot_defend").length === 1, "PB687-buyslot: 1190 did not dispatch to the picked site");
+    must(order.indexOf("bot_buy") < order.indexOf("bot_defend"),
+      "PB687-buyslot: the dispatch is filed before the buy; 1185 sits before 1190");
+    must(verbs(events) === 3,
+      "PB687-buyslot: the pass spent " + verbs(events) + " of 3 - buy (1188), dispatch (1192) and the pin (1194) fill it");
   }
 
   // ---- PB687-control: strength 0x4f or less does not pin, and the order reappears -------------
@@ -150,23 +187,28 @@ export async function run(ctx) {
   // ---- PB687-cap: the counter stops the pass, and each pin spends its own action ---------------
   {
     const match = fixture();
-    // Four eligible pieces on the OUTPOST cell's site (only one can stand there, so give each its own
-    // own-city cell) - the cap, not the candidate list, decides how many are pinned.
+    // FOUR eligible pieces, each on its own own-city cell - the cap, not the candidate list,
+    // decides how many are pinned. PB-807: with the buy back on 1185 this board (no enemy in reach,
+    // so no site scores negative and 1183 exits before the buy) spends all three actions on pins.
     match.sites = [
       { id: 10, name: "HOME", x: 20, y: 30, kind: "city", owner: "blue" },
       { id: 57, name: "OUTPOST", x: 57, y: 30, kind: "city", owner: "blue" },
       { id: 58, name: "OUTPOST2", x: 56, y: 30, kind: "city", owner: "blue" },
+      { id: 59, name: "OUTPOST3", x: 55, y: 30, kind: "city", owner: "blue" },
       { id: 40, name: "FOE CITY", x: 60, y: 30, kind: "capital", owner: "red" },
     ];
     match.pieces = [
       piece("blue:1", 57, 30, { orderCell: { x: 57, y: 30 } }),
       piece("blue:2", 56, 30, { orderCell: { x: 56, y: 30 } }),
       piece("blue:3", 20, 30, { orderCell: { x: 20, y: 30 } }),
+      piece("blue:4", 55, 30, { orderCell: { x: 55, y: 30 } }),
     ];
     const events = ordersFor(match, "blue");
     const pinned = rows(events, "bot_garrison").map((event) => event.pieceId);
-    must(pinned.length === 2, "PB687-cap: expected two pins (two slots left after the marchers), got " + JSON.stringify(pinned));
-    must(pinned[0] === "blue:1" && pinned[1] === "blue:2", "PB687-cap: the pins are not in slot order: " + JSON.stringify(pinned));
+    must(pinned.length === 3, "PB687-cap: expected three pins (the cap of 3, no buy spent), got " + JSON.stringify(pinned));
+    must(pinned[0] === "blue:1" && pinned[1] === "blue:2" && pinned[2] === "blue:3",
+      "PB687-cap: the pins are not in slot order: " + JSON.stringify(pinned));
+    must(!pinned.includes("blue:4"), "PB687-cap: a fourth pin was filed; the counter is 3 (1194 tests `local_c < 3`)");
     must(verbs(events) === 3, "PB687-cap: the pass spent " + verbs(events) + " actions against a cap of 3");
   }
 }

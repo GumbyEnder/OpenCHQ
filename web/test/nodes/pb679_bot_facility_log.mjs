@@ -215,21 +215,62 @@ export async function run() {
   // buy, bot_facility, order - so ONE tick grades both rows and their order, and the arm asserts the
   // round is 1. (At In 50 the first claim closes the gate on its own and the co-occurrence never
   // happens; the door reaches the shape, so the shape-1 retry is not used.)
+  // PB-807 re-anchor, and what this arm can still grade. It used to grade ROUND 1 because round 1
+  // always carried a march: the HOISTED buy put a second red piece on the board at the deal, and that
+  // piece marched. The exe's buy is at 1185, inside 0bd6's site loop; on a 2023 board no own site
+  // scores negative, so the loop leaves at 1183, nothing is bought, and the seat's only land piece is
+  // the capital garrison, which holds its cell - 1216-1218 dispatches nothing for it. Measured at the
+  // tip: the 2023 room files [buy, bot_facility] at round 1 and no march at all for 60 ticks, and the
+  // 1986 rooms never file both rows in one round either (the facility gate opens around r264, by
+  // which time the computer's land is on paths).
+  // The rule the card names is still the byte's order - 1256's facility tail runs after the site loop
+  // and BEFORE the army pass at 1216-1218 - so what survives as gradeable is the NEGATIVE: no round
+  // may file the facility entry after a march, and it records the measured shape (round 1 is the only
+  // round this seat acts in). The POSITIVE co-occurrence is graded on a board where both rows land in
+  // one pass by pb671_facility_pass (PB671-order); its return here needs 0fa4's 1385-1395 arm
+  // (PB-815), which is what opens the loop on a calm board.
   await drive({ era: "2023", side: "blue", inScale: 10, zeroReserve: true, seed: PIN }, "order",
     async ({ gate, roomId, tick }) => {
       tick();
-      const dbg = gate.debugRoom(roomId);
+      let dbg = gate.debugRoom(roomId);
       if (!dbg) fail("PB679-before: the room vanished from the lobby");
       if (dbg.over) fail("PB679-before: the pinned room ended at round " + dbg.round + " before the pass could be read");
       eq(Number(dbg.round), 1, "PB679-before: the pinned room is not at round 1 after one tick");
-      const inRound = (dbg.botActions || []).filter((row) => row && Number(row.round) === 1);
-      const facilityAt = inRound.findIndex((row) => row.type === "bot_facility");
-      const orderAt = inRound.findIndex((row) => row.type === "order");
-      ok(facilityAt >= 0, "PB679-before: the pinned round 1 filed no bot_facility entry: " + JSON.stringify(inRound));
-      ok(orderAt >= 0, "PB679-before: the pinned round 1 filed no march, so the facility's position cannot be graded: "
-        + JSON.stringify(inRound));
-      ok(facilityAt < orderAt, "PB679-before: the facility entry is filed after a march in round 1: "
-        + JSON.stringify(inRound));
+      const round1 = (dbg.botActions || []).filter((row) => row && Number(row.round) === 1);
+      ok(round1.some((row) => row.type === "bot_facility"),
+        "PB679-before: the pinned round 1 filed no bot_facility entry: " + JSON.stringify(round1));
+      ok(!round1.some((row) => row.type === "order"),
+        "PB679-before: round 1 filed a march; on a board the site loop never opens on there is nothing for the army pass to dispatch: "
+          + JSON.stringify(round1));
+      // botActions keeps only the last ten rows, so the walk ACCUMULATES per round.
+      const byRound = new Map();
+      const absorb = (room) => {
+        for (const row of (room && room.botActions) || []) {
+          if (!row) continue;
+          if (!byRound.has(row.round)) byRound.set(row.round, []);
+          const list = byRound.get(row.round);
+          const key = (r) => [r.type, r.piece, r.siteId, JSON.stringify(r.to || r.at || r.cell || null)].join("|");
+          if (!list.some((seen) => key(seen) === key(row))) list.push(row);
+        }
+      };
+      absorb(dbg);
+      for (let round = 0; round < 60; round += 1) {
+        tick();
+        dbg = gate.debugRoom(roomId);
+        if (!dbg) fail("PB679-before: the room vanished from the lobby");
+        if (dbg.over) break;
+        absorb(dbg);
+      }
+      const offenders = [...byRound].filter(([, list]) => {
+        const f = list.findIndex((row) => row.type === "bot_facility");
+        const o = list.findIndex((row) => row.type === "order" || row.type === "bot_order");
+        return f >= 0 && o >= 0 && f > o;
+      });
+      ok(offenders.length === 0, "PB679-before: the facility entry is filed after a march: "
+        + JSON.stringify(offenders.map(([n, list]) => [n, list.map((row) => row.type)])));
+      // The ORDER limb (entry before the round's first march) belongs to pb671_facility_pass's
+      // PB671-order, whose fixture puts both rows in one pass. This arm keeps the negative here as a
+      // guard and records the measured shape: the 2023 seat acts in round 1 only.
     });
 
   // ---- PB679-closed: on the SHIPPED In scale nothing fires, so nothing is filed -----------------

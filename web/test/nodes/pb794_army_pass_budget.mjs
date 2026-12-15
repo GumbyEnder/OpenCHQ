@@ -148,22 +148,26 @@ export async function run(ctx) {
     report.push("(b) march orders " + refusedPass.orders.length + " -> " + armedPass.orders.length + " for " + armedPass.aircraft.length + " buys; buys+orders " + armedPass.buys.length + "+" + armedPass.orders.length + " <= " + CAP);
   }
 
-  // (c) the per-iteration floor, both edges. 1 infantry (10b) + aircraft (20b) each.
-  //     55b: 55 -> 45 (buy) -> 25 (buy, then 25 < 30 floor stops) = 1 aircraft.
-  //     60b: 60 -> 50 (buy) -> 30 (buy, floor is a strict `<`, so 30 still buys) -> 10 stops = 2.
+  // (c) the per-iteration floor, both edges. Aircraft at 20b, floor 30b, and the fixture holds no
+  //     threat, so NO defender buy is on the counter (1183 exits the loop before 1185): the arm
+  //     grades 3bd0's own `cash / 0x28 < local_a` (:33-34) and nothing else.
+  //     49b: 49 -> 29 (buy), 29 < 30 stops -> 1 aircraft.
+  //     50b: 50 -> 30 (buy), 30 is not < 30 so it buys again -> 10 -> 2 aircraft.
+  //     PB-807 moved these banks from 55/60: those two only separated under the hoisted buy, which
+  //     spent 10b before the loop and put the edges at 25/30.
   {
-    const one = pass(fixture("1942", { cashBillions: 55 }));
+    const one = pass(fixture("1942", { cashBillions: 49 }));
     if (one.aircraft.length !== 1) {
-      fail("(c) at a 55b bank the pass bought " + one.aircraft.length + " aircraft; :34 stops the loop at 25b < the 30b floor");
+      fail("(c) at a 49b bank the pass bought " + one.aircraft.length + " aircraft; :34 stops the loop at 29b < the 30b floor");
     }
-    const two = pass(fixture("1942", { cashBillions: 60 }));
+    const two = pass(fixture("1942", { cashBillions: 50 }));
     if (two.aircraft.length !== 2) {
-      fail("(c) at a 60b bank the pass bought " + two.aircraft.length + " aircraft; 30b is not under the floor, 10b is");
+      fail("(c) at a 50b bank the pass bought " + two.aircraft.length + " aircraft; 30b is not under the floor, 10b is");
     }
     if (botCashFloor(fixture("1942", { cashBillions: 55 }), BOT) !== 30) {
       fail("(c) the 1942 floor is not 30b");
     }
-    report.push("(c) 55b bank buys 1 aircraft (25b left, under the 30b floor), 60b buys 2 (30b left, then 10b)");
+    report.push("(c) 49b bank buys 1 aircraft (29b left, under the 30b floor), 50b buys 2 (30b left, then 10b)");
   }
 
   // (d) the ceiling is the cap, not the bank: a 200b seat still stops at three actions.
@@ -173,8 +177,10 @@ export async function run(ctx) {
     if (buys.length + orders.length > CAP) {
       fail("(d) a 200b seat spent " + (buys.length + orders.length) + " actions against a cap of " + CAP);
     }
-    if (aircraft.length !== CAP - 1) {
-      fail("(d) a 200b seat bought " + aircraft.length + " aircraft; the defender buy takes one of the " + CAP + " slots");
+    // PB-807: nothing on this fixture scores negative, so the defender buy at 1185 is never reached
+    // (1183 exits first) and all three slots go to the army pass's own purchase loop.
+    if (aircraft.length !== CAP) {
+      fail("(d) a 200b seat bought " + aircraft.length + " aircraft; no site scores negative here, so no defender buy takes a slot (1183, 1185)");
     }
     if (orders.length !== 0) fail("(d) a 200b seat left " + orders.length + " orders; the three slots went to buying");
     report.push("(d) 200b bank: " + buys.length + " buys (" + aircraft.length + " aircraft) and " + orders.length + " orders, still inside " + CAP);

@@ -21,8 +21,12 @@
 // gate could read shut is a future early-end door - the tripwire in (a9).
 //
 // Arms:
-//   (a1) five idle hulls with an enemy in reach and one action already spent on the buy: the tail
-//        dispatches THREE, not five - the ceiling is 4 on the shared counter, and the buy is on it.
+//   (a1) five idle hulls with an enemy in reach and NOTHING else spending: the tail dispatches
+//        FOUR, not five - the ceiling is 4 and local_c is 0 on this board. PB-807 moved the buy back
+//        onto 1185, inside 0bd6's site loop, and this fixture's board has no own site scoring
+//        negative, so the loop leaves at 1183 and no buy is ever on the counter here. The buy's own
+//        slot is graded where the loop does open: pb687_garrison_pin's PB687-buyslot and
+//        pb807_buy_in_loop.
 //   (a2) the same board with the three-action cap already spent (three land marches this pass):
 //        the tail still dispatches ONE. The tail is the arm that reads 4, not 3.
 //   (a3) a refusal spends nothing: a hull whose route is refused leaves the allowance for the hull
@@ -245,7 +249,7 @@ export async function run(ctx) {
   expect(ATTACK_TAIL_CAP === 4, "the tail's ceiling is " + ATTACK_TAIL_CAP + ", not the exe's 4 (1220/1224/1228)");
   expect(spareActionPassCap() === 3, "the pass cap is " + spareActionPassCap() + ", so the tail is not the 4-arm");
 
-  // (a1) one action on the buy, five idle hulls: three orders, and the ceiling named.
+  // (a1) nothing spent before the tail, five idle hulls: four orders, and the ceiling named.
   {
     const match = baseMatch();
     const { cells } = seaBoard(match, board, 5);
@@ -253,9 +257,11 @@ export async function run(ctx) {
     const events = ordersFor(match, BOT, {});
     const sea = seaOrders(events);
     const skip = skips(events)[0] || null;
-    expect(buys(events).length === 1, "the fixture spent " + buys(events).length + " buys, not one - `spent` is not pinned");
-    expect(sea.length === 3, "the tail dispatched " + sea.length + " of five idle hulls, not the three" +
-      " `4 - local_c` leaves with one buy spent");
+    // PB-807: no own site scores negative on this board, so 1183 leaves the loop before 1185 and the
+    // pass reaches the tail with local_c = 0. The buy is not "free" - it is unreachable here.
+    expect(buys(events).length === 0, "the fixture spent " + buys(events).length + " buys on a board the site loop never opens on (1183, 1185)");
+    expect(sea.length === 4, "the tail dispatched " + sea.length + " of five idle hulls, not the four" +
+      " `4 - local_c` leaves with local_c 0");
     expect(skip && skip.attackLeft === 0, "the pass left no bot_skip naming the full tail: " + JSON.stringify(skip));
     expect(orders(events).length <= 4, "the pass issued " + orders(events).length + " orders plus a buy, over the 4 ceiling");
   }
@@ -269,8 +275,10 @@ export async function run(ctx) {
     const events = ordersFor(match, BOT, {});
     const land = orders(events).filter((e) => /:inf:/.test(String(e.pieceId)));
     const sea = seaOrders(events);
-    expect(land.length === 2, "the land pass dispatched " + land.length + " marchers, not the two the 3-cap leaves" +
-      " after the buy (buy " + buys(events).length + ")");
+    // PB-807: the buy is unreachable on this board (1183), so all three pass actions go to the land
+    // marchers and the tail reads `4 - 3 = 1`.
+    expect(land.length === 3, "the land pass dispatched " + land.length + " marchers, not the three the 3-cap leaves" +
+      " when no buy is on the counter (buy " + buys(events).length + ")");
     expect(sea.length === 1, "with the 3-cap spent the tail dispatched " + sea.length + ", not the one 4 - local_c leaves");
     expect(skips(events).length === 1, "the pass did not name the full tail at spent >= 4");
   }
@@ -286,7 +294,7 @@ export async function run(ctx) {
     expect(hug !== null, "the fixture found no cell adjacent to the enemy hull");
     const events = ordersFor(match, BOT, {});
     const sea = seaOrders(events);
-    expect(sea.length === 3, "a refused hull cost a slot: " + sea.length + " orders, not the three the allowance leaves");
+    expect(sea.length === 4, "a refused hull cost a slot: " + sea.length + " orders, not the four `4 - 0` leaves (no buy on this board, 1183)");
     expect(!sea.some((e) => e.pieceId === BOT + ":hull:0"), "the hugging hull was ordered anyway");
     // frodo 15949 item 1: the hull BEHIND the refused one must still be ordered, by id. A break in
     // place of the continue would leave hull:0 and hull:1 both unordered while the count could still
@@ -307,7 +315,7 @@ export async function run(ctx) {
     const events = ordersFor(match, BOT, {});
     const sea = seaOrders(events);
     expect(!sea.some((e) => e.pieceId === BOT + ":hull:0"), "the tail re-ordered a hull already under way");
-    expect(sea.length === 3, "a hull under way cost a slot: " + sea.length + " orders, not three");
+    expect(sea.length === 4, "a hull under way cost a slot: " + sea.length + " orders, not the four `4 - 0` leaves");
   }
 
   // (a6) PM 15944 AC(a): six idle hulls that each have a reachable engagement cell, and NOTHING else
@@ -350,12 +358,11 @@ export async function run(ctx) {
     const sea = seaOrders(events);
     const skip = skips(events)[0] || null;
     expect(buys(events).length === 0, "the fixture bought " + buys(events).length + " units, so `spent` is not zero");
-    // WHY `spent` is zero, asserted rather than assumed: 100 records is the exe's own table bound
-    // (UNIT_RECORDS, the 0x906 scan at 8115-8133), so the buy refuses at 1629 and the tail reads
-    // local_c = 0. If a future change lets a buy through on a full table, this arm says so here.
-    const slotNote = events.find((e) => e && e.type === "bot_skip" && /no free unit slot/.test(String(e.reason)));
-    expect(slotNote && /1629/.test(String(slotNote.reason)),
-      "the 100-record fixture's buy was not refused by the free-slot gate (1629): " + JSON.stringify(slotNote));
+    // WHY `spent` is zero, asserted rather than assumed, and it is now TWO reasons: on this board no
+    // own site scores negative, so 0bd6 leaves the loop at 1183 and never calls the buy at 1185 (the
+    // PB-807 re-anchor); and the record table is full at 100, the exe's own bound (UNIT_RECORDS, the
+    // 0x906 scan at 8115-8133), so a buy that WAS reached would refuse at 1629. If a future change
+    // lets a buy through either way, the `buys === 0` assertion above says so.
     expect(sea.length === 4, "the tail dispatched " + sea.length + " of six idle hulls, not the four 4 - local_c leaves" +
       " on the 100-record fixture");
     expect(skip && skip.attackCap === ATTACK_TAIL_CAP && skip.attackLeft === 0,
@@ -379,11 +386,15 @@ export async function run(ctx) {
     expect(records === 60, "the funded fixture carries " + records + " piece records, not the 60 the opening holds");
     const events = ordersFor(match, BOT, {});
     const sea = seaOrders(events);
-    expect(buys(events).length === 1, "the funded fixture spent " + buys(events).length + " buys, not one");
+    // PB-807: the live shape has no own site scoring negative, so 1183 exits before 1185 and the
+    // pass reaches the tail with local_c 0 - FOUR of six, not three. This is the arm that says the
+    // change out loud: before PB-807 the hoisted buy spent one here; the exe's buy cannot, and the
+    // fixture now reads the tail the byte actually gives it.
+    expect(buys(events).length === 0, "the funded fixture spent " + buys(events).length + " buys on a board the site loop never opens on (1183, 1185)");
     const defends = events.filter((e) => e && e.type === "bot_defend").length;
-    expect(defends === 0, "the funded fixture raised " + defends + " site defences, so `spent` is not one");
-    expect(sea.length === 3, "the funded pass dispatched " + sea.length + " of six idle hulls, not the three" +
-      " a buy leaves on the 4 ceiling");
+    expect(defends === 0, "the funded fixture raised " + defends + " site defences, so `spent` is not zero");
+    expect(sea.length === 4, "the funded pass dispatched " + sea.length + " of six idle hulls, not the four" +
+      " `4 - 0` leaves on the 4 ceiling");
   }
 
   // (a9) frodo 15949 item 1 - the REAL `0x157e < 2000` tripwire, graded three ways on one board.
