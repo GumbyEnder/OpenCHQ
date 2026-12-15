@@ -154,8 +154,13 @@ export async function run(ctx) {
     const bare = airMatch([home, watched], enemyStack(watched, 5));
     const bared = airSiteScores(bare, BOT).find((entry) => entry.site === watched) || null;
     expect(bared !== null, "the fixture's threatened site has no score row");
-    expect(bared && bared.score === 20, "the base score is " + (bared && bared.score) + ", not -0xea6e = 20");
-    expect(bared.threat === -20, "the fixture's threat is " + (bared && bared.threat) + ", not -20 (5 x -4)");
+    // PB-808: the base row is -0xea6e and the magnitude is the shortlist weight, not 5 x -4, so the
+    // expectation is read off siteThreat rather than written down as a number.
+    expect(bared && bared.score === -siteThreat(bare, watched, BOT),
+      "the base score is " + (bared && bared.score) + ", not -siteThreat = "
+        + -siteThreat(bare, watched, BOT));
+    expect(bared && bared.threat < 0,
+      "the fixture's threat is " + (bared && bared.threat) + ", not a negative 0xea6e");
     // The ±5 pair, with the expectation read off siteThreat: the planes change the site's own score
     // too, so a number written down here would grade the fixture instead of the rule. TWO enemy
     // planes against ONE own, so a swap of the two signs is not a wash.
@@ -183,11 +188,16 @@ export async function run(ctx) {
   {
     const home = siteRow(0, HOME.x, HOME.y, BOT);
     const best = siteRow(1, BEST.x, BEST.y, BOT);
-    // 7 enemy units = 28 of threat; the one ready plane is -5, so the best site reads 23 = over 0x14
-    // and 23 over the plane's own site (0), and 50 cells away: the launch arm, not the strike arm.
+    // Seven enemy units make the best site the only threatened one; the one ready plane stands on
+    // the home site, worth -5, so the best site must sit over the 0x14 strike gap on its own weight
+    // (PB-808: the weight, not 7 x -4) and far from the plane's own site: the launch arm.
     const match = airMatch([home, best], enemyStack(best, 7).concat([plane(0, HOME.x, HOME.y)]));
     const rows = airSiteScores(match, BOT);
-    expect(rows.length === 1 && rows[0].score === 23, "the launch fixture scores " + JSON.stringify(rows.map((r) => [r.site.id, r.score])) + ", not 23");
+    const launchScore = -siteThreat(match, best, BOT) - AIR_PLANE_BONUS; // the one plane is ours (-5)
+    expect(launchScore >= AIR_STRIKE_GAP,
+      "the launch fixture's best site scores " + launchScore + ", under the 0x14 strike gap: the "
+        + "fixture no longer exercises the launch arm");
+    expect(rows.length === 1 && rows[0].score === launchScore, "the launch fixture scores " + JSON.stringify(rows.map((r) => [r.site.id, r.score])) + ", not " + launchScore);
     const events = [];
     airDispatch(match, BOT, events);
     const jet = match.pieces.find((piece) => piece.id === BOT + ":plane:0");
@@ -353,7 +363,7 @@ export async function run(ctx) {
       // squared distance, and a holder inside it would be dispatched by 1190 before 1194 could pin
       // it (measured: the defence took the piece and stamped it a moving order).
       const park = siteRow(2, 5, 5, BOT);
-      const match = airMatch([home, best, park], enemyStack(best, 8).concat([plane(0, HOME.x, HOME.y)]));
+      const match = airMatch([home, best, park], enemyStack(best, 3).concat([plane(0, HOME.x, HOME.y)]));
       // PB-797 moved the floor to the buys (`billions < botCashFloor()` ends buying, not the pass),
       // so the bank sits exactly at the floor here: the buy (one action) is allowed and fires.
       match.sides[BOT].cash = millionsPerBillion() * 30;

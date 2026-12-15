@@ -96,6 +96,13 @@ function terrainAt(x, y) {
   return grid[index] ?? null;
 }
 
+// PB-808: the raw terrain id under a cell. The score's approach sweep (bot.mjs siteThreat) charges
+// the walker's own 0x011C byte per cell, so it needs the id the walker reads, not the name. One
+// reader of the private grid rather than a second copy of it.
+export function terrainIdAt(x, y) {
+  return terrainAt(x, y);
+}
+
 // The terrain name a strength-draining cell carries, or null where the map has no answer.
 export function terrainNameAt(x, y) {
   const id = terrainAt(x, y);

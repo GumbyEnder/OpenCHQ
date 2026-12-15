@@ -82,9 +82,13 @@ export async function run() {
   const tank = piece("red:tank", "red", "tank", HOME.x + 3, HOME.y);
   const withTank = board([tank]);
   const tanked = siteThreat(withTank, withTank.sites[0], "blue");
-  must(tanked === -Math.floor(Number(tank.strength) / 25),
-    "PB815-enemy-beside: one enemy tank at 100 strength three cells from our capital should score "
-      + (-Math.floor(Number(tank.strength) / 25)) + " (floor(strength/25), 1487/1494), scored " + tanked);
+  // PB-808 retired the strength/25 weight here: FUN_107e_0fa4 builds a shortlist whose entry is
+  // (radius - route) * (strength - penalty) / 100 (107e:1321-1338), so this arm keeps its job - the
+  // sign path still fires - and drops its claim about the magnitude, which pb808_site_score owns.
+  must(tanked < 0 && tanked !== -Math.floor(Number(tank.strength) / 25),
+    "PB815-enemy-beside: one enemy tank at 100 strength three cells from our capital must still "
+      + "score negative, and must no longer read the retired floor(strength/25) = "
+      + (-Math.floor(Number(tank.strength) / 25)) + "; scored " + tanked);
   const listed = threatenedSites(withTank, "blue");
   must(listed.length === 1 && listed[0].site.id === CAPITAL.id,
     "PB815-enemy-beside: the threatened list should hold exactly the capital, holds " + listed.length);

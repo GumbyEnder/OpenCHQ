@@ -13,7 +13,7 @@
 
 import { CELL_H, CELL_W, boardPayload, resolveDataRoot } from "./board.mjs";
 import { seaRoute } from "./lanes.mjs";
-import { issueOrder, isWater, pieceAt, wrapDelta, wrapX, HOLD_STALL_ROUNDS } from "./move.mjs";
+import { bresenham, issueOrder, isWater, pieceAt, terrainIdAt, wrapDelta, wrapX, HOLD_STALL_ROUNDS } from "./move.mjs";
 import {
   botAttackRangeCells,
   botThreatRadii,
@@ -23,6 +23,8 @@ import {
   forceAdvantageUnits,
   insideSight,
   isRefused,
+  kindCodeOf,
+  pathCostFor,
   millionsPerBillion,
   opponentLevelOf,
   priceOf,
@@ -525,13 +527,103 @@ function threatRadius(match, site, side) {
 // decompiler shadowed the wrong variable is the site defence's own open byte at 1186/1191, UNVERIFIED
 // against the original and owing one DOSBox read of 0bd6's site loop (ledger R-06). Not a port rule.
 //
-// `FUN_107e_0fa4(site, 0, 0)` reduced to its return value: the signed weight of the pieces near a
-// site, relative to the site's owner. UNVERIFIED: the original also folds in each piece's distance
-// and its approach route (decompiled.c 1521-1560); this port keeps the sign and the radius, which
-// is what the two defence routines branch on.
-export function siteThreat(match, site, side) {
-  const limit = threatRadius(match, site, side) ** 2 + 1; // uVar5 = local_28*local_28 + 1, decompiled.c 1352
-  let score = 0;
+// PB-808: `FUN_107e_0fa4(site, 0, 0)` in full — the shortlist the site loop sorts on, not the
+// signed strength/25 sum this file carried while the score was read at the sign only.
+//
+// THE SHORTLIST. The routine does not sum strengths directly. It builds up to 0x32 entries
+// (107e:1364 `CMP word[BP-0x2],0x32`), each one piece, and each entry carries a WEIGHT that is
+// scaled by how much of the site's attention radius the piece has left after its approach:
+//
+//   route    = (cheap >> 1) + rough          ; 107e:12a2-12b0 (`0xe7fa >> 1 + 0xe7fb`)
+//   value    = strength - penalty            ; 107e:12ed (`MOV AX,[0xe2ae] / SUB [-0x12],AX`)
+//   weight   = (radius - route) * value / 100, floored at 1   ; 107e:1321-1342
+//   score    = weight * (+1 own | -1 hostile)                 ; 107e:1351-1360
+//
+// `cheap`/`rough` are the cell counts FUN_16ee_0728 (mode 5) leaves in 0xe7fa/0xe7fb: class <= 2
+// is cheap (water classes), class > 2 rough (MOVEMENT.md Q33, :5474 `(2 < class) + 0xe7fa`). The
+// walk is the piece-to-site straight line in Bresenham cells, the same line move.walkLine draws.
+// `penalty` is 0xe2ae: the sum of the walker's DS:0x011C byte along that line, capped at 100
+// (16ee:5514-5520 `if (100 < [0xe2ae]) [0xe2ae] = 100`), doubled for infantry-class pieces
+// (107e:12bd `CMP byte[BX+0x1a01],1 / SHL word[0xe2ae],1`), and for a hostile piece raised by the
+// decaying ladder in local_16 (107e:12c4-12d1: add, then halve).
+//
+// The thresholds are the reason a calm board stays quiet: a FRIEND enters only above 20
+// (`iVar12*10+10 < value`, 107e:12f3-1306) and a HOSTILE only above 0, an entry whose route came
+// out under 3 cells charges 0 (107e:1316-131c), and 0xe2ae is charged per piece, so a unit that
+// has to cross desert or jungle to arrive can fail the threshold outright.
+//
+// THE PAIRING PASS. After the shortlist the routine does not add it up: it repeatedly takes the
+// MOST NEGATIVE entry (FUN_107e_15ba mode 0xffff, 107e:151b-152c) and looks for the largest entry
+// above its magnitude (mode 1, 107e:1426-1434):
+//   * a taker exists -> both are zeroed, and if the threat was the widest seen the running floor
+//     local_e resets (107e:1446-1459). One meeting cancels one pair.
+//   * nobody is above it -> it looks for a FRIENDLY entry that can reach the hostile's cell inside
+//     one and a half times the hostile's own route (107e:1462-14e3: entry route + movementBand of
+//     the piece-to-piece squared distance <= route*3/2). That is the interception arm; a friend
+//     that arrives in time cancels the pair instead of the threat being counted.
+//   * nothing intercepts -> the threat is added to the running sum and local_e holds its magnitude
+//     (107e:150d-1518).
+// Then every FRIENDLY entry smaller than local_e is dropped (107e:153e-1555) and the survivors are
+// summed. So the score is "hostile weight that nothing answered", not a total: two equal forces
+// facing each other score 0, and an enemy tank beside an undefended city scores by itself.
+//
+// The final flip is the exe's own-site orientation (107e:156b-157d negates when the site's band is
+// the acting seat's). The port keeps the SHORTLIST's orientation here — friends positive, hostiles
+// negative — because that is the sign every caller in this file already gates on (`< 0` = a site of
+// ours losing locally, AI.md §2). `siteScoreExe` is the literal return value for a reader who wants
+// the exe's own sign.
+//
+// NOT PORTED, and named rather than waved: the -1 latch (107e:1384-1394) stays unported per PB-815
+// (its first limb is dead on the bytes) and PB-819 (the ds:c350 read); the `local_6` count of enemy
+// records inside twice the radius (107e:1481-1482) exists only to feed that latch.
+const KIND_CLASS = [0, 1, 2, 1, 2, 1, 2, 3, 4, 5, 0, 0, 0, 0]; // 0x1a01 (COMBAT.md §6, file 0x342b1)
+const SHORTLIST_SLOTS = 0x32;   // 107e:1364
+const SCORE_CLAMP = 0x7f;       // 107e:1580-1591
+const APPROACH_COST_CAP = 100;  // 16ee:5514 `if (100 < [0xe2ae]) [0xe2ae] = 100`
+
+// 107e:12b3 `MOV BX,[BP-0x10]; CMP byte[BX+0x1a01],1` — the kind -> class table, indexed by the
+// piece's kind nibble. Class 1 is the infantry class (kinds 1, 3 and 5), and it is the class that
+// pays double for rough ground and counts its rough cells twice.
+function infantryClass(piece) {
+  const kind = Number(kindCodeOf(piece)) & 0xf;
+  return KIND_CLASS[kind] === 1;
+}
+
+// FUN_16ee_0728 in mode 5 (107e:1286 pushes 5), reduced to what the score reads: the cell counts
+// and the cost sum along the straight line from the piece's cell to the site's cell. Mode 5 is the
+// no-ceiling mode (16ee:5490 `param_5 >= 3` takes the accumulate branch, and only class 0xe is
+// refused, which this port does not ask about), so the line is the plain walker line and not
+// move.walkLine's class-0 naval plot. The counts exclude the destination cell exactly as the loop
+// does (16ee:5474 counts the start cell, 5484 runs n-1 times).
+function approachLine(from, to) {
+  const cells = bresenham(from, to);
+  let cheap = 0;
+  let rough = 0;
+  let cost = 0;
+  for (let i = 0; i < cells.length - 1; i += 1) {
+    const cell = cells[i];
+    const id = terrainIdAt(cell.x, cell.y);
+    // A board with no terrain grid (a hand-built fixture) reads as open land, which the walker
+    // itself substitutes (`terrain === null -> 8`, move.walkLine): one fallback, not a second rule.
+    const terrain = id === null || id === undefined ? 8 : Number(id);
+    if (terrain <= 2) cheap += 1;
+    else rough += 1;
+    cost += pathCostFor(terrain);
+    if (cost >= APPROACH_COST_CAP) cost = APPROACH_COST_CAP;
+  }
+  return { cheap, rough, cost, cells };
+}
+
+// The shortlist, before the pairing pass. Each row: the piece, its signed weight, and the route cost
+// the pairing's interception arm reads (0xeed0).
+export function siteShortlist(match, site, side) {
+  const radius = threatRadius(match, site, side);       // local_28, 107e:0ffa-1025
+  const limit = radius * radius + 1;                    // uVar5, 107e:1036-103c
+  const rows = [];
+  // 107e:103f-1060: local_16 starts at 2 while the site's kind nibble is under 5, and the 0x32 arm
+  // cannot be taken (1052 tests the band AFTER 1030 ORs the acting seat's in, so the byte is never
+  // 0 there). Same dead-arm reading as PB-815's first limb, same reason it is not carried.
+  let ladder = siteTypeOf(site) < 5 ? 2 : 0;
   for (const piece of match.pieces || []) {
     if (!piece) continue;
     // PB-792: FUN_107e_0fa4 walks the 100-record ARMY record set (0x906); a plane lives in the
@@ -540,12 +632,107 @@ export function siteThreat(match, site, side) {
     // negative and the bot spent its pass defending, starving PB-671's facility entry.
     if (layerOf(piece) === "air") continue;
     const strength = Number(piece.strength);
-    if (!Number.isFinite(strength) || strength <= 0) continue;
-    if (squaredDistance(site, piece) >= limit) continue;
-    const weight = Math.floor(strength / 25); // strength / 0x19, decompiled.c 1501
-    score += piece.side === site.owner ? weight : -weight;
+    if (!Number.isFinite(strength) || strength <= 0) continue;             // 107e:113b-1144
+    if (squaredDistance(site, piece) >= limit) continue;                    // 107e:11bb-11c1
+    const friend = piece.side === site.owner;                               // 107e:11c6-11db
+    const sign = friend ? 1 : -1;
+    const line = approachLine(piece, site);
+    let route = (line.cheap >> 1) + line.rough;                             // 107e:12a2-12b0
+    let penalty = line.cost;                                                // 107e:12bd 0xe2ae
+    if (infantryClass(piece)) {
+      penalty = Math.min(APPROACH_COST_CAP * 2, penalty * 2);               // 107e:12bd-12c1
+      route += line.rough;
+    }
+    if (sign < 0) {                                                         // 107e:12c4-12d1
+      penalty += ladder;
+      ladder = ladder >> 1;
+    }
+    let value = strength - penalty;                                         // 107e:12ed-12f0
+    if (value <= sign * 10 + 10) continue;                                  // 107e:12f3-1306
+    if (value < 10) value = 10;                                             // 107e:130b-1311
+    if (route < 3) route = 0;                                               // 107e:1316-131c
+    let weight = Math.trunc(((radius - route) * value) / 100);              // 107e:1321-1338
+    if (weight < 1) weight = 1;                                             // 107e:133d-1342
+    rows.push({ piece, route, score: weight * sign });
+    if (rows.length >= SHORTLIST_SLOTS) break;                              // 107e:1364-136d
   }
-  return score;
+  return rows;
+}
+
+// The pairing pass: the shortlist is not summed, it is matched off. Shared by both readers so the
+// exe's value and the port's orientation cannot drift apart.
+function pairSum(rows) {
+  let sum = 0;
+  let floor = 0;                                                            // local_e, 107e:1459
+  for (;;) {
+    let worst = -1;
+    let worstScore = 0;
+    for (let i = 0; i < rows.length; i += 1) {
+      if (rows[i].score < worstScore) { worst = i; worstScore = rows[i].score; }
+    }
+    if (worst < 0) break;                                                   // 107e:152c-1532
+    let taker = -1;
+    for (let i = 0; i < rows.length; i += 1) {
+      if (rows[i].score > -worstScore) taker = i;                           // 107e:1426-1437
+    }
+    if (taker >= 0) {                                                       // 107e:143f-1459
+      rows[taker].score = 0;
+      rows[worst].score = 0;
+      if (floor < -worstScore) floor = 0;
+      continue;
+    }
+    const threat = -worstScore;
+    let intercepted = false;
+    for (let i = 0; i < rows.length; i += 1) {                              // 107e:1462-14e3
+      if (rows[i].score <= 0) continue;
+      const reach = rows[i].route + movementBand(squaredDistance(rows[i].piece, rows[worst].piece));
+      if (reach <= rows[worst].route + Math.trunc(rows[worst].route / 2)) {
+        rows[i].score = 0;
+        rows[worst].score = 0;
+        intercepted = true;
+        break;
+      }
+    }
+    if (intercepted) continue;
+    sum += rows[worst].score;                                               // 107e:14fd-1508
+    rows[worst].score = 0;
+    if (floor < threat) floor = threat;                                     // 107e:150d-1518
+  }
+  for (const row of rows) {                                                 // 107e:153e-155d
+    if (row.score > 0 && row.score < floor) row.score = 0;
+    sum += row.score;
+  }
+  return sum;
+}
+
+// The literal return value of FUN_107e_0fa4(site, 0, 0), own-site flip included (107e:156b-157d).
+export function siteScoreExe(match, site, side) {
+  const rows = siteShortlist(match, site, side);
+  let sum = pairSum(rows);
+  if (siteSideBand(site, side) === side) sum = -sum;
+  if (sum > SCORE_CLAMP) sum = SCORE_CLAMP;                                 // 107e:1580-1591
+  if (sum < -SCORE_CLAMP) sum = -SCORE_CLAMP;
+  if (sum === 0) sum = 1;                                                   // 107e:1596-159c
+  return sum;
+}
+
+// The band byte's owner for a site: the seat that holds it, else the acting side (107e:1030 ORs the
+// acting seat's band into a neutral site's byte before anything reads it).
+function siteSideBand(site, side) {
+  if (site && site.owner) return site.owner;
+  return side;
+}
+
+// The score in the port's orientation: friends positive, hostiles negative, so a site of ours reads
+// negative exactly when hostile weight survived the pairing. That is `siteScoreExe` without the
+// own-site flip, and it is the number every caller in this file already branches on.
+export function siteThreat(match, site, side) {
+  const rows = siteShortlist(match, site, side);
+  if (rows.length === 0) return 0;                                          // 107e:13f1-13fe
+  const sum = pairSum(rows);
+  if (sum > SCORE_CLAMP) return SCORE_CLAMP;
+  if (sum < -SCORE_CLAMP) return -SCORE_CLAMP;
+  return sum;
 }
 
 // A dug-in land piece standing on one of its own side's capitals is that capital's garrison. The

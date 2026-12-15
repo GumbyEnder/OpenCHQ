@@ -191,13 +191,20 @@ export async function run() {
   eq("the 1918 blue alarm names the seat Paris", threat.name, "Paris");
 
   // PB-645 scorer: the 0x19 radius is the acting seat's home, and that home is now Paris. A hostile
-  // 24 cells out is inside 25 and outside 20, so -4 (100/25) is the home radius and 0 is "no seat".
+  // 24 cells out is inside 25 and outside 20, so a NEGATIVE score is the home radius collecting it
+  // and 0 is "no seat". PB-808: the magnitude is the shortlist weight ((radius - route) * value /
+  // 100, 107e:1321-1338), which lands on its 1 floor at 24 cells; the arm grades collection.
   const probe = openMatch("1918", sites1918, { seed: 646 });
   probe.pieces = [{
     id: "red:probe:2", side: "red", domain: "land", kind: "infantry",
     x: Number(paris.x) + 24, y: Number(paris.y), strength: 100,
   }];
-  eq("blue's pass at its moved seat reads the 25-cell home radius", siteThreat(probe, paris, "blue"), -4);
+  {
+    const home = siteThreat(probe, paris, "blue");
+    must(Number(home) < 0,
+      "blue's pass at its moved seat did not collect a hostile 24 cells out inside the 25-cell home "
+        + "radius: scored " + home);
+  }
   eq("red's pass at blue's moved seat takes no 25", siteThreat(probe, paris, "red"), 0);
 
   // ---- (rolled) 2023 and the concealed era never index the table ------------------------------
