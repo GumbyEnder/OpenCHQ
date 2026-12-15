@@ -565,7 +565,7 @@ export function threatenedSites(match, side) {
 // allowance is NOT spent here — it belongs to the army pass (ai_turn_process, 3230-3422) and to the
 // buy (1649-1651). A site cell its own garrison already stands on refuses the order, so the
 // fallback is the nearest free neighbour — a bot decision, not a combat rule.
-export function defendSites(match, side, events, threatened = null, limit = 1, claimedIn = null, visitedIn = null) {
+export function defendSites(match, side, events, threatened = null, limit = 1, claimedIn = null, visitedIn = null, onVisit = null) {
   // PB-805: the caller may pass the pass's own claimed AND visited sets in, so 0bd6's loop can call
   // this once per site visit: a site 0xeb78-bit-1 marked is never revisited (1184), and a piece the
   // first call sent or the garrison hold pinned takes no second action.
@@ -574,10 +574,11 @@ export function defendSites(match, side, events, threatened = null, limit = 1, c
   const rows = threatened || threatenedSites(match, side);
   const budget = Math.max(0, Math.floor(Number(limit) || 0));
   const perSite = 1;
-  if (rows.length === 0 || budget === 0) return { claimed, actions: 0 };
+  if (rows.length === 0 || budget === 0) return { claimed, actions: 0, site: null };
   // Built once per pass: the candidate filter asks per piece.
   const held = capitalCells(match, side);
   let actions = 0;
+  let visitedSite = null;
 
   // 0bd6 walks the sites in score order and acts on each threatened one until its three successful
   // actions run out (decompiled.c 1174-1203). One dispatch to a site is one action and one unit
@@ -590,6 +591,13 @@ export function defendSites(match, side, events, threatened = null, limit = 1, c
     if (visited) {
       if (visited.has(key)) continue;
       visited.add(key);
+    }
+    visitedSite = site;
+    // 1185-1189: the caller's buy hook runs HERE - after the 1184 mark and before 1190's dispatch -
+    // because that is where the exe's purchase sits. The hook returns nothing; whatever it spends it
+    // accounts for itself, and this function's own `actions` stays the dispatch count.
+    if (typeof onVisit === "function") {
+      try { onVisit(site); } catch { /* a hook that throws must not swallow the visit */ }
     }
     // 1750's own candidate set is the nearest IDLE land unit (decompiled.c 1727-1728). PB-701 adds
     // the army dispatch's admission pair as a FALLBACK, not as a widening of that set: when no idle
@@ -674,7 +682,7 @@ export function defendSites(match, side, events, threatened = null, limit = 1, c
     if (visited) break;
     if (actions >= budget) break;
   }
-  return { claimed, actions };
+  return { claimed, actions, site: visitedSite };
 }
 
 // A bot that only ever moves its opening two pieces is a bot a reviewer cannot see acting, and
@@ -2181,18 +2189,22 @@ export function ordersFor(match, side, options = {}) {
   const repeat = { pool: match.botRepeatPool[side], recorded: new Set() };
   const syncRepeatPool = () => { match.botRepeatPool[side] = repeat.pool; };
   let spent = 0;
-  // Reinforce first, so a unit bought this round can march this round. The buy goes to the
-  // threatened site when there is one (FUN_107e_1612) and spends one pass action; it also spends a
-  // repeat where one is left and never refuses on the counter (1649-1651). PB-797: the era floor
-  // is a BUY gate, so a floored seat does not call this at all (0bd6's buy is a purchase like the
-  // army pass's, and the card's ruling is that the floor ends buying).
-  // PB-805 note: 1185 is inside the site loop, so on a board where nothing scores negative the exe
-  // never reaches the buy. The port's buy stays where PB-671 put it - hoisted to the head of the
-  // pass, anchored on threatened[0] - and therefore still buys once on such a board. That delta is
-  // NOT this card's to move: it changes every calm board's stream (pb671-funded pins it byte for
-  // byte) and it belongs to a card that rules on the hoist itself, with the cite that 1185 is
-  // unreachable when no site is picked.
-  if (spent < budget && !buysFloored()
+  // 1185-1189: the buy, INSIDE the site loop. This is the purchase PB-671 hoisted to the pass head
+  // so the port could keep its pre-loop anchor; PB-807 moves it back onto the byte's own beat.
+  //   decompiled.c 1183 `if (local_6 == 0xff) goto LAB_107e_0d8e`       - no site left, leave the loop
+  //   1184 `*(byte *)(local_6 + 0xeb78) |= 1`                           - mark this site visited
+  //   1185-1189 the defender buy AT that site, once per pass (local_a)
+  //   1190-1193 the land dispatch to it, score still < 0
+  // So a pass in which no own site scores negative never reaches the buy at all: it leaves at 1183.
+  // The purchase also spends one of the three actions and a repeat where one is left (1649-1651), and
+  // PB-797's era floor is a buy gate, so a floored seat does not call it.
+  //
+  // ONE pass still buys at the head and it is not 0bd6's: the SETUP pass (options.setup). Nothing
+  // below can act without a round - defendSites would dispatch a unit at a round that never comes -
+  // and the core's own setup purchase is what puts a red piece on a 2023 board (p.31's cold war is
+  // the window in which both sides buy). It is flagged in its own event below, so no live row can
+  // mistake it for 1185.
+  if (setupOnly && spent < budget && !buysFloored()
     && botBuy(match, side, events, threatened.length ? threatened[0].site : null, level)) {
     spent += 1;
     spendRepeat(repeat);
@@ -2216,9 +2228,10 @@ export function ordersFor(match, side, options = {}) {
   //     if (2 < local_c || 9 < local_8) goto tail              // 1202
   //   } while (1);                                             // 1204
   //
-  // The buy is the pass-head purchase above: it is 1185's own arm, hoisted to the head of the pass
-  // so the port keeps its pre-loop site anchor (threatened[0] is exactly the site the first visit
-  // picks). Everything else runs on the exe's beat, ONE ACTION PER VISIT: a defence that sent a unit
+  // The buy is inside the loop now (PB-807): 1185 sits between the 1184 visit mark and 1190's
+  // dispatch, so this pass hands defendSites a hook that buys at the site the visit picked, ONCE per
+  // pass (`local_a`). A pass whose own sites never score negative leaves at 1183 and buys nothing.
+  // Everything else runs on the exe's beat, ONE ACTION PER VISIT: a defence that sent a unit
   // this visit counts once, the garrison hold pins once, and the air gate is asked again after every
   // action - which is the whole of PB-805. Each site is visited once (1184's mark), so no site can
   // take two bot_defend rows in a pass.
@@ -2237,9 +2250,21 @@ export function ordersFor(match, side, options = {}) {
   // in one pass; pb805_air_beat grades both limbs by name rather than assuming which one fires.
   let localEight = 0;
   let loopKind = "none";
+  // 1185-1189, once per pass: `local_a` is the exe's own once-flag. The hook is called by
+  // defendSites after the 1184 mark and before the 1190 dispatch, which is the byte's order.
+  let boughtAtVisit = false;
+  const buyAtVisit = (site) => {
+    if (boughtAtVisit || spent >= budget || buysFloored()) return;
+    if (botBuy(match, side, events, site, level)) {
+      boughtAtVisit = true;
+      spent += 1;                                                // 1188
+      spendRepeat(repeat);                                       // 1649-1651
+      syncRepeatPool();
+    }
+  };
   for (;;) {
     const before = visited.size;
-    const defence = defendSites(match, side, events, threatened, 1, claimed, visited);
+    const defence = defendSites(match, side, events, threatened, 1, claimed, visited, buyAtVisit);
     if (visited.size === before) { loopKind = "no-site"; break; }   // 1183: no unvisited site left
     visits += 1;
     spent += defence.actions;
@@ -2270,9 +2295,9 @@ export function ordersFor(match, side, options = {}) {
     localEight += 1;                                                // 1203
   }
   // 1183 is the only entrance to the tail: a pass in which no own site scores negative leaves the
-  // loop before 1185 and before 1197, so the exe's buy at 1185 and its 1bec are never reached. The
-  // port's buy is hoisted to the pass head (PB-671's decision) and therefore still fires on such a
-  // board - a disclosed delta on the BUY, not on the air gate, and deliberately not moved here.
+  // loop before 1185 and before 1197, so the exe's buy at 1185 and its 1bec are never reached. PB-807
+  // moved the port's buy onto that arm, so this board now buys nothing at all - the delta PB-805
+  // disclosed is closed, and pb671-funded's baseline was re-derived for it (see that node's note).
   // The port also carried an off-loop air ask (PB-805-a) and it is retired: an air action outside
   // the loop is the same class of change as a march action outside the army pass, and the PB-801
   // table reads it as a port-only round. If the bot stops flying because 0xea6e's sign is a stand-in

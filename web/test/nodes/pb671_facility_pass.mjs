@@ -27,8 +27,8 @@
 //   PB671-claim-null a neutral mission that produced no action claims the site for the rest of the
 //                 turn (2330), is counted in 3b5e's In, and is cleared at the round boundary
 //   PB671-headroom `1 < local_e` needs two slots: local_e 1 -> no pass, local_e 2 -> the pass
-//   PB671-funded  reserve > 0 -> the event stream is byte-identical to the pre-card build (pinned
-//                 sha256 recorded at d9116ff), and no bot_facility event exists
+//   PB671-funded  reserve > 0 -> the event stream is the pinned sha256, and no bot_facility event
+//                 exists. RE-PINNED BY PB-807: the stream lost exactly one head buy (see below).
 //   PB671-inout   reserve 0 but In >= Out -> the same pinned stream, no bot_facility event
 //   PB671-era     era index 1 (1942) with reserve 0 -> no first pass at all
 //   PB671-in-floor  a side owning no subtype-5 site reads In 200, not 0 (4704-4710, 5068-5072)
@@ -44,9 +44,21 @@ import { ordersFor, aiEconomyWords, facilityPass } from "../../server/bot.mjs";
 
 export const name = "pb671_facility_pass";
 
-// The pre-card event stream for the funded fixture, recorded by running the same fixture at
-// d9116ff (parent of the PB-671 branch). A funded room must still produce exactly this.
-const BASELINE_SHA256 = "e913ddbe63cace44acb99d6f1c231bbdc6f8817ee1d15519fcdb785ae12b8569";
+// The funded fixture's event stream, pinned twice.
+//
+// ORIGINAL (PB-671): e913ddbe63cace44acb99d6f1c231bbdc6f8817ee1d15519fcdb785ae12b8569, recorded by
+// running this fixture at d9116ff (parent of the PB-671 branch).
+//
+// RE-PINNED (PB-807): the buy moved from the pass head onto 1185, inside the site loop, so a pass
+// whose own sites never score negative leaves at 1183 and buys nothing - the delta PB-805 disclosed
+// and named this card for. On THIS fixture (no enemy piece in reach of HOME or NEUTRAL TOWN, so no
+// site scores negative) the move removes exactly one event, the head `bot_buy` at (20,30):
+//   d9116ff / PB-671 head-buy build: bot_buy(at 20,30), bot_order(blue:1), bot_order(blue:2)  e913ddbe
+//   PB-807:                          bot_order(blue:1), bot_order(blue:2)                    5619326b
+// The two marches are byte-identical, and the old sha was re-derived, not remembered: the same
+// fixture run against a build with the head buy restored reproduces e913ddbe exactly. Everything
+// this node grades about the facility gate is unchanged; only the purchase is gone from the stream.
+const BASELINE_SHA256 = "5619326b9e790caecdd9b4ff1ef0f9936444e66bb43f0859d4655c748d489eba";
 
 function piece(id, side, x, y, extra = {}) {
   return { id, side, domain: "land", kind: "infantry", x, y, path: [], pace: 1,
