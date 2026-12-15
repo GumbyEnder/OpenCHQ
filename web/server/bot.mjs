@@ -522,8 +522,8 @@ function threatRadius(match, site, side) {
 // `*(undefined1 *)(local_e + 0xeb78) = 2` with local_e left at 0x54 (84) by the
 // `for (local_e = 0; local_e < 0x54; ...)` scan at 1176, i.e. one record past the site table where
 // the acting site is local_6. Whether the asm really writes index 0x54 (a padded array) or the
-// decompiler shadowed the wrong variable is the site defence's own open byte, UNVERIFIED against the
-// original and owing one DOSBox read of 0bd6's site loop (ledger R-06). Not a port rule.
+// decompiler shadowed the wrong variable is the site defence's own open byte at 1186/1191, UNVERIFIED
+// against the original and owing one DOSBox read of 0bd6's site loop (ledger R-06). Not a port rule.
 //
 // `FUN_107e_0fa4(site, 0, 0)` reduced to its return value: the signed weight of the pieces near a
 // site, relative to the site's owner. UNVERIFIED: the original also folds in each piece's distance

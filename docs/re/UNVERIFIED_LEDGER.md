@@ -179,7 +179,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/server/bot-c20dba7.mjs:491` -> R-65  // PORT DECISION, not a recovered rule. The original's AI both offers and answers a cease fire -
 - `web/server/bot-c20dba7.mjs:494` -> R-65  // recorded UNVERIFIED on PB-250). So the shipped rule is stated here instead of guessed at:
 - `web/server/bot.mjs:513` -> R-07  // local_6 != 0 && 0xe8de == 0 stays UNVERIFIED, because local_28's radius has already been spent by
-- `web/server/bot.mjs:525` -> R-06  // decompiler shadowed the wrong variable is the site defence's own open byte, UNVERIFIED against the
+- `web/server/bot.mjs:525` -> R-06  // decompiler shadowed the wrong variable is the site defence's own open byte at 1186/1191, UNVERIFIED
 - `web/server/bot.mjs:529` -> R-64  // site, relative to the site's owner. UNVERIFIED: the original also folds in each piece's distance
 - `web/server/bot.mjs:1078` -> R-65  // PORT DECISION, not a recovered rule. The original's AI both offers and answers a cease fire -
 - `web/server/bot.mjs:1081` -> R-65  // recorded UNVERIFIED on PB-250). So the shipped rule is stated here instead of guessed at:
@@ -357,8 +357,8 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/test/nodes/pb731_ledger_rows.mjs:1` -> R-53  // Node pb731_ledger_rows — PB-731 (PM 15264 s4): the NEXT five UNVERIFIED ledger rows (R-06..R-10)
 - `web/test/nodes/pb731_ledger_rows.mjs:13` -> R-53  //   (4) no UNVERIFIED / PORT DECISION line in the tree reopens one of the five, with three
 - `web/test/nodes/pb731_ledger_rows.mjs:28` -> R-53  const LEDGER = path.join(ROOT, "docs", "re", "UNVERIFIED_LEDGER.md");
-- `web/test/nodes/pb731_ledger_rows.mjs:62` -> R-53  const HIT = /UNVERIFIED|PORT DECISION/;
-- `web/test/nodes/pb731_ledger_rows.mjs:140` -> R-94  if (rel === "docs/re/UNVERIFIED_LEDGER.md") continue;
+- `web/test/nodes/pb731_ledger_rows.mjs:71` -> R-53  const HIT = /UNVERIFIED|PORT DECISION/;
+- `web/test/nodes/pb731_ledger_rows.mjs:149` -> R-94  if (rel === "docs/re/UNVERIFIED_LEDGER.md") continue;
 - `web/test/nodes/pb733_ledger_rows.mjs:1` -> R-53  // Node pb733_ledger_rows — PB-733: the third bank of UNVERIFIED ledger rows is ruled, and the ruling
 - `web/test/nodes/pb733_ledger_rows.mjs:30` -> R-53  const LEDGER = path.join(ROOT, "docs", "re", "UNVERIFIED_LEDGER.md");
 - `web/test/nodes/pb733_ledger_rows.mjs:75` -> R-53  const HIT = /UNVERIFIED|PORT DECISION/;

@@ -50,6 +50,15 @@ const OUT_OF_BANK = [
   // of a settled row. The generator keeps the line in R-07's family and counts it in that row's
   // status cell ("(1 open hit)"), which is why R-07 still reads SETTLED (VERIFIED) here.
   ["docs/re/AI.md", /name the two capitals/i],
+  // PB-815: two hits in bot.mjs's cite block ask questions R-06/R-07 do not answer, and both are
+  // parked for the same reason PB-789 parked the AI.md one - the generator keeps each in its row's
+  // family and counts it in that row's status cell, so the row id does not move and no generated id
+  // renumbers. R-07 rules WHOSE circle the 25 cells are; the second limb of the -1 arm (0xcb46 /
+  // local_6 / 0xe8de) is a different question about the same score body. R-06 is the site defence
+  // read as three routines; the 1186/1191 write through local_e is the loop's own byte, not one of
+  // those three.
+  ["web/server/bot.mjs", /0xcb46|0xe8de/],
+  ["web/server/bot.mjs", /1186\/1191|local_e/],
 ];
 
 const VERIFIED = ["R-07", "R-08", "R-09", "R-10"];
