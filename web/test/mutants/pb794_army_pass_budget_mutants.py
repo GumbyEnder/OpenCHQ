@@ -30,7 +30,13 @@ NODE = "pb794_army_pass_budget.mjs"
 RUNNER = "web/test/run-one-node.mjs"
 BOT = "web/server/bot.mjs"
 
-CHARGE = """      if (!armyAirBuy(match, side, events, level, focus)) break;
+# PB-817 moved the kind pick into a two-arm block (air, else the concealed year's kind-0 fallback),
+# so this anchor is that block plus the charge it is graded on.
+CHARGE = """      if (seatAirBuyGate(match, side).buy) {
+        if (!armyAirBuy(match, side, events, level, focus)) break;
+      } else if (!armyInfantryBuy(match, side, events, level, focus)) {
+        break;
+      }
       spent += 1;
 """
 
@@ -39,7 +45,11 @@ MUTANTS = [
     (
         "M-1-no-charge", BOT,
         CHARGE,
-        """      if (!armyAirBuy(match, side, events, level, focus)) break; // MUTANT M-1: the buy is free
+        """      if (seatAirBuyGate(match, side).buy) { // MUTANT M-1: the buy is free
+        if (!armyAirBuy(match, side, events, level, focus)) break;
+      } else if (!armyInfantryBuy(match, side, events, level, focus)) {
+        break;
+      }
 """,
         "(a) the pass spent",
     ),
@@ -47,7 +57,11 @@ MUTANTS = [
     (
         "M-2-single-purchase", BOT,
         CHARGE,
-        """      if (!armyAirBuy(match, side, events, level, focus)) break;
+        """      if (seatAirBuyGate(match, side).buy) {
+        if (!armyAirBuy(match, side, events, level, focus)) break;
+      } else if (!armyInfantryBuy(match, side, events, level, focus)) {
+        break;
+      }
       spent += 1;
       break; // MUTANT M-2: one purchase per pass, PB-791's shape
 """,
@@ -61,7 +75,8 @@ MUTANTS = [
 """,
         """      // MUTANT M-3: the per-iteration floor is gone
 """,
-        "(c) at a 55b bank",
+        # PB-807 moved the floor edges to 49/50b (the node recut); this arm follows the node.
+        "(c) at a 49b bank",
     ),
     # :30-31/:187: `local_c < 3` is what bounds the pass; the loop's argument is `3 - local_c`.
     (

@@ -50,8 +50,9 @@ MUTANTS = [
     # The floor is a BUY gate: drop it at the pass's own buy and a floored seat buys again.
     (
         "M-2-buy-gate-dropped", BOT,
-        "  if (spent < budget && !buysFloored()",
-        "  if (spent < budget && true  // MUTANT M-2: the floor no longer gates the buy",
+        # PB-807 moved 0bd6's purchase into the loop's visit hook, so the buy gate now lives there.
+        "    if (boughtAtVisit || spent >= budget || buysFloored()) return;",
+        "    if (boughtAtVisit || spent >= budget) return; // MUTANT M-2: the floor no longer gates the buy",
         "(d) 29.999b bought",
     ),
     # The note is the operator's only evidence of WHY nothing was bought.
