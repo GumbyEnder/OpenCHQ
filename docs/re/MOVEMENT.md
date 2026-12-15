@@ -778,3 +778,59 @@ touches are a separate cause and stay out of this card.
 **PB671-clock is a tripwire, not proof the clause is modelled.** It pins the port's always-true
 stand-in for the sub-round tail clause, so a green row says only that the stand-in did not move
 (PM 14651).
+
+## PB-813 - the arrival round reads "moving", and the point lost on a lake is attrition
+
+Two readings of one hand-check (PB-480's lake leg, 1986 Blue, live 1cf26a7): a land unit read
+`moving` on the round it arrived, and its strength fell 100 -> 99 with nothing firing at it.
+
+**(a) The arrival round reading `moving` is faithful, and the shape is the exe's own two-beat.**
+The per-piece pass clears the under-orders bit at the TOP of every visit and re-sets it before it
+steps (`decompiled.c`; md5 547f99f9 as always):
+
+```
+4519  *(byte *)(record + 0xc46) &= 0xbf;                 // clear "under orders", every visit
+4520  if (target_x 0x96e != current_x || target_y 0xa3e != current_y)
+4522    *(byte *)(record + 0xc46) |= 0x40;                // ...re-set when there is still a cell to walk
+4527    local_18 = FUN_16ee_0008(record, 0);              // one cell, this visit
+```
+`FUN_16ee_0008` (`16ee:0008`, `:5105-5655`) writes neither `0xc46` nor `0xcae` and never calls the
+settle routines, so the visit that lands on the destination cell ends with `0x40` STILL set. The
+clear can only come on the NEXT visit, when `4519` runs again and `4520` compares equal: the step
+that lands on the order cell leaves current == target (`0x96e`/`0xa3e`), and the order handler is
+what keeps target and destination equal (`FUN_194c_0d90`, `194c:0d90`, `7638-7641`, reached only
+from the command wrappers `1eb5:1ef8`/`1eb5:1f0c` at `:12714`/`:12725` - so it runs when an order is
+GIVEN, never from the pass). The routines that do write the flag on the way (`7675-7682`: set when
+target != current, clear it otherwise) are that same order path. Arrival itself is a snap, not an
+interpolation: `FUN_16ee_130e` (`16ee:130e`, `5938`) copies the destination onto the current cell,
+which is the "cells per pass" table seen from the other side.
+
+So the exe shows "under orders" through the arrival pass and settles one pass later, which is
+exactly `viewPiece`'s `movedRound` word (`view.mjs` `stateOf`, PB-206/PB-214: the arrival round is
+`moving`, the round after is `idle`). A port that kept the word a round longer, or dropped it,
+differs from the exe in a direction a hand-check can see. Reproduced on the real board in
+`web/test/nodes/pb813_arrival_moving.mjs`: the 1986 blue infantry walks `(79,44)` -> lake `(78,41)`
+in three rounds, and r3 reads `state=moving path=[] strength=99` where r4 reads `state=idle`.
+
+**(b) The lost point is attrition, and it is charged to a piece that has already arrived.**
+The attrition call is OUTSIDE the under-orders branch - the `if` at `4520` closes at `4531`:
+
+```
+4532  FUN_1c0d_00b4(*(undefined2 *)0x147a,(uint)bVar4);
+```
+so it runs once per piece per pass whatever the piece is doing, walking or parked. Inside
+`FUN_1c0d_00b4` (`1c0d:00b4`, `:9032-9110`): `9055 local_4 = byte[terrain + 0x1996]` for the cell
+the piece stands on, `9083-9088` sets the floor to `0x14` when that byte has bit `0x80` clear, and
+`9093` takes `local_4 & 0x1f` as the amount. Row 3 of `0x1996` is 3, so a lake costs 3 strength a
+pass with a floor of 20 - no fight, and no exemption for a piece that has arrived.
+
+What the port does with the same bytes is the labelled per-round stand-in, `combat.
+attritionPerRound.lake` = 0.5/round (D-024), and the pass-to-round conversion that would make 3 the
+right per-round number is D-017's open question - so the MAGNITUDE is not this row's to change. The
+node asserts the shape (a standing charge, paid on the arrival round as well as after it, naming
+the cell's terrain) and prints the gap under `PB813-LAKE-RATE DEVIATION` rather than asserting a
+rate, so a later ruling can move the number without reddening the row and the gap cannot go quiet.
+
+**Nothing here is unverified in the disassembly sense**: both halves are read off exported lines
+with the md5 checked, and both are reproduced on the port's own board in the node above. What is
+open is the RATE (D-017), and the node says so in the voice of a token rather than a claim.
