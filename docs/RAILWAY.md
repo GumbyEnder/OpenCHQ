@@ -251,6 +251,14 @@ commits — 7 deploys in the first 13 minutes, each one a reboot.
   after the deploy, against the production URL. It prints `distinctBlue` / `distinctRed` (12/12 is the
   pass), plus `BADGE_MIN_PX` at each zoom, and writes `badge-sheet-*.png` a human can look at.
 
+## Switches, and the window that uses one
+
+`OPENCHQ_ORDER_STAMPS` is the pattern for a measurement switch: unset in production, read once at
+start-up, and it opens one route (`/api/order-stamps`) and one field on the wire. Measuring with it
+on means opening a window on the live build - set, wait for the served build, probe, delete,
+redeploy, prove the route gone. That procedure, its exit codes and its one sharp edge (a delete does
+not revert; the redeploy does) live in [FLAG_WINDOW.md](FLAG_WINDOW.md). Windows are frodo's lane.
+
 ## What the public host deliberately does not have
 
 The game extract. No `data/tmap.bin`, no `WORLD_MAP.png`, no unit stills, no
