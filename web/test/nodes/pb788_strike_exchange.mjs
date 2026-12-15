@@ -11,16 +11,29 @@
 // WHAT THE ARITHMETIC IS (this is where the card's first model was wrong)
 //   The ruling described the round-4 loss as "the matrix's tank->tank 20 plus the strike's damage
 //   from the same table 788 uses". Measured on the served room, that is two errors:
-//     1. there are TWO strikes, not one - they resolve in rounds 1 and 2 and are visible as falls
-//        at rounds 2 and 3 (two different planes: red:open:aircraft:34 and :38 at seed 32);
+//     1. there are TWO strikes, not one - the first resolves in round 1 and is visible as the fall at
+//        round 2 (red:open:aircraft:34 at seed 32); the second plane (:38) strikes in the round the
+//        pair also exchanges (see the PB-807 re-baseline below);
 //     2. a strike on a LAND unit does not read the damage matrix at all. Its amount is
 //        `(floor(strength) >> 1) + 1` - the exe's integer shift plus one, so a full bar loses 51
 //        and leaves 49. Source: decompiled.c 8795-8814 (FUN_1ac5_0dbe @ 1ac5:0dbe), tabulated in
 //        docs/re/COMBAT.md s6 :233-245 / s9 item 1, and restated by the port at
 //        web/server/air.mjs:1150-1197 (`const dealt = (Math.floor(before) >> 1) + 1;`).
-//     So the ladder is 100 -> 49 -> 24 by the halving rule, then 24 -> 4 by the matrix's
-//     tank->tank cell (20). The strike numbers are CITED (disassembly line above), not inferred, so
-//     this leg leaves no number open: the CORRECTION is the "same table" premise, not the amounts.
+//     So the ladder is 100 -> 49 -> 24 -> 4: two halvings, then the matrix's tank->tank cell (20).
+//     The strike numbers are CITED (disassembly line above), not inferred, so this leg leaves no
+//     number open: the CORRECTION is the "same table" premise, not the amounts.
+//
+//   PB-807 RE-BASELINE (room 16539). Before this branch the pair met in round 4, the two strikes
+//   fell in rounds 1 and 2, and each of rounds 2 and 3 was a PURE strike round. On this branch the
+//   red tank closes one round earlier and lands on the blue tank in round 3 - the same round the
+//   second strike resolves - so the ladder is now 100 ->(r2 strike) 49 ->(r3 strike + exchange) 4,
+//   and the tank dies on the beat's second exchange in round 5. The cause is the buy: it is 1185's
+//   arm now (inside 0bd6's site loop, gated on a negative stored site score, leaving the loop at
+//   1183 when no own site is threatened), so a calm pass buys nothing and the red pass's action and
+//   repeat economy moved with it. This leg still grades the whole ladder - the halving rule on the
+//   pure round AND on the round it now shares with the exchange, the matrix cell, and the composed
+//   sum - and it stops at the quiet round: the beat's kill is not this leg's subject (PB-693's
+//   sibling leg grades the exchange itself).
 //
 //   The blue seat is not told about the strikes in its log: PB-463's sight gate keeps an enemy air
 //   result off the bar unless the seat can see the plane (log.mjs `case "strike"`), and the tank
@@ -29,23 +42,24 @@
 //
 // THE ROOM (seed 32, no fixture - the ordinary deal a player gets)
 //   blue:open:tank:27 at 181,25   red:open:tank:2 at 177,22   one order to 178,23
-//   The pair meets in round 4 on blue 179,24 / red 178,24, four cells that carry no site.
+//   The pair meets in round 3 on blue 180,24 / red 178,24 (round 4 before PB-807), four cells that
+//   carry no site.
 //
 // ARMS (each failure names its token)
 //   PB788-strike-air       the served room opens with the era's own aircraft counts per side, read
 //                          from the dispositions table (1942: 7 blue / 9 red) - not a literal
 //   PB788-strike-pair      the pinned pair is still at the pinned cells, and no site sits on them
-//   PB788-strike-ladder    rounds 2 and 3: the blue tank's fall is exactly the halving rule
-//                          (floor(before) >> 1) + 1 each time, and it is NOT in contact on either
-//                          round - so the fall is the strike and not the exchange; the red tank does
-//                          not move before contact
-//   PB788-strike-exchange  round 4: the pair names each other and each falls by the config's
-//                          tank->tank matrix cell (20), applied to the strength the strikes left
-//   PB788-strike-sum       the round-4 blue strength is the whole ladder replayed from the rules:
-//                          start -> halving -> halving -> matrix cell. One number, so a change to
-//                          any of the three steps reds here as well as at its own arm
-//   PB788-strike-line      the blue seat's round-4 log carries both exchange sentences with the
-//                          post-strike amounts ("20 (4 left)"), exactly once, on the right cells
+//   PB788-strike-ladder    round 2: the blue tank's fall is exactly the halving rule
+//                          (floor(before) >> 1) + 1 and it is NOT in contact, so the fall is the
+//                          strike; AND the contact round pays the second halving before the matrix
+//                          cell - the sum is only reproducible in that order
+//   PB788-strike-exchange  the contact round: the pair names each other and the red tank falls by
+//                          the config's tank->tank matrix cell (20)
+//   PB788-strike-sum       the contact round's blue strength is the whole ladder replayed from the
+//                          rules: start -> halving -> halving -> matrix cell. One number, so a
+//                          change to any of the three steps reds here as well as at its own arm
+//   PB788-strike-line      the blue seat's contact-round log carries both exchange sentences with
+//                          the post-strike amounts ("20 (4 left)"), exactly once, on the right cells
 //
 // Mutants that must red this file: web/test/mutants/pb788_strike_exchange_mutants.py
 //   M-1-halving-off      the strike deals nothing            -> PB788-strike-ladder
@@ -68,8 +82,12 @@ const BLUE_CELL = { x: 181, y: 25 };
 const RED_ID = "red:open:tank:2";
 const RED_CELL = { x: 177, y: 22 };
 const ORDER = { x: 178, y: 23 };
-const CONTACT_ROUND = 4;
-const MAX_ROUNDS = 6;
+// PB-807 re-baseline (room 16539): 3, not 4 - the red tank's march order lands one round earlier now
+// that a calm pass does not buy at the head (1185 sits inside 0bd6's site loop; 1183 exits first).
+const CONTACT_ROUND = 3;
+// The walk stops at CONTACT_ROUND+1 (the quiet round). A fixed COUNT of ticks was the old shape and
+// it both overshot the subject and repeated a row when a tick did not cross a round boundary.
+const MAX_TICKS = 10;
 const TANK = 2;
 
 function fail(message) {
@@ -222,8 +240,13 @@ export async function run() {
       + " was refused: " + JSON.stringify(ordered));
 
     // ---- The walk ---------------------------------------------------------------------------------
+    // PB-807 re-baseline: tick until the room's own round reads CONTACT_ROUND+1 (the quiet round
+    // after the contact), capped. The old fixed count of six ticks reached the beat's SECOND
+    // exchange in a row that was already one past the subject, and a tick that does not cross a
+    // round boundary repeats a row - measured: six ticks produced rows 1,2,3,4,4,5.
     const rows = [];
-    for (let i = 0; i < MAX_ROUNDS; i += 1) {
+    const at = (round) => rows.find((row) => row.round === round) || null;
+    for (let i = 0; i < MAX_TICKS && !at(CONTACT_ROUND + 1); i += 1) {
       tick();
       const now = gate.debugRoom(roomId);
       if (!now) fail("PB788-strike-ladder: the room vanished mid-march");
@@ -239,43 +262,39 @@ export async function run() {
       });
     }
 
-    const at = (round) => rows.find((row) => row.round === round) || null;
     const first = at(1);
     ok(first, "PB788-strike-ladder: round 1 is missing from the walk");
     const opened100 = Number(first.blue.strength);
     ok(opened100 === startBlue, "PB788-strike-ladder: the blue tank did not open at " + startBlue);
 
-    // ---- PB788-strike-ladder: two strike rounds, each the halving rule, before any contact --------
-    let expected = opened100;
-    let strikeRounds = 0;
-    for (const round of [2, 3]) {
-      const row = at(round);
-      ok(row, "PB788-strike-ladder: round " + round + " is missing from the walk");
-      eq(row.blue.fighting, null, "PB788-strike-ladder: the blue tank is in contact at round " + round
-        + ", so a fall there is not the strike this arm models");
-      eq(row.red.strength, first.red.strength, "PB788-strike-ladder: the red tank lost strength at round "
-        + round + " - the red side is the striker before contact, not a target");
-      const before = expected;
-      const dealt = strikeDeal(before);
-      const fall = Number((Number(rows.find((r) => r.round === round - 1).blue.strength) - row.blue.strength).toFixed(2));
-      if (fall > 0) strikeRounds += 1;
-      eq(fall, dealt, "PB788-strike-ladder: at round " + round + " the blue tank lost " + fall
-        + ", not the strike's own (floor(" + before + ") >> 1) + 1 = " + dealt
-        + " (decompiled.c 8795-8814; the damage matrix is NOT what a land strike reads)");
-      expected = row.blue.strength;
-    }
-    ok(strikeRounds === 2, "PB788-strike-ladder: the walk holds " + strikeRounds + " strike round(s), not 2 -"
-      + " the red air arm did not reach the tank twice, so this leg is not grading the ladder it claims");
+    // ---- PB788-strike-ladder, the pure half: round 2 is ONE strike and nothing else ---------------
+    const second = at(2);
+    ok(second, "PB788-strike-ladder: round 2 is missing from the walk");
+    eq(second.blue.fighting, null, "PB788-strike-ladder: the blue tank is in contact at round 2,"
+      + " so a fall there is not the strike this arm models");
+    eq(second.red.strength, first.red.strength, "PB788-strike-ladder: the red tank lost strength at"
+      + " round 2 - the red side is the striker before contact, not a target");
+    const firstStrike = Number((opened100 - second.blue.strength).toFixed(2));
+    eq(firstStrike, strikeDeal(opened100), "PB788-strike-ladder: at round 2 the blue tank lost "
+      + firstStrike + ", not the strike's own (floor(" + opened100 + ") >> 1) + 1 = " + strikeDeal(opened100)
+      + " (decompiled.c 8795-8814; the damage matrix is NOT what a land strike reads)");
 
-    // ---- PB788-strike-exchange: round 4, the matrix cell on the strength the strikes left ---------
+    // ---- PB788-strike-exchange: the contact round, and the second strike lands in it ---------------
+    // PB-807 re-baseline: the pair now meets in the round the second plane strikes, so the round's
+    // blue fall is the halving AND the matrix cell. The composition's ORDER is graded by its value:
+    // halving first gives (floor(49)>>1)+1 = 25 then 24-20 = 4; the matrix first would leave 29 and
+    // then (29>>1)+1 = 15 -> 14. Only the strike-then-exchange order reproduces 4.
     const contact = at(CONTACT_ROUND);
     ok(contact, "PB788-strike-exchange: the walk never reached round " + CONTACT_ROUND);
     eq([contact.blue.fighting, contact.red.fighting], [RED_ID, BLUE_ID],
       "PB788-strike-exchange: at round " + CONTACT_ROUND + " the pair does not name each other");
-    const blueFall = Number((expected - contact.blue.strength).toFixed(2));
-    const redFall = Number((first.red.strength - contact.red.strength).toFixed(2));
-    eq(blueFall, cell, "PB788-strike-exchange: the blue tank lost " + blueFall + " in the exchange, not the"
-      + " matrix's tank->tank " + cell);
+    const composed = strikeDeal(second.blue.strength) + cell;
+    const composedFall = Number((Number(second.blue.strength) - contact.blue.strength).toFixed(2));
+    eq(composedFall, composed, "PB788-strike-ladder: at round " + CONTACT_ROUND + " the blue tank lost "
+      + composedFall + ", not the second strike's halving of " + second.blue.strength + " plus the"
+      + " matrix's tank->tank " + cell + " = " + composed + " (strike first: "
+      + strikeDeal(second.blue.strength) + " + " + cell + ")");
+    const redFall = Number((Number(first.red.strength) - contact.red.strength).toFixed(2));
     eq(redFall, cell, "PB788-strike-exchange: the red tank lost " + redFall + " in the exchange, not the"
       + " matrix's tank->tank " + cell);
 

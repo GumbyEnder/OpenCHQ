@@ -12,7 +12,9 @@
 // B3: e94c = level*2-4 (never set at level 1, so 0/2/4/6 at levels 2-5) is the ARMY pass's repeat
 // counter (ai_turn_process 3410-3416) and the buy spends it (1649-1651); 0bd6 allows THREE
 // successful actions a pass at every level (1126-1268, nine `local_c < 3` reads) plus the combat-4
-// tail, and reads the counter nowhere. B7: the buy path calls the free-slot check (1629).
+// tail, and reads the counter nowhere. B7: the buy path calls the free-slot check (1629) once per
+// site VISIT while the purchase is refused - 1185's `local_a` is set only by a purchase that
+// succeeds, so a full table prints one 1629 note per threatened site, then the army pass's 3385.
 // B6: the starting-money spinner is independent of the level and exists for 2023 too.
 
 import { openMatch } from "../../server/match.mjs";
@@ -609,8 +611,26 @@ export async function run(ctx) {
     const events = ordersFor(full, "blue") || [];
     if (events.some((event) => event.type === "bot_buy")) say("a full unit table still bought a piece", events.length);
     const refused = events.filter((event) => event.type === "bot_skip" && /free unit (slot|record)/.test(String(event.reason)));
-    if (refused.length !== 2) {
-      say("the free-slot gates did not both report: expected the 1629 buy note and the 3385 dispatch note, saw " + refused.length,
+    // PB-807 re-baseline (room 16539): the 1629 note is per VISIT, not per pass. 0bd6's buy sits
+    // inside the site loop at 1185 and its once-flag is set only when the purchase SUCCEEDS:
+    //   decompiled.c 1183 `if (local_6 == 0xff) goto LAB_107e_0d8e`
+    //   1185 `if ((local_a == 0) && (iVar4 = FUN_107e_1612(local_6), iVar4 != 0)) { ... local_a = 1; }`
+    // so a refused purchase leaves local_a at 0 and the next site visit calls it again - three
+    // threatened sites, three 1629 notes, and the army pass's single return at 3385 after them. While
+    // the buy was hoisted to the pass head (PB-671) the note could only be printed once.
+    const freeSlot = full.sites.length; // one visit per threatened site (1184 marks it, 1183 ends it)
+    const buyNotes = refused.filter((event) => /1629/.test(String(event.reason)));
+    const passNotes = refused.filter((event) => /3385/.test(String(event.reason)));
+    if (buyNotes.length !== freeSlot) {
+      say("the 1629 buy note is not once per site visit: expected " + freeSlot + " (one per threatened"
+        + " site, since a refused purchase leaves 1185's local_a at 0), saw " + buyNotes.length, buyNotes);
+    }
+    if (passNotes.length !== 1) {
+      say("the army pass did not return at 3385 exactly once: saw " + passNotes.length, passNotes);
+    }
+    if (refused.length !== freeSlot + 1) {
+      say("the free-slot gates did not both report: expected " + freeSlot + " buy notes (1629, per"
+        + " visit) plus the dispatch note (3385), saw " + refused.length,
         events.filter((event) => event.type === "bot_skip"));
     }
     if (!refused.some((event) => /1629/.test(String(event.reason)))) say("the buy did not refuse at 1629", refused);

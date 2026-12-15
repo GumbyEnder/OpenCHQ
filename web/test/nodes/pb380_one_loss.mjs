@@ -10,9 +10,11 @@
 //   n1-seeded-run       a deterministic bot run (1942): every loss line names a piece, and no piece
 //                       appears in two loss lines. The run's overrun kill is ONE line even though the
 //                       engine emits two events for it (destroyed + overrun).
-//   n1-contact-attempt  PM 14608 (b): the soak also proves a PINNED tank ordered onto the infantry
-//                       beside it still ATTEMPTS the step. The p.23 PINNED word is a status, not a
-//                       walk gate (Manual p.9: "the tank keeps moving"); the meter is the budget.
+//   n1-contact-attempt  PM 14608 (b): a PINNED tank ordered onto the infantry beside it still
+//                       ATTEMPTS the step. The p.23 PINNED word is a status, not a walk gate
+//                       (Manual p.9: "the tank keeps moving"); the meter is the budget. Staged on a
+//                       pace-1 land pair since PB-807 (the soak's own census no longer walks a tank
+//                       into contact now that a calm pass does not buy - room 16539).
 //   n2-payday           the same destroyed event re-delivered one round later (a payday tick, payEvery
 //                       is 1) produces no second line.
 //   n3-resume           a room save/resume (rooms.packMatch/unpackMatch, JSON round-tripped) keeps the
@@ -215,10 +217,60 @@ function stagedHoldFrame(seededRounds) {
   staged.round = seededRounds + 2;
   const before = { tank: Number(tank.strength), foot: Number(foot.strength) };
   const events = advance(staged);
+  const holdRound = Number(staged.round) || seededRounds + 2;
+  const after = { tank: Number(tank.strength), foot: Number(foot.strength) };
+  // PB-807 re-baseline: the next DUE beat after a hold. shotEveryRounds = 2, so the round after the
+  // held one exchanges again; the soak's own "held, then fought" rows went with the census the buy's
+  // move invalidated, and this is the same claim on a fixture that can promise the cadence.
+  staged.round = holdRound + 1;
+  const nextEvents = advance(staged);
+  const nextBeat = overrunBeat(nextEvents, tank.id);
   return {
-    round: Number(staged.round) || seededRounds + 2, events, before,
-    after: { tank: Number(tank.strength), foot: Number(foot.strength) },
+    round: holdRound, events, before, after,
     tank: tank.id, foot: foot.id,
+    next: { round: Number(staged.round), events: nextEvents, exchanged: nextBeat.exchanged === true, held: nextBeat.held === true },
+  };
+}
+
+// PB-807 re-baseline (room 16539): the PINNED contact attempt, STAGED on the same pace-1 land pair
+// the kill and hold frames use. One tank carrying p.23's PINNED status word, a full meter, and one
+// order onto the infantry standing beside it: Manual p.9 ("the tank keeps moving") makes the status a
+// display word, and the step is paid from the meter, so the pair exchanges. A
+// `if (piece.pinned === true) continue;` in the step loop leaves the tank standing on a full meter
+// with no event at all, which is mutant M-7 in web/test/mutants/pb380_one_loss_mutants.py.
+//
+// Why this is staged and no longer read off the soak: PB-807 moved the buy onto 1185's arm (inside
+// 0bd6's site loop, gated on a negative stored site score, leaving the loop at 1183 when no own site
+// is threatened), so a calm pass buys nothing and the soak's action/repeat economy moved with it. The
+// 40-round census now holds ONE contact row in 41 rounds - a tank that cannot pay the step - so the
+// soak no longer exercises this arm (measured before and after: 10 rows with pinned attempts and
+// held-then-fought beats at 9401314, 1 row here). The kill and hold frames below were staged for the
+// same reason when PB-701 removed the false overruns.
+function stagedPinnedContactFrame(seededRounds) {
+  const grid = boardPayload().cells;
+  let flat = null;
+  for (let y = 1; y < 199 && !flat; y++) {
+    for (let x = 0; x < 319; x++) {
+      const here = grid[y * 320 + x];
+      const next = grid[y * 320 + x + 1];
+      if (here >= 3 && next >= 3 && here !== 14 && next !== 14 && landPace(here) === 1 && landPace(next) === 1) {
+        flat = { x, y };
+        break;
+      }
+    }
+  }
+  must(flat, "(n1-contact-attempt) the board has no two pace-1 land cells to stage the contact pair on");
+  const tank = { id: "blue:pinned:tank:1", side: "blue", domain: "land", kind: "tank",
+    x: flat.x, y: flat.y, strength: 100, meter: METER_CAP, pace: 1, pinned: true,
+    path: [{ x: flat.x + 1, y: flat.y, pace: 1 }] };
+  const foot = { id: "red:pinned:infantry:1", side: "red", domain: "land", kind: "infantry",
+    x: flat.x + 1, y: flat.y, strength: 100, meter: METER_CAP, pace: 1, path: [] };
+  const staged = { era: "1942", sites: [], round: seededRounds + 1, clock: "running", pieces: [tank, foot] };
+  const events = advance(staged);
+  return {
+    round: Number(staged.round) || seededRounds + 1, events,
+    tank: tank.id, foot: foot.id, pinned: tank.pinned === true,
+    cells: { tank: [tank.x, tank.y], foot: [foot.x, foot.y] },
   };
 }
 
@@ -276,9 +328,22 @@ function soakArms() {
   // ---- (b) a PINNED tank in contact still tries the step -----------------------------------
   // PM 14608 (b): the regression this guards is `if (piece.pinned) continue;` - a tank ordered onto
   // the infantry beside it stood still with a full meter instead of fighting through (Manual p.9).
-  // The soak must therefore contain at least one tank that carries the p.23 PINNED word while it is
-  // in contact AND emits an overrun event for that tank in the round. A gate would leave the census
-  // row with attempted:false, and the meter row would show it was holding a bank it never spent.
+  // PB-807 re-baseline: staged (see stagedPinnedContactFrame) because the soak's own census no longer
+  // reaches the arm after the buy moved onto 1185's beat. It runs FIRST so a reinstate of the gate
+  // reports this arm's name, not a frame the staging needs.
+  const pinnedFrame = stagedPinnedContactFrame(seededRounds);
+  const pinnedBeat = overrunBeat(pinnedFrame.events, pinnedFrame.tank);
+  must(pinnedFrame.pinned === true,
+    "(n1-contact-attempt) the fixture lost its PINNED status word, so it cannot grade p.23's rule that"
+      + " the word is a status and not a walk gate");
+  must(pinnedBeat.exchanged === true,
+    "(n1-contact-attempt) a PINNED tank ordered onto the infantry beside it did not attempt the step:"
+      + " the round carried no shot pair and no win or death for it (" +
+      JSON.stringify(pinnedFrame.events.map((e) => e.type + ":" + (e.pieceId || ""))) +
+      "), and a gate would leave it standing on a full meter");
+  must(pinnedBeat.held === false,
+    "(n1-contact-attempt) the pinned tank's beat read as a HOLD while it exchanged: " + JSON.stringify(pinnedBeat));
+
   // ---- PB-711 (b): being held costs nothing on either side ---------------------------------
   const holdFrame = stagedHoldFrame(seededRounds);
   must(holdFrame.events.some((e) => e.type === "overrun_hold" && e.pieceId === holdFrame.tank),
@@ -292,43 +357,19 @@ function soakArms() {
   const holdBeat = overrunBeat(holdFrame.events, holdFrame.tank);
   must(holdBeat.held === true && holdBeat.exchanged === false,
     "(n1-hold-split) a held beat was classified as an exchange: " + JSON.stringify(holdBeat));
-
-  const contact = frames.flatMap((frame) => frame.contactAttempts || []);
-  const attempts = contact.filter((row) => row.attempted);
-  must(attempts.length > 0,
-    "(n1-contact-attempt) no tank ordered onto an enemy in contact attempted the step in " + seededRounds +
-    " rounds; the soak no longer exercises the overrun arm at all (" + JSON.stringify(contact) + ")");
-  const pinnedAttempts = attempts.filter((row) => row.pinned);
-  must(pinnedAttempts.length > 0,
-    "(n1-contact-attempt) no PINNED tank attempted the step while in contact: the soak's attempts came from " +
-    "unpinned tanks only, so the p.23 status word was never tested as a movement gate (" +
-    JSON.stringify(contact) + ")");
-  // PB-725 retires the old `row.meter < METER_CAP` bar here. It stood in for "the tank did not sit
-  // still holding a bank", and it could only read that because nothing charged the overrun. Now the
-  // exchange bills 0x6FE on both sides (PB-718/725) and the additive fill covers it inside the same
-  // round, so a tank that fights every other round legitimately STARTS every one of them at 80.
-  // What the bar was guarding is graded directly instead: a pinned tank that was HELD out of a cell
-  // on one round still ordered and fought the next, which a `if (pinned) continue` gate cannot do.
-  const heldThenFought = pinnedAttempts.filter((row) =>
-    contact.some((prev) => prev.tank === row.tank && prev.held === true &&
-      prev.round < row.round && prev.round >= row.round - 3));
-  must(heldThenFought.length > 0,
-    "(n1-contact-attempt) no PINNED tank that was held out of a cell came back and fought on a later round: " +
-    JSON.stringify(pinnedAttempts) + " over " + JSON.stringify(contact));
+  // PB-807 re-baseline: the soak's own "a pinned tank that was held came back and fought" bar went
+  // with the census it read. Its subject - a quiet beat does not end the fight - is graded on the
+  // staged pair's NEXT due beat instead, which the fixture can promise and a trajectory cannot.
+  must(holdFrame.next && holdFrame.next.exchanged === true,
+    "(n1-hold-split) the round after a held beat carried no exchange: the pair's every-other-round"
+      + " cadence stopped after a hold (" + JSON.stringify((holdFrame.next && holdFrame.next.events || []).map((e) => e.type)) + ")");
 
   // ---- PB-711 (a): a HELD beat is not an attempt -------------------------------------------
-  // The bar above grades exchanges only. The classification is graded on both staged frames: the
-  // kill frame is an exchange, the hold frame is a hold and NOT an exchange. Re-folding the held
-  // beat into `attempted` reds here (mutant M-2).
+  // The classification is graded on the staged frames: the kill frame is an exchange, the hold frame
+  // is a hold and NOT an exchange. Re-folding the held beat into an attempt reds here (mutant M-2).
   const killBeat = overrunBeat(staged.events, staged.staged.tank);
   must(killBeat.exchanged === true && killBeat.held === false,
     "(n1-hold-split) the staged overrun kill did not read as an exchange: " + JSON.stringify(killBeat));
-  const holds = contact.filter((row) => row.held);
-  for (const row of holds) {
-    must(row.attempted === false,
-      "(n1-hold-split) " + row.tank + " at r" + row.round + " was held with no shot but reads as an " +
-      "exchange; the census must split hold from exchange");
-  }
 
   // The run's overrun kill is the engine's own two-event shape: destroyed (note "Overrun.") and
   // overrun, for one piece. It must still read as ONE line to the seat that lost it. The loser is
@@ -398,11 +439,15 @@ function soakArms() {
   console.log("pb380_one_loss: " + lossLines.length + " loss lines over " + seededRounds +
     " seeded rounds, one per piece id; the overrun pair at r" + overrun.frame.round +
     " reads once; a payday re-emit and a save/resume re-emit read nothing; two real deaths on one cell still read twice" +
-    "; " + attempts.length + " overrun exchanges in contact, " + pinnedAttempts.length + " of them while PINNED" +
-    " (meter start->after, leftover bill: " +
-      JSON.stringify(pinnedAttempts.map((row) => row.meter + "->" + row.meterAfter + "/" + row.debtAfter)) + ")" +
-    "; " + holds.length + " held beats with no exchange, and a staged hold moved no strength (" +
-    holdFrame.before.tank + "/" + holdFrame.before.foot + " -> " + holdFrame.after.tank + "/" + holdFrame.after.foot + ")");
+    "; a staged PINNED tank at " + JSON.stringify(pinnedFrame.cells) + " attempted its step (" +
+      JSON.stringify(pinnedBeat) + ")" +
+    "; the soak's own contact census holds " + frames.flatMap((frame) => frame.contactAttempts || []).length +
+      " row(s) over " + seededRounds + " rounds - reported, not graded, since PB-807 moved the buy onto" +
+      " 1185 and a calm pass no longer buys" +
+    "; a staged hold at r" + holdFrame.round + " moved no strength (" +
+      holdFrame.before.tank + "/" + holdFrame.before.foot + " -> " + holdFrame.after.tank + "/" +
+      holdFrame.after.foot + ") and the next due beat at r" + holdFrame.next.round +
+      " exchanged again (exchanged=" + holdFrame.next.exchanged + ")");
 }
 
 function contactArms() {

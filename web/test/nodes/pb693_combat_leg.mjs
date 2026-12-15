@@ -28,9 +28,17 @@
 //
 // THE PAIR (any seed through the door; the cells are the era's, read off the served board)
 //   blue:open:tank:27 at 181,25   red:open:tank:2 at 177,22   (Chebyshev 4 at the opening)
-//   One order to 178,23: the red tank closes, contact lands in round 4 on cells
-//   blue 179,24 / red 178,24 - four cells that carry NO site, so no militia can join the exchange
+//   One order to 178,23: the red tank closes, contact lands in round 3 on cells
+//   blue 180,24 / red 178,24 - four cells that carry NO site, so no militia can join the exchange
 //   and the fall is the raw matrix cell, not a defended one.
+//
+//   PB-807 RE-BASELINE (room 16539): the contact round was 4 with the exchanges at 4 and 6, and 3/5
+//   on this branch. The buy is 1185's arm now - inside 0bd6's site loop, gated on a negative stored
+//   site score, leaving the loop at 1183 when none scores - so a pass in which no own site is
+//   threatened buys nothing, and the red pass's action/repeat economy moved with it. The red tank's
+//   march order therefore lands one round earlier and the pair meets at 3 (measured: both 100 -> 80
+//   at r3, quiet at r4, 80 -> 60 at r5). The leg grades the FIRST exchange, wherever the two sides
+//   actually meet; the pinned rounds are the measurement below, not a claim about the buy.
 //
 //   SEEDS is the answer to "green at seed 32 and at 35/37/38": with the aircraft gone the deal is
 //   the era's constant and the four seeds grade the same exchange. A seed that the bot's draws
@@ -47,14 +55,17 @@
 //   PB693-pair      the served room holds the pinned pair at the pinned cells, and none of the four
 //                   cells carries a site (no militia can enter the arithmetic)
 //   PB693-order     the order to 178,23 is accepted and the piece carries a path
-//   PB693-contact   at round 4 each piece names the other in `fighting`; at round 3 neither did
-//   PB693-exchange  round 4: blue 100 -> 80 and red 100 -> 80, each fall equal to the matrix cell
-//                   combatRules().damageMatrix[tank][tank] (=20), read from the config not a literal
-//   PB693-line      the blue seat's log for round 4 carries "your tank landed a hit on an enemy tank
-//                   for 20 (80 left)" at the red piece's cell AND "an enemy tank landed a hit on your
-//                   tank for 20 (80 left)" at the blue piece's cell, each exactly once
-//   PB693-beat      round 5 carries no hit line on either cell and neither strength moves; round 6
-//                   exchanges again - the configured every-other-round cadence, measured
+//   PB693-contact   at the contact round each piece names the other in `fighting`; one round earlier
+//                   neither did
+//   PB693-exchange  the contact round: blue 100 -> 80 and red 100 -> 80, each fall equal to the
+//                   matrix cell combatRules().damageMatrix[tank][tank] (=20), read from the config not
+//                   a literal
+//   PB693-line      the blue seat's log for the contact round carries "your tank landed a hit on an
+//                   enemy tank for 20 (80 left)" at the red piece's cell AND "an enemy tank landed a
+//                   hit on your tank for 20 (80 left)" at the blue piece's cell, each exactly once
+//   PB693-beat      the round between carries no hit line on either cell and neither strength moves;
+//                   the next due round exchanges again - the configured every-other-round cadence,
+//                   measured
 //
 // Mutants that must red this file: web/test/mutants/pb693_combat_mutants.py (the hit application
 // off, the beat off - the pair fires every round, which reds the quiet-round arm, not the death
@@ -81,8 +92,11 @@ const BLUE_CELL = { x: 181, y: 25 };
 const RED_ID = "red:open:tank:2";
 const RED_CELL = { x: 177, y: 22 };
 const ORDER = { x: 178, y: 23 };
-const CONTACT_ROUND = 4;
-const SECOND_ROUND = 6;
+// PB-807 re-baseline (room 16539): 3 and 5, measured on this branch at all four seeds. The pair
+// met at 4/6 while the red pass spent its head action on PB-671's hoisted buy; the buy is 1185's
+// arm now and a calm pass never reaches it (1183), so the red tank's order lands one round earlier.
+const CONTACT_ROUND = 3;
+const SECOND_ROUND = 5;
 const MAX_ROUNDS = 8;
 const TANK = 2; // kind code: the matrix is indexed attacker*10 + target
 
