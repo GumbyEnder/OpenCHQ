@@ -59,6 +59,24 @@ const upsertStmt = db.prepare(`
 const createdById = new Map();
 const existingCreatedStmt = db.prepare("SELECT created_at FROM rooms WHERE id = ?");
 
+// PB-810: the held-room save throttle. The row a paused room would write is almost always the row
+// it already carries, and that row is a blob (29,147 B in the fixture below; 29,379 B measured on
+// the live 1986 room, frodo 16378 §3(b)) so a second press of a button the room already sits on
+// used to cost a full rewrite of it: on 27cefe3 twenty identical `speed` presses on a held room
+// wrote its row twenty times with the same bytes. Change-or-nothing, keyed on the exact body the
+// row carries - mode, era, clock, note, created_at and the state blob. `saved_at` is the write's
+// OWN stamp and is not part of the body, so it cannot be in the key.
+//
+// Only a HELD room is throttled. A running room's clock is the one thing a restart must not lose,
+// and rooms.flushRooms already owns that cadence, so the unheld path writes exactly as it did.
+// The map is process-local: after a restart the first save of an unchanged room writes once
+// (a restored room's state is re-packed, so claiming byte-identity across that unpack would be a
+// guess); every save after it is skipped until the body actually changes.
+const writtenKey = new Map();
+function rowKey(mode, era, clock, note, created, state) {
+  return [String(mode), String(era), String(clock), String(note), String(created), String(state)].join("\u0000");
+}
+
 function nowIso() {
   return new Date().toISOString();
 }
@@ -388,22 +406,32 @@ export function saveRoom(room) {
     }
     createdById.set(room.id, created);
   }
+  const mode = String(room.mode ?? "bot");
+  const era = String(room.era ?? "1986");
+  const clock = String(room.clock ?? "held");
+  const note = String(room.note ?? "");
+  // PB-810: a held room whose row would be written with the same body is not written at all.
+  // `false` is "nothing to write", never a failure - the row already carries exactly these bytes.
+  const key = rowKey(mode, era, clock, note, created, state);
+  if (room.clock === "held" && writtenKey.get(room.id) === key) return false;
   upsertStmt.run(
     room.id,
-    String(room.mode ?? "bot"),
-    String(room.era ?? "1986"),
-    String(room.clock ?? "held"),
-    String(room.note ?? ""),
+    mode,
+    era,
+    clock,
+    note,
     state,
     created,
     nowIso()
   );
+  writtenKey.set(room.id, key);
   return true;
 }
 
 export function deleteRoom(id) {
   db.prepare("DELETE FROM rooms WHERE id = ?").run(id);
   createdById.delete(id);
+  writtenKey.delete(id);
 }
 
 // A room is durable within FLUSH_SECONDS of rounds. The tick marks a room dirty; each round
