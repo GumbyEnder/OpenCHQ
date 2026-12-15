@@ -71,14 +71,14 @@ NEXT_FIVE = [
      "bot.mjs siteThreat / threatenedSites / defendSites / botBuy follow those three routines (AI.md s6)",
      "PB-719 / PB-731", "DISASSEMBLY",
      "RETIRED",
-     "The row's own hit is AI.md:10, the document's definition sentence, not a claim — the sweep minted a row from a preamble. The substance it names is settled: the pass walks the sites and spends at most three actions (:1173-1204), the buy happens once per pass at the threatened site (:1620-1652), and the dispatch sends the nearest idle combat unit between three and fifty cells onto the site's own cell (:1695-1773). Label RETIRED; no value is owed."),
+     "The row's own hit is AI.md:10, the document's definition sentence, not a claim — the sweep minted a row from a preamble. The substance it names is settled: the pass walks the sites and spends at most three actions (:1173-1204), the buy happens once per pass at the threatened site (:1620-1652), and the dispatch sends the nearest idle combat unit between three and fifty cells onto the site's own cell (:1695-1773). Label RETIRED; no value is owed. PB-815 adds the loop's own write: 1186/1191 store `*(undefined1 *)(local_e + 0xeb78) = 2` after the `for (local_e = 0; local_e < 0x54; ...)` scan has left local_e at 0x54 - one record past the 84-site table, where the acting site is local_6. Either the array is padded or Ghidra shadowed the variable; one DOSBox read of 0bd6's loop decides it, and no port rule reads that byte either way."),
     ("R-07", "2. What counts as a threat (whose circle the 25 cells belong to)",
      "manual not cited",
      "FUN_107e_0fa4 :1304-1602: radius 20 at :1353, 15 at :1356, 25 at :1359 for the single site in 0xe47e, written at :1147 from 0x146a/0x146c; the seat table FUN_20b1_01b6 :13169 stores 17 (Paris) and 11 (Berlin)",
      "pb645_threat_seat grades the capital's 25; the port's radii live in config bot.*",
      "PB-645 / PB-731", "DISASSEMBLY",
      "VERIFIED",
-     "The circle belongs to the acting seat's own home site, not to the player's seat and not to the view's centre: 0xe47e is one byte written once per AI turn (:1147) from the seat table (:13169), and the score routine reads it only in the 0x19 = 25 arm (:1359). The UI's selected_site is a different variable that holds the same slot between turns only by accident."),
+     "The circle belongs to the acting seat's own home site, not to the player's seat and not to the view's centre: 0xe47e is one byte written once per AI turn (:1147) from the seat table (:13169), and the score routine reads it only in the 0x19 = 25 arm (:1359). The UI's selected_site is a different variable that holds the same slot between turns only by accident. PB-815 reads the score's -1 arm (1384-1394) on the bytes, and its FIRST limb is dead: 13aa compares the zero-extended WHOLE 0x1102 byte with 3, while 13a1 has already required `(byte & 0xc0) == 0xe942`, and 0xe942 = 0xc350 ^ 0xc0 with 0xc350 = side*0x40 + 0x40 (:10428, :10873), so the byte is >= 0x40 there and `byte < 3` cannot hold (even a neutral site carries 0x18 from the loader, 20b1:0c13). The SECOND limb (1386-1387) is therefore the only reachable path to `local_1c = -1`: `0xcb46 < 0x55` is the region byte (0..0x53), `local_6` counts enemy records inside twice the radius (:1481-1482) and `0xe8de` is the own strength within ten cells (:1488-1495). Not ported; what the -1 buys over the negative sum the same leaf already carries is the open question this row now holds."),
     ("R-08", "5. What the unit does on arrival (what a site cell adds beyond the entrench flag)",
      "manual not cited",
      "damage: FUN_194c_000e :7030-7137 reads kind, terrain 0x836, matrix 0x18f0, side 0x7ce and strength 0x89e, and no site array; upkeep: FUN_1c0d_0656 :9291-9296 adds 0xa strength (cap 100, :9303-9305) only on a footprint site (0xc478) owned by the piece's side",
@@ -252,7 +252,12 @@ FOURTH_FIVE = [
      "threat loop, which sends 1 and 2 down the same path; every other reader takes the owner bits "
      "(`& 0xc0`) or feeds the low bits to the DS:0x108 class table at :1691. So subtype 1 and subtype 2 "
      "are one thing to the original - the split the spec hoped to find is not there. If a later reader "
-     "wants the split it needs a new question, not this row."),
+     "wants the split it needs a new question, not this row. PB-815 corrects the sentence above: the "
+     "`< 3` at :1385 is a compare on the zero-extended WHOLE site byte (asm 107e:1391-1397 and 13aa), and "
+     "the same condition has already forced `(byte & 0xc0) == 0xe942`, so no site byte can be under 3 at "
+     "that point - subtypes 1 and 2 do not take that branch, it is unreachable in every state. The two "
+     "subtypes still cannot be told apart in this image; they now cannot be told apart by a branch nobody "
+     "reaches either."),
     ("R-21", "The ruling - R6 (FINAL, 2026-11-11): the seats open unheld", "manual not cited",
      "no exe byte is asked by this row: it records a ruling (room 2949) and the port path that implements it - board.mjs nulls `site.owner` for a capital, so both seats open unheld",
      "the unheld opening is a deliberate interim deviation until B-3 names the byte the original's win check reads",

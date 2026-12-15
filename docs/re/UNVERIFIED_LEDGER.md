@@ -4,7 +4,7 @@ Every `UNVERIFIED` / `PORT DECISION` hit in `docs/re/**/*.md`, `web/server/**` a
 `web/test/**` is either a row below or listed in the hit map against its row. Generated
 by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigned.
 
-**271 hits -> 96 rows.** The five rules PB-719 names are R-01..R-05.
+**273 hits -> 96 rows.** The five rules PB-719 names are R-01..R-05.
 
 **1 hit is out of bank** - each is its own open question, named and counted and
 never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's start-money VALUE (PB-265), not the width of the 0x148e field).
@@ -18,8 +18,8 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 | R-03 | Combat movement-loss size (what a shot takes off 0x6FE) | p.22 | FUN_194c_000e :7096-7102 attacker (raw 0x18f0 byte, `uVar5 == 2` halves it, no floor, only when kind < 5); :7197-7202 target (`*0x6fe - param_3`, floored at -0x19 = -25, stored only when kind < 5) | combat.exchangeMoveLoss enabled/halveForTank/floorPoints 25; points converted to cells at allowance>>1, capped rate-1; the overrun path bills both stores (PB-725) | PB-613 / PB-725 | DISASSEMBLY | SETTLED (VERIFIED) |
 | R-04 | Sighting-memory timings (how long a seen enemy stays drawn) | p.19-21 | FUN_194c_061c :7307-7321 is the `+1 & 7` tick body, reached from FUN_194c_1636 :8054 (once per pass, after the writer) and FUN_15f4_0664 :4697 (once per round); FUN_194c_0832 :7500-7502 writes 1 (or 6 for a submarine); FUN_194c_0486 :7268 zeroes it on death | view.tickSightMemory: six tick steps for a surface unit, one for a submarine, per seat, snapshot coords - ported by PB-734 | PB-481 / PB-593 | DISASSEMBLY | SETTLED (VERIFIED) |
 | R-05 | Plane-transfer unready duration | p.25 | FUN_1ac5_09c4 :8567 calls FUN_1c0d_0cb4(uVar4, 8); FUN_1c0d_0cb4 :9555-9561 ADDS 8 to the low nibble of 0x13a0 and clamps at 0xF (it does not overwrite) | air.transferRounds = 8 | PB-526 / PB-620 / PB-722 | DISASSEMBLY | SETTLED (VERIFIED) |
-| R-06 | AI.md — the original's site defence, read from the disassembly (T-015 Part B) | manual not cited | FUN_107e_0bd6 :1126-1268 (site loop :1173-1204, one shared action counter, budget 3); FUN_107e_1612 :1607-1657 (buy a defender at the lowest-score site, :1620-1652); FUN_107e_1750 :1661-1778 (nearest idle combat unit onto the site cell, :1695-1773) | bot.mjs siteThreat / threatenedSites / defendSites / botBuy follow those three routines (AI.md s6) | PB-719 / PB-731 | DISASSEMBLY | SETTLED (label RETIRED) |
-| R-07 | 2. What counts as a threat (whose circle the 25 cells belong to) | manual not cited | FUN_107e_0fa4 :1304-1602: radius 20 at :1353, 15 at :1356, 25 at :1359 for the single site in 0xe47e, written at :1147 from 0x146a/0x146c; the seat table FUN_20b1_01b6 :13169 stores 17 (Paris) and 11 (Berlin) | pb645_threat_seat grades the capital's 25; the port's radii live in config bot.* | PB-645 / PB-731 | DISASSEMBLY | SETTLED (VERIFIED) (1 open hit) |
+| R-06 | AI.md — the original's site defence, read from the disassembly (T-015 Part B) | manual not cited | FUN_107e_0bd6 :1126-1268 (site loop :1173-1204, one shared action counter, budget 3); FUN_107e_1612 :1607-1657 (buy a defender at the lowest-score site, :1620-1652); FUN_107e_1750 :1661-1778 (nearest idle combat unit onto the site cell, :1695-1773) | bot.mjs siteThreat / threatenedSites / defendSites / botBuy follow those three routines (AI.md s6) | PB-719 / PB-731 | DISASSEMBLY | SETTLED (label RETIRED) (1 open hit) |
+| R-07 | 2. What counts as a threat (whose circle the 25 cells belong to) | manual not cited | FUN_107e_0fa4 :1304-1602: radius 20 at :1353, 15 at :1356, 25 at :1359 for the single site in 0xe47e, written at :1147 from 0x146a/0x146c; the seat table FUN_20b1_01b6 :13169 stores 17 (Paris) and 11 (Berlin) | pb645_threat_seat grades the capital's 25; the port's radii live in config bot.* | PB-645 / PB-731 | DISASSEMBLY | SETTLED (VERIFIED) (2 open hits) |
 | R-08 | 5. What the unit does on arrival (what a site cell adds beyond the entrench flag) | manual not cited | damage: FUN_194c_000e :7030-7137 reads kind, terrain 0x836, matrix 0x18f0, side 0x7ce and strength 0x89e, and no site array; upkeep: FUN_1c0d_0656 :9291-9296 adds 0xa strength (cap 100, :9303-9305) only on a footprint site (0xc478) owned by the piece's side | no port change: the port's damage row is terrain-only and repair is the readiness pass | PB-731 | DISASSEMBLY | SETTLED (VERIFIED) |
 | R-09 | 7. The money and price inputs (0x148e, 0x2e16): the four open sub-reads | manual not cited | 0x148e width: store :11269-11270, read :1621, and 0x1478 written as undefined2 (:11271) then read as uint (:11276) — int is 2 bytes on this load; FUN_2dfc_1874 :25926-25987; 0x1a01 class table (COMBAT.md s6); DS:0x108 = 00 04 04 02 03 01 at :1691/:1707 | none of the four is ported; the reason is now 'decoded, not wired', not 'unread' | PB-731 | DISASSEMBLY | SETTLED (VERIFIED) |
 | R-10 | 9.1 Where a site's name lives (the record has no name field) | manual not cited | site table = four arrays 0xf5e/0x1006/0x1102/0x105a (loader FUN_20b1_1290; CBR-SET.DAT sections cbr_x/cbr_y/cbr_cn only); token (id+0x2e)<<8 at :17240 through FUN_259b_00be :18427 and FUN_259b_00f8 :18450; the 64-name table at file 0x36cb0 (DS:0x4400, ends 0x36ee9) | web/server/sitenames.mjs ships the 64 names byte-pinned; ids 0x40-0x53 take the oilfield sentence | PB-503 / PB-731 | DISASSEMBLY + DOSBOX | SETTLED (VERIFIED) |
@@ -112,7 +112,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 
 ## Hit map
 
-- `docs/re/AI.md:493` -> R-07  `0x146a`/`0x146c` name the two capitals stays **UNVERIFIED** — the DOSBox read (break the 0xe47e
+- `docs/re/AI.md:535` -> R-07  `0x146a`/`0x146c` name the two capitals stays **UNVERIFIED** — the DOSBox read (break the 0xe47e
 - `docs/re/COMBAT.md:345` -> R-12  **Aircraft are exempt - VERIFIED (PB-723, room 15185); the earlier UNVERIFIED label is RETIRED by PB-676.**
 - `docs/re/ECONOMY.md:141` -> R-17  Still an APPROXIMATION, UNVERIFIED against the original: `movementBlocked` stops a whole side when
 - `docs/re/ECONOMY.md:178` -> R-18  - Live 1918/1942 monitor capture (DOSBox) — the only UNVERIFIED item in the era gating.
@@ -178,16 +178,18 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/server/bot-c20dba7.mjs:280` -> R-64  // site, relative to the site's owner. UNVERIFIED: the original also folds in each piece's distance
 - `web/server/bot-c20dba7.mjs:491` -> R-65  // PORT DECISION, not a recovered rule. The original's AI both offers and answers a cease fire -
 - `web/server/bot-c20dba7.mjs:494` -> R-65  // recorded UNVERIFIED on PB-250). So the shipped rule is stated here instead of guessed at:
-- `web/server/bot.mjs:487` -> R-64  // site, relative to the site's owner. UNVERIFIED: the original also folds in each piece's distance
-- `web/server/bot.mjs:1036` -> R-65  // PORT DECISION, not a recovered rule. The original's AI both offers and answers a cease fire -
-- `web/server/bot.mjs:1039` -> R-65  // recorded UNVERIFIED on PB-250). So the shipped rule is stated here instead of guessed at:
-- `web/server/bot.mjs:1072` -> R-66  // PORT DECISION (PM 12122 §2): the exe's 0xe488 is MATCH-wide - one admiral finding the other's
-- `web/server/bot.mjs:1389` -> R-67  // player-visible residue of the marker stays UNVERIFIED (DOSBox), as 14707 records.
-- `web/server/bot.mjs:1473` -> R-68  // PORT DECISION: the port's site ids are not a byte (the era tables carry 84 rows, the board's asset
-- `web/server/bot.mjs:1597` -> R-69  // PORT DECISION: the port's own "moving" is the `path` the movement module writes (issueOrder), and
-- `web/server/bot.mjs:1613` -> R-70  // meaning and no port field: it stays UNVERIFIED (GROUNDWORK.md §8) and is not modelled here. The
-- `web/server/bot.mjs:2039` -> R-71  // PORT DECISION (PB-806, PM 16328 item 4): both lines below are ACCEPTED as not-ported, with a ledger
-- `web/server/bot.mjs:2040` -> R-71  // row (docs/re/UNVERIFIED_LEDGER.md, regenerated with tools/pb719-ledger.py), not a silent delta:
+- `web/server/bot.mjs:513` -> R-07  // local_6 != 0 && 0xe8de == 0 stays UNVERIFIED, because local_28's radius has already been spent by
+- `web/server/bot.mjs:525` -> R-06  // decompiler shadowed the wrong variable is the site defence's own open byte, UNVERIFIED against the
+- `web/server/bot.mjs:529` -> R-64  // site, relative to the site's owner. UNVERIFIED: the original also folds in each piece's distance
+- `web/server/bot.mjs:1078` -> R-65  // PORT DECISION, not a recovered rule. The original's AI both offers and answers a cease fire -
+- `web/server/bot.mjs:1081` -> R-65  // recorded UNVERIFIED on PB-250). So the shipped rule is stated here instead of guessed at:
+- `web/server/bot.mjs:1114` -> R-66  // PORT DECISION (PM 12122 §2): the exe's 0xe488 is MATCH-wide - one admiral finding the other's
+- `web/server/bot.mjs:1431` -> R-67  // player-visible residue of the marker stays UNVERIFIED (DOSBox), as 14707 records.
+- `web/server/bot.mjs:1515` -> R-68  // PORT DECISION: the port's site ids are not a byte (the era tables carry 84 rows, the board's asset
+- `web/server/bot.mjs:1639` -> R-69  // PORT DECISION: the port's own "moving" is the `path` the movement module writes (issueOrder), and
+- `web/server/bot.mjs:1655` -> R-70  // meaning and no port field: it stays UNVERIFIED (GROUNDWORK.md §8) and is not modelled here. The
+- `web/server/bot.mjs:2081` -> R-71  // PORT DECISION (PB-806, PM 16328 item 4): both lines below are ACCEPTED as not-ported, with a ledger
+- `web/server/bot.mjs:2082` -> R-71  // row (docs/re/UNVERIFIED_LEDGER.md, regenerated with tools/pb719-ledger.py), not a silent delta:
 - `web/server/capitals.mjs:152` -> R-72  // (FUN_23aa_0e1c, FUN_23aa_054c) actually do is still UNVERIFIED. This rule is recorded here and in
 - `web/server/discoveries.mjs:60` -> R-53  // PORT DECISION, UNVERIFIED (PM 12033): the exe's 84-row subtype table has no ???? row to copy from,
 - `web/server/economy.mjs:577` -> R-73  // states that this is UNVERIFIED and needs a DOSBox experiment before anyone flips it.
@@ -438,17 +440,17 @@ exact experiment is written above.
 
 ### R-06 - AI.md — the original's site defence, read from the disassembly (T-015 Part B)
 
-- **status**: SETTLED (label RETIRED)
+- **status**: SETTLED (label RETIRED) (1 open hit)
 - **method**: DISASSEMBLY
 - **evidence**: FUN_107e_0bd6 :1126-1268 (site loop :1173-1204, one shared action counter, budget 3); FUN_107e_1612 :1607-1657 (buy a defender at the lowest-score site, :1620-1652); FUN_107e_1750 :1661-1778 (nearest idle combat unit onto the site cell, :1695-1773)
-- **ruling**: The row's own hit is AI.md:10, the document's definition sentence, not a claim — the sweep minted a row from a preamble. The substance it names is settled: the pass walks the sites and spends at most three actions (:1173-1204), the buy happens once per pass at the threatened site (:1620-1652), and the dispatch sends the nearest idle combat unit between three and fifty cells onto the site's own cell (:1695-1773). Label RETIRED; no value is owed.
+- **ruling**: The row's own hit is AI.md:10, the document's definition sentence, not a claim — the sweep minted a row from a preamble. The substance it names is settled: the pass walks the sites and spends at most three actions (:1173-1204), the buy happens once per pass at the threatened site (:1620-1652), and the dispatch sends the nearest idle combat unit between three and fifty cells onto the site's own cell (:1695-1773). Label RETIRED; no value is owed. PB-815 adds the loop's own write: 1186/1191 store `*(undefined1 *)(local_e + 0xeb78) = 2` after the `for (local_e = 0; local_e < 0x54; ...)` scan has left local_e at 0x54 - one record past the 84-site table, where the acting site is local_6. Either the array is padded or Ghidra shadowed the variable; one DOSBox read of 0bd6's loop decides it, and no port rule reads that byte either way.
 
 ### R-07 - 2. What counts as a threat (whose circle the 25 cells belong to)
 
-- **status**: SETTLED (VERIFIED) (1 open hit)
+- **status**: SETTLED (VERIFIED) (2 open hits)
 - **method**: DISASSEMBLY
 - **evidence**: FUN_107e_0fa4 :1304-1602: radius 20 at :1353, 15 at :1356, 25 at :1359 for the single site in 0xe47e, written at :1147 from 0x146a/0x146c; the seat table FUN_20b1_01b6 :13169 stores 17 (Paris) and 11 (Berlin)
-- **ruling**: The circle belongs to the acting seat's own home site, not to the player's seat and not to the view's centre: 0xe47e is one byte written once per AI turn (:1147) from the seat table (:13169), and the score routine reads it only in the 0x19 = 25 arm (:1359). The UI's selected_site is a different variable that holds the same slot between turns only by accident.
+- **ruling**: The circle belongs to the acting seat's own home site, not to the player's seat and not to the view's centre: 0xe47e is one byte written once per AI turn (:1147) from the seat table (:13169), and the score routine reads it only in the 0x19 = 25 arm (:1359). The UI's selected_site is a different variable that holds the same slot between turns only by accident. PB-815 reads the score's -1 arm (1384-1394) on the bytes, and its FIRST limb is dead: 13aa compares the zero-extended WHOLE 0x1102 byte with 3, while 13a1 has already required `(byte & 0xc0) == 0xe942`, and 0xe942 = 0xc350 ^ 0xc0 with 0xc350 = side*0x40 + 0x40 (:10428, :10873), so the byte is >= 0x40 there and `byte < 3` cannot hold (even a neutral site carries 0x18 from the loader, 20b1:0c13). The SECOND limb (1386-1387) is therefore the only reachable path to `local_1c = -1`: `0xcb46 < 0x55` is the region byte (0..0x53), `local_6` counts enemy records inside twice the radius (:1481-1482) and `0xe8de` is the own strength within ten cells (:1488-1495). Not ported; what the -1 buys over the negative sum the same leaf already carries is the open question this row now holds.
 
 ### R-08 - 5. What the unit does on arrival (what a site cell adds beyond the entrench flag)
 
@@ -560,7 +562,7 @@ keeps the two out-of-bank hits named and counted, and reds if a row reopens.
 - **status**: SETTLED (VERIFIED) (2 open hits)
 - **method**: DISASSEMBLY
 - **evidence**: the site byte at +0x1102 is compared against a small constant exactly ONCE in the export: FUN_107e_0fa4 :1385 tests `< 3`, so subtypes 1 and 2 take the SAME branch; `grep -c '0x1102) == 1'` = 0, `'== 2'` = 0, `'== 3'` = 0. Every other read masks 0xc0 (owner, e.g. :853, :917, :972, :1030) or indexes the class table with the low bits at :1691
-- **ruling**: The distinction R-19/R-20 kept open does not exist in this image, and that is a finding rather than a gap. 172 reads of +0x1102, and not one of them asks the byte whether it is a 1 or a 2: the only small-constant comparison is `*(byte *)(param_1 + 0x1102) < 3` at :1385, inside FUN_107e_0fa4's threat loop, which sends 1 and 2 down the same path; every other reader takes the owner bits (`& 0xc0`) or feeds the low bits to the DS:0x108 class table at :1691. So subtype 1 and subtype 2 are one thing to the original - the split the spec hoped to find is not there. If a later reader wants the split it needs a new question, not this row.
+- **ruling**: The distinction R-19/R-20 kept open does not exist in this image, and that is a finding rather than a gap. 172 reads of +0x1102, and not one of them asks the byte whether it is a 1 or a 2: the only small-constant comparison is `*(byte *)(param_1 + 0x1102) < 3` at :1385, inside FUN_107e_0fa4's threat loop, which sends 1 and 2 down the same path; every other reader takes the owner bits (`& 0xc0`) or feeds the low bits to the DS:0x108 class table at :1691. So subtype 1 and subtype 2 are one thing to the original - the split the spec hoped to find is not there. If a later reader wants the split it needs a new question, not this row. PB-815 corrects the sentence above: the `< 3` at :1385 is a compare on the zero-extended WHOLE site byte (asm 107e:1391-1397 and 13aa), and the same condition has already forced `(byte & 0xc0) == 0xe942`, so no site byte can be under 3 at that point - subtypes 1 and 2 do not take that branch, it is unreachable in every state. The two subtypes still cannot be told apart in this image; they now cannot be told apart by a branch nobody reaches either.
 
 ### R-21 - The ruling - R6 (FINAL, 2026-11-11): the seats open unheld
 

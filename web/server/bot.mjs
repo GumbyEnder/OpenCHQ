@@ -483,6 +483,48 @@ function threatRadius(match, site, side) {
   return DEFEND_RADIUS_SITE;
 }
 
+// PB-815: the -1 latch arm at 1385-1394, read line by line. Its FIRST limb is dead code in the
+// original, and this port does not invent it.
+//
+// The decompiled condition (decompiled.c 1384-1387) is
+//   (0x1102 & 0xc0) == 0xe942 && 0xe488 != 0
+//   && ( ((0x1102) < 3 && 0xe78c == 0) || (0xcb46 < 0x55 && local_6 != 0 && 0xe8de == 0) )
+// and its body (1388-1394) sets local_1c = -1 and doubles every negative shortlist entry.
+// The assembly, dumped for this card with Ghidra DumpAsm (addresses are 107e:0fa4):
+//   1391 MOV AL,[BX+0x1102] / 1395 SUB AH,AH / 1397 MOV word[BP-0x10],AX   ; the WHOLE site byte
+//   139a AND AX,0xc0 / 139d CMP AX,[0xe942] / 13a1 JNZ 1bd1                ; not ours -> skip
+//   13a3 CMP byte[0xe488],0x0 / 13a8 JZ 1bd1                               ; latch down -> skip
+//   13aa CMP word[BP-0x10],0x3 / 13ae JNC 1b97                             ; WHOLE byte < 3 ?
+//   13b0 CMP byte[BX+0xe78c],0x0 / 13b5 JZ 1bab                            ; first limb body
+//   13b7 CMP byte[BX+0xcb46],0x54 / 13bc JA 1bd1                           ; second limb
+//   13be CMP word[BP-0x4],0x0 / 13c2 JZ 1bd1                               ; local_6 != 0
+//   13c4 CMP byte[BX+0xe8de],0x0 / 13c9 JNZ 1bd1                           ; no own strength
+//   13cb MOV word[BP-0x1a],0xffff                                          ; local_1c = -1
+//   13db CMP byte[BX+0xc42a],0x0 / 13e2 SHL byte[BX+0xc42a],0x1             ; negative entries double
+// 13aa compares the ZERO-EXTENDED WHOLE BYTE with 3, not `& 7`, and 13a1 has already required
+// (byte & 0xc0) == 0xe942. 0xe942 = 0xc350 ^ 0xc0 and 0xc350 = side*0x40 + 0x40 (decompiled.c
+// 10428, 10873), so 0xe942 is 0x40 or 0x80 and the byte is >= 0x40 at that point; even a NEUTRAL
+// site carries 0x18 from the loader (`or byte [bx+0x1102],0x18`, 20b1:0c13). `byte < 3` is never
+// true in any reachable state, so the first limb cannot set the -1 and cannot fire at all. That also
+// settles the card's premise: the original does not reach 1185 (the site loop's buy, gated on a
+// negative stored score at 1178/1183) on a calm board either - a calm own site scores 0, not -1.
+//
+// The SECOND limb is the only reachable path to the -1 body, and it is not ported here: its read of
+// local_6 != 0 && 0xe8de == 0 stays UNVERIFIED, because local_28's radius has already been spent by
+// the time it runs: 0xcb46 < 0x55 is the site's REGION byte (0..0x53, so the test is nearly always
+// true), local_6 counts the enemy records inside TWICE that radius (1481-1482), and 0xe8de is the
+// own strength within ten cells (1488-1495). Read plainly: an own site with enemy records near it
+// and no friendly strength within ten cells. What the -1 buys over the negative sum the body already
+// has is the open question - the body also doubles the negative shortlist, and that shortlist is the
+// sum path AI.md S2.1 describes, not a second score (ledger R-07).
+//
+// The 1186/1191 write is a decompiler artifact, not a rule: both arms write
+// `*(undefined1 *)(local_e + 0xeb78) = 2` with local_e left at 0x54 (84) by the
+// `for (local_e = 0; local_e < 0x54; ...)` scan at 1176, i.e. one record past the site table where
+// the acting site is local_6. Whether the asm really writes index 0x54 (a padded array) or the
+// decompiler shadowed the wrong variable is the site defence's own open byte, UNVERIFIED against the
+// original and owing one DOSBox read of 0bd6's site loop (ledger R-06). Not a port rule.
+//
 // `FUN_107e_0fa4(site, 0, 0)` reduced to its return value: the signed weight of the pieces near a
 // site, relative to the site's owner. UNVERIFIED: the original also folds in each piece's distance
 // and its approach route (decompiled.c 1521-1560); this port keeps the sign and the radius, which

@@ -152,6 +152,48 @@ the port.
 So: **a site of ours scores negative when hostile strength (strength/25, within 15-25 cells) near it
 outweighs friendly strength.** That sign is the only threat test either defence routine uses.
 
+### 2.1 The -1 latch arm at 1384-1394: its first limb is dead code (PB-815)
+
+The score's last step is a latch arm. After the shortlist is summed, lines 1384-1394 test
+
+```
+1384  ((0x1102 & 0xc0) == 0xe942) && (0xe488 != 0)
+1385  && ( ((0x1102) < 3 && (0xe78c == 0))
+1386      || ((0xcb46 < 0x55 && local_6 != 0) && (0xe8de == 0)) )
+1388      local_1c = -1;
+1389-1394  every negative shortlist entry is doubled
+```
+
+and the assembly says the first limb cannot be taken. `107e:1391` loads the site byte, `1395 SUB
+AH,AH` zero-extends it, `1397 MOV word[BP-0x10],AX` stores the **whole** byte, and `13aa CMP word[BP
+-0x10],0x3 / 13ae JNC` compares that word with three. It is not a `& 7` test. But `13a1` has already
+required `(byte & 0xc0) == 0xe942`, and `0xe942 = 0xc350 ^ 0xc0` with `0xc350 = side*0x40 + 0x40`
+(`10428`, `10873`), so `0xe942` is `0x40` or `0x80` and the byte is `>= 0x40` at `13aa`. A neutral
+site is no escape: the loader ORs `0x18` into every active site byte (`20b1:0c13`, 84 iterations), so
+even `0xe942 == 0` would leave the byte at `>= 0x18`. No reachable state puts a site byte under three
+there, which means:
+* the **first limb** — an own site with `0xe78c == 0` — never sets `local_1c` and never doubles the
+  shortlist, and
+* the **second limb** is the only path to the `-1` body: `0xcb46 < 0x55` is the site's region byte
+  (regions are 0..0x53, so the test is nearly always true), `local_6` counts the enemy records inside
+  twice the radius (`1481-1482`), and `0xe8de` is the own strength within ten cells (`1488-1495`).
+  Read plainly: an own site with enemy records near it and no friendly strength within ten cells. It
+  is not ported, and what the `-1` buys over the negative sum the same leaf already carries is the
+  open question (ledger R-07).
+
+**Consequence for the site loop.** `1178` picks only sites whose stored score is strictly negative
+(`*(char *)(site + 0xea6e) < 0`), and `1183` leaves the loop when none is. With the first limb dead,
+a calm own site scores 0 (no shortlist) or its own positive sum, so `1185` — the buy — has no
+candidate on a calm board, in the original as well as in the port. The port therefore does not carry
+the arm: `siteThreat` keeps the sign and the radius, and `pb815_site_latch` pins the calm-capital 0
+so a future port of the dead limb reds by name.
+
+The `1186`/`1191` write is a decompiler artifact rather than a rule: both arms store
+`*(undefined1 *)(local_e + 0xeb78) = 2`, and `local_e` is `0x54` (84) after the
+`for (local_e = 0; local_e < 0x54; ...)` scan at `1176` — one record past the 84-site table, where
+the acting site is `local_6`. Whether the image really writes index `0x54` or Ghidra shadowed the
+variable owes one DOSBox read of `0bd6`'s loop (ledger R-06); no port rule reads that byte.
+
 ## 3. `FUN_107e_1612` — buy a defender at the site (lines 1607-1657)
 
 Gates, in order:
