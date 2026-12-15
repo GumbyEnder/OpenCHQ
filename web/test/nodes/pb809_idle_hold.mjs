@@ -13,7 +13,9 @@
 //   (c) the hold lands before the 5-minute window, or never lands -> red;
 //   (d) a held room's round keeps advancing (the clock is the point, not the sentence) -> red;
 //   (e) a two-human room restored the same way is not scored by T-034's own window: the idle seat
-//       must forfeit 'disconnect' when its window expires, exactly as a socket close would -> red.
+//       must forfeit 'disconnect' when its window expires, exactly as a socket close would -> red;
+//   (f) a room whose ROW says mode='bot' and whose seats are one human + one bot (the live shape the
+//       card was written for, room 6a362f510e8e54c8) is exempted because of its mode -> red.
 //
 // The lobby writes rooms to SQLite, so this node points OPENCHQ_WEB_DATA at a throwaway directory
 // BEFORE importing lobby.mjs. Time is moved by calling tickRooms(now); nothing sleeps 300 s. The
@@ -67,6 +69,10 @@ export async function run(ctx) {
       return handle;
     }
     const SOLO = account("pb809_solo");
+    // (f) runs before (b) so a mode-based exemption reds (f) by name; it gets its own account,
+    // because a seat that still holds a room is refused by the next op:bot ("Leave the current
+    // match first"), and that refusal would hide the arm being graded.
+    const F_SEAT = account("pb809_f_bot");
     const DUO_A = account("pb809_duo_a");
     const DUO_B = account("pb809_duo_b");
 
@@ -103,6 +109,55 @@ export async function run(ctx) {
       if (after.clock !== "running") fail("(a) a room with a live socket was held after 10 min idle: " + after.clock);
       gate.handle(SOLO, { op: "leave" });
       gate.tickRooms(room.t0 + 11 * 60 * 1000);
+    }
+
+    // ---- (f) mode='bot' with ONE human seat IS held: the exemption is seat kinds, not the mode --
+    // The card's own live row (6a362f510e8e54c8) is mode='bot' and carries seats blue=human /
+    // red=bot. A sweep that exempted `room.mode === "bot"` would exempt exactly that room, so this
+    // arm builds the same shape with the human on the other side (red) and grades the hold. The
+    // sweep's own predicate is the seat-kind filter at lobby.mjs (sweepIdle): `return seat &&
+    // seat.kind === "human";` - no branch in it reads room.mode.
+    {
+      const room = started(F_SEAT, (handle) => gate.handle(handle, { op: "bot", era: "1942", side: "red", level: 1 }), "(f)");
+      const savedRow = loadRooms().find((r) => r.id === room.id);
+      if (!savedRow) fail("(f) the bot room never reached the store");
+      if (savedRow.mode !== "bot") fail("(f) the fixture is not a mode='bot' room: " + JSON.stringify(savedRow.mode));
+      const humans = ["blue", "red"].filter((side) => {
+        const seat = savedRow.seats ? savedRow.seats[side] : null;
+        return seat && seat.kind === "human";
+      });
+      if (humans.length !== 1) {
+        fail("(f) the fixture does not carry exactly one human seat: " + JSON.stringify(savedRow.seats));
+      }
+      gate.beginDrain();
+      room.peer.onclose();
+      gate.flushAll();
+      gate = createLobby();
+      const backRow = loadRooms().find((r) => r.id === room.id);
+      if (!backRow) fail("(f) the drained bot room did not come back");
+      if (backRow.mode !== "bot") fail("(f) the restored row is no longer mode='bot': " + JSON.stringify(backRow.mode));
+      const back = gate.debugRoom(room.id);
+      if (!back || back.clock !== "running") {
+        fail("(f) the restored mode='bot' room is not running: " + JSON.stringify(back && back.clock));
+      }
+      if (back.seats.blue !== "bot" || back.seats.red !== "human") {
+        fail("(f) the restored seat kinds are not one bot + one human: " + JSON.stringify(back.seats));
+      }
+      const f0 = room.t0 + 20 * 60 * 1000;
+      gate.tickRooms(f0);
+      gate.tickRooms(f0 + 60 * 1000);
+      if (gate.debugRoom(room.id).clock !== "running") {
+        fail("(f) the mode='bot' room was held before the five-minute window had run");
+      }
+      gate.tickRooms(f0 + IDLE_MS + 15000);
+      const heldF = gate.debugRoom(room.id);
+      if (heldF.clock !== "held") {
+        fail("(f) a mode='bot' room with one human seat was NOT held after 5 min: " + heldF.clock
+          + " - the exemption went by room mode, not by seat kind");
+      }
+      if (!/paused and still yours/i.test(String(heldF.note || ""))) {
+        fail("(f) the held bot room's note is not the pause sentence: " + JSON.stringify(heldF.note));
+      }
     }
 
     // ---- (b)/(c)/(d) the deploy shape: restored running, no window, no socket -------------
@@ -203,6 +258,7 @@ export async function run(ctx) {
       const result = resultOf(ended.match);
       if (result && result.winner) fail("(e) a both-seats-absent war invented a winner: " + JSON.stringify(result));
     }
+
   } finally {
     if (saved === undefined) delete process.env.OPENCHQ_WEB_DATA;
     else process.env.OPENCHQ_WEB_DATA = saved;
