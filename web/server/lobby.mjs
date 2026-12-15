@@ -835,18 +835,21 @@ export function createLobby() {
     return { status: "no-contest", winner: null, endReason: ABSENCE.noContest };
   }
 
-  // PB-809: the sweep T-034 could not have. A room whose human seat has no socket and no window is
-  // the shape a deploy leaves behind (see idleSince), and it must not run unwatched for as long as
-  // the process lives. This only REPLAYS what that seat's own socket close would have done - arm the
-  // window, hold the clock - so an absence that never had an event is scored by the same rule as one
-  // that did, and a bot war (no human seat) is never touched: it keeps its own rate cap and runs.
-  //
-  // PORT DECISION: the original is a single machine with no session and no deploy, so no manual page
-  // covers "the socket is gone and nobody said so". Card AC (c) rules it: a room with a HUMAN seat
-  // that has had no socket for the window (config/env OPENCHQ_IDLE_HOLD_MS, 5 min) is held, and the
-  // window it arms decides the war exactly as a real socket close would. A room with no human seat -
-  // a bot war or a film - keeps its rate cap and is never held, because it is meant to run unattended.
   function sweepIdle(now) {
+    // PB-809: the sweep T-034 could not have. A room whose human seat has no socket and no window is
+    // the shape a deploy leaves behind (see idleSince), and it must not run unwatched for as long as
+    // the process lives. This only REPLAYS what that seat's own socket close would have done - arm the
+    // window, hold the clock - so an absence that never had an event is scored by the same rule as one
+    // that did, and a bot war (no human seat) is never touched: it keeps its own rate cap and runs.
+    //
+    // PORT DECISION: the original is a single machine with no session and no deploy, so no manual page
+    // covers "the socket is gone and nobody said so". Card AC (c) rules it: a room with a HUMAN seat
+    // that has had no socket for the window (config/env OPENCHQ_IDLE_HOLD_MS, 5 min) is held, and the
+    // window it arms decides the war exactly as a real socket close would. A room with no human seat -
+    // a bot war or a film - keeps its rate cap and is never held, because it is meant to run unattended.
+    // The rationale sits inside the body on purpose: tools/pb719-ledger.py attributes a hit to the
+    // nearest `function` line ABOVE it, so a doc block over the declaration files this row under the
+    // previous function - noContestEnd - which does not own it.
     const stamp = Number(now);
     if (!Number.isFinite(stamp)) return;
     for (const room of rooms.values()) {

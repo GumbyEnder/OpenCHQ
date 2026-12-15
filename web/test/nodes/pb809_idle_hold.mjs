@@ -56,6 +56,17 @@ export async function run(ctx) {
     const { loadRooms } = await import("../../server/rooms.mjs");
     const { resultOf } = await import("../../server/view.mjs");
 
+    // The result tables are created lazily by the code that writes them (db.mjs creates only `users`
+    // and `sessions` at import), so in this throwaway store "the table does not exist" and "no row was
+    // written" are the SAME fact: zero rows. Read it that way instead of letting a missing table throw
+    // "no such table: match_results" - which reads as a harness crash on what is a pass.
+    const selectOrZero = (table, matchId) => {
+      if (table !== "match_results" && table !== "rating_ledger") throw new Error("selectOrZero: " + table);
+      const exists = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
+      if (!exists) return [];
+      return db.prepare("SELECT * FROM " + table + " WHERE match_id = ?").all(matchId);
+    };
+
     // PB-809 note: db.mjs pins its store at IMPORT time, so a node that is not the first importer is
     // writing into the suite's own pinned database. The ids below are far above the low numbers the
     // other nodes mint, so this arm cannot collide with them (t034_absence's first insert is id 1).
@@ -251,9 +262,9 @@ export async function run(ctx) {
       gate.tickRooms(t0 + 20 * 60 * 1000 + IDLE_MS + 15 * 60 * 1000);
       const ended = gate.debugRoom(id);
       if (!ended || !ended.over) fail("(e) the idle seats' windows expired and the war did not end: " + JSON.stringify(ended && ended.over));
-      const rows = db.prepare("SELECT * FROM match_results WHERE match_id = ?").all(id);
+      const rows = selectOrZero("match_results", id);
       if (rows.length) fail("(e) a both-seats-absent war wrote " + rows.length + " match_results rows");
-      const ledger = db.prepare("SELECT * FROM rating_ledger WHERE match_id = ?").all(id);
+      const ledger = selectOrZero("rating_ledger", id);
       if (ledger.length) fail("(e) a both-seats-absent war wrote " + ledger.length + " ledger rows");
       const result = resultOf(ended.match);
       if (result && result.winner) fail("(e) a both-seats-absent war invented a winner: " + JSON.stringify(result));

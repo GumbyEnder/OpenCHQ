@@ -92,7 +92,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 | R-77 | function giftsNeeded | manual not cited | // cities the payer already holds is part of the (a) stand-in and stays UNVERIFIED (Q52, | no open value read here (2 hits in web/server/late.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-78 | function aidLedger | manual not cited | // enemy's hands (PORT DECISION, PM 10873 §5) - the remainder comes over, the foothold has to be | no open value read here (1 hit in web/server/late.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-79 | function useTool | manual not cited | // 20 x popcount ladder are UNVERIFIED (aftermath.mjs header); `fixedMoved` of `eligible` | no open value read here (1 hit in web/server/late.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-80 | function noContestEnd | manual not cited | // PORT DECISION: the original is a single machine with no session and no deploy, so no manual page | no open value read here (1 hit in web/server/lobby.mjs) | unrecorded | MANUAL | OPEN |
+| R-80 | function sweepIdle | manual not cited | // PORT DECISION: the original is a single machine with no session and no deploy, so no manual page | no open value read here (1 hit in web/server/lobby.mjs) | unrecorded | MANUAL | OPEN |
 | R-81 | function resumeWarOp | manual not cited | // UNVERIFIED. This comment claims only what this build does; the ticket records the measurements. | no open value read here (1 hit in web/server/lobby.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-82 | function tickRooms | manual not cited | // decided whether to accept is UNVERIFIED (it needs disassembly; the card records this), so | no open value read here (2 hits in web/server/lobby.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-83 | function logLines | manual not cited | // player chose), otherwise the first city the walk moved. UNVERIFIED, as PM 12202 §4 asked | no open value read here (2 hits in web/server/log.mjs) | PB-236 | DISASSEMBLY | OPEN |
@@ -201,10 +201,10 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/server/late.mjs:424` -> R-77  // (`loyalty.swayGifts`, shipped 1) and is labelled UNVERIFIED - it is a stand-in, not a decoded
 - `web/server/late.mjs:540` -> R-78  // enemy's hands (PORT DECISION, PM 10873 §5) - the remainder comes over, the foothold has to be
 - `web/server/late.mjs:870` -> R-79  // 20 x popcount ladder are UNVERIFIED (aftermath.mjs header); `fixedMoved` of `eligible`
-- `web/server/lobby.mjs:844` -> R-80  // PORT DECISION: the original is a single machine with no session and no deploy, so no manual page
-- `web/server/lobby.mjs:2185` -> R-81  // UNVERIFIED. This comment claims only what this build does; the ticket records the measurements.
-- `web/server/lobby.mjs:2762` -> R-82  // decided whether to accept is UNVERIFIED (it needs disassembly; the card records this), so
-- `web/server/lobby.mjs:2763` -> R-82  // the answer is a stated PORT DECISION - bot.mjs's botCeasefireAnswer: it accepts only when
+- `web/server/lobby.mjs:845` -> R-80  // PORT DECISION: the original is a single machine with no session and no deploy, so no manual page
+- `web/server/lobby.mjs:2188` -> R-81  // UNVERIFIED. This comment claims only what this build does; the ticket records the measurements.
+- `web/server/lobby.mjs:2765` -> R-82  // decided whether to accept is UNVERIFIED (it needs disassembly; the card records this), so
+- `web/server/lobby.mjs:2766` -> R-82  // the answer is a stated PORT DECISION - bot.mjs's botCeasefireAnswer: it accepts only when
 - `web/server/log.mjs:917` -> R-83  // player chose), otherwise the first city the walk moved. UNVERIFIED, as PM 12202 §4 asked
 - `web/server/log.mjs:948` -> R-83  // PORT DECISION: this REPLACES the PB-236 announcement for this one step instead of
 - `web/server/match.mjs:301` -> R-84  // is a concealed-information leak, not just a replay quirk. The exe's own seeding is UNVERIFIED
