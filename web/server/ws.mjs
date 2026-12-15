@@ -64,7 +64,9 @@ export class Peer {
   }
 
   send(value) {
-    this._frame(0x1, Buffer.from(JSON.stringify(value)));
+    // PB-804: the byte count this write put on the socket, so a stamp can name the frame's own size
+    // instead of re-serialising it to find out. Callers that ignore the return are unchanged.
+    return this._frame(0x1, Buffer.from(JSON.stringify(value)));
   }
 
   ping() {
@@ -96,7 +98,7 @@ export class Peer {
   }
 
   _frame(opcode, payload) {
-    if (this.closed) return;
+    if (this.closed) return 0;
     const n = payload.length;
     let header;
     if (n < 126) {
@@ -117,6 +119,7 @@ export class Peer {
       header.writeUInt32BE(n >>> 0, 6);
     }
     this.socket.write(Buffer.concat([header, payload]));
+    return header.length + n;
   }
 
   _data(chunk) {

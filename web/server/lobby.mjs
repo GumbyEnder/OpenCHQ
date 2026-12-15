@@ -56,6 +56,30 @@ function isLayoutRoom(room) {
   return Boolean(room && room.mode === "layout");
 }
 
+// PB-804: order-op server stamps. PB-800 named the wait - the socket round trip between the client's
+// order frame and the `ordered` answer on the live edge - and could not say how much of a slow
+// sample was spent inside this process and how much on the leg to it. These three stamps answer it,
+// separately named: (i) the frame's arrival, (ii) the moment tellRoom's room frame is written,
+// (iii) the moment the `ordered` reply is written. Each carries the bytes that seat's socket is
+// being given and the bot tick's own duration at that instant.
+//
+// The whole thing is behind OPENCHQ_ORDER_STAMPS. Unset - the shipped default - every stamp is
+// skipped, nothing is added to a frame, no endpoint answers, and the tick wrapper below is a tail
+// call: a byte moved on the default path would be a product change wearing a measurement's name.
+export const ORDER_STAMPS = String(process.env.OPENCHQ_ORDER_STAMPS || "") === "1";
+
+// The stamps are taken on a monotonic clock in milliseconds, so a wall-clock jump cannot make a
+// delta negative. Read only when the flag is on.
+function stampClock() {
+  return Number(process.hrtime.bigint()) / 1e6;
+}
+
+// main.mjs's socket reader calls this before the frame is parsed, so (i) is the frame's arrival and
+// not this module's first look at it. Null with the flag off, which is the whole cost there.
+export function orderStampArrival() {
+  return ORDER_STAMPS ? stampClock() : null;
+}
+
 // A player action during a running clock marks the room dirty instead of committing it: the tick
 // writes dirty rooms within FLUSH_SECONDS anyway, and a commit per order is what turned a 0.12 s
 // round into three seconds when two seats sent a few hundred orders a round. A held clock, a
@@ -325,6 +349,35 @@ export function createLobby() {
   // first stamp at which a human seat was seen with no socket, per room and side.
   const idleSince = new Map();
   const IDLE_HOLD_MS = Number(process.env.OPENCHQ_IDLE_HOLD_MS) || 5 * 60 * 1000;
+
+  // PB-804: the ring the three order stamps land in, read by /api/order-stamps (main.mjs). A row is
+  // keyed by the order's own id, so a probe's client-side send/answer pair names the same sample and
+  // no clock has to be compared across the two machines to do the arithmetic.
+  const orderStampRows = [];
+  const ORDER_STAMP_KEEP = 400;
+  // What the bot tick was doing at a stamp. `tickMs` is the tick's elapsed time while it is in
+  // flight and the last completed tick's length when none is; `tickEndAgoMs` says how long ago that
+  // tick ended. Node reads a socket only when the loop is free, so a frame that landed during a tick
+  // is stamped after the tick returns: a small `tickEndAgoMs` beside a large `tickMs` is that wait,
+  // and it is the one number the process cannot otherwise show.
+  const botTick = { start: null, lastMs: 0, lastEnd: null };
+  // The last room-shaped frame each seat's socket was given, in bytes: what stood between the player's
+  // order and its answer on that wire.
+  const seatFrameBytes = new Map();
+
+  function orderStamp(at, roomBytes) {
+    const when = at === null || at === undefined ? stampClock() : Number(at);
+    const round3 = (value) => Math.round(Number(value) * 1000) / 1000;
+    const stamp = { at: round3(when), roomBytes: Number(roomBytes) || 0 };
+    if (botTick.start === null) {
+      stamp.tickMs = round3(botTick.lastMs);
+      stamp.tickEndAgoMs = botTick.lastEnd === null ? null : round3(when - botTick.lastEnd);
+    } else {
+      stamp.tickMs = round3(when - botTick.start);
+      stamp.tickEndAgoMs = null;
+    }
+    return stamp;
+  }
 
   // PB-310: Show Common is a VIEW mode, not a rule. It belongs to one seat's connection in one room,
   // so it lives here and is never written onto the match or the room — the opponent's frames are
@@ -689,7 +742,10 @@ export function createLobby() {
       const view = roomView(room, seat.username);
       const frame = frameFor(room, side, view, seat.username);
       setSeatShadow(room, side, view);
-      peer.send(frame);
+      // PB-804: the byte count is what tells an order why it waited. With the flag off the return
+      // value is dropped and the write is byte-for-byte what it was.
+      const bytes = peer.send(frame);
+      if (ORDER_STAMPS) seatFrameBytes.set(seat.username, Number(bytes) || 0);
     }
   }
 
@@ -2387,7 +2443,12 @@ export function createLobby() {
     return roomId ? rooms.get(roomId) : null;
   }
 
-  function order(username, message) {
+  function order(username, message, arrivedAt) {
+    // PB-804 (i): the frame's arrival, taken in main.mjs's reader before the parse, beside the bytes
+    // this seat's socket was last given. Rent at the top so the stamp is the arrival, not this
+    // function's own look.
+    const stampOn = ORDER_STAMPS;
+    const arrive = stampOn ? orderStamp(arrivedAt, seatFrameBytes.get(username)) : null;
     const roomId = seatOf.get(username);
     const room = roomId ? rooms.get(roomId) : null;
     if (!room || !room.match) return { error: "You are not in a match." };
@@ -2418,6 +2479,9 @@ export function createLobby() {
     if (!result || result.error) return { error: (result && result.error) || "The order was refused." };
     touch(room);
     tellRoom(room);
+    // PB-804 (ii): tellRoom has now written this seat's room frame; the `ordered` reply below has not
+    // been written yet. The gap between the two stamps is the answer leg's own server time.
+    const afterTellRoom = stampOn ? orderStamp(null, seatFrameBytes.get(username)) : null;
     // The seat hears its own order back: the page acknowledges in place instead of guessing
     // that a silent socket meant success.
     const peer = sockets.get(username);
@@ -2432,6 +2496,22 @@ export function createLobby() {
         // Log renders, delivered at the order through the shared helper (PB-316/PB-322).
         discarded: result.discarded === true };
       peer.send(reply);
+      // PB-804 (iii): the answer is on the wire. The row is keyed by the order's own id so the probe's
+      // client-side send/answer pair lands on the same sample. No socket, no `ordered` frame, no row -
+      // an unanswered order is not a sample.
+      if (stampOn) {
+        const afterSend = orderStamp(null, seatFrameBytes.get(username));
+        orderStampRows.push({
+          id: message.id ?? null,
+          room: room.id,
+          round: Number(room.match.round) || 0,
+          piece: pieceId,
+          arrival: arrive,
+          afterTellRoom,
+          afterSend,
+        });
+        if (orderStampRows.length > ORDER_STAMP_KEEP) orderStampRows.splice(0, orderStampRows.length - ORDER_STAMP_KEEP);
+      }
       rememberReply(username, message.id, reply);
     }
     if (Array.isArray(result.events) && result.events.length) deliverSeatLog(room, result.events);
@@ -2676,7 +2756,22 @@ export function createLobby() {
   // `now` is the wall clock in ms. Without it every call is one round - the shape the whole test
   // suite and every harness was written against - and with it the room advances only when its own
   // speed's round length has elapsed (T-004, Manual p.34-35).
+  // PB-804: the tick's own duration, taken only when the stamps are on. The pass beneath is the
+  // unchanged function, so with the flag off this wrapper is one call and one return.
   function tickRooms(now) {
+    if (!ORDER_STAMPS) return tickRoomPass(now);
+    const started = stampClock();
+    botTick.start = started;
+    try {
+      return tickRoomPass(now);
+    } finally {
+      botTick.start = null;
+      botTick.lastEnd = stampClock();
+      botTick.lastMs = botTick.lastEnd - started;
+    }
+  }
+
+  function tickRoomPass(now) {
     const stamp = now === undefined || now === null ? null : Number(now);
     const events = [];
     // T-034 step 3: the grace windows are the clock's business, not a room's - they must be swept
@@ -3026,7 +3121,7 @@ export function createLobby() {
     orderReplies.set(key, reply);
     if (orderReplies.size > 1000) orderReplies.delete(orderReplies.keys().next().value);
   }
-  function handle(username, message) {
+  function handle(username, message, arrivedAt) {
     const op = String(message.op ?? "");
     const dedupe = DEDUPE_OPS.has(op) && message.id !== undefined && message.id !== null;
     const key = dedupe ? username + "|" + String(message.id) : "";
@@ -3039,7 +3134,7 @@ export function createLobby() {
       // main.mjs sends nothing more for this one: the replay's answer is the one already sent.
       return { ok: true, answered: true };
     }
-    const result = dispatch(username, message);
+    const result = dispatch(username, message, arrivedAt);
     if (dedupe && result && !result.error) {
       seenOrderIds.set(key, Date.now());
       // A mission's reply is the ack main.mjs writes, so the memory has to be the ack itself —
@@ -3056,7 +3151,7 @@ export function createLobby() {
     return result;
   }
 
-  function dispatch(username, message) {
+  function dispatch(username, message, arrivedAt) {
     const op = String(message.op ?? "");
     // The older wire name for a hull survives as an alias so an existing page or script does not
     // lose a purchase when the roster split hulls into cruiser and carrier. The alias lives in
@@ -3069,7 +3164,7 @@ export function createLobby() {
     // PB-584 (manual p.38): a solo war offers the computer's side to a named second human.
     if (op === "solo_to_two") return soloToTwoOp(username, String(message.user ?? ""));
     if (op === "answer") return answer(username, message.id, Boolean(message.accept));
-    if (op === "order") return order(username, message);
+    if (op === "order") return order(username, message, arrivedAt);
     // PB-245 AC5: the peacetime transfer is its own op, never an order with a short path.
     if (op === "transfer") return transferOp(username, message);
     // PB-245b: a starting destination is its own op too - it queues nothing.
@@ -3221,7 +3316,13 @@ export function createLobby() {
 
   // PB-319: `debugCommonCensus` is read-only and answers nothing about a seat's mode - it is the
   // count the retention arm reads, not a route to the map itself.
-  return { join, handle, presence, tickRooms, sweepGraces, sweepIdle, beginDrain, flushAll, broadcast, debugRoom, debugPresence, debugSeatLog, debugCommonCensus, saveSlotOp, listSlotOp, resumeSlotOp, pendingSlotOp, cancelSlotOp, saveLayoutOp, listLayoutOp, forkFilmOp };
+  // PB-804: the stamps' reader. Null with the flag off, so the route that calls it cannot be the way
+  // a measurement leaks onto a public host.
+  function orderStamps() {
+    return ORDER_STAMPS ? orderStampRows.slice() : null;
+  }
+
+  return { join, handle, presence, tickRooms, sweepGraces, sweepIdle, beginDrain, flushAll, broadcast, debugRoom, debugPresence, debugSeatLog, debugCommonCensus, orderStamps, saveSlotOp, listSlotOp, resumeSlotOp, pendingSlotOp, cancelSlotOp, saveLayoutOp, listLayoutOp, forkFilmOp };
 }
 
 // PB-754: the cells a fork writes onto its own match, so the room save carries the board it was dealt
