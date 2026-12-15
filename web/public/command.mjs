@@ -589,8 +589,17 @@ export function purseText(seat, showFoe = false) {
   if (!seat || (seat.cash === null && seat.fuel === null && seat.payIn === null)) return "";
   const parts = [];
   if (Number.isFinite(seat.cash)) parts.push("pool " + formatBillions(seat.cash) + "b");
-  if (Number.isFinite(seat.fuel)) parts.push("fuel " + seat.fuel);
   const budget = showFoe ? seat.foeOil : seat.oil;
+  // PB-812: the fuel leg is the SEAT's oil stock, so it is printed only where the scenario spends
+  // that stock - the same `uses` field the oil readout below is gated on. 1918 and 1942 rewrite the
+  // reserve every round (config `resources.fuel.freeEras`), the Economy panel already reads "oil: no
+  // oil use in this scenario" for them (dialogs.mjs oilLine, PB-162), and the original's monitor
+  // draws no In/Out columns at all for scenario index < 2 (R-15, FUN_3711_031a :30855) - so a lone
+  // "fuel 3000" with no Out beside it was the one surface still implying an oil budget there, and it
+  // read as a missing figure (PB-792 hand-check, LIVE c95c2e3, 1942 Blue r1 Out=1808).
+  // `budget === null` keeps the leg for a seat frame that carries no oil readout at all.
+  const spendsOil = !budget || budget.uses !== false;
+  if (spendsOil && Number.isFinite(seat.fuel)) parts.push("fuel " + seat.fuel);
   // PB-365: the eras whose reserve is REWRITTEN (config `resources.fuel.freeEras`: 1918 and 1942,
   // read by oilSpec() -> resourceSpec("fuel")) still ship an oil readout - the payload carries it
   // so the warning can name the flow - but the purse must not print in/out/reserve figures for a
