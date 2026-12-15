@@ -1096,8 +1096,8 @@ export function armyAirBuy(match, side, events, level = null, focus = null) {
 // THE PORTED WINDOW, and why it is this narrow. The port can prove every arm declined only where the
 // bytes themselves switch the arms off: era index 4 AND `round <= 0x1e`. Above round 30 the force and
 // tank arms are live and their gates (`0xe934`'s land-share test at 3275, the exposure draw at 3387)
-// are unported, so the fallback is NOT claimed there - a named gap (UNVERIFIED_LEDGER R-83), not a
-// silent one. 2023 keeps its own setup purchase (setupBuyAtDeal), which is not this routine.
+// are unported, so the fallback is NOT claimed there - named in docs/re/AI.md 11b as a gap, not
+// carried silently. 2023 keeps its own setup purchase (setupBuyAtDeal), which is not this routine.
 export function armyInfantryBuy(match, side, events, level = null, focus = null) {
   if (eraIndexOf(match) !== 4) return false;                 // concealed year only (0x19e == 4)
   if ((Number(match && match.round) || 0) > 0x1e) return false;  // 3260/3386: the other arms are live

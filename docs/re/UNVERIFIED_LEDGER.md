@@ -4,7 +4,7 @@ Every `UNVERIFIED` / `PORT DECISION` hit in `docs/re/**/*.md`, `web/server/**` a
 `web/test/**` is either a row below or listed in the hit map against its row. Generated
 by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigned.
 
-**275 hits -> 98 rows.** The five rules PB-719 names are R-01..R-05.
+**273 hits -> 96 rows.** The five rules PB-719 names are R-01..R-05.
 
 **1 hit is out of bank** - each is its own open question, named and counted and
 never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's start-money VALUE (PB-265), not the width of the 0x148e field).
@@ -34,368 +34,364 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 | R-14 | ECONOMY.md — money, oil and the per-round budget (T-033) | manual not cited | docs/re/ECONOMY.md:6 - the page's standing rule ("Anything the code does not settle is marked rather than filled in") is a policy sentence, not a claim about the exe; the substance it introduces is ruled at FUN_15f4_0664 :4699-4701 (reserve), :4704-4710 (In) and :4723 (Out) | no open value read here; the money/oil slots are ported and pinned by t033_oil.mjs | PB-733 | DISASSEMBLY | SETTLED (label RETIRED) |
 | R-15 | Era gating — 1918 and 1942 do not run short | manual not cited | FUN_15f4_0664 :4699-4701 rewrites each side's 0x1446 reserve to 0x2710 (10000) at the top of every round while `*(uint *)0x19e < 2`; FUN_3711_031a :30843-30845 reads 0x19e (clamped at 4) and :30855 takes the text-only branch when it is < 2, so the monitor draws no In/Out columns; no other routine gates oil on the era | oilUsesReserve(era) false for era < 2; the reserve cap makes the 5-per-order charge unable to shorten a round in 1918/1942 | PB-661 / PB-733 | DOSBOX | OPEN: needs DOSBox [runbook](DOSBOX_RUNBOOK.md#r-15) |
 | R-16 | Ships | manual not cited | FUN_15f4_0d7e :4997-5015 is the charge: it adds the amount to 0x1452 Out unconditionally (:4998-4999) and, while `*(int *)0x1478 == 0`, debits 0x1446 and books 0x144e (:5000-5013); FUN_15f4_0664 :4797-4801 charges the 5 base for every moved piece whose meter is under 0x50, and :4788/:4802-4803 add the per-kind allowance only while kind<5, so kinds 5/6 pay the 5 and nothing more | orderedPieceCost falls through to moveCostPerCell = 5 for ships; resources.fuel.shipKinds = [] is the no-exemption state; t033_oil.mjs and pb661_order_bill.mjs pin it | PB-661 / PB-733 | DISASSEMBLY | SETTLED (VERIFIED) |
-| R-22 | 11b. The kind-0 fallback — how the AI builds an army on an EMPTY board (PB-817) | manual not cited | **Named gap (UNVERIFIED).** Past round 30 the force and tank arms are live again in the concealed | no open value read here (1 hit in docs/re/AI.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-23 | SUPERSEDED — B-3b (2026-11-11): the owner byte is live | manual not cited | B-3's captures settle what this spec called UNVERIFIED: the original's turn-0 RAM carries the owner | no open value read here (1 hit in docs/re/ERA_PHASE_B_SPEC.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-24 | 1. The site table in memory | manual not cited | live sites but their meaning is **UNVERIFIED**. | no open value read here (1 hit in docs/re/ERA_SETUP.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-25 | 4. FINDING — 1986 starts four cities unowned | manual not cited | Cause: **UNVERIFIED.** Ruled out so far, with addresses: | no open value read here (1 hit in docs/re/ERA_SETUP.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-26 | 6. Era rows — what matched, and what did not | manual not cited | **UNVERIFIED**, because the decompiled body writes `0x1102 = 4/5` (then `3` for its | no open value read here (1 hit in docs/re/ERA_SETUP.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-27 | 7. Name verification | manual not cited | / ???? blue a / 38 / St Louis / **UNVERIFIED** / `era-concealed-blue-a-cap-38.png` prints `CAPITAL`, no name / | no open value read here (4 hits in docs/re/ERA_SETUP.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-28 | 9. The layout loader, and the two eras with no layout file (PB-633) | manual not cited | opening stays **UNVERIFIED** on the live side and the port keeps the empty fallback it ships today. | no open value read here (1 hit in docs/re/ERA_SETUP.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-29 | Is there a peace gate? | manual not cited | one of them gates the scan. The unresolved issuer is the note's one UNVERIFIED link. | no open value read here (1 hit in docs/re/INTEL_PEACE_GATE.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-30 | The per-piece pass and the piece table (S2 groundwork) | manual not cited | **Ordering: the exe walks slot order, the port walks path length (PB-686, PORT DECISION).** The pass | no open value read here (1 hit in docs/re/MOVEMENT.md) | PB-686 | DISASSEMBLY | OPEN |
-| R-31 | Cells per pass: the move-point budget (S2, 2026-11-12) | manual not cited | condition is still UNVERIFIED. | no open value read here (1 hit in docs/re/MOVEMENT.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-32 | Measured, open land — kind 1 (infantry), harness-labelled | manual not cited | rounds or a second writer touches the field — **UNVERIFIED**, and it matters because every | no open value read here (1 hit in docs/re/MOVEMENT.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-33 | The live leg (2026-11-13, closed) | manual not cited | or **three-or-more-cell** water gap, and at what pace, is UNVERIFIED. That is opened as **Q37** in | no open value read here (1 hit in docs/re/MOVEMENT.md) | unrecorded | DISASSEMBLY | OPEN [runbook](DOSBOX_RUNBOOK.md#r-33) |
-| R-34 | PB-674: a sea leg ends at its first arrival at its own end cell (port fix, UNVERIFIED in DOSBox) | manual not cited | ## PB-674: a sea leg ends at its first arrival at its own end cell (port fix, UNVERIFIED in DOSBox) | no open value read here (2 hits in docs/re/MOVEMENT.md) | PB-674 | DOSBOX | OPEN |
-| R-35 | Honest limit | manual not cited | short detour via row 35/37 (both plain cells). "Detour vs pass-through" stays **UNVERIFIED**. It | no open value read here (1 hit in docs/re/Q67_FRIEND_HOLD.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-36 | Not answered here | manual not cited | Whether a **mid-game** Pause in the original required both players to resume is UNVERIFIED and | no open value read here (1 hit in docs/re/Q67_FRIEND_HOLD.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-37 | The era rows | manual not cited | **UNVERIFIED** and nothing in this task depends on it. | no open value read here (1 hit in docs/re/REGIONS.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-38 | Open, marked UNVERIFIED | manual not cited | ## Open, marked UNVERIFIED | no open value read here (1 hit in docs/re/REGIONS.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-39 | 3. What is still UNVERIFIED | manual not cited | ## 3. What is still UNVERIFIED | no open value read here (1 hit in docs/re/RE_E4.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-40 | Part B — what is wired, and where | manual not cited | / `????` / 50b / **UNVERIFIED**: `0x148e = 2000` from memory only; the war room was never reached / 150 / **UNVERIFIED stand-in**: the dialog showed `150` (`0_spinner_9999blue.png`) / | no open value read here (3 hits in docs/re/START_MONEY.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-41 | Not verified | manual not cited | income are **UNVERIFIED**. Its spinner showed `150`. | no open value read here (1 hit in docs/re/START_MONEY.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-42 | 3. World Map — Sites (Cities) | manual not cited | below reads bits 7:6 owner / bits 3:0 kind; the record header no longer carries the UNVERIFIED | no open value read here (1 hit in docs/re/STRUCTS.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-43 | 6. Units | manual not cited | / `0x62e` + `i*2` / 2 / `uint` / `?` / **UNVERIFIED.** The old `unit_target_x` name is redundant next to `0x96e` (`unit_target_x`); not read in the pass. / | no open value read here (2 hits in docs/re/STRUCTS.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-44 | How the exe does it (one mechanism, not five) | manual not cited | seven values are **UNVERIFIED** — they are data, not code), and writes `1` — or `6` when the target | no open value read here (1 hit in docs/re/SUB_VISIBILITY.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-45 | The rows | p.12 | / 3 / p.12 "enters one of your cities' dock areas" / **UNVERIFIED** — no test pairing a submarine with a dock/site subtype was found in the export / was absent; added at `view.mjs:161-169`, consulted at `view.mjs:182-183 | no open value read here (2 hits in docs/re/SUB_VISIBILITY.md) | unrecorded | MANUAL | OPEN |
-| R-46 | What changed, and what did not | manual not cited | the radius explicitly marked UNVERIFIED there, and it is the exact "radar range vs fire range" | no open value read here (1 hit in docs/re/SUB_VISIBILITY.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-47 | Row 6's timing, read (PB-728), corrected (PB-734, PM 15272) | manual not cited | round plus one more and is hidden in the third - a ROUND figure that stays UNVERIFIED until R-02 | no open value read here (2 hits in docs/re/SUB_VISIBILITY.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-48 | 11. Modem / Serial Multiplayer | manual not cited | - `0x19e` — era index (T-032 Part A corrected the old "player count (up to 4)" label). The player-count address for this section is UNVERIFIED. | no open value read here (1 hit in docs/re/SYSTEMS.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-49 | The original (DOSBox 0.74-3, speed 6, 41.152 s of wall clock) | manual not cited | points. **UNVERIFIED**, not ported. | no open value read here (1 hit in docs/re/T015_DUEL.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-50 | The gap, and what closed it | manual not cited | close it; the source of the original's extra 2 is marked UNVERIFIED in `docs/re/COMBAT.md` §5 and in | no open value read here (1 hit in docs/re/T015_DUEL.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-51 | TODO — open RE questions | manual not cited | Date: 2026-11-12. Hand-maintained. Each entry states what is UNVERIFIED, what evidence exists in | no open value read here (1 hit in docs/re/TODO.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-52 | 1. Does the original's walker let a land unit cross a water gap without embarking? — MEASURED for a 1-cell gap; WIDTH UNVERIFIED (Q37) | manual not cited | ## 1. Does the original's walker let a land unit cross a water gap without embarking? — MEASURED for a 1-cell gap; WIDTH UNVERIFIED (Q37) | no open value read here (3 hits in docs/re/TODO.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-53 | The pin, and why this card has none | manual not cited | So this is the card's **UNVERIFIED** outcome: the arithmetic is decoded, the port fix exists as | no open value read here (1 hit in docs/re/WINTER_EDGE.md) | unrecorded | DISASSEMBLY | OPEN [runbook](DOSBOX_RUNBOOK.md#r-53) |
-| R-54 | document preamble | p.31 | //   * STILL UNVERIFIED: the gate `d7e[i] < local_a` (a draw off the 100-byte walk-order permutation) | no open value read here (81 hits in 59 files) | PB-739 | DOSBOX | OPEN |
-| R-55 | function sweepSlot | manual not cited | // the port reuses the last slot this match looked up and marks the read UNVERIFIED. | no open value read here (1 hit in web/server/aftermath.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-56 | function sweepBias | manual not cited | // anything else is UNVERIFIED and logged rather than swept around. | no open value read here (1 hit in web/server/aftermath.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-57 | function shiftAttitude | manual not cited | // (UNVERIFIED) in a string the server can hand a player, and this one rides the nuke_attitude | no open value read here (1 hit in web/server/aftermath.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-58 | function switchCities | manual not cited | // PB-374 R1 (frodo 10886 §1, PORT DECISION owned by PM 10887): a change of hands in play is not | no open value read here (2 hits in web/server/aftermath.mjs) | PB-374 | DISASSEMBLY | OPEN |
-| R-59 | function missionCosts | manual not cited | // says UNVERIFIED; no reduction is invented in code. | no open value read here (1 hit in web/server/air.mjs) | unrecorded | DISASSEMBLY | OPEN [runbook](DOSBOX_RUNBOOK.md#r-59) |
-| R-60 | function bombRules | manual not cited | // what refuses water, a dock and a bare cell. PROVISIONAL, UNVERIFIED pending the DOSBox experiment. | no open value read here (1 hit in web/server/air.mjs) | unrecorded | DOSBOX | OPEN |
-| R-61 | function airBriefing | manual not cited | // refusal. The wording is a PORT CHOICE, UNVERIFIED against the archive (it prints no transfer line); | no open value read here (1 hit in web/server/air.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-62 | function basedOnCarrier | manual not cited | // Two cases stay UNVERIFIED and are recorded as Q50 sub-items: an aircraft already airborne on a | no open value read here (1 hit in web/server/air.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-63 | function transferPlane | manual not cited | //     PORT DECISION recorded here: the exe prints it on the abort only. | no open value read here (1 hit in web/server/air.mjs) | unrecorded | DISASSEMBLY | OPEN [runbook](DOSBOX_RUNBOOK.md#r-63) |
-| R-64 | function sendMission | manual not cited | // is no effect to scale and no factor is invented here (UNVERIFIED - see the card). | no open value read here (3 hits in web/server/air.mjs) | unrecorded | DOSBOX | OPEN |
-| R-65 | function threatRadius | manual not cited | // site, relative to the site's owner. UNVERIFIED: the original also folds in each piece's distance | no open value read here (2 hits in 2 files) | unrecorded | DISASSEMBLY | OPEN |
-| R-66 | function citiesHeld | manual not cited | // PORT DECISION, not a recovered rule. The original's AI both offers and answers a cease fire - | no open value read here (4 hits in 2 files) | PB-250 | DISASSEMBLY | OPEN |
-| R-67 | function armyAirBuy | manual not cited | // are unported, so the fallback is NOT claimed there - a named gap (UNVERIFIED_LEDGER R-83), not a | no open value read here (1 hit in web/server/bot.mjs) | unrecorded | DISASSEMBLY | OPEN [runbook](DOSBOX_RUNBOOK.md#r-67) |
-| R-68 | function botCeasefireAnswer | manual not cited | // PORT DECISION (PM 12122 §2): the exe's 0xe488 is MATCH-wide - one admiral finding the other's | no open value read here (1 hit in web/server/bot.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-69 | function facilityPass | manual not cited | // player-visible residue of the marker stays UNVERIFIED (DOSBox), as 14707 records. | no open value read here (1 hit in web/server/bot.mjs) | unrecorded | DOSBOX | OPEN |
-| R-70 | function garrisonPin | manual not cited | // PORT DECISION: the port's site ids are not a byte (the era tables carry 84 rows, the board's asset | no open value read here (1 hit in web/server/bot.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-71 | function siteOrderHolder | manual not cited | // PORT DECISION: the port's own "moving" is the `path` the movement module writes (issueOrder), and | no open value read here (1 hit in web/server/bot.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-72 | function diversionAllowed | manual not cited | // meaning and no port field: it stays UNVERIFIED (GROUNDWORK.md §8) and is not modelled here. The | no open value read here (1 hit in web/server/bot.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-73 | function airDispatch | manual not cited | // PORT DECISION (PB-806, PM 16328 item 4): both lines below are ACCEPTED as not-ported, with a ledger | no open value read here (2 hits in web/server/bot.mjs) | PB-806 | DISASSEMBLY | OPEN [runbook](DOSBOX_RUNBOOK.md#r-73) |
-| R-74 | function holdable | manual not cited | // (FUN_23aa_0e1c, FUN_23aa_054c) actually do is still UNVERIFIED. This rule is recorded here and in | no open value read here (1 hit in web/server/capitals.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-75 | function occupy | manual not cited | // states that this is UNVERIFIED and needs a DOSBox experiment before anyone flips it. | no open value read here (3 hits in web/server/economy.mjs) | unrecorded | DOSBOX | OPEN |
-| R-76 | function pay | manual not cited | // barrel figure. UNVERIFIED: which word carries the count at render time (the `local_14 + 0xf` slot | no open value read here (1 hit in web/server/economy.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-77 | function charge | manual not cited | // (9999) shows the 1986 set too, labelled UNVERIFIED in config. | no open value read here (1 hit in web/server/late.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-78 | function homeCountries | manual not cited | // number of gifts per city is UNVERIFIED (Open RE Q52), so it is config (`loyalty.giftsPerCity`) | no open value read here (1 hit in web/server/late.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-79 | function giftsNeeded | manual not cited | // cities the payer already holds is part of the (a) stand-in and stays UNVERIFIED (Q52, | no open value read here (2 hits in web/server/late.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-80 | function aidLedger | manual not cited | // enemy's hands (PORT DECISION, PM 10873 §5) - the remainder comes over, the foothold has to be | no open value read here (1 hit in web/server/late.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-81 | function useTool | manual not cited | // 20 x popcount ladder are UNVERIFIED (aftermath.mjs header); `fixedMoved` of `eligible` | no open value read here (1 hit in web/server/late.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-82 | function sweepIdle | manual not cited | // PORT DECISION: the original is a single machine with no session and no deploy, so no manual page | no open value read here (1 hit in web/server/lobby.mjs) | unrecorded | MANUAL | OPEN |
-| R-83 | function resumeWarOp | manual not cited | // UNVERIFIED. This comment claims only what this build does; the ticket records the measurements. | no open value read here (1 hit in web/server/lobby.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-84 | function tickRoomPass | manual not cited | // decided whether to accept is UNVERIFIED (it needs disassembly; the card records this), so | no open value read here (2 hits in web/server/lobby.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-85 | function logLines | manual not cited | // player chose), otherwise the first city the walk moved. UNVERIFIED, as PM 12202 §4 asked | no open value read here (2 hits in web/server/log.mjs) | PB-236 | DISASSEMBLY | OPEN |
-| R-86 | function openMatch | manual not cited | // is a concealed-information leak, not just a replay quirk. The exe's own seeding is UNVERIFIED | no open value read here (2 hits in web/server/match.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-87 | function pieceMeterOf | manual not cited | //       delegation), mechanism label UNVERIFIED". Do not "fix" the asymmetry without a PM ruling. | no open value read here (1 hit in web/server/resources.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-88 | function oilAllocation | manual not cited | // UNVERIFIED): oil flashes when income is "less than what you are using" AND "your reserves are | no open value read here (1 hit in web/server/resources.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-89 | function captureReward | manual not cited | // Whether an aircraft away on a mission survives the capture of its base. Q50(a), UNVERIFIED: the | no open value read here (1 hit in web/server/rules.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-90 | function readinessRules | manual not cited | // them is invented here. PB-507 replaced the UNVERIFIED round count with the MEASURED wall clock: | no open value read here (1 hit in web/server/rules.mjs) | PB-507 | DISASSEMBLY | OPEN |
-| R-91 | function satelliteRules | manual not cited | // the archive never printed a rate and Q53 is still open, so this is a PORT DECISION in config | no open value read here (1 hit in web/server/satellite.mjs) | unrecorded | DISASSEMBLY | OPEN [runbook](DOSBOX_RUNBOOK.md#r-91) |
-| R-92 | function regionLabel | manual not cited | // choice: whether the 1990 original plays the hidden year on the 2023 map is UNVERIFIED. | no open value read here (1 hit in web/server/territory.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-93 | function tickMatch | manual not cited | // of the manual's undefined word (PORT DECISION, UNVERIFIED: docs/re/SYSTEMS.md §21 recovers the | no open value read here (2 hits in web/server/tick.mjs) | unrecorded | DOSBOX | OPEN |
-| R-94 | !/usr/bin/env python3 | manual not cited | (source still carries "UNVERIFIED", so an entry-wide match stays green) | no open value read here (10 hits in 5 files) | unrecorded | DISASSEMBLY | OPEN [runbook](DOSBOX_RUNBOOK.md#r-94) |
-| R-95 | (label, anchor, replacement, marker the RED must name, must this one be red?) | manual not cited | '"PB-609 / PB-733", "DISASSEMBLY", "UNVERIFIED",', | no open value read here (1 hit in web/test/mutants/pb733_ledger_mutants.py) | PB-733 | DISASSEMBLY | OPEN |
-| R-96 | function run | p.31 | // ---- what this node leaves UNVERIFIED, by the doc's own marks -------------------------------- | no open value read here (73 hits in 32 files) | PB-150 | DOSBOX | OPEN |
-| R-97 | function eq | manual not cited | const TAG = /\b(UNVERIFIED/UNMEASURED/STAND-IN)\b/archive's (own )?note/i; | no open value read here (1 hit in web/test/nodes/pb240_shop_text.mjs) | unrecorded | DISASSEMBLY | OPEN |
-| R-98 | function fail | manual not cited | const TAG = /\b(UNVERIFIED/UNMEASURED/STAND-IN)\b/archive's (own )?note/never recovered/i; | no open value read here (1 hit in web/test/nodes/pb244_plain_text.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-22 | SUPERSEDED — B-3b (2026-11-11): the owner byte is live | manual not cited | B-3's captures settle what this spec called UNVERIFIED: the original's turn-0 RAM carries the owner | no open value read here (1 hit in docs/re/ERA_PHASE_B_SPEC.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-23 | 1. The site table in memory | manual not cited | live sites but their meaning is **UNVERIFIED**. | no open value read here (1 hit in docs/re/ERA_SETUP.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-24 | 4. FINDING — 1986 starts four cities unowned | manual not cited | Cause: **UNVERIFIED.** Ruled out so far, with addresses: | no open value read here (1 hit in docs/re/ERA_SETUP.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-25 | 6. Era rows — what matched, and what did not | manual not cited | **UNVERIFIED**, because the decompiled body writes `0x1102 = 4/5` (then `3` for its | no open value read here (1 hit in docs/re/ERA_SETUP.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-26 | 7. Name verification | manual not cited | / ???? blue a / 38 / St Louis / **UNVERIFIED** / `era-concealed-blue-a-cap-38.png` prints `CAPITAL`, no name / | no open value read here (4 hits in docs/re/ERA_SETUP.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-27 | 9. The layout loader, and the two eras with no layout file (PB-633) | manual not cited | opening stays **UNVERIFIED** on the live side and the port keeps the empty fallback it ships today. | no open value read here (1 hit in docs/re/ERA_SETUP.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-28 | Is there a peace gate? | manual not cited | one of them gates the scan. The unresolved issuer is the note's one UNVERIFIED link. | no open value read here (1 hit in docs/re/INTEL_PEACE_GATE.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-29 | The per-piece pass and the piece table (S2 groundwork) | manual not cited | **Ordering: the exe walks slot order, the port walks path length (PB-686, PORT DECISION).** The pass | no open value read here (1 hit in docs/re/MOVEMENT.md) | PB-686 | DISASSEMBLY | OPEN |
+| R-30 | Cells per pass: the move-point budget (S2, 2026-11-12) | manual not cited | condition is still UNVERIFIED. | no open value read here (1 hit in docs/re/MOVEMENT.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-31 | Measured, open land — kind 1 (infantry), harness-labelled | manual not cited | rounds or a second writer touches the field — **UNVERIFIED**, and it matters because every | no open value read here (1 hit in docs/re/MOVEMENT.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-32 | The live leg (2026-11-13, closed) | manual not cited | or **three-or-more-cell** water gap, and at what pace, is UNVERIFIED. That is opened as **Q37** in | no open value read here (1 hit in docs/re/MOVEMENT.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-33 | PB-674: a sea leg ends at its first arrival at its own end cell (port fix, UNVERIFIED in DOSBox) | manual not cited | ## PB-674: a sea leg ends at its first arrival at its own end cell (port fix, UNVERIFIED in DOSBox) | no open value read here (2 hits in docs/re/MOVEMENT.md) | PB-674 | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-33) |
+| R-34 | Honest limit | manual not cited | short detour via row 35/37 (both plain cells). "Detour vs pass-through" stays **UNVERIFIED**. It | no open value read here (1 hit in docs/re/Q67_FRIEND_HOLD.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-35 | Not answered here | manual not cited | Whether a **mid-game** Pause in the original required both players to resume is UNVERIFIED and | no open value read here (1 hit in docs/re/Q67_FRIEND_HOLD.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-36 | The era rows | manual not cited | **UNVERIFIED** and nothing in this task depends on it. | no open value read here (1 hit in docs/re/REGIONS.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-37 | Open, marked UNVERIFIED | manual not cited | ## Open, marked UNVERIFIED | no open value read here (1 hit in docs/re/REGIONS.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-38 | 3. What is still UNVERIFIED | manual not cited | ## 3. What is still UNVERIFIED | no open value read here (1 hit in docs/re/RE_E4.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-39 | Part B — what is wired, and where | manual not cited | / `????` / 50b / **UNVERIFIED**: `0x148e = 2000` from memory only; the war room was never reached / 150 / **UNVERIFIED stand-in**: the dialog showed `150` (`0_spinner_9999blue.png`) / | no open value read here (3 hits in docs/re/START_MONEY.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-40 | Not verified | manual not cited | income are **UNVERIFIED**. Its spinner showed `150`. | no open value read here (1 hit in docs/re/START_MONEY.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-41 | 3. World Map — Sites (Cities) | manual not cited | below reads bits 7:6 owner / bits 3:0 kind; the record header no longer carries the UNVERIFIED | no open value read here (1 hit in docs/re/STRUCTS.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-42 | 6. Units | manual not cited | / `0x62e` + `i*2` / 2 / `uint` / `?` / **UNVERIFIED.** The old `unit_target_x` name is redundant next to `0x96e` (`unit_target_x`); not read in the pass. / | no open value read here (2 hits in docs/re/STRUCTS.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-43 | How the exe does it (one mechanism, not five) | manual not cited | seven values are **UNVERIFIED** — they are data, not code), and writes `1` — or `6` when the target | no open value read here (1 hit in docs/re/SUB_VISIBILITY.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-44 | The rows | p.12 | / 3 / p.12 "enters one of your cities' dock areas" / **UNVERIFIED** — no test pairing a submarine with a dock/site subtype was found in the export / was absent; added at `view.mjs:161-169`, consulted at `view.mjs:182-183 | no open value read here (2 hits in docs/re/SUB_VISIBILITY.md) | unrecorded | MANUAL | OPEN |
+| R-45 | What changed, and what did not | manual not cited | the radius explicitly marked UNVERIFIED there, and it is the exact "radar range vs fire range" | no open value read here (1 hit in docs/re/SUB_VISIBILITY.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-46 | Row 6's timing, read (PB-728), corrected (PB-734, PM 15272) | manual not cited | round plus one more and is hidden in the third - a ROUND figure that stays UNVERIFIED until R-02 | no open value read here (2 hits in docs/re/SUB_VISIBILITY.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-47 | 11. Modem / Serial Multiplayer | manual not cited | - `0x19e` — era index (T-032 Part A corrected the old "player count (up to 4)" label). The player-count address for this section is UNVERIFIED. | no open value read here (1 hit in docs/re/SYSTEMS.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-48 | The original (DOSBox 0.74-3, speed 6, 41.152 s of wall clock) | manual not cited | points. **UNVERIFIED**, not ported. | no open value read here (1 hit in docs/re/T015_DUEL.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-49 | The gap, and what closed it | manual not cited | close it; the source of the original's extra 2 is marked UNVERIFIED in `docs/re/COMBAT.md` §5 and in | no open value read here (1 hit in docs/re/T015_DUEL.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-50 | TODO — open RE questions | manual not cited | Date: 2026-11-12. Hand-maintained. Each entry states what is UNVERIFIED, what evidence exists in | no open value read here (1 hit in docs/re/TODO.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-51 | 1. Does the original's walker let a land unit cross a water gap without embarking? — MEASURED for a 1-cell gap; WIDTH UNVERIFIED (Q37) | manual not cited | ## 1. Does the original's walker let a land unit cross a water gap without embarking? — MEASURED for a 1-cell gap; WIDTH UNVERIFIED (Q37) | no open value read here (3 hits in docs/re/TODO.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-52 | The pin, and why this card has none | manual not cited | So this is the card's **UNVERIFIED** outcome: the arithmetic is decoded, the port fix exists as | no open value read here (1 hit in docs/re/WINTER_EDGE.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-53 | document preamble | p.31 | //   * STILL UNVERIFIED: the gate `d7e[i] < local_a` (a draw off the 100-byte walk-order permutation) | no open value read here (81 hits in 59 files) | PB-739 | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-53) |
+| R-54 | function sweepSlot | manual not cited | // the port reuses the last slot this match looked up and marks the read UNVERIFIED. | no open value read here (1 hit in web/server/aftermath.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-55 | function sweepBias | manual not cited | // anything else is UNVERIFIED and logged rather than swept around. | no open value read here (1 hit in web/server/aftermath.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-56 | function shiftAttitude | manual not cited | // (UNVERIFIED) in a string the server can hand a player, and this one rides the nuke_attitude | no open value read here (1 hit in web/server/aftermath.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-57 | function switchCities | manual not cited | // PB-374 R1 (frodo 10886 §1, PORT DECISION owned by PM 10887): a change of hands in play is not | no open value read here (2 hits in web/server/aftermath.mjs) | PB-374 | DISASSEMBLY | OPEN |
+| R-58 | function missionCosts | manual not cited | // says UNVERIFIED; no reduction is invented in code. | no open value read here (1 hit in web/server/air.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-59 | function bombRules | manual not cited | // what refuses water, a dock and a bare cell. PROVISIONAL, UNVERIFIED pending the DOSBox experiment. | no open value read here (1 hit in web/server/air.mjs) | unrecorded | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-59) |
+| R-60 | function airBriefing | manual not cited | // refusal. The wording is a PORT CHOICE, UNVERIFIED against the archive (it prints no transfer line); | no open value read here (1 hit in web/server/air.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-61 | function basedOnCarrier | manual not cited | // Two cases stay UNVERIFIED and are recorded as Q50 sub-items: an aircraft already airborne on a | no open value read here (1 hit in web/server/air.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-62 | function transferPlane | manual not cited | //     PORT DECISION recorded here: the exe prints it on the abort only. | no open value read here (1 hit in web/server/air.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-63 | function sendMission | manual not cited | // is no effect to scale and no factor is invented here (UNVERIFIED - see the card). | no open value read here (3 hits in web/server/air.mjs) | unrecorded | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-63) |
+| R-64 | function threatRadius | manual not cited | // site, relative to the site's owner. UNVERIFIED: the original also folds in each piece's distance | no open value read here (2 hits in 2 files) | unrecorded | DISASSEMBLY | OPEN |
+| R-65 | function citiesHeld | manual not cited | // PORT DECISION, not a recovered rule. The original's AI both offers and answers a cease fire - | no open value read here (4 hits in 2 files) | PB-250 | DISASSEMBLY | OPEN |
+| R-66 | function botCeasefireAnswer | manual not cited | // PORT DECISION (PM 12122 §2): the exe's 0xe488 is MATCH-wide - one admiral finding the other's | no open value read here (1 hit in web/server/bot.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-67 | function facilityPass | manual not cited | // player-visible residue of the marker stays UNVERIFIED (DOSBox), as 14707 records. | no open value read here (1 hit in web/server/bot.mjs) | unrecorded | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-67) |
+| R-68 | function garrisonPin | manual not cited | // PORT DECISION: the port's site ids are not a byte (the era tables carry 84 rows, the board's asset | no open value read here (1 hit in web/server/bot.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-69 | function siteOrderHolder | manual not cited | // PORT DECISION: the port's own "moving" is the `path` the movement module writes (issueOrder), and | no open value read here (1 hit in web/server/bot.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-70 | function diversionAllowed | manual not cited | // meaning and no port field: it stays UNVERIFIED (GROUNDWORK.md §8) and is not modelled here. The | no open value read here (1 hit in web/server/bot.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-71 | function airDispatch | manual not cited | // PORT DECISION (PB-806, PM 16328 item 4): both lines below are ACCEPTED as not-ported, with a ledger | no open value read here (2 hits in web/server/bot.mjs) | PB-806 | DISASSEMBLY | OPEN |
+| R-72 | function holdable | manual not cited | // (FUN_23aa_0e1c, FUN_23aa_054c) actually do is still UNVERIFIED. This rule is recorded here and in | no open value read here (1 hit in web/server/capitals.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-73 | function occupy | manual not cited | // states that this is UNVERIFIED and needs a DOSBox experiment before anyone flips it. | no open value read here (3 hits in web/server/economy.mjs) | unrecorded | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-73) |
+| R-74 | function pay | manual not cited | // barrel figure. UNVERIFIED: which word carries the count at render time (the `local_14 + 0xf` slot | no open value read here (1 hit in web/server/economy.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-75 | function charge | manual not cited | // (9999) shows the 1986 set too, labelled UNVERIFIED in config. | no open value read here (1 hit in web/server/late.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-76 | function homeCountries | manual not cited | // number of gifts per city is UNVERIFIED (Open RE Q52), so it is config (`loyalty.giftsPerCity`) | no open value read here (1 hit in web/server/late.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-77 | function giftsNeeded | manual not cited | // cities the payer already holds is part of the (a) stand-in and stays UNVERIFIED (Q52, | no open value read here (2 hits in web/server/late.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-78 | function aidLedger | manual not cited | // enemy's hands (PORT DECISION, PM 10873 §5) - the remainder comes over, the foothold has to be | no open value read here (1 hit in web/server/late.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-79 | function useTool | manual not cited | // 20 x popcount ladder are UNVERIFIED (aftermath.mjs header); `fixedMoved` of `eligible` | no open value read here (1 hit in web/server/late.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-80 | function sweepIdle | manual not cited | // PORT DECISION: the original is a single machine with no session and no deploy, so no manual page | no open value read here (1 hit in web/server/lobby.mjs) | unrecorded | MANUAL | OPEN |
+| R-81 | function resumeWarOp | manual not cited | // UNVERIFIED. This comment claims only what this build does; the ticket records the measurements. | no open value read here (1 hit in web/server/lobby.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-82 | function tickRoomPass | manual not cited | // decided whether to accept is UNVERIFIED (it needs disassembly; the card records this), so | no open value read here (2 hits in web/server/lobby.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-83 | function logLines | manual not cited | // player chose), otherwise the first city the walk moved. UNVERIFIED, as PM 12202 §4 asked | no open value read here (2 hits in web/server/log.mjs) | PB-236 | DISASSEMBLY | OPEN |
+| R-84 | function openMatch | manual not cited | // is a concealed-information leak, not just a replay quirk. The exe's own seeding is UNVERIFIED | no open value read here (2 hits in web/server/match.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-85 | function pieceMeterOf | manual not cited | //       delegation), mechanism label UNVERIFIED". Do not "fix" the asymmetry without a PM ruling. | no open value read here (1 hit in web/server/resources.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-86 | function oilAllocation | manual not cited | // UNVERIFIED): oil flashes when income is "less than what you are using" AND "your reserves are | no open value read here (1 hit in web/server/resources.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-87 | function captureReward | manual not cited | // Whether an aircraft away on a mission survives the capture of its base. Q50(a), UNVERIFIED: the | no open value read here (1 hit in web/server/rules.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-88 | function readinessRules | manual not cited | // them is invented here. PB-507 replaced the UNVERIFIED round count with the MEASURED wall clock: | no open value read here (1 hit in web/server/rules.mjs) | PB-507 | DISASSEMBLY | OPEN |
+| R-89 | function satelliteRules | manual not cited | // the archive never printed a rate and Q53 is still open, so this is a PORT DECISION in config | no open value read here (1 hit in web/server/satellite.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-90 | function regionLabel | manual not cited | // choice: whether the 1990 original plays the hidden year on the 2023 map is UNVERIFIED. | no open value read here (1 hit in web/server/territory.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-91 | function tickMatch | manual not cited | // of the manual's undefined word (PORT DECISION, UNVERIFIED: docs/re/SYSTEMS.md §21 recovers the | no open value read here (2 hits in web/server/tick.mjs) | unrecorded | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-91) |
+| R-92 | !/usr/bin/env python3 | manual not cited | (source still carries "UNVERIFIED", so an entry-wide match stays green) | no open value read here (10 hits in 5 files) | unrecorded | DISASSEMBLY | OPEN |
+| R-93 | (label, anchor, replacement, marker the RED must name, must this one be red?) | manual not cited | '"PB-609 / PB-733", "DISASSEMBLY", "UNVERIFIED",', | no open value read here (1 hit in web/test/mutants/pb733_ledger_mutants.py) | PB-733 | DISASSEMBLY | OPEN |
+| R-94 | function run | p.31 | // ---- what this node leaves UNVERIFIED, by the doc's own marks -------------------------------- | no open value read here (73 hits in 32 files) | PB-150 | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-94) |
+| R-95 | function eq | manual not cited | const TAG = /\b(UNVERIFIED/UNMEASURED/STAND-IN)\b/archive's (own )?note/i; | no open value read here (1 hit in web/test/nodes/pb240_shop_text.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-96 | function fail | manual not cited | const TAG = /\b(UNVERIFIED/UNMEASURED/STAND-IN)\b/archive's (own )?note/never recovered/i; | no open value read here (1 hit in web/test/nodes/pb244_plain_text.mjs) | unrecorded | DISASSEMBLY | OPEN |
 
 ## Hit map
 
 - `docs/re/AI.md:535` -> R-07  `0x146a`/`0x146c` name the two capitals stays **UNVERIFIED** — the DOSBox read (break the 0xe47e
-- `docs/re/AI.md:723` -> R-22  **Named gap (UNVERIFIED).** Past round 30 the force and tank arms are live again in the concealed
 - `docs/re/COMBAT.md:345` -> R-12  **Aircraft are exempt - VERIFIED (PB-723, room 15185); the earlier UNVERIFIED label is RETIRED by PB-676.**
 - `docs/re/ECONOMY.md:141` -> R-17  Still an APPROXIMATION, UNVERIFIED against the original: `movementBlocked` stops a whole side when
 - `docs/re/ECONOMY.md:178` -> R-18  - Live 1918/1942 monitor capture (DOSBox) — the only UNVERIFIED item in the era gating.
 - `docs/re/ERA_PHASE_B_SPEC.md:24` -> R-19  UNVERIFIED; the four ship neutral), subtype 1 vs 2 semantics, any LATE/OIL roster change.
 - `docs/re/ERA_PHASE_B_SPEC.md:156` -> R-20  as capitals. Subtype 1 vs 2 is UNVERIFIED and stays unread until someone proves it.
 - `docs/re/ERA_PHASE_B_SPEC.md:203` -> R-21  UNVERIFIED and it is B-3's job.
-- `docs/re/ERA_PHASE_B_SPEC.md:207` -> R-23  B-3's captures settle what this spec called UNVERIFIED: the original's turn-0 RAM carries the owner
-- `docs/re/ERA_SETUP.md:31` -> R-24  live sites but their meaning is **UNVERIFIED**.
-- `docs/re/ERA_SETUP.md:109` -> R-25  Cause: **UNVERIFIED.** Ruled out so far, with addresses:
-- `docs/re/ERA_SETUP.md:172` -> R-26  **UNVERIFIED**, because the decompiled body writes `0x1102 = 4/5` (then `3` for its
-- `docs/re/ERA_SETUP.md:215` -> R-27  | ???? blue a | 38 | St Louis | **UNVERIFIED** | `era-concealed-blue-a-cap-38.png` prints `CAPITAL`, no name |
-- `docs/re/ERA_SETUP.md:216` -> R-27  | ???? blue a | 49 | Houston | **UNVERIFIED** | `era-concealed-blue-a-cap-49.png` prints `CITY`, no name |
-- `docs/re/ERA_SETUP.md:217` -> R-27  | ???? blue b | 10 | London | **UNVERIFIED** | `era-concealed-blue-b-cap-10.png` prints `CAPITAL`, no name |
-- `docs/re/ERA_SETUP.md:218` -> R-27  | ???? blue b | 49 | Houston | **UNVERIFIED** | `era-concealed-blue-b-cap-49.png` prints `CITY`, no name |
-- `docs/re/ERA_SETUP.md:428` -> R-28  opening stays **UNVERIFIED** on the live side and the port keeps the empty fallback it ships today.
-- `docs/re/INTEL_PEACE_GATE.md:50` -> R-29  one of them gates the scan. The unresolved issuer is the note's one UNVERIFIED link.
-- `docs/re/MOVEMENT.md:136` -> R-30  **Ordering: the exe walks slot order, the port walks path length (PB-686, PORT DECISION).** The pass
-- `docs/re/MOVEMENT.md:331` -> R-31  condition is still UNVERIFIED.
-- `docs/re/MOVEMENT.md:484` -> R-32  rounds or a second writer touches the field — **UNVERIFIED**, and it matters because every
-- `docs/re/MOVEMENT.md:605` -> R-33  or **three-or-more-cell** water gap, and at what pace, is UNVERIFIED. That is opened as **Q37** in
-- `docs/re/MOVEMENT.md:618` -> R-34  ## PB-674: a sea leg ends at its first arrival at its own end cell (port fix, UNVERIFIED in DOSBox)
-- `docs/re/MOVEMENT.md:637` -> R-34  **This is a port fix for a waypoint artifact, and the original's behaviour is UNVERIFIED.** The
-- `docs/re/Q67_FRIEND_HOLD.md:61` -> R-35  short detour via row 35/37 (both plain cells). "Detour vs pass-through" stays **UNVERIFIED**. It
-- `docs/re/Q67_FRIEND_HOLD.md:67` -> R-36  Whether a **mid-game** Pause in the original required both players to resume is UNVERIFIED and
-- `docs/re/REGIONS.md:130` -> R-37  **UNVERIFIED** and nothing in this task depends on it.
-- `docs/re/REGIONS.md:176` -> R-38  ## Open, marked UNVERIFIED
-- `docs/re/RE_E4.md:69` -> R-39  ## 3. What is still UNVERIFIED
-- `docs/re/START_MONEY.md:23` -> R-40  | `????` | 50b | **UNVERIFIED**: `0x148e = 2000` from memory only; the war room was never reached | 150 | **UNVERIFIED stand-in**: the dialog showed `
-- `docs/re/START_MONEY.md:31` -> R-40  - Range: **0-999, step 1, billion** — an inference from the three digit columns, **UNVERIFIED**. No
-- `docs/re/START_MONEY.md:40` -> R-40  (F4). Sub-1b balances are UNVERIFIED against a capture.
-- `docs/re/START_MONEY.md:185` -> R-41  income are **UNVERIFIED**. Its spinner showed `150`.
-- `docs/re/STRUCTS.md:117` -> R-42  below reads bits 7:6 owner / bits 3:0 kind; the record header no longer carries the UNVERIFIED
-- `docs/re/STRUCTS.md:219` -> R-43  | `0x62e` + `i*2` | 2 | `uint` | `?` | **UNVERIFIED.** The old `unit_target_x` name is redundant next to `0x96e` (`unit_target_x`); not read in the pa
-- `docs/re/STRUCTS.md:220` -> R-43  | `0x55e` + `i*2` | 2 | `uint` | `?` | **UNVERIFIED.** Old `unit_misc1`; not read in the pass. |
-- `docs/re/SUB_VISIBILITY.md:50` -> R-44  seven values are **UNVERIFIED** — they are data, not code), and writes `1` — or `6` when the target
-- `docs/re/SUB_VISIBILITY.md:87` -> R-45  | 3 | p.12 "enters one of your cities' dock areas" | **UNVERIFIED** — no test pairing a submarine with a dock/site subtype was found in the export | w
-- `docs/re/SUB_VISIBILITY.md:92` -> R-45  | 8 | p.29 satellite exposes everything "except submarines" | **UNVERIFIED** — satellites live in their own array (`match.satellites`); no piece-level
-- `docs/re/SUB_VISIBILITY.md:107` -> R-46  the radius explicitly marked UNVERIFIED there, and it is the exact "radar range vs fire range"
-- `docs/re/SUB_VISIBILITY.md:144` -> R-47  round plus one more and is hidden in the third - a ROUND figure that stays UNVERIFIED until R-02
-- `docs/re/SUB_VISIBILITY.md:147` -> R-47  this cadence and is labelled UNVERIFIED in rounds.
-- `docs/re/SYSTEMS.md:417` -> R-48  - `0x19e` — era index (T-032 Part A corrected the old "player count (up to 4)" label). The player-count address for this section is UNVERIFIED.
-- `docs/re/T015_DUEL.md:32` -> R-49  points. **UNVERIFIED**, not ported.
-- `docs/re/T015_DUEL.md:58` -> R-50  close it; the source of the original's extra 2 is marked UNVERIFIED in `docs/re/COMBAT.md` §5 and in
-- `docs/re/TODO.md:3` -> R-51  Date: 2026-11-12. Hand-maintained. Each entry states what is UNVERIFIED, what evidence exists in
-- `docs/re/TODO.md:7` -> R-52  ## 1. Does the original's walker let a land unit cross a water gap without embarking? — MEASURED for a 1-cell gap; WIDTH UNVERIFIED (Q37)
-- `docs/re/TODO.md:31` -> R-52  **What is still UNVERIFIED is the width of that allowance.** Only a one-cell gap was measured. A
-- `docs/re/TODO.md:43` -> R-52  **Until then: the 1-cell rule is the deviation, the width is UNVERIFIED.** Do not "fix" the walker
-- `docs/re/WINTER_EDGE.md:104` -> R-53  So this is the card's **UNVERIFIED** outcome: the arithmetic is decoded, the port fix exists as
-- `web/server/aftermath.mjs:44` -> R-54  //   * STILL UNVERIFIED: the gate `d7e[i] < local_a` (a draw off the 100-byte walk-order permutation)
-- `web/server/aftermath.mjs:231` -> R-55  // the port reuses the last slot this match looked up and marks the read UNVERIFIED.
-- `web/server/aftermath.mjs:262` -> R-56  // anything else is UNVERIFIED and logged rather than swept around.
-- `web/server/aftermath.mjs:320` -> R-57  // (UNVERIFIED) in a string the server can hand a player, and this one rides the nuke_attitude
-- `web/server/aftermath.mjs:505` -> R-58  // PB-374 R1 (frodo 10886 §1, PORT DECISION owned by PM 10887): a change of hands in play is not
-- `web/server/aftermath.mjs:507` -> R-58  // (UNVERIFIED). A city the switch pushes to nobody is unowned, not enemy-held: it keeps class 1
-- `web/server/air.mjs:40` -> R-59  // says UNVERIFIED; no reduction is invented in code.
-- `web/server/air.mjs:81` -> R-60  // what refuses water, a dock and a bare cell. PROVISIONAL, UNVERIFIED pending the DOSBox experiment.
-- `web/server/air.mjs:355` -> R-61  // refusal. The wording is a PORT CHOICE, UNVERIFIED against the archive (it prints no transfer line);
-- `web/server/air.mjs:405` -> R-62  // Two cases stay UNVERIFIED and are recorded as Q50 sub-items: an aircraft already airborne on a
-- `web/server/air.mjs:574` -> R-63  //     PORT DECISION recorded here: the exe prints it on the abort only.
-- `web/server/air.mjs:900` -> R-64  // is no effect to scale and no factor is invented here (UNVERIFIED - see the card).
-- `web/server/air.mjs:928` -> R-64  // RULING (PM 8131): provisional, UNVERIFIED pending DOSBox; the archive's own target test at
-- `web/server/air.mjs:993` -> R-64  // UNVERIFIED source travel with the order so a later RE pass has one lever, not a new literal.
-- `web/server/bot-c20dba7.mjs:280` -> R-65  // site, relative to the site's owner. UNVERIFIED: the original also folds in each piece's distance
-- `web/server/bot-c20dba7.mjs:491` -> R-66  // PORT DECISION, not a recovered rule. The original's AI both offers and answers a cease fire -
-- `web/server/bot-c20dba7.mjs:494` -> R-66  // recorded UNVERIFIED on PB-250). So the shipped rule is stated here instead of guessed at:
+- `docs/re/ERA_PHASE_B_SPEC.md:207` -> R-22  B-3's captures settle what this spec called UNVERIFIED: the original's turn-0 RAM carries the owner
+- `docs/re/ERA_SETUP.md:31` -> R-23  live sites but their meaning is **UNVERIFIED**.
+- `docs/re/ERA_SETUP.md:109` -> R-24  Cause: **UNVERIFIED.** Ruled out so far, with addresses:
+- `docs/re/ERA_SETUP.md:172` -> R-25  **UNVERIFIED**, because the decompiled body writes `0x1102 = 4/5` (then `3` for its
+- `docs/re/ERA_SETUP.md:215` -> R-26  | ???? blue a | 38 | St Louis | **UNVERIFIED** | `era-concealed-blue-a-cap-38.png` prints `CAPITAL`, no name |
+- `docs/re/ERA_SETUP.md:216` -> R-26  | ???? blue a | 49 | Houston | **UNVERIFIED** | `era-concealed-blue-a-cap-49.png` prints `CITY`, no name |
+- `docs/re/ERA_SETUP.md:217` -> R-26  | ???? blue b | 10 | London | **UNVERIFIED** | `era-concealed-blue-b-cap-10.png` prints `CAPITAL`, no name |
+- `docs/re/ERA_SETUP.md:218` -> R-26  | ???? blue b | 49 | Houston | **UNVERIFIED** | `era-concealed-blue-b-cap-49.png` prints `CITY`, no name |
+- `docs/re/ERA_SETUP.md:428` -> R-27  opening stays **UNVERIFIED** on the live side and the port keeps the empty fallback it ships today.
+- `docs/re/INTEL_PEACE_GATE.md:50` -> R-28  one of them gates the scan. The unresolved issuer is the note's one UNVERIFIED link.
+- `docs/re/MOVEMENT.md:136` -> R-29  **Ordering: the exe walks slot order, the port walks path length (PB-686, PORT DECISION).** The pass
+- `docs/re/MOVEMENT.md:331` -> R-30  condition is still UNVERIFIED.
+- `docs/re/MOVEMENT.md:484` -> R-31  rounds or a second writer touches the field — **UNVERIFIED**, and it matters because every
+- `docs/re/MOVEMENT.md:605` -> R-32  or **three-or-more-cell** water gap, and at what pace, is UNVERIFIED. That is opened as **Q37** in
+- `docs/re/MOVEMENT.md:618` -> R-33  ## PB-674: a sea leg ends at its first arrival at its own end cell (port fix, UNVERIFIED in DOSBox)
+- `docs/re/MOVEMENT.md:637` -> R-33  **This is a port fix for a waypoint artifact, and the original's behaviour is UNVERIFIED.** The
+- `docs/re/Q67_FRIEND_HOLD.md:61` -> R-34  short detour via row 35/37 (both plain cells). "Detour vs pass-through" stays **UNVERIFIED**. It
+- `docs/re/Q67_FRIEND_HOLD.md:67` -> R-35  Whether a **mid-game** Pause in the original required both players to resume is UNVERIFIED and
+- `docs/re/REGIONS.md:130` -> R-36  **UNVERIFIED** and nothing in this task depends on it.
+- `docs/re/REGIONS.md:176` -> R-37  ## Open, marked UNVERIFIED
+- `docs/re/RE_E4.md:69` -> R-38  ## 3. What is still UNVERIFIED
+- `docs/re/START_MONEY.md:23` -> R-39  | `????` | 50b | **UNVERIFIED**: `0x148e = 2000` from memory only; the war room was never reached | 150 | **UNVERIFIED stand-in**: the dialog showed `
+- `docs/re/START_MONEY.md:31` -> R-39  - Range: **0-999, step 1, billion** — an inference from the three digit columns, **UNVERIFIED**. No
+- `docs/re/START_MONEY.md:40` -> R-39  (F4). Sub-1b balances are UNVERIFIED against a capture.
+- `docs/re/START_MONEY.md:185` -> R-40  income are **UNVERIFIED**. Its spinner showed `150`.
+- `docs/re/STRUCTS.md:117` -> R-41  below reads bits 7:6 owner / bits 3:0 kind; the record header no longer carries the UNVERIFIED
+- `docs/re/STRUCTS.md:219` -> R-42  | `0x62e` + `i*2` | 2 | `uint` | `?` | **UNVERIFIED.** The old `unit_target_x` name is redundant next to `0x96e` (`unit_target_x`); not read in the pa
+- `docs/re/STRUCTS.md:220` -> R-42  | `0x55e` + `i*2` | 2 | `uint` | `?` | **UNVERIFIED.** Old `unit_misc1`; not read in the pass. |
+- `docs/re/SUB_VISIBILITY.md:50` -> R-43  seven values are **UNVERIFIED** — they are data, not code), and writes `1` — or `6` when the target
+- `docs/re/SUB_VISIBILITY.md:87` -> R-44  | 3 | p.12 "enters one of your cities' dock areas" | **UNVERIFIED** — no test pairing a submarine with a dock/site subtype was found in the export | w
+- `docs/re/SUB_VISIBILITY.md:92` -> R-44  | 8 | p.29 satellite exposes everything "except submarines" | **UNVERIFIED** — satellites live in their own array (`match.satellites`); no piece-level
+- `docs/re/SUB_VISIBILITY.md:107` -> R-45  the radius explicitly marked UNVERIFIED there, and it is the exact "radar range vs fire range"
+- `docs/re/SUB_VISIBILITY.md:144` -> R-46  round plus one more and is hidden in the third - a ROUND figure that stays UNVERIFIED until R-02
+- `docs/re/SUB_VISIBILITY.md:147` -> R-46  this cadence and is labelled UNVERIFIED in rounds.
+- `docs/re/SYSTEMS.md:417` -> R-47  - `0x19e` — era index (T-032 Part A corrected the old "player count (up to 4)" label). The player-count address for this section is UNVERIFIED.
+- `docs/re/T015_DUEL.md:32` -> R-48  points. **UNVERIFIED**, not ported.
+- `docs/re/T015_DUEL.md:58` -> R-49  close it; the source of the original's extra 2 is marked UNVERIFIED in `docs/re/COMBAT.md` §5 and in
+- `docs/re/TODO.md:3` -> R-50  Date: 2026-11-12. Hand-maintained. Each entry states what is UNVERIFIED, what evidence exists in
+- `docs/re/TODO.md:7` -> R-51  ## 1. Does the original's walker let a land unit cross a water gap without embarking? — MEASURED for a 1-cell gap; WIDTH UNVERIFIED (Q37)
+- `docs/re/TODO.md:31` -> R-51  **What is still UNVERIFIED is the width of that allowance.** Only a one-cell gap was measured. A
+- `docs/re/TODO.md:43` -> R-51  **Until then: the 1-cell rule is the deviation, the width is UNVERIFIED.** Do not "fix" the walker
+- `docs/re/WINTER_EDGE.md:104` -> R-52  So this is the card's **UNVERIFIED** outcome: the arithmetic is decoded, the port fix exists as
+- `web/server/aftermath.mjs:44` -> R-53  //   * STILL UNVERIFIED: the gate `d7e[i] < local_a` (a draw off the 100-byte walk-order permutation)
+- `web/server/aftermath.mjs:231` -> R-54  // the port reuses the last slot this match looked up and marks the read UNVERIFIED.
+- `web/server/aftermath.mjs:262` -> R-55  // anything else is UNVERIFIED and logged rather than swept around.
+- `web/server/aftermath.mjs:320` -> R-56  // (UNVERIFIED) in a string the server can hand a player, and this one rides the nuke_attitude
+- `web/server/aftermath.mjs:505` -> R-57  // PB-374 R1 (frodo 10886 §1, PORT DECISION owned by PM 10887): a change of hands in play is not
+- `web/server/aftermath.mjs:507` -> R-57  // (UNVERIFIED). A city the switch pushes to nobody is unowned, not enemy-held: it keeps class 1
+- `web/server/air.mjs:40` -> R-58  // says UNVERIFIED; no reduction is invented in code.
+- `web/server/air.mjs:81` -> R-59  // what refuses water, a dock and a bare cell. PROVISIONAL, UNVERIFIED pending the DOSBox experiment.
+- `web/server/air.mjs:355` -> R-60  // refusal. The wording is a PORT CHOICE, UNVERIFIED against the archive (it prints no transfer line);
+- `web/server/air.mjs:405` -> R-61  // Two cases stay UNVERIFIED and are recorded as Q50 sub-items: an aircraft already airborne on a
+- `web/server/air.mjs:574` -> R-62  //     PORT DECISION recorded here: the exe prints it on the abort only.
+- `web/server/air.mjs:900` -> R-63  // is no effect to scale and no factor is invented here (UNVERIFIED - see the card).
+- `web/server/air.mjs:928` -> R-63  // RULING (PM 8131): provisional, UNVERIFIED pending DOSBox; the archive's own target test at
+- `web/server/air.mjs:993` -> R-63  // UNVERIFIED source travel with the order so a later RE pass has one lever, not a new literal.
+- `web/server/bot-c20dba7.mjs:280` -> R-64  // site, relative to the site's owner. UNVERIFIED: the original also folds in each piece's distance
+- `web/server/bot-c20dba7.mjs:491` -> R-65  // PORT DECISION, not a recovered rule. The original's AI both offers and answers a cease fire -
+- `web/server/bot-c20dba7.mjs:494` -> R-65  // recorded UNVERIFIED on PB-250). So the shipped rule is stated here instead of guessed at:
 - `web/server/bot.mjs:513` -> R-07  // local_6 != 0 && 0xe8de == 0 stays UNVERIFIED, because local_28's radius has already been spent by
 - `web/server/bot.mjs:525` -> R-06  // decompiler shadowed the wrong variable is the site defence's own open byte at 1186/1191, UNVERIFIED
-- `web/server/bot.mjs:529` -> R-65  // site, relative to the site's owner. UNVERIFIED: the original also folds in each piece's distance
-- `web/server/bot.mjs:1099` -> R-67  // are unported, so the fallback is NOT claimed there - a named gap (UNVERIFIED_LEDGER R-83), not a
-- `web/server/bot.mjs:1194` -> R-66  // PORT DECISION, not a recovered rule. The original's AI both offers and answers a cease fire -
-- `web/server/bot.mjs:1197` -> R-66  // recorded UNVERIFIED on PB-250). So the shipped rule is stated here instead of guessed at:
-- `web/server/bot.mjs:1230` -> R-68  // PORT DECISION (PM 12122 §2): the exe's 0xe488 is MATCH-wide - one admiral finding the other's
-- `web/server/bot.mjs:1547` -> R-69  // player-visible residue of the marker stays UNVERIFIED (DOSBox), as 14707 records.
-- `web/server/bot.mjs:1631` -> R-70  // PORT DECISION: the port's site ids are not a byte (the era tables carry 84 rows, the board's asset
-- `web/server/bot.mjs:1755` -> R-71  // PORT DECISION: the port's own "moving" is the `path` the movement module writes (issueOrder), and
-- `web/server/bot.mjs:1771` -> R-72  // meaning and no port field: it stays UNVERIFIED (GROUNDWORK.md §8) and is not modelled here. The
-- `web/server/bot.mjs:2197` -> R-73  // PORT DECISION (PB-806, PM 16328 item 4): both lines below are ACCEPTED as not-ported, with a ledger
-- `web/server/bot.mjs:2198` -> R-73  // row (docs/re/UNVERIFIED_LEDGER.md, regenerated with tools/pb719-ledger.py), not a silent delta:
-- `web/server/capitals.mjs:152` -> R-74  // (FUN_23aa_0e1c, FUN_23aa_054c) actually do is still UNVERIFIED. This rule is recorded here and in
-- `web/server/discoveries.mjs:60` -> R-54  // PORT DECISION, UNVERIFIED (PM 12033): the exe's 84-row subtype table has no ???? row to copy from,
-- `web/server/economy.mjs:577` -> R-75  // states that this is UNVERIFIED and needs a DOSBox experiment before anyone flips it.
-- `web/server/economy.mjs:610` -> R-75  // config (`loyalty.swayGifts`, UNVERIFIED - the manual prints no count).
-- `web/server/economy.mjs:616` -> R-75  // nation"; PORT DECISION, UNVERIFIED). This re-marks the class on every change of hands, so a
-- `web/server/economy.mjs:968` -> R-76  // barrel figure. UNVERIFIED: which word carries the count at render time (the `local_14 + 0xf` slot
-- `web/server/forfeit.mjs:3` -> R-54  // The three ends are PORT DECISIONS, not recovered rules (Shane, room 7660; PM rulings 1-3 in room
-- `web/server/late.mjs:191` -> R-77  // (9999) shows the 1986 set too, labelled UNVERIFIED in config.
-- `web/server/late.mjs:362` -> R-78  // number of gifts per city is UNVERIFIED (Open RE Q52), so it is config (`loyalty.giftsPerCity`)
-- `web/server/late.mjs:414` -> R-79  // cities the payer already holds is part of the (a) stand-in and stays UNVERIFIED (Q52,
-- `web/server/late.mjs:424` -> R-79  // (`loyalty.swayGifts`, shipped 1) and is labelled UNVERIFIED - it is a stand-in, not a decoded
-- `web/server/late.mjs:540` -> R-80  // enemy's hands (PORT DECISION, PM 10873 §5) - the remainder comes over, the foothold has to be
-- `web/server/late.mjs:870` -> R-81  // 20 x popcount ladder are UNVERIFIED (aftermath.mjs header); `fixedMoved` of `eligible`
-- `web/server/lobby.mjs:901` -> R-82  // PORT DECISION: the original is a single machine with no session and no deploy, so no manual page
-- `web/server/lobby.mjs:2244` -> R-83  // UNVERIFIED. This comment claims only what this build does; the ticket records the measurements.
-- `web/server/lobby.mjs:2860` -> R-84  // decided whether to accept is UNVERIFIED (it needs disassembly; the card records this), so
-- `web/server/lobby.mjs:2861` -> R-84  // the answer is a stated PORT DECISION - bot.mjs's botCeasefireAnswer: it accepts only when
-- `web/server/log.mjs:917` -> R-85  // player chose), otherwise the first city the walk moved. UNVERIFIED, as PM 12202 §4 asked
-- `web/server/log.mjs:948` -> R-85  // PORT DECISION: this REPLACES the PB-236 announcement for this one step instead of
-- `web/server/match.mjs:301` -> R-86  // is a concealed-information leak, not just a replay quirk. The exe's own seeding is UNVERIFIED
-- `web/server/match.mjs:302` -> R-86  // (no seed routine was named in the disassembly), so a per-match random seed is a PORT DECISION.
-- `web/server/peace.mjs:25` -> R-54  // PB-504 NOTE, UNVERIFIED, and deliberately not copied: the exe has a SECOND seed path beside the
-- `web/server/peace.mjs:29` -> R-54  // which is a PORT DECISION; it stays UNVERIFIED until a 2023 DOSBox run reads DS:0x157E on the
-- `web/server/provenance.mjs:10` -> R-54  //                          PB-379, verify-first and UNVERIFIED, so a garrison has no effect.
-- `web/server/provenance.mjs:12` -> R-54  //                          Never swayable at any step: PORT DECISION from p.31 L1228 "the remainder of
-- `web/server/provenance.mjs:14` -> R-54  //                          switch), UNVERIFIED.
-- `web/server/provenance.mjs:28` -> R-54  //                          PB-379 and UNVERIFIED, so a garrison has no effect in this build.
-- `web/server/provenance.mjs:30` -> R-54  //                          enemy's foothold stays theirs (PORT DECISION from p.31 L1228 "the remainder
-- `web/server/provenance.mjs:31` -> R-54  //                          of that nation" and the (f) foothold, PM 10873 §5, UNVERIFIED).
-- `web/server/ranking.mjs:22` -> R-54  // Two card items are RULED (PM 11566, PORT DECISION) and are built as ruled: a player appears after
-- `web/server/ranking.mjs:32` -> R-54  // Card §7.4 as RULED (PM 11566, PORT DECISION): one rated war puts you on the board; the rating is
-- `web/server/resources.mjs:452` -> R-87  //       delegation), mechanism label UNVERIFIED". Do not "fix" the asymmetry without a PM ruling.
-- `web/server/resources.mjs:570` -> R-88  // UNVERIFIED): oil flashes when income is "less than what you are using" AND "your reserves are
-- `web/server/rules.mjs:386` -> R-89  // Whether an aircraft away on a mission survives the capture of its base. Q50(a), UNVERIFIED: the
-- `web/server/rules.mjs:444` -> R-90  // them is invented here. PB-507 replaced the UNVERIFIED round count with the MEASURED wall clock:
-- `web/server/satellite.mjs:94` -> R-91  // the archive never printed a rate and Q53 is still open, so this is a PORT DECISION in config
-- `web/server/territory.mjs:99` -> R-92  // choice: whether the 1990 original plays the hidden year on the 2023 map is UNVERIFIED.
-- `web/server/tick.mjs:258` -> R-93  // of the manual's undefined word (PORT DECISION, UNVERIFIED: docs/re/SYSTEMS.md §21 recovers the
-- `web/server/tick.mjs:358` -> R-93  // docs/re/SUB_VISIBILITY.md and its round figure is UNVERIFIED until R-02's DOSBox cadence leg
-- `web/server/worldgen.mjs:82` -> R-54  // no table for, so it is not applied (PB-502 report, UNVERIFIED mapping).
-- `web/test/mutants/pb530_deviation_pin_mutants.py:15` -> R-94  (source still carries "UNVERIFIED", so an entry-wide match stays green)
-- `web/test/mutants/pb530_deviation_pin_mutants.py:37` -> R-94  EXPECT = "config.combat.deviations no longer records the UNVERIFIED head-on outcome"
-- `web/test/mutants/pb540_paradrop_site_mutants.py:22` -> R-94  M-3 and M-5 are the pair the card's UNVERIFIED asked for: the exe's compare is `dist^2 < 9`, so a
-- `web/test/mutants/pb562_seam_mutants.py:18` -> R-94  M-3-a-dev-tag-reaches-the-page append say("UNVERIFIED")
-- `web/test/mutants/pb562_seam_mutants.py:19` -> R-94  -> "public/app.js line ~N shows a developer tag to a player: UNVERIFIED"
-- `web/test/mutants/pb562_seam_mutants.py:60` -> R-94  PUSH + "        say(\"UNVERIFIED\"); // MUTANT M-3\n",
-- `web/test/mutants/pb562_seam_mutants.py:61` -> R-94  "shows a developer tag to a player: UNVERIFIED"),
-- `web/test/mutants/pb733_ledger_mutants.py:12` -> R-94  M-1-strip-r11-ruling      R-11's verdict VERIFIED -> UNVERIFIED, i.e. the row reopens
-- `web/test/mutants/pb733_ledger_mutants.py:41` -> R-94  LEDGER = "docs/re/UNVERIFIED_LEDGER.md"
-- `web/test/mutants/pb733_ledger_mutants.py:58` -> R-95  '"PB-609 / PB-733", "DISASSEMBLY", "UNVERIFIED",',
-- `web/test/mutants/pb743_runbook_mutants.py:36` -> R-94  LEDGER = "docs/re/UNVERIFIED_LEDGER.md"
-- `web/test/nodes/buy_message_text.mjs:8` -> R-54  // UNVERIFIED against the original until a capture shows a sub-1b balance; this node pins the
-- `web/test/nodes/combat_vs_doc.mjs:19` -> R-54  //   s10 :286 items the doc leaves open -> UNVERIFIED below, never filled from the manual's prose
-- `web/test/nodes/combat_vs_doc.mjs:511` -> R-96  // ---- what this node leaves UNVERIFIED, by the doc's own marks --------------------------------
-- `web/test/nodes/combat_vs_doc.mjs:523` -> R-96  " items UNVERIFIED; PB-347 fixed the s2.3 clause order and range unit, PB-348 the s6 per-kind sea amount and the land +1, PB-349 the s5 site-row drain
-- `web/test/nodes/era_roster.mjs:5` -> R-54  // so it uses the 1986 set and config labels that UNVERIFIED.
-- `web/test/nodes/era_roster.mjs:40` -> R-96  eq(setOf(rosterFor("9999")), setOf(LATE), "the ???? era uses the 1986 set (UNVERIFIED)");
-- `web/test/nodes/era_roster.mjs:94` -> R-96  ok(/UNVERIFIED/.test(String(sourceOf("rosters.9999"))), "the ???? roster is not labelled UNVERIFIED");
-- `web/test/nodes/footprints.mjs:22` -> R-54  //     gate stay tagged MEASURED, and Q54 keeps its UNVERIFIED tag while it is unmeasured.
-- `web/test/nodes/footprints.mjs:200` -> R-96  if (!/UNVERIFIED/.test(String(fp.q54 || ""))) fail("placement.footprint.q54 lost its UNVERIFIED tag");
-- `web/test/nodes/footprints.mjs:203` -> R-96  if (!/MEASURED/.test(String(fp.frame || "")) || /UNVERIFIED/.test(String(fp.frame || ""))) {
-- `web/test/nodes/footprints.mjs:206` -> R-96  if (!/MEASURED/.test(String(fp.gate || "")) || /UNVERIFIED/.test(String(fp.gate || ""))) {
-- `web/test/nodes/late_kit_visible.mjs:65` -> R-96  if (/\b(UNVERIFIED|UNMEASURED|STAND-IN)\b/.test(nuke.text)) fail("the nuke text still hands the player a developer tag");
-- `web/test/nodes/measured_combat.mjs:9` -> R-54  //   - the phase-major tick deviation is deleted           -> the UNVERIFIED head-on sentence loses
-- `web/test/nodes/measured_combat.mjs:44` -> R-96  if (/MEASURED/i.test(source) && !/STAND-IN|UNMEASURED|UNVERIFIED/i.test(source)) {
-- `web/test/nodes/measured_combat.mjs:54` -> R-96  // "UNVERIFIED" also sits in deviations.source, so an entry-wide match stays green on an entry
-- `web/test/nodes/measured_combat.mjs:59` -> R-96  && deviations.value.some((line) => /Head-on outcome when both seats order an attack on one cell in the same round is UNVERIFIED/.test(String(line)));
-- `web/test/nodes/measured_combat.mjs:61` -> R-96  fail("config.combat.deviations no longer records the UNVERIFIED head-on outcome (D-032; PB-527 deletes the pin with the deviation)");
-- `web/test/nodes/move_massed.mjs:12` -> R-54  //      the 2nd and 3rd unit of a stack is UNVERIFIED — Open RE Question Q-new — so (b) is the rule
-- `web/test/nodes/ownership.mjs:132` -> R-96  // PB-385, PORT DECISION of 10938: an oil well's nation is its PRODUCER word (Russia is its own
-- `web/test/nodes/pb120_capital_label.mjs:147` -> R-96  "(site rows on the era's seat cells; original 2023 capitals are UNVERIFIED)");
-- `web/test/nodes/pb150_income.mjs:23` -> R-54  // UNVERIFIED against the original (RE question: in DOSBox, capture an enemy airbase and see
-- `web/test/nodes/pb178_bomb_radius.mjs:8` -> R-54  //   1. the config carries both circles, restricted < maximum, and both say UNVERIFIED;
-- `web/test/nodes/pb228_nation_loyalty.mjs:291` -> R-96  if (/\b(UNVERIFIED|UNMEASURED|STAND-IN)\b|archive's note/i.test(brief.text)) {
-- `web/test/nodes/pb230_nuke_strike.mjs:15` -> R-54  //      oil fields. 3 and its square shape are a PORT DECISION, UNVERIFIED.
-- `web/test/nodes/pb240_shop_text.mjs:10` -> R-54  //     carries a developer tag (UNVERIFIED / STAND-IN / UNMEASURED / "archive's note"). PB-244's rule,
-- `web/test/nodes/pb240_shop_text.mjs:35` -> R-97  const TAG = /\b(UNVERIFIED|UNMEASURED|STAND-IN)\b|archive's (own )?note/i;
-- `web/test/nodes/pb240_shop_text.mjs:86` -> R-96  eq(/UNVERIFIED/.test(String(config.sources.prices.killerSat)), true,
-- `web/test/nodes/pb240_shop_text.mjs:87` -> R-96  "config sources.prices.killerSat no longer records the UNVERIFIED provenance");
-- `web/test/nodes/pb240_shop_text.mjs:98` -> R-96  eq(/UNVERIFIED/.test(String(config.satellite.killerSpeedSource)), true,
-- `web/test/nodes/pb240_shop_text.mjs:99` -> R-96  "config satellite.killerSpeedSource no longer records the UNVERIFIED speed");
-- `web/test/nodes/pb244_plain_text.mjs:4` -> R-54  // exist to warn a maintainer - UNVERIFIED, UNMEASURED, STAND-IN, "the archive's note" - belong in
-- `web/test/nodes/pb244_plain_text.mjs:29` -> R-98  const TAG = /\b(UNVERIFIED|UNMEASURED|STAND-IN)\b|archive's (own )?note|never recovered/i;
-- `web/test/nodes/pb244_plain_text.mjs:125` -> R-96  const code = stripComments(source).replace(/^\s*export const [A-Z_0-9]+ = "(?:UNVERIFIED|UNMEASURED|STAND-IN)";\s*$/gm, "");
-- `web/test/nodes/pb244_plain_text.mjs:178` -> R-96  // itself, so it cannot LATER grow into a rendered UNVERIFIED tag.
-- `web/test/nodes/pb244_plain_text.mjs:205` -> R-96  // draw/ladder/verified/fixedMoved, `statement` carries the UNVERIFIED sentence - both are for a
-- `web/test/nodes/pb244_plain_text.mjs:223` -> R-96  // say(JSON.stringify(event)) renders the UNVERIFIED sentence without naming encode or ackEvents.
-- `web/test/nodes/pb244_plain_text.mjs:272` -> R-96  ["air.inactivePatrolFactorSource", config.air && config.air.inactivePatrolFactorSource, /UNVERIFIED/],
-- `web/test/nodes/pb244_plain_text.mjs:274` -> R-96  ["blast.source", config.blast && config.blast.source, /STAND-IN|NOT recovered|not recovered|UNVERIFIED/],
-- `web/test/nodes/pb244_plain_text.mjs:275` -> R-96  ["satellite.note", config.satellite && config.satellite.note, /STAND-IN|UNMEASURED|UNVERIFIED/],
-- `web/test/nodes/pb244_plain_text.mjs:276` -> R-96  ["sources.prices.killerSat", config.sources && config.sources.prices && config.sources.prices.killerSat, /UNVERIFIED/],
-- `web/test/nodes/pb244_plain_text.mjs:280` -> R-96  ["loyalty.note", config.loyalty && config.loyalty.note, /STAND-IN|UNVERIFIED/],
-- `web/test/nodes/pb244_plain_text.mjs:281` -> R-96  ["sources.loyalty", config.sources && config.sources.loyalty, /STAND-IN|UNVERIFIED/],
-- `web/test/nodes/pb245_peace.mjs:18` -> R-54  // live in config `peace` (UNVERIFIED). This file loads a config that SETS both explicitly, so the
-- `web/test/nodes/pb250_bot_ceasefire.mjs:6` -> R-54  // now is a stated PORT DECISION (bot.mjs:botCeasefireAnswer): the bot accepts only when it holds
-- `web/test/nodes/pb250_bot_ceasefire.mjs:7` -> R-54  // FEWER CITIES than the proposer. The original's trigger is still UNVERIFIED (AI.md:441).
-- `web/test/nodes/pb263_message_level.mjs:13` -> R-54  // "Serious" is PORT DECISION, UNVERIFIED: the manual names the level but not the word, and the RE
-- `web/test/nodes/pb283_sub_hide.mjs:16` -> R-54  // l.752-756, and the card's radar-radius note (the aircraft lane is still an UNVERIFIED stand-in;
-- `web/test/nodes/pb290_capture.mjs:8` -> R-54  //     UNVERIFIED: config combat.repairPerRound is a STAND-IN and the measured row is per PASS
-- `web/test/nodes/pb293_air_inactivity.mjs:11` -> R-54  //       "less effective" clause rides on a config lever labelled UNVERIFIED (no number invented in code).
-- `web/test/nodes/pb293_air_inactivity.mjs:231` -> R-96  if (!/UNVERIFIED/.test(String(air.inactivePatrolFactorSource || ""))) {
-- `web/test/nodes/pb293_air_inactivity.mjs:232` -> R-96  fail("pb293: air.inactivePatrolFactorSource does not say UNVERIFIED; the amount was never recovered");
-- `web/test/nodes/pb293_air_inactivity.mjs:244` -> R-96  + factor + " (UNVERIFIED)");
-- `web/test/nodes/pb295_air_recon.mjs:15` -> R-54  // it UNVERIFIED: the original's recon radius was never recovered.
-- `web/test/nodes/pb295_air_recon.mjs:188` -> R-96  + " radius stays as the port has it and is recorded UNVERIFIED in the ticket");
-- `web/test/nodes/pb295_air_recon.mjs:189` -> R-96  } else if (!/UNVERIFIED|STAND-IN|UNMEASURED/i.test(String(source))) {
-- `web/test/nodes/pb309_switch_sides.mjs:17` -> R-54  // What this leg MEASURES and reports (the original's handling is UNVERIFIED, so it is measured, not
-- `web/test/nodes/pb325_air_base.mjs:3` -> R-54  // PB-325 (medium, port decision, original behaviour UNVERIFIED): base = the airstrip on the plane's
-- `web/test/nodes/pb364_site_kind.mjs:6` -> R-54  // income (p.27), and the original's inspect wording for a base is UNVERIFIED (a DOSBox check is
-- `web/test/nodes/pb371_buy_flow.mjs:6` -> R-54  // The remake's order is ARM -> place -> charge, a PORT DECISION (the ticket's report): the Buy panel
-- `web/test/nodes/pb374_aid_rules.mjs:33` -> R-54  // "(f)"). Every one of them is UNVERIFIED / a PORT DECISION in `loyalty.note` + `sources.loyalty`,
-- `web/test/nodes/pb374_aid_rules.mjs:145` -> R-96  must(/swayGifts/.test(sources) && /UNVERIFIED/i.test(sources),
-- `web/test/nodes/pb374_aid_rules.mjs:146` -> R-96  "(0) config sources.loyalty does not carry the swayGifts UNVERIFIED label");
-- `web/test/nodes/pb374_aid_rules.mjs:507` -> R-96  // aid or alliance. A city the enemy took BY FORCE stays theirs at every step (PORT DECISION from
-- `web/test/nodes/pb374_aid_rules.mjs:508` -> R-96  // p.31 L1228 "the remainder of that nation" and the (f) foothold, UNVERIFIED; p.30 "Garrison its
-- `web/test/nodes/pb374_aid_rules.mjs:652` -> R-96  // PORT DECISION owned by PM 10887 (frodo 10886 §1), re-ruled by PM 10898: a city a nuke's
-- `web/test/nodes/pb374_aid_rules.mjs:654` -> R-96  // (UNVERIFIED). A city the switch pushes to nobody stays unowned and UNMARKED - that is aid's own
-- `web/test/nodes/pb375_hover_nations.mjs:16` -> R-54  // A flag is art this port does not have, so AC3 of PB-375 is TEXT instead: a PORT DECISION, cited to
-- `web/test/nodes/pb376_nuke_effects.mjs:29` -> R-54  // The count rule itself is a named PORT DECISION: one city on a 50% roll + 1 per city levelled +
-- `web/test/nodes/pb403_capital_win.mjs:13` -> R-54  // Neither arm changes a rule. The win-condition manual page is UNVERIFIED (PB-395 DOSBox list);
-- `web/test/nodes/pb406_capital_win_eras.mjs:21` -> R-54  // The win-condition manual page is still UNVERIFIED (PB-395's DOSBox list); this pin grades the
-- `web/test/nodes/pb413_sub_doors.mjs:22` -> R-54  // radius and fire range are UNVERIFIED against the recovered text; see the PB-295 radius note).
-- `web/test/nodes/pb438_oil_bleed.mjs:4` -> R-54  // Manual tutorial l.117-118 (page UNVERIFIED in manual_pages.txt): when a side's oil income is less
-- `web/test/nodes/pb446_fog.mjs:14` -> R-54  // reaches that table; that half, and its value, stay UNVERIFIED until the DOSBox recon run.
-- `web/test/nodes/pb446_fog.mjs:162` -> R-96  + " the aircraft stand-in stays UNVERIFIED and is graded in pb295)");
-- `web/test/nodes/pb456_titles.mjs:39` -> R-54  [/\bUNVERIFIED\b/, "a maintainer marker"],
-- `web/test/nodes/pb456_titles.mjs:149` -> R-96  expect(/PORT DECISION, UNVERIFIED/.test(header), "messagelevel.mjs's header lost the 'serious' note");
-- `web/test/nodes/pb458_previous_message.mjs:18` -> R-54  // CAP: the manual's "about 30" is prose, not a recovered constant (UNVERIFIED); the port uses exactly
-- `web/test/nodes/pb458_previous_message.mjs:239` -> R-96  // The ENTRY gate (PORT DECISION, room 11845): the level decides what may enter the ring, not only
-- `web/test/nodes/pb468_air_fail.mjs:29` -> R-54  //       land kinds take nothing (config map, PORT DECISION);
-- `web/test/nodes/pb483_lines.mjs:36` -> R-54  // UNVERIFIED, marked in the code: which word the exe's fourth slot renders (count or level). Nothing
-- `web/test/nodes/pb486_match_seed.mjs:11` -> R-54  // own seeding is UNVERIFIED (no seed routine was named in the disassembly), so a per-match random
-- `web/test/nodes/pb486_match_seed.mjs:12` -> R-54  // seed is a PORT DECISION.
-- `web/test/nodes/pb504_notes.mjs:16` -> R-54  //       one-player start may hold 1986's seed. UNVERIFIED, PORT DECISION, written down in peace.mjs.
-- `web/test/nodes/pb504_notes.mjs:72` -> R-96  must(/UNVERIFIED/.test(peace) && /PORT DECISION/.test(peace),
-- `web/test/nodes/pb504_notes.mjs:73` -> R-96  "the 1eb5 note is not labelled UNVERIFIED / PORT DECISION");
-- `web/test/nodes/pb514_missile_shield.mjs:99` -> R-96  must("b", !/2 cells|STAND-IN|UNVERIFIED/.test(nuke.text), "the briefing still prints the retired stand-in: " + nuke.text);
-- `web/test/nodes/pb528_transfer_confirm.mjs:11` -> R-54  // Wording is a PORT CHOICE, UNVERIFIED against the archive (it prints no transfer line). The FACTS are
-- `web/test/nodes/pb537_nuke_disc.mjs:17` -> R-54  // is a separate, UNVERIFIED question (PB-547).
-- `web/test/nodes/pb554_lake_paradrop.mjs:6` -> R-54  // (air.mjs, the same WATER_MAX_ID the walker uses), which already matches. DOSBox-UNVERIFIED: this
-- `web/test/nodes/pb555_loyalty_sweep.mjs:7` -> R-54  // (`d7e[i] < local_a`) and the ladder bits UNVERIFIED - this node pins only the encoded half.
-- `web/test/nodes/pb555_loyalty_sweep.mjs:18` -> R-54  //                UNVERIFIED rather than zero.
-- `web/test/nodes/pb555_loyalty_sweep.mjs:23` -> R-54  //                read UNVERIFIED (PM 12927 §2: log, never silently zero).
-- `web/test/nodes/pb555_loyalty_sweep.mjs:29` -> R-54  //                20 x popcount ladder are "unencoded" / verified false / UNVERIFIED, and an era
-- `web/test/nodes/pb555_loyalty_sweep.mjs:118` -> R-96  must(/UNVERIFIED/.test(String(rules().nukes.attitudeWeightsSource)),
-- `web/test/nodes/pb555_loyalty_sweep.mjs:180` -> R-96  must(/UNVERIFIED/.test(String((rules().nukes.sweepCodec || {}).statement)),
-- `web/test/nodes/pb555_loyalty_sweep.mjs:181` -> R-96  "(h-codec) the statement must live in CONFIG, tagged UNVERIFIED (PB-244 forbids the tag in "
-- `web/test/nodes/pb555_loyalty_sweep.mjs:183` -> R-96  must(/UNVERIFIED/.test(String(report.encode.statement)),
-- `web/test/nodes/pb555_loyalty_sweep.mjs:184` -> R-96  "(h-codec) the statement must mark the unencoded half UNVERIFIED: " + report.encode.statement);
-- `web/test/nodes/pb555_loyalty_sweep.mjs:200` -> R-96  must(/UNVERIFIED/.test(String(loose.encode.statement)),
-- `web/test/nodes/pb555_loyalty_sweep.mjs:351` -> R-96  && /UNVERIFIED/.test(String(event.encode.statement)),
-- `web/test/nodes/pb555_loyalty_sweep.mjs:352` -> R-96  "(h-codec) the event statement must name the entering count and the UNVERIFIED half: "
-- `web/test/nodes/pb563_switch_log.mjs:132` -> R-96  must(!/UNVERIFIED|UNMEASURED|STAND-IN|\bencode\b|\bstatement\b/.test(String(hits[0].text)),
-- `web/test/nodes/pb564_fifth_nuke_gate.mjs:9` -> R-54  // that this build does not contain stays UNVERIFIED - this arm grades only what ships.
-- `web/test/nodes/pb609_kind_map.mjs:29` -> R-54  // other data. Both reads are recorded, neither is a unit. UNVERIFIED: whether the engine ever stores
-- `web/test/nodes/pb676_attrition.mjs:195` -> R-96  "desert/jungle/polar and over an enemy city. The earlier DOSBox UNVERIFIED label is RETIRED.");
-- `web/test/nodes/pb695_reinforce_arm.mjs:30` -> R-54  // PORT DECISION (stated, not hidden): the port's site ids are not a byte, so the word is a record
-- `web/test/nodes/pb701_site_march.mjs:13` -> R-54  // PORT DECISION, disclosed: the march still ORDERS a cell (the walker needs one); the site word is
-- `web/test/nodes/pb728_ledger_rows.mjs:1` -> R-54  // Node pb728_ledger_rows — PB-728 (PM 15229/15252): the five cheapest UNVERIFIED ledger rows are
-- `web/test/nodes/pb728_ledger_rows.mjs:12` -> R-54  //   (3) none of the five's own match families still has an open UNVERIFIED / PORT DECISION hit in
-- `web/test/nodes/pb728_ledger_rows.mjs:17` -> R-54  // its function or line cite, R-02 losing its experiment text, and a new UNVERIFIED line that names
-- `web/test/nodes/pb728_ledger_rows.mjs:27` -> R-54  const LEDGER = path.join(ROOT, "docs", "re", "UNVERIFIED_LEDGER.md");
-- `web/test/nodes/pb728_ledger_rows.mjs:39` -> R-54  const HIT = /UNVERIFIED|PORT DECISION/;
-- `web/test/nodes/pb728_ledger_rows.mjs:99` -> R-96  if (rel === "docs/re/UNVERIFIED_LEDGER.md") continue;
-- `web/test/nodes/pb731_ledger_rows.mjs:1` -> R-54  // Node pb731_ledger_rows — PB-731 (PM 15264 s4): the NEXT five UNVERIFIED ledger rows (R-06..R-10)
-- `web/test/nodes/pb731_ledger_rows.mjs:13` -> R-54  //   (4) no UNVERIFIED / PORT DECISION line in the tree reopens one of the five, with three
-- `web/test/nodes/pb731_ledger_rows.mjs:28` -> R-54  const LEDGER = path.join(ROOT, "docs", "re", "UNVERIFIED_LEDGER.md");
-- `web/test/nodes/pb731_ledger_rows.mjs:71` -> R-54  const HIT = /UNVERIFIED|PORT DECISION/;
-- `web/test/nodes/pb731_ledger_rows.mjs:149` -> R-96  if (rel === "docs/re/UNVERIFIED_LEDGER.md") continue;
-- `web/test/nodes/pb733_ledger_rows.mjs:1` -> R-54  // Node pb733_ledger_rows — PB-733: the third bank of UNVERIFIED ledger rows is ruled, and the ruling
-- `web/test/nodes/pb733_ledger_rows.mjs:30` -> R-54  const LEDGER = path.join(ROOT, "docs", "re", "UNVERIFIED_LEDGER.md");
-- `web/test/nodes/pb733_ledger_rows.mjs:75` -> R-54  const HIT = /UNVERIFIED|PORT DECISION/;
-- `web/test/nodes/pb733_ledger_rows.mjs:212` -> R-96  if (rel === "docs/re/UNVERIFIED_LEDGER.md") continue;
-- `web/test/nodes/pb734_sight_memory.mjs:13` -> R-54  // port's cadence and is labelled UNVERIFIED - one port round is one pass today, so the two call
-- `web/test/nodes/pb734_sight_memory.mjs:169` -> R-96  // ---- (f) how many ROUNDS that is at this port's cadence - UNVERIFIED in rounds -----------
-- `web/test/nodes/pb734_sight_memory.mjs:171` -> R-96  // UNVERIFIED IN ROUNDS: the port runs one round as one pass, and the ruling mirrors BOTH call
-- `web/test/nodes/pb739_ledger_rows.mjs:1` -> R-54  // Node pb739_ledger_rows — PB-739: the fourth bank of UNVERIFIED ledger rows is ruled, and the ruling
-- `web/test/nodes/pb739_ledger_rows.mjs:31` -> R-54  const LEDGER = path.join(ROOT, "docs", "re", "UNVERIFIED_LEDGER.md");
+- `web/server/bot.mjs:529` -> R-64  // site, relative to the site's owner. UNVERIFIED: the original also folds in each piece's distance
+- `web/server/bot.mjs:1194` -> R-65  // PORT DECISION, not a recovered rule. The original's AI both offers and answers a cease fire -
+- `web/server/bot.mjs:1197` -> R-65  // recorded UNVERIFIED on PB-250). So the shipped rule is stated here instead of guessed at:
+- `web/server/bot.mjs:1230` -> R-66  // PORT DECISION (PM 12122 §2): the exe's 0xe488 is MATCH-wide - one admiral finding the other's
+- `web/server/bot.mjs:1547` -> R-67  // player-visible residue of the marker stays UNVERIFIED (DOSBox), as 14707 records.
+- `web/server/bot.mjs:1631` -> R-68  // PORT DECISION: the port's site ids are not a byte (the era tables carry 84 rows, the board's asset
+- `web/server/bot.mjs:1755` -> R-69  // PORT DECISION: the port's own "moving" is the `path` the movement module writes (issueOrder), and
+- `web/server/bot.mjs:1771` -> R-70  // meaning and no port field: it stays UNVERIFIED (GROUNDWORK.md §8) and is not modelled here. The
+- `web/server/bot.mjs:2197` -> R-71  // PORT DECISION (PB-806, PM 16328 item 4): both lines below are ACCEPTED as not-ported, with a ledger
+- `web/server/bot.mjs:2198` -> R-71  // row (docs/re/UNVERIFIED_LEDGER.md, regenerated with tools/pb719-ledger.py), not a silent delta:
+- `web/server/capitals.mjs:152` -> R-72  // (FUN_23aa_0e1c, FUN_23aa_054c) actually do is still UNVERIFIED. This rule is recorded here and in
+- `web/server/discoveries.mjs:60` -> R-53  // PORT DECISION, UNVERIFIED (PM 12033): the exe's 84-row subtype table has no ???? row to copy from,
+- `web/server/economy.mjs:577` -> R-73  // states that this is UNVERIFIED and needs a DOSBox experiment before anyone flips it.
+- `web/server/economy.mjs:610` -> R-73  // config (`loyalty.swayGifts`, UNVERIFIED - the manual prints no count).
+- `web/server/economy.mjs:616` -> R-73  // nation"; PORT DECISION, UNVERIFIED). This re-marks the class on every change of hands, so a
+- `web/server/economy.mjs:968` -> R-74  // barrel figure. UNVERIFIED: which word carries the count at render time (the `local_14 + 0xf` slot
+- `web/server/forfeit.mjs:3` -> R-53  // The three ends are PORT DECISIONS, not recovered rules (Shane, room 7660; PM rulings 1-3 in room
+- `web/server/late.mjs:191` -> R-75  // (9999) shows the 1986 set too, labelled UNVERIFIED in config.
+- `web/server/late.mjs:362` -> R-76  // number of gifts per city is UNVERIFIED (Open RE Q52), so it is config (`loyalty.giftsPerCity`)
+- `web/server/late.mjs:414` -> R-77  // cities the payer already holds is part of the (a) stand-in and stays UNVERIFIED (Q52,
+- `web/server/late.mjs:424` -> R-77  // (`loyalty.swayGifts`, shipped 1) and is labelled UNVERIFIED - it is a stand-in, not a decoded
+- `web/server/late.mjs:540` -> R-78  // enemy's hands (PORT DECISION, PM 10873 §5) - the remainder comes over, the foothold has to be
+- `web/server/late.mjs:870` -> R-79  // 20 x popcount ladder are UNVERIFIED (aftermath.mjs header); `fixedMoved` of `eligible`
+- `web/server/lobby.mjs:901` -> R-80  // PORT DECISION: the original is a single machine with no session and no deploy, so no manual page
+- `web/server/lobby.mjs:2244` -> R-81  // UNVERIFIED. This comment claims only what this build does; the ticket records the measurements.
+- `web/server/lobby.mjs:2860` -> R-82  // decided whether to accept is UNVERIFIED (it needs disassembly; the card records this), so
+- `web/server/lobby.mjs:2861` -> R-82  // the answer is a stated PORT DECISION - bot.mjs's botCeasefireAnswer: it accepts only when
+- `web/server/log.mjs:917` -> R-83  // player chose), otherwise the first city the walk moved. UNVERIFIED, as PM 12202 §4 asked
+- `web/server/log.mjs:948` -> R-83  // PORT DECISION: this REPLACES the PB-236 announcement for this one step instead of
+- `web/server/match.mjs:301` -> R-84  // is a concealed-information leak, not just a replay quirk. The exe's own seeding is UNVERIFIED
+- `web/server/match.mjs:302` -> R-84  // (no seed routine was named in the disassembly), so a per-match random seed is a PORT DECISION.
+- `web/server/peace.mjs:25` -> R-53  // PB-504 NOTE, UNVERIFIED, and deliberately not copied: the exe has a SECOND seed path beside the
+- `web/server/peace.mjs:29` -> R-53  // which is a PORT DECISION; it stays UNVERIFIED until a 2023 DOSBox run reads DS:0x157E on the
+- `web/server/provenance.mjs:10` -> R-53  //                          PB-379, verify-first and UNVERIFIED, so a garrison has no effect.
+- `web/server/provenance.mjs:12` -> R-53  //                          Never swayable at any step: PORT DECISION from p.31 L1228 "the remainder of
+- `web/server/provenance.mjs:14` -> R-53  //                          switch), UNVERIFIED.
+- `web/server/provenance.mjs:28` -> R-53  //                          PB-379 and UNVERIFIED, so a garrison has no effect in this build.
+- `web/server/provenance.mjs:30` -> R-53  //                          enemy's foothold stays theirs (PORT DECISION from p.31 L1228 "the remainder
+- `web/server/provenance.mjs:31` -> R-53  //                          of that nation" and the (f) foothold, PM 10873 §5, UNVERIFIED).
+- `web/server/ranking.mjs:22` -> R-53  // Two card items are RULED (PM 11566, PORT DECISION) and are built as ruled: a player appears after
+- `web/server/ranking.mjs:32` -> R-53  // Card §7.4 as RULED (PM 11566, PORT DECISION): one rated war puts you on the board; the rating is
+- `web/server/resources.mjs:452` -> R-85  //       delegation), mechanism label UNVERIFIED". Do not "fix" the asymmetry without a PM ruling.
+- `web/server/resources.mjs:570` -> R-86  // UNVERIFIED): oil flashes when income is "less than what you are using" AND "your reserves are
+- `web/server/rules.mjs:386` -> R-87  // Whether an aircraft away on a mission survives the capture of its base. Q50(a), UNVERIFIED: the
+- `web/server/rules.mjs:444` -> R-88  // them is invented here. PB-507 replaced the UNVERIFIED round count with the MEASURED wall clock:
+- `web/server/satellite.mjs:94` -> R-89  // the archive never printed a rate and Q53 is still open, so this is a PORT DECISION in config
+- `web/server/territory.mjs:99` -> R-90  // choice: whether the 1990 original plays the hidden year on the 2023 map is UNVERIFIED.
+- `web/server/tick.mjs:258` -> R-91  // of the manual's undefined word (PORT DECISION, UNVERIFIED: docs/re/SYSTEMS.md §21 recovers the
+- `web/server/tick.mjs:358` -> R-91  // docs/re/SUB_VISIBILITY.md and its round figure is UNVERIFIED until R-02's DOSBox cadence leg
+- `web/server/worldgen.mjs:82` -> R-53  // no table for, so it is not applied (PB-502 report, UNVERIFIED mapping).
+- `web/test/mutants/pb530_deviation_pin_mutants.py:15` -> R-92  (source still carries "UNVERIFIED", so an entry-wide match stays green)
+- `web/test/mutants/pb530_deviation_pin_mutants.py:37` -> R-92  EXPECT = "config.combat.deviations no longer records the UNVERIFIED head-on outcome"
+- `web/test/mutants/pb540_paradrop_site_mutants.py:22` -> R-92  M-3 and M-5 are the pair the card's UNVERIFIED asked for: the exe's compare is `dist^2 < 9`, so a
+- `web/test/mutants/pb562_seam_mutants.py:18` -> R-92  M-3-a-dev-tag-reaches-the-page append say("UNVERIFIED")
+- `web/test/mutants/pb562_seam_mutants.py:19` -> R-92  -> "public/app.js line ~N shows a developer tag to a player: UNVERIFIED"
+- `web/test/mutants/pb562_seam_mutants.py:60` -> R-92  PUSH + "        say(\"UNVERIFIED\"); // MUTANT M-3\n",
+- `web/test/mutants/pb562_seam_mutants.py:61` -> R-92  "shows a developer tag to a player: UNVERIFIED"),
+- `web/test/mutants/pb733_ledger_mutants.py:12` -> R-92  M-1-strip-r11-ruling      R-11's verdict VERIFIED -> UNVERIFIED, i.e. the row reopens
+- `web/test/mutants/pb733_ledger_mutants.py:41` -> R-92  LEDGER = "docs/re/UNVERIFIED_LEDGER.md"
+- `web/test/mutants/pb733_ledger_mutants.py:58` -> R-93  '"PB-609 / PB-733", "DISASSEMBLY", "UNVERIFIED",',
+- `web/test/mutants/pb743_runbook_mutants.py:36` -> R-92  LEDGER = "docs/re/UNVERIFIED_LEDGER.md"
+- `web/test/nodes/buy_message_text.mjs:8` -> R-53  // UNVERIFIED against the original until a capture shows a sub-1b balance; this node pins the
+- `web/test/nodes/combat_vs_doc.mjs:19` -> R-53  //   s10 :286 items the doc leaves open -> UNVERIFIED below, never filled from the manual's prose
+- `web/test/nodes/combat_vs_doc.mjs:511` -> R-94  // ---- what this node leaves UNVERIFIED, by the doc's own marks --------------------------------
+- `web/test/nodes/combat_vs_doc.mjs:523` -> R-94  " items UNVERIFIED; PB-347 fixed the s2.3 clause order and range unit, PB-348 the s6 per-kind sea amount and the land +1, PB-349 the s5 site-row drain
+- `web/test/nodes/era_roster.mjs:5` -> R-53  // so it uses the 1986 set and config labels that UNVERIFIED.
+- `web/test/nodes/era_roster.mjs:40` -> R-94  eq(setOf(rosterFor("9999")), setOf(LATE), "the ???? era uses the 1986 set (UNVERIFIED)");
+- `web/test/nodes/era_roster.mjs:94` -> R-94  ok(/UNVERIFIED/.test(String(sourceOf("rosters.9999"))), "the ???? roster is not labelled UNVERIFIED");
+- `web/test/nodes/footprints.mjs:22` -> R-53  //     gate stay tagged MEASURED, and Q54 keeps its UNVERIFIED tag while it is unmeasured.
+- `web/test/nodes/footprints.mjs:200` -> R-94  if (!/UNVERIFIED/.test(String(fp.q54 || ""))) fail("placement.footprint.q54 lost its UNVERIFIED tag");
+- `web/test/nodes/footprints.mjs:203` -> R-94  if (!/MEASURED/.test(String(fp.frame || "")) || /UNVERIFIED/.test(String(fp.frame || ""))) {
+- `web/test/nodes/footprints.mjs:206` -> R-94  if (!/MEASURED/.test(String(fp.gate || "")) || /UNVERIFIED/.test(String(fp.gate || ""))) {
+- `web/test/nodes/late_kit_visible.mjs:65` -> R-94  if (/\b(UNVERIFIED|UNMEASURED|STAND-IN)\b/.test(nuke.text)) fail("the nuke text still hands the player a developer tag");
+- `web/test/nodes/measured_combat.mjs:9` -> R-53  //   - the phase-major tick deviation is deleted           -> the UNVERIFIED head-on sentence loses
+- `web/test/nodes/measured_combat.mjs:44` -> R-94  if (/MEASURED/i.test(source) && !/STAND-IN|UNMEASURED|UNVERIFIED/i.test(source)) {
+- `web/test/nodes/measured_combat.mjs:54` -> R-94  // "UNVERIFIED" also sits in deviations.source, so an entry-wide match stays green on an entry
+- `web/test/nodes/measured_combat.mjs:59` -> R-94  && deviations.value.some((line) => /Head-on outcome when both seats order an attack on one cell in the same round is UNVERIFIED/.test(String(line)));
+- `web/test/nodes/measured_combat.mjs:61` -> R-94  fail("config.combat.deviations no longer records the UNVERIFIED head-on outcome (D-032; PB-527 deletes the pin with the deviation)");
+- `web/test/nodes/move_massed.mjs:12` -> R-53  //      the 2nd and 3rd unit of a stack is UNVERIFIED — Open RE Question Q-new — so (b) is the rule
+- `web/test/nodes/ownership.mjs:132` -> R-94  // PB-385, PORT DECISION of 10938: an oil well's nation is its PRODUCER word (Russia is its own
+- `web/test/nodes/pb120_capital_label.mjs:147` -> R-94  "(site rows on the era's seat cells; original 2023 capitals are UNVERIFIED)");
+- `web/test/nodes/pb150_income.mjs:23` -> R-53  // UNVERIFIED against the original (RE question: in DOSBox, capture an enemy airbase and see
+- `web/test/nodes/pb178_bomb_radius.mjs:8` -> R-53  //   1. the config carries both circles, restricted < maximum, and both say UNVERIFIED;
+- `web/test/nodes/pb228_nation_loyalty.mjs:291` -> R-94  if (/\b(UNVERIFIED|UNMEASURED|STAND-IN)\b|archive's note/i.test(brief.text)) {
+- `web/test/nodes/pb230_nuke_strike.mjs:15` -> R-53  //      oil fields. 3 and its square shape are a PORT DECISION, UNVERIFIED.
+- `web/test/nodes/pb240_shop_text.mjs:10` -> R-53  //     carries a developer tag (UNVERIFIED / STAND-IN / UNMEASURED / "archive's note"). PB-244's rule,
+- `web/test/nodes/pb240_shop_text.mjs:35` -> R-95  const TAG = /\b(UNVERIFIED|UNMEASURED|STAND-IN)\b|archive's (own )?note/i;
+- `web/test/nodes/pb240_shop_text.mjs:86` -> R-94  eq(/UNVERIFIED/.test(String(config.sources.prices.killerSat)), true,
+- `web/test/nodes/pb240_shop_text.mjs:87` -> R-94  "config sources.prices.killerSat no longer records the UNVERIFIED provenance");
+- `web/test/nodes/pb240_shop_text.mjs:98` -> R-94  eq(/UNVERIFIED/.test(String(config.satellite.killerSpeedSource)), true,
+- `web/test/nodes/pb240_shop_text.mjs:99` -> R-94  "config satellite.killerSpeedSource no longer records the UNVERIFIED speed");
+- `web/test/nodes/pb244_plain_text.mjs:4` -> R-53  // exist to warn a maintainer - UNVERIFIED, UNMEASURED, STAND-IN, "the archive's note" - belong in
+- `web/test/nodes/pb244_plain_text.mjs:29` -> R-96  const TAG = /\b(UNVERIFIED|UNMEASURED|STAND-IN)\b|archive's (own )?note|never recovered/i;
+- `web/test/nodes/pb244_plain_text.mjs:125` -> R-94  const code = stripComments(source).replace(/^\s*export const [A-Z_0-9]+ = "(?:UNVERIFIED|UNMEASURED|STAND-IN)";\s*$/gm, "");
+- `web/test/nodes/pb244_plain_text.mjs:178` -> R-94  // itself, so it cannot LATER grow into a rendered UNVERIFIED tag.
+- `web/test/nodes/pb244_plain_text.mjs:205` -> R-94  // draw/ladder/verified/fixedMoved, `statement` carries the UNVERIFIED sentence - both are for a
+- `web/test/nodes/pb244_plain_text.mjs:223` -> R-94  // say(JSON.stringify(event)) renders the UNVERIFIED sentence without naming encode or ackEvents.
+- `web/test/nodes/pb244_plain_text.mjs:272` -> R-94  ["air.inactivePatrolFactorSource", config.air && config.air.inactivePatrolFactorSource, /UNVERIFIED/],
+- `web/test/nodes/pb244_plain_text.mjs:274` -> R-94  ["blast.source", config.blast && config.blast.source, /STAND-IN|NOT recovered|not recovered|UNVERIFIED/],
+- `web/test/nodes/pb244_plain_text.mjs:275` -> R-94  ["satellite.note", config.satellite && config.satellite.note, /STAND-IN|UNMEASURED|UNVERIFIED/],
+- `web/test/nodes/pb244_plain_text.mjs:276` -> R-94  ["sources.prices.killerSat", config.sources && config.sources.prices && config.sources.prices.killerSat, /UNVERIFIED/],
+- `web/test/nodes/pb244_plain_text.mjs:280` -> R-94  ["loyalty.note", config.loyalty && config.loyalty.note, /STAND-IN|UNVERIFIED/],
+- `web/test/nodes/pb244_plain_text.mjs:281` -> R-94  ["sources.loyalty", config.sources && config.sources.loyalty, /STAND-IN|UNVERIFIED/],
+- `web/test/nodes/pb245_peace.mjs:18` -> R-53  // live in config `peace` (UNVERIFIED). This file loads a config that SETS both explicitly, so the
+- `web/test/nodes/pb250_bot_ceasefire.mjs:6` -> R-53  // now is a stated PORT DECISION (bot.mjs:botCeasefireAnswer): the bot accepts only when it holds
+- `web/test/nodes/pb250_bot_ceasefire.mjs:7` -> R-53  // FEWER CITIES than the proposer. The original's trigger is still UNVERIFIED (AI.md:441).
+- `web/test/nodes/pb263_message_level.mjs:13` -> R-53  // "Serious" is PORT DECISION, UNVERIFIED: the manual names the level but not the word, and the RE
+- `web/test/nodes/pb283_sub_hide.mjs:16` -> R-53  // l.752-756, and the card's radar-radius note (the aircraft lane is still an UNVERIFIED stand-in;
+- `web/test/nodes/pb290_capture.mjs:8` -> R-53  //     UNVERIFIED: config combat.repairPerRound is a STAND-IN and the measured row is per PASS
+- `web/test/nodes/pb293_air_inactivity.mjs:11` -> R-53  //       "less effective" clause rides on a config lever labelled UNVERIFIED (no number invented in code).
+- `web/test/nodes/pb293_air_inactivity.mjs:231` -> R-94  if (!/UNVERIFIED/.test(String(air.inactivePatrolFactorSource || ""))) {
+- `web/test/nodes/pb293_air_inactivity.mjs:232` -> R-94  fail("pb293: air.inactivePatrolFactorSource does not say UNVERIFIED; the amount was never recovered");
+- `web/test/nodes/pb293_air_inactivity.mjs:244` -> R-94  + factor + " (UNVERIFIED)");
+- `web/test/nodes/pb295_air_recon.mjs:15` -> R-53  // it UNVERIFIED: the original's recon radius was never recovered.
+- `web/test/nodes/pb295_air_recon.mjs:188` -> R-94  + " radius stays as the port has it and is recorded UNVERIFIED in the ticket");
+- `web/test/nodes/pb295_air_recon.mjs:189` -> R-94  } else if (!/UNVERIFIED|STAND-IN|UNMEASURED/i.test(String(source))) {
+- `web/test/nodes/pb309_switch_sides.mjs:17` -> R-53  // What this leg MEASURES and reports (the original's handling is UNVERIFIED, so it is measured, not
+- `web/test/nodes/pb325_air_base.mjs:3` -> R-53  // PB-325 (medium, port decision, original behaviour UNVERIFIED): base = the airstrip on the plane's
+- `web/test/nodes/pb364_site_kind.mjs:6` -> R-53  // income (p.27), and the original's inspect wording for a base is UNVERIFIED (a DOSBox check is
+- `web/test/nodes/pb371_buy_flow.mjs:6` -> R-53  // The remake's order is ARM -> place -> charge, a PORT DECISION (the ticket's report): the Buy panel
+- `web/test/nodes/pb374_aid_rules.mjs:33` -> R-53  // "(f)"). Every one of them is UNVERIFIED / a PORT DECISION in `loyalty.note` + `sources.loyalty`,
+- `web/test/nodes/pb374_aid_rules.mjs:145` -> R-94  must(/swayGifts/.test(sources) && /UNVERIFIED/i.test(sources),
+- `web/test/nodes/pb374_aid_rules.mjs:146` -> R-94  "(0) config sources.loyalty does not carry the swayGifts UNVERIFIED label");
+- `web/test/nodes/pb374_aid_rules.mjs:507` -> R-94  // aid or alliance. A city the enemy took BY FORCE stays theirs at every step (PORT DECISION from
+- `web/test/nodes/pb374_aid_rules.mjs:508` -> R-94  // p.31 L1228 "the remainder of that nation" and the (f) foothold, UNVERIFIED; p.30 "Garrison its
+- `web/test/nodes/pb374_aid_rules.mjs:652` -> R-94  // PORT DECISION owned by PM 10887 (frodo 10886 §1), re-ruled by PM 10898: a city a nuke's
+- `web/test/nodes/pb374_aid_rules.mjs:654` -> R-94  // (UNVERIFIED). A city the switch pushes to nobody stays unowned and UNMARKED - that is aid's own
+- `web/test/nodes/pb375_hover_nations.mjs:16` -> R-53  // A flag is art this port does not have, so AC3 of PB-375 is TEXT instead: a PORT DECISION, cited to
+- `web/test/nodes/pb376_nuke_effects.mjs:29` -> R-53  // The count rule itself is a named PORT DECISION: one city on a 50% roll + 1 per city levelled +
+- `web/test/nodes/pb403_capital_win.mjs:13` -> R-53  // Neither arm changes a rule. The win-condition manual page is UNVERIFIED (PB-395 DOSBox list);
+- `web/test/nodes/pb406_capital_win_eras.mjs:21` -> R-53  // The win-condition manual page is still UNVERIFIED (PB-395's DOSBox list); this pin grades the
+- `web/test/nodes/pb413_sub_doors.mjs:22` -> R-53  // radius and fire range are UNVERIFIED against the recovered text; see the PB-295 radius note).
+- `web/test/nodes/pb438_oil_bleed.mjs:4` -> R-53  // Manual tutorial l.117-118 (page UNVERIFIED in manual_pages.txt): when a side's oil income is less
+- `web/test/nodes/pb446_fog.mjs:14` -> R-53  // reaches that table; that half, and its value, stay UNVERIFIED until the DOSBox recon run.
+- `web/test/nodes/pb446_fog.mjs:162` -> R-94  + " the aircraft stand-in stays UNVERIFIED and is graded in pb295)");
+- `web/test/nodes/pb456_titles.mjs:39` -> R-53  [/\bUNVERIFIED\b/, "a maintainer marker"],
+- `web/test/nodes/pb456_titles.mjs:149` -> R-94  expect(/PORT DECISION, UNVERIFIED/.test(header), "messagelevel.mjs's header lost the 'serious' note");
+- `web/test/nodes/pb458_previous_message.mjs:18` -> R-53  // CAP: the manual's "about 30" is prose, not a recovered constant (UNVERIFIED); the port uses exactly
+- `web/test/nodes/pb458_previous_message.mjs:239` -> R-94  // The ENTRY gate (PORT DECISION, room 11845): the level decides what may enter the ring, not only
+- `web/test/nodes/pb468_air_fail.mjs:29` -> R-53  //       land kinds take nothing (config map, PORT DECISION);
+- `web/test/nodes/pb483_lines.mjs:36` -> R-53  // UNVERIFIED, marked in the code: which word the exe's fourth slot renders (count or level). Nothing
+- `web/test/nodes/pb486_match_seed.mjs:11` -> R-53  // own seeding is UNVERIFIED (no seed routine was named in the disassembly), so a per-match random
+- `web/test/nodes/pb486_match_seed.mjs:12` -> R-53  // seed is a PORT DECISION.
+- `web/test/nodes/pb504_notes.mjs:16` -> R-53  //       one-player start may hold 1986's seed. UNVERIFIED, PORT DECISION, written down in peace.mjs.
+- `web/test/nodes/pb504_notes.mjs:72` -> R-94  must(/UNVERIFIED/.test(peace) && /PORT DECISION/.test(peace),
+- `web/test/nodes/pb504_notes.mjs:73` -> R-94  "the 1eb5 note is not labelled UNVERIFIED / PORT DECISION");
+- `web/test/nodes/pb514_missile_shield.mjs:99` -> R-94  must("b", !/2 cells|STAND-IN|UNVERIFIED/.test(nuke.text), "the briefing still prints the retired stand-in: " + nuke.text);
+- `web/test/nodes/pb528_transfer_confirm.mjs:11` -> R-53  // Wording is a PORT CHOICE, UNVERIFIED against the archive (it prints no transfer line). The FACTS are
+- `web/test/nodes/pb537_nuke_disc.mjs:17` -> R-53  // is a separate, UNVERIFIED question (PB-547).
+- `web/test/nodes/pb554_lake_paradrop.mjs:6` -> R-53  // (air.mjs, the same WATER_MAX_ID the walker uses), which already matches. DOSBox-UNVERIFIED: this
+- `web/test/nodes/pb555_loyalty_sweep.mjs:7` -> R-53  // (`d7e[i] < local_a`) and the ladder bits UNVERIFIED - this node pins only the encoded half.
+- `web/test/nodes/pb555_loyalty_sweep.mjs:18` -> R-53  //                UNVERIFIED rather than zero.
+- `web/test/nodes/pb555_loyalty_sweep.mjs:23` -> R-53  //                read UNVERIFIED (PM 12927 §2: log, never silently zero).
+- `web/test/nodes/pb555_loyalty_sweep.mjs:29` -> R-53  //                20 x popcount ladder are "unencoded" / verified false / UNVERIFIED, and an era
+- `web/test/nodes/pb555_loyalty_sweep.mjs:118` -> R-94  must(/UNVERIFIED/.test(String(rules().nukes.attitudeWeightsSource)),
+- `web/test/nodes/pb555_loyalty_sweep.mjs:180` -> R-94  must(/UNVERIFIED/.test(String((rules().nukes.sweepCodec || {}).statement)),
+- `web/test/nodes/pb555_loyalty_sweep.mjs:181` -> R-94  "(h-codec) the statement must live in CONFIG, tagged UNVERIFIED (PB-244 forbids the tag in "
+- `web/test/nodes/pb555_loyalty_sweep.mjs:183` -> R-94  must(/UNVERIFIED/.test(String(report.encode.statement)),
+- `web/test/nodes/pb555_loyalty_sweep.mjs:184` -> R-94  "(h-codec) the statement must mark the unencoded half UNVERIFIED: " + report.encode.statement);
+- `web/test/nodes/pb555_loyalty_sweep.mjs:200` -> R-94  must(/UNVERIFIED/.test(String(loose.encode.statement)),
+- `web/test/nodes/pb555_loyalty_sweep.mjs:351` -> R-94  && /UNVERIFIED/.test(String(event.encode.statement)),
+- `web/test/nodes/pb555_loyalty_sweep.mjs:352` -> R-94  "(h-codec) the event statement must name the entering count and the UNVERIFIED half: "
+- `web/test/nodes/pb563_switch_log.mjs:132` -> R-94  must(!/UNVERIFIED|UNMEASURED|STAND-IN|\bencode\b|\bstatement\b/.test(String(hits[0].text)),
+- `web/test/nodes/pb564_fifth_nuke_gate.mjs:9` -> R-53  // that this build does not contain stays UNVERIFIED - this arm grades only what ships.
+- `web/test/nodes/pb609_kind_map.mjs:29` -> R-53  // other data. Both reads are recorded, neither is a unit. UNVERIFIED: whether the engine ever stores
+- `web/test/nodes/pb676_attrition.mjs:195` -> R-94  "desert/jungle/polar and over an enemy city. The earlier DOSBox UNVERIFIED label is RETIRED.");
+- `web/test/nodes/pb695_reinforce_arm.mjs:30` -> R-53  // PORT DECISION (stated, not hidden): the port's site ids are not a byte, so the word is a record
+- `web/test/nodes/pb701_site_march.mjs:13` -> R-53  // PORT DECISION, disclosed: the march still ORDERS a cell (the walker needs one); the site word is
+- `web/test/nodes/pb728_ledger_rows.mjs:1` -> R-53  // Node pb728_ledger_rows — PB-728 (PM 15229/15252): the five cheapest UNVERIFIED ledger rows are
+- `web/test/nodes/pb728_ledger_rows.mjs:12` -> R-53  //   (3) none of the five's own match families still has an open UNVERIFIED / PORT DECISION hit in
+- `web/test/nodes/pb728_ledger_rows.mjs:17` -> R-53  // its function or line cite, R-02 losing its experiment text, and a new UNVERIFIED line that names
+- `web/test/nodes/pb728_ledger_rows.mjs:27` -> R-53  const LEDGER = path.join(ROOT, "docs", "re", "UNVERIFIED_LEDGER.md");
+- `web/test/nodes/pb728_ledger_rows.mjs:39` -> R-53  const HIT = /UNVERIFIED|PORT DECISION/;
+- `web/test/nodes/pb728_ledger_rows.mjs:99` -> R-94  if (rel === "docs/re/UNVERIFIED_LEDGER.md") continue;
+- `web/test/nodes/pb731_ledger_rows.mjs:1` -> R-53  // Node pb731_ledger_rows — PB-731 (PM 15264 s4): the NEXT five UNVERIFIED ledger rows (R-06..R-10)
+- `web/test/nodes/pb731_ledger_rows.mjs:13` -> R-53  //   (4) no UNVERIFIED / PORT DECISION line in the tree reopens one of the five, with three
+- `web/test/nodes/pb731_ledger_rows.mjs:28` -> R-53  const LEDGER = path.join(ROOT, "docs", "re", "UNVERIFIED_LEDGER.md");
+- `web/test/nodes/pb731_ledger_rows.mjs:71` -> R-53  const HIT = /UNVERIFIED|PORT DECISION/;
+- `web/test/nodes/pb731_ledger_rows.mjs:149` -> R-94  if (rel === "docs/re/UNVERIFIED_LEDGER.md") continue;
+- `web/test/nodes/pb733_ledger_rows.mjs:1` -> R-53  // Node pb733_ledger_rows — PB-733: the third bank of UNVERIFIED ledger rows is ruled, and the ruling
+- `web/test/nodes/pb733_ledger_rows.mjs:30` -> R-53  const LEDGER = path.join(ROOT, "docs", "re", "UNVERIFIED_LEDGER.md");
+- `web/test/nodes/pb733_ledger_rows.mjs:75` -> R-53  const HIT = /UNVERIFIED|PORT DECISION/;
+- `web/test/nodes/pb733_ledger_rows.mjs:212` -> R-94  if (rel === "docs/re/UNVERIFIED_LEDGER.md") continue;
+- `web/test/nodes/pb734_sight_memory.mjs:13` -> R-53  // port's cadence and is labelled UNVERIFIED - one port round is one pass today, so the two call
+- `web/test/nodes/pb734_sight_memory.mjs:169` -> R-94  // ---- (f) how many ROUNDS that is at this port's cadence - UNVERIFIED in rounds -----------
+- `web/test/nodes/pb734_sight_memory.mjs:171` -> R-94  // UNVERIFIED IN ROUNDS: the port runs one round as one pass, and the ruling mirrors BOTH call
+- `web/test/nodes/pb739_ledger_rows.mjs:1` -> R-53  // Node pb739_ledger_rows — PB-739: the fourth bank of UNVERIFIED ledger rows is ruled, and the ruling
+- `web/test/nodes/pb739_ledger_rows.mjs:31` -> R-53  const LEDGER = path.join(ROOT, "docs", "re", "UNVERIFIED_LEDGER.md");
 - `web/test/nodes/pb739_ledger_rows.mjs:62` -> R-19  "R-19": /UNVERIFIED; the four ship neutral/i,
 - `web/test/nodes/pb739_ledger_rows.mjs:63` -> R-20  "R-20": /Subtype 1 vs 2 is UNVERIFIED/i,
-- `web/test/nodes/pb739_ledger_rows.mjs:121` -> R-96  must(existsSync(LEDGER), "pb739: docs/re/UNVERIFIED_LEDGER.md is missing");
-- `web/test/nodes/pb743_dosbox_runbook.mjs:44` -> R-54  const LEDGER = path.join(ROOT, "docs", "re", "UNVERIFIED_LEDGER.md");
-- `web/test/nodes/pb743_dosbox_runbook.mjs:153` -> R-96  must(existsSync(LEDGER), "pb743: docs/re/UNVERIFIED_LEDGER.md is missing");
-- `web/test/nodes/prices.mjs:6` -> R-54  // in billions. The sub/cruiser/carrier row order is read from the p.28 icons and is UNVERIFIED.
-- `web/test/nodes/prices.mjs:95` -> R-96  if (!/row order from p\.28 icons: UNVERIFIED/.test(sourceOf("prices." + kind))) {
-- `web/test/nodes/prices.mjs:106` -> R-96  console.log("criterion 8 ok: every price, payEvery, cityIncome and the PB-150 payingCount carry their source; sub/cruiser/carrier carry the p.28 icon-
-- `web/test/nodes/resources.mjs:122` -> R-96  must(!/recovered|archive|STAND-IN|UNVERIFIED|UNMEASURED/i.test(paid.error),
-- `web/test/nodes/start_money.mjs:28` -> R-54  // md5 fb777c52); ???? showed 150 on the dialog and is UNVERIFIED (never reached the war room).
-- `web/test/nodes/start_money.mjs:78` -> R-96  if (!/UNVERIFIED/.test(sources["9999"] || "")) fail("the ???? era must be marked UNVERIFIED in sources.startPool");
-- `web/test/nodes/start_money.mjs:79` -> R-96  console.log("criteria 1-2 ok: per-era player pool wired with a source; 9999 still labelled UNVERIFIED");
-- `web/test/nodes/start_money.mjs:92` -> R-96  if (!/UNVERIFIED/.test(handicapSources.range)) fail("the 0-999/1 range must be labelled UNVERIFIED (it was never clicked to either end)");
-- `web/test/nodes/start_money.mjs:102` -> R-96  console.log("criterion 3 ok: 1918 010 / 1942 030 / 1986 050 / 2023 600 (CAPTURED) / ???? 150; 0-999 step 1 labelled UNVERIFIED");
-- `web/test/nodes/t021_layers.mjs:332` -> R-96  eq("Q50(a): the source string states it is UNVERIFIED and needs a DOSBox experiment",
-- `web/test/nodes/t021_layers.mjs:334` -> R-96  "remake current behaviour, Q50(a) UNVERIFIED, needs a DOSBox experiment");
-- `web/test/nodes/territory.mjs:334` -> R-96  // choice (whether the 1990 original does the same is UNVERIFIED), not a recovered rule. Without
+- `web/test/nodes/pb739_ledger_rows.mjs:121` -> R-94  must(existsSync(LEDGER), "pb739: docs/re/UNVERIFIED_LEDGER.md is missing");
+- `web/test/nodes/pb743_dosbox_runbook.mjs:44` -> R-53  const LEDGER = path.join(ROOT, "docs", "re", "UNVERIFIED_LEDGER.md");
+- `web/test/nodes/pb743_dosbox_runbook.mjs:153` -> R-94  must(existsSync(LEDGER), "pb743: docs/re/UNVERIFIED_LEDGER.md is missing");
+- `web/test/nodes/prices.mjs:6` -> R-53  // in billions. The sub/cruiser/carrier row order is read from the p.28 icons and is UNVERIFIED.
+- `web/test/nodes/prices.mjs:95` -> R-94  if (!/row order from p\.28 icons: UNVERIFIED/.test(sourceOf("prices." + kind))) {
+- `web/test/nodes/prices.mjs:106` -> R-94  console.log("criterion 8 ok: every price, payEvery, cityIncome and the PB-150 payingCount carry their source; sub/cruiser/carrier carry the p.28 icon-
+- `web/test/nodes/resources.mjs:122` -> R-94  must(!/recovered|archive|STAND-IN|UNVERIFIED|UNMEASURED/i.test(paid.error),
+- `web/test/nodes/start_money.mjs:28` -> R-53  // md5 fb777c52); ???? showed 150 on the dialog and is UNVERIFIED (never reached the war room).
+- `web/test/nodes/start_money.mjs:78` -> R-94  if (!/UNVERIFIED/.test(sources["9999"] || "")) fail("the ???? era must be marked UNVERIFIED in sources.startPool");
+- `web/test/nodes/start_money.mjs:79` -> R-94  console.log("criteria 1-2 ok: per-era player pool wired with a source; 9999 still labelled UNVERIFIED");
+- `web/test/nodes/start_money.mjs:92` -> R-94  if (!/UNVERIFIED/.test(handicapSources.range)) fail("the 0-999/1 range must be labelled UNVERIFIED (it was never clicked to either end)");
+- `web/test/nodes/start_money.mjs:102` -> R-94  console.log("criterion 3 ok: 1918 010 / 1942 030 / 1986 050 / 2023 600 (CAPTURED) / ???? 150; 0-999 step 1 labelled UNVERIFIED");
+- `web/test/nodes/t021_layers.mjs:332` -> R-94  eq("Q50(a): the source string states it is UNVERIFIED and needs a DOSBox experiment",
+- `web/test/nodes/t021_layers.mjs:334` -> R-94  "remake current behaviour, Q50(a) UNVERIFIED, needs a DOSBox experiment");
+- `web/test/nodes/territory.mjs:334` -> R-94  // choice (whether the 1990 original does the same is UNVERIFIED), not a recovered rule. Without
 
 ## Census by method
 
-- **DISASSEMBLY**: 84 rows (R-01, R-03, R-04, R-05, R-06, R-07, R-08, R-09, R-17, R-19, R-20, R-21, R-11, R-12, R-13, R-14, R-16, R-22, R-23, R-24, R-25, R-26, R-27, R-28, R-29, R-30, R-31, R-32, R-33, R-35, R-36, R-37, R-38, R-39, R-40, R-41, R-42, R-43, R-44, R-46, R-47, R-48, R-49, R-50, R-51, R-52, R-53, R-55, R-56, R-57, R-58, R-59, R-61, R-62, R-63, R-65, R-66, R-67, R-68, R-70, R-71, R-72, R-73, R-74, R-76, R-77, R-78, R-79, R-80, R-81, R-83, R-84, R-85, R-86, R-87, R-88, R-89, R-90, R-91, R-92, R-94, R-95, R-97, R-98)
+- **DISASSEMBLY**: 82 rows (R-01, R-03, R-04, R-05, R-06, R-07, R-08, R-09, R-17, R-19, R-20, R-21, R-11, R-12, R-13, R-14, R-16, R-22, R-23, R-24, R-25, R-26, R-27, R-28, R-29, R-30, R-31, R-32, R-34, R-35, R-36, R-37, R-38, R-39, R-40, R-41, R-42, R-43, R-45, R-46, R-47, R-48, R-49, R-50, R-51, R-52, R-54, R-55, R-56, R-57, R-58, R-60, R-61, R-62, R-64, R-65, R-66, R-68, R-69, R-70, R-71, R-72, R-74, R-75, R-76, R-77, R-78, R-79, R-81, R-82, R-83, R-84, R-85, R-86, R-87, R-88, R-89, R-90, R-92, R-93, R-95, R-96)
 - **DISASSEMBLY + DOSBOX**: 2 rows (R-02, R-10)
-- **DOSBOX**: 10 rows (R-18, R-15, R-34, R-54, R-60, R-64, R-69, R-75, R-93, R-96)
-- **MANUAL**: 2 rows (R-45, R-82)
+- **DOSBOX**: 10 rows (R-18, R-15, R-33, R-53, R-59, R-63, R-67, R-73, R-91, R-94)
+- **MANUAL**: 2 rows (R-44, R-80)
 
 ## The five PB-719 rules, ruled (PB-728)
 

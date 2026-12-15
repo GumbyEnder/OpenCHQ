@@ -310,21 +310,19 @@ export async function run(ctx) {
       // every era. After: the arm requires the frame to carry exactly what the board holds, and only
       // the eras that DEAL an army (1942, 1986) are required to be non-empty.
       //
-      // Why 9999 can no longer be non-empty: 9999 is dealt EMPTY by design - the setup clears all
-      // 104 unit slots (20b1:1435a; PB-633's EMPTY list, PB-502's witness `0x906` empty at
-      // r0/r10/r20) - and it opens at WAR, so PB-611's own setup buy (which runs only while a peace
-      // is on) never fires there. Its army therefore came from PB-671's buy HOISTED to the head of
-      // 0bd6's pass. That hoist is gone: the buy is 1185's arm, gated on a NEGATIVE stored site
-      // score (1178/1183 `if (local_6 == 0xff) goto LAB_107e_0d8e`), and an empty board scores every
-      // own site 0 - so the loop leaves at 1183 and the seat never buys. Measured on this branch:
-      // 9999 deals 0 blue / 0 red, and after 60 ticks at speed 6 the board still holds 0/0 with no
-      // buy row in botActions.
+      // 9999 is dealt EMPTY by design (the setup clears all 104 unit slots, 20b1:1435a; PB-633's
+      // EMPTY list, PB-502's witness `0x906` empty at r0/r10/r20) and it opens at WAR, so PB-611's
+      // setup buy - which runs only while a peace is on - never fires there. Its army is the ARMY
+      // PASS's, and PB-817 found and ported the arm: ai_turn_process @ 107e:3bd0 reaches its create
+      // with `local_6 == 0` on that board, because the force arm is skipped whole in era 4 before
+      // round 31 (3260), the satellite arm is era 2/3 (3286), the tank needs `0x1e < round` (3386)
+      // and the aircraft needs the contact latch `0xe488` (3383), which setup leaves clear in the
+      // concealed era (516). 3389's FUN_1ac5_0008 is a TABLE test, so 0 is the infantry, created at
+      // 3408 and charged `byte[0x2e16 + 0] * -0x28` at 3441.
       //
-      // The GAP this names is real and is not PB-611's: the original's concealed room has BOTH sides
-      // buying out of the generator's 10000 (PB-502), which means its AI reaches a purchase on an
-      // empty board - the port's site score never goes negative there. It is reported to the room as
-      // a card owed; the "(g)" arm below grades the frozen state by name, so the day an army appears
-      // in 9999 this file reds and the arm is re-derived instead of silently going vacuous.
+      // So the (g) arm below no longer grades a frozen board: it grades the ARMY - the seat buys, the
+      // buys are kind 0, and the board holds what the buys created - in the same 60 ticks at speed 6
+      // the room runs.
       if (frameRed.length !== boardRed.length) {
         fail("(c) " + era + ": red's seat frame carries " + frameRed.length + " red piece(s) and the"
           + " board holds " + boardRed.length + " - the frame must not invent or drop what the board"
@@ -335,19 +333,21 @@ export async function run(ctx) {
           redRoom.round + ", board red " + boardRed.length + ")");
       }
       if (era === "9999") {
-        // (g) PB807-9999-frozen: the disclosed state, graded by name. 9999 deals nothing, it does
-        // not open at peace (so no deal-time setup buy), and no site of an empty board scores
-        // negative - so 0bd6 leaves at 1183 every pass and 1185's buy is never reached. A buy row
-        // here means the gap is closed and this arm must be re-baselined to the army it produces.
+        // (g) PB817-9999-army: the concealed room's army is 3389's kind-0 buy. Graded by name, in the
+        // room's own terms - the buys the room filed in 60 ticks at speed 6, and the board they made.
         const buys = (gate.debugRoom(roomId).botActions || []).filter((row) => row && row.type === "buy");
-        if (buys.length !== 0) {
-          fail("(g) PB807-9999-frozen: the 9999 seat bought " + buys.length + " piece(s) on an empty"
-            + " board - the 1183 exit no longer starves it, so re-derive arm (c) for 9999: "
-            + JSON.stringify(buys.slice(0, 3)));
+        if (buys.length === 0) {
+          fail("(g) PB817-9999-army: the 9999 seat bought nothing in 60 ticks at speed 6; 3389's"
+            + " kind-0 create is the arm the bytes leave open on an empty concealed board");
         }
-        if (boardRed.length !== 0) {
-          fail("(g) PB807-9999-frozen: the 9999 board holds " + boardRed.length + " red piece(s); this"
-            + " arm grades the empty deal + 1183 exit state");
+        const kinds = new Set(buys.map((row) => String(row.kind)));
+        if (kinds.size !== 1 || !kinds.has("infantry")) {
+          fail("(g) PB817-9999-army: the 9999 seat bought " + [...kinds].join(",") + " - local_6 is 0"
+            + " at 3389 and 0 is the infantry slot (0x2e16 + 0, charged at 3441)");
+        }
+        if (boardRed.length === 0) {
+          fail("(g) PB817-9999-army: the seat filed " + buys.length + " buy(s) and the board holds 0"
+            + " red pieces - the create did not land");
         }
       }
       gate.handle(a, { op: "leave" });

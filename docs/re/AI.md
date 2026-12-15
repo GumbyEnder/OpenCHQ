@@ -720,7 +720,7 @@ era index 4 and `round <= 0x1e`. One leap of faith is disclosed rather than hidd
 site is the friendly city/base cell nearest the army's focus (the same stand-in `armyAirBuy` names)
 instead of `select_next_mission`'s weighted pick over the site queue, which this port does not model.
 
-**Named gap (UNVERIFIED).** Past round 30 the force and tank arms are live again in the concealed
+**Named gap, not ported.** Past round 30 the force and tank arms are live again in the concealed
 year, and their gates — `0xe934`'s land-share test at 3275 and the exposure draw at 3387 — are not
 ported, so the port claims no kind-0 buy there. A 9999 board that somehow reaches round 31 empty
 would stall again; no such board exists in play, because the window above fills it. The experiment
