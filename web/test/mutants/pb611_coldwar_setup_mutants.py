@@ -37,7 +37,7 @@ LOBBY = "web/server/lobby.mjs"
 MUTANTS = [
     (
         "M-1-t035-gate-whole-pass", LOBBY,
-        "          issued = botOrders(room.match, side, { setup: peaceActive(room.match) }) || [];",
+        "          issued = botOrders(room.match, side, { setup: peaceActive(room.match), trace: passTrace }) || [];",
         "          if (!peaceActive(room.match)) issued = botOrders(room.match, side) || []; // MUTANT M-1",
         "(a)",
     ),
