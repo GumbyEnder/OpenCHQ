@@ -490,12 +490,46 @@ def main():
         for hit in row_hits:
             assignment[(hit["file"], hit["line"])] = rid
 
-    # The generated rows start after all three hand-written banks, so R-06..R-15 keep their ids.
-    n = len(FIVE) + len(NEXT_FIVE) + len(THIRD_FIVE) + len(FOURTH_FIVE)
+    # The generated rows start after all four hand-written banks, so R-01..R-21 keep their ids.
+    base_id = len(FIVE) + len(NEXT_FIVE) + len(THIRD_FIVE) + len(FOURTH_FIVE)
+
+    # PB-818: a row id is a CITATION ANCHOR, not a sort key. DOSBOX_RUNBOOK.md, DOSBOX_DERIVATIONS.md
+    # and the mutant batteries cite `R-xx` by hand, so a regeneration must never renumber a row that
+    # already exists - inserting one new section anywhere used to shift every later id by one and
+    # silently re-point ~30 citations (a302524 did exactly that: the new AI.md section minted R-22 and
+    # every id >= 22 became its neighbour). Ids are therefore PINNED to the heading they were minted
+    # for, with the checked-in ledger as the pin map; a heading that is not in it takes the next free
+    # id at the END of the table. Removing or renaming a heading drops its own id (the diff names it)
+    # and moves nothing else. Document order still decides the order in which brand-new headings are
+    # minted, so several new sections in one commit stay predictable.
+    pinned = {}
+    checked_in = root / "docs/re/UNVERIFIED_LEDGER.md"
+    if checked_in.exists():
+        for line in checked_in.read_text(errors="replace").splitlines():
+            m = re.match(r"\|\s*(R-\d\d)\s*\|\s*(.*?)\s*\|", line)
+            if m and int(m.group(1)[2:]) > base_id:
+                pinned.setdefault(m.group(2), m.group(1))
+
     retired_ids = set()
+    assigned = []            # (id, heading, group), minted or pinned
+    used_ids = set()
+    pending = []             # headings with no pin, in document order
     for heading, group in groups.items():
+        rid = pinned.get(heading)
+        if rid and rid not in used_ids:
+            used_ids.add(rid)
+            assigned.append((rid, heading, group))
+        else:
+            pending.append((heading, group))
+    n = max([base_id] + [int(r[2:]) for r in used_ids])
+    for heading, group in pending:
         n += 1
         rid = "R-%02d" % n
+        used_ids.add(rid)
+        assigned.append((rid, heading, group))
+    assigned.sort(key=lambda item: int(item[0][2:]))
+
+    for rid, heading, group in assigned:
         first = group[0]
         blob = " ".join(h["text"] for h in group)
         files = sorted({h["file"] for h in group})
