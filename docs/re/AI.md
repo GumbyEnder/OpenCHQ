@@ -666,3 +666,78 @@ Still unverified, and carried as Q88: the real aircraft-buy rate and its spawn c
 (break at `107e:3381`, 1942 Blue, cash held >= 800, count kind-5 create-verb events over N rounds),
 the `0xe934` force-arm rate that decides how often the exe even reaches 3379, and whether the return
 at 3384 leaves `local_c` unchanged when the price test fails.
+
+### 11b. The kind-0 fallback — how the AI builds an army on an EMPTY board (PB-817)
+
+The card: the concealed `9999` room froze (60 ticks at speed 6, 0/0 pieces, no buy row) while the
+live build fields armies there. The path is 3bd0's own, and it is not the defender buy.
+
+```
+3260:  if ((0x1e < *(uint *)0x1476) || (*(int *)0x19e != 4)) {        /* the FORCE arm, kinds 2..4 */
+3374:  ...
+3383:    if ((*(int *)0x19e != 0) && (local_6 == 0)) {
+3385:      if ((*(char *)0xe488 == '\0') || (((uint)*(byte *)0xc3b6 + (uint)*(byte *)0xc3b7) / 5
+3386:          <= (uint)*(byte *)0xc3b8)) {
+3387:        if ((((0x1e < *(uint *)0x1476) || (*(int *)0x1478 != 0)) && (0x13 < uVar2)) && ...)
+3388:          local_6 = 1;                                            /* a tank */
+3389:      } else { if (uVar2 < 0x14) return local_4; local_6 = 5; }   /* an aircraft */
+3390:    }
+3391:    iVar3 = FUN_1ac5_0008(local_6);
+3392:    if (iVar3 == 0xff) return local_4;
+3402:    calculate_movement_cost(&local_c, &local_e, local_6, 2, *(undefined2 *)0xc350);
+3408:    iVar3 = FUN_107e_40a8(auStack_1a[5], local_c, local_e, local_6);
+```
+
+(`decompiled.c` 3230-3424 is the routine; the numbers above are the spans as the file prints them.)
+
+* **3260** skips the force arm WHOLE while the era index is 4 (the concealed year) and the round is
+  `<= 0x1e`. So the 9999 board's first thirty rounds have no hull buy at all.
+* **3286-3328** (satellites/killers) is era 2/3 only, and `return 1` at 3322 ends the buying.
+* **3386** gates the tank on `0x1e < round` or a film; **3383/3385** gate the aircraft on the contact
+  latch `0xe488`, which setup leaves CLEAR in the concealed era (`0x19e != 4` at 516) and which
+  nothing on an empty board can set — 821 needs a spotted enemy piece, 1008 needs more than `0x14`
+  own records.
+* **3389** is therefore reached with `local_6 == 0`, and it is not a kind test: `FUN_1ac5_0008`
+  (8105-8133) reads its argument only to pick a table, so `param < 5` walks the 100 army records at
+  `0x906` and returns the first free index. **0 is the infantry.** 3402 finds a free cell in the
+  mustering site's ring and 3408's `FUN_107e_40a8` (3426-3448) creates it, charging
+  `byte[0x2e16 + 0] * -0x28` at 3441 and re-scoring the site at 3443.
+* The mustering site comes from the mission queue, and the queue is filled from **sites**, not units:
+  `3357-3360` admits an own site (`0x1102 & 0xc0 == 0xe942`) when `local_6 == 0` — the `0xe814 & 1`
+  has-a-piece filter is skipped — and its readiness countdown `0x10ae` is zero (or a film).
+
+So the original's concealed army is bought one infantry per iteration, out of the generator's pool,
+starting on the first AI turn. The port froze because the two buys it had were both dead there:
+`botBuy` is 1612, whose site loop leaves at 1183 when no own site scores negative, and `0fa4` returns
+0 for an own site with no records in radius (1462's `return local_1c`, `local_1c = 0`); and the army
+pass shipped only its aircraft arm (PB-791/PB-794). PB-807's move of the port's head purchase back to
+1185 is what exposed it — the 9401314 tree still bought 9999 armies, but from the hoisted head buy,
+which was the port's own invention.
+
+**What the port now does** — `armyInfantryBuy` (`web/server/bot.mjs`), called from the army pass's
+purchase loop when the aircraft arm declines, and ONLY in the window the bytes switch every arm off:
+era index 4 and `round <= 0x1e`. One leap of faith is disclosed rather than hidden: the mustering
+site is the friendly city/base cell nearest the army's focus (the same stand-in `armyAirBuy` names)
+instead of `select_next_mission`'s weighted pick over the site queue, which this port does not model.
+
+**Named gap (UNVERIFIED).** Past round 30 the force and tank arms are live again in the concealed
+year, and their gates — `0xe934`'s land-share test at 3275 and the exposure draw at 3387 — are not
+ported, so the port claims no kind-0 buy there. A 9999 board that somehow reaches round 31 empty
+would stall again; no such board exists in play, because the window above fills it. The experiment
+that would close it is the same one Q88 already names for the aircraft arm: break at `107e:3387`,
+1942 Blue, and count how often the force arm declines.
+
+**Graded** by `web/test/nodes/pb817_concealed_army.mjs` (the buys on a fresh empty 9999 board are all
+`arm: "army-pass-kind0"` and the PIECES are infantry; the window closes at round 31 and opens at 30;
+ten rounds of both seats botting place pieces in round 1 and still hold them at round 10; a PB-807
+calm 1942/1986 board keeps zero defender buys and zero kind-0 buys) and
+`web/test/mutants/pb817_concealed_army_mutants.py` (arm off -> `PB817-concealed-army`; era gate
+dropped -> `PB817-calm-buy`; wrong kind -> `PB817-concealed-army`; tree byte-identical after).
+
+**A/B, `9999`, seed 32, both seats at level 3** (`tools/pb815-site-latch-ab.mjs`, pieces alive):
+
+| tree | r0 | r10 | r20 | buys per side |
+| --- | --- | --- | --- | --- |
+| 9401314 (pre-PB-807, head buy) | 0/0 | 3/5 | 5/5 | 5/5 |
+| 1823112 (the stack, before this card) | 0/0 | 0/0 | 0/0 | 0/0 |
+| this card | 0/0 | 3/5 | 4/4 | 5/5 |

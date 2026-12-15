@@ -1058,6 +1058,122 @@ export function armyAirBuy(match, side, events, level = null, focus = null) {
   return true;
 }
 
+// ---- PB-817: the army pass's KIND-0 fallback - the buy that fires on an EMPTY board ------------
+//
+// The card: the concealed 9999 room freezes (60 ticks at speed 6, 0/0 pieces, no buy row) while the
+// live build fields armies there. Where does the original's army come from, on a board where BOTH
+// seats start with nothing? Not from the defender buy, and not from any arm the port has.
+//
+// `ai_turn_process @ 107e:3bd0` (3230-3424) is the purchase loop 0bd6 hands `3 - local_c` at
+// 1216-1218. Its arms, in the byte's order:
+//
+//   3260-3285  the FORCE arm (kinds 2..4). Line 3260 is
+//                `if ((0x1e < *(uint *)0x1476) || (*(int *)0x19e != 4))`
+//              so it is SKIPPED ENTIRELY while era index 4 (the concealed year) and round <= 0x1e.
+//   3286-3328  satellites/killers (kinds 6/7), era 2/3 only; `return 1` at 3322.
+//   3374-3384  tank (kind 1) at 3386: `(0x1e < *(uint *)0x1476) || (*(int *)0x1478 != 0)` - a film
+//              is the only way in before round 31 - and the AIRCRAFT arm (kind 5), whose gate at
+//              3383 is the contact latch `0xe488`. Setup leaves that latch CLEAR in the concealed
+//              era (`0x19e != 4` at 516), and on an empty board nothing else can set it: 821 needs
+//              an enemy piece with its 0xc46 spot bits up, 1008 needs more than 0x14 own records.
+//   3389       `iVar3 = FUN_1ac5_0008(local_6);`
+//
+// 3389 is NOT a kind test. FUN_1ac5_0008 (8105-8133) only reads its argument to choose WHICH table:
+// `param < 5` walks the 100 army records at 0x906 and returns the first empty index (or 0xff when
+// full). So when every arm above declined, `local_6` is still 0 - and 0 IS the infantry. The create
+// then runs at the mustering site: `calculate_movement_cost(&x,&y,local_6,2,0xc350)` (3402, the site
+// ring) and `FUN_107e_40a8(auStack_1a[5],x,y,local_6)` (3408), which charges
+// `byte[0x2e16 + 0] * -0x28` at 3441 - the infantry price - and re-scores the site at 0fa4(param,0,1)
+// (3443). The mission queue that supplies the site is filled from SITES, not units (3355-3375: own
+// owner byte `0x1102`, and because `local_6 == 0` the has-a-piece filter `0xe814 & 1` is skipped), so
+// an empty board still queues its one own site and the purchase fires on the first AI turn.
+//
+// That is the whole of the card's (a): the 3385 army pass, not a setup buy and not the score sign.
+// 0fa4 returns 0 for an own site with no records in radius (1462's `return local_1c`, local_1c = 0),
+// and 0bd6's pick at 1178/1181 wants `score < 0`, so the site loop leaves at 1183 and the defender
+// buy is dead on an empty board - which is exactly what the port showed (a lone `no-site` exit).
+//
+// THE PORTED WINDOW, and why it is this narrow. The port can prove every arm declined only where the
+// bytes themselves switch the arms off: era index 4 AND `round <= 0x1e`. Above round 30 the force and
+// tank arms are live and their gates (`0xe934`'s land-share test at 3275, the exposure draw at 3387)
+// are unported, so the fallback is NOT claimed there - a named gap (UNVERIFIED_LEDGER R-83), not a
+// silent one. 2023 keeps its own setup purchase (setupBuyAtDeal), which is not this routine.
+export function armyInfantryBuy(match, side, events, level = null, focus = null) {
+  if (eraIndexOf(match) !== 4) return false;                 // concealed year only (0x19e == 4)
+  if ((Number(match && match.round) || 0) > 0x1e) return false;  // 3260/3386: the other arms are live
+  const sink = Array.isArray(events) ? events : [];
+  const price = priceOf("infantry");
+  if (!Number.isFinite(price)) return false;
+  const seat = match.sides && match.sides[side];
+  if (!seat || !Number.isFinite(seat.cash) || seat.cash < price) return false;
+  if (!hasFreeUnitSlot(match)) return false;                  // 3389 -> FUN_1ac5_0008 == 0xff
+  let board;
+  try {
+    board = boardPayload();
+  } catch {
+    return false;
+  }
+  try {
+    seedOwners(match);
+  } catch {
+    return false;
+  }
+  let mask;
+  try {
+    mask = placementMask(match, side, "infantry", board);
+  } catch {
+    return false;
+  }
+  if (mask.error || !mask.mask) return false;
+  // The mustering site is `select_next_mission`'s pick over the queue of OWN SITES. This port does
+  // not model that queue (the same stand-in armyAirBuy names), so the anchor is the friendly
+  // city/base cell nearest the army's focus - and the unit lands inside that site's own ring,
+  // which is 3402's `calculate_movement_cost(..., kind, 2, ...)`.
+  const anchor = focus && Number.isFinite(Number(focus.x)) && Number.isFinite(Number(focus.y)) ? focus : null;
+  let target = null;
+  let best = Infinity;
+  for (let id = 0; id < mask.mask.length; id++) {
+    if (mask.mask[id] !== 1) continue;
+    const x = id % CELL_W;
+    const y = (id - x) / CELL_W;
+    if (!anchor) {
+      target = { x, y };
+      break;
+    }
+    const dx = Math.abs(Number(anchor.x) - x);
+    const gap = Math.max(Math.min(dx, CELL_W - dx), Math.abs(Number(anchor.y) - y));
+    if (gap < best) {
+      best = gap;
+      target = { x, y };
+    }
+  }
+  if (!target) {
+    sink.push({ type: "bot_skip", side, kind: "infantry", arm: "army-pass-kind0",
+      reason: "3402 found no free cell in the mustering site's ring for the kind-0 buy" });
+    return false;
+  }
+  let bought;
+  try {
+    bought = buy(match, side, "infantry", target.x, target.y, board, level);
+  } catch {
+    return false;
+  }
+  if (!bought || !bought.ok) {
+    sink.push({ type: "bot_skip", side, kind: "infantry", arm: "army-pass-kind0",
+      reason: "the kind-0 buy refused: " + (bought && bought.error ? bought.error : "unknown") });
+    return false;
+  }
+  sink.push({
+    type: "bot_buy", side, kind: "infantry",
+    at: { x: bought.piece.x, y: bought.piece.y },
+    pieceId: bought.piece.id,
+    // 3389 fell through with local_6 == 0: every arm declined, and the create verb bought kind 0.
+    arm: "army-pass-kind0",
+    round: Number(match.round) || 0,
+  });
+  return true;
+}
+
 // PB-250: how many CITIES a seat holds. The manual's cease-fire question is about ground held, so
 // a city or a capital counts and a base/dock/oilfield does not; `sites` carries one row per named
 // place with the owner that last took it, which is the same table the board draws.
@@ -2450,7 +2566,15 @@ export function ordersFor(match, side, options = {}) {
       if (loopBillions !== null && loopBillions < botCashFloor(match, side)) break;
       // 3385 is asked before every purchase in the loop, not once per pass.
       if (!hasFreeUnitSlot(match)) break;
-      if (!armyAirBuy(match, side, events, level, focus)) break;
+      // The per-iteration kind pick, in the byte's order: the aircraft arm (3379-3384) is the only
+      // arm this port models; when it declines, PB-817's kind-0 fallback (3389) is the concealed
+      // era's own answer on a board where every arm is provably off. A plane the port wanted and
+      // could not place ends the buying (3412 returns local_4), exactly as the exe's create fails.
+      if (seatAirBuyGate(match, side).buy) {
+        if (!armyAirBuy(match, side, events, level, focus)) break;
+      } else if (!armyInfantryBuy(match, side, events, level, focus)) {
+        break;
+      }
       spent += 1;
       // :179-185: a purchase with no repeat left decrements 0xe94c; at zero it records the cell.
       // armyAirBuy has no cell to record (it picks its own mustering site), so the pool is spent bare.
