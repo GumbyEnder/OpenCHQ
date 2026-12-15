@@ -1,0 +1,305 @@
+{
+ "note": "Append-only id registry for docs/re/UNVERIFIED_LEDGER.md (PB-793). One entry per ledger row:\na row's heading and the R-number it was minted with. tools/pb719-ledger.py assigns from this\nfile and never rewrites an entry, so a new hit cannot renumber a row that already exists and a\nretired heading keeps its number out of circulation. Regenerate with\n`python3 tools/pb719-ledger.py`; commit this file with the ledger.\n",
+ "rows": [
+  {
+   "id": "R-22",
+   "row": "SUPERSEDED \u2014 B-3b (2026-11-11): the owner byte is live"
+  },
+  {
+   "id": "R-23",
+   "row": "1. The site table in memory"
+  },
+  {
+   "id": "R-24",
+   "row": "4. FINDING \u2014 1986 starts four cities unowned"
+  },
+  {
+   "id": "R-25",
+   "row": "6. Era rows \u2014 what matched, and what did not"
+  },
+  {
+   "id": "R-26",
+   "row": "7. Name verification"
+  },
+  {
+   "id": "R-27",
+   "row": "9. The layout loader, and the two eras with no layout file (PB-633)"
+  },
+  {
+   "id": "R-28",
+   "row": "Is there a peace gate?"
+  },
+  {
+   "id": "R-29",
+   "row": "The per-piece pass and the piece table (S2 groundwork)"
+  },
+  {
+   "id": "R-30",
+   "row": "Cells per pass: the move-point budget (S2, 2026-11-12)"
+  },
+  {
+   "id": "R-31",
+   "row": "Measured, open land \u2014 kind 1 (infantry), harness-labelled"
+  },
+  {
+   "id": "R-32",
+   "row": "The live leg (2026-11-13, closed)"
+  },
+  {
+   "id": "R-33",
+   "row": "PB-674: a sea leg ends at its first arrival at its own end cell (port fix, UNVERIFIED in DOSBox)"
+  },
+  {
+   "id": "R-34",
+   "row": "Honest limit"
+  },
+  {
+   "id": "R-35",
+   "row": "Not answered here"
+  },
+  {
+   "id": "R-36",
+   "row": "The era rows"
+  },
+  {
+   "id": "R-37",
+   "row": "Open, marked UNVERIFIED"
+  },
+  {
+   "id": "R-38",
+   "row": "3. What is still UNVERIFIED"
+  },
+  {
+   "id": "R-39",
+   "row": "Part B \u2014 what is wired, and where"
+  },
+  {
+   "id": "R-40",
+   "row": "Not verified"
+  },
+  {
+   "id": "R-41",
+   "row": "3. World Map \u2014 Sites (Cities)"
+  },
+  {
+   "id": "R-42",
+   "row": "6. Units"
+  },
+  {
+   "id": "R-43",
+   "row": "How the exe does it (one mechanism, not five)"
+  },
+  {
+   "id": "R-44",
+   "row": "The rows"
+  },
+  {
+   "id": "R-45",
+   "row": "What changed, and what did not"
+  },
+  {
+   "id": "R-46",
+   "row": "Row 6's timing, read (PB-728), corrected (PB-734, PM 15272)"
+  },
+  {
+   "id": "R-47",
+   "row": "11. Modem / Serial Multiplayer"
+  },
+  {
+   "id": "R-48",
+   "row": "The original (DOSBox 0.74-3, speed 6, 41.152 s of wall clock)"
+  },
+  {
+   "id": "R-49",
+   "row": "The gap, and what closed it"
+  },
+  {
+   "id": "R-50",
+   "row": "TODO \u2014 open RE questions"
+  },
+  {
+   "id": "R-51",
+   "row": "1. Does the original's walker let a land unit cross a water gap without embarking? \u2014 MEASURED for a 1-cell gap; WIDTH UNVERIFIED (Q37)"
+  },
+  {
+   "id": "R-52",
+   "row": "The pin, and why this card has none"
+  },
+  {
+   "id": "R-53",
+   "row": "document preamble"
+  },
+  {
+   "id": "R-54",
+   "row": "function sweepSlot"
+  },
+  {
+   "id": "R-55",
+   "row": "function sweepBias"
+  },
+  {
+   "id": "R-56",
+   "row": "function shiftAttitude"
+  },
+  {
+   "id": "R-57",
+   "row": "function switchCities"
+  },
+  {
+   "id": "R-58",
+   "row": "function missionCosts"
+  },
+  {
+   "id": "R-59",
+   "row": "function bombRules"
+  },
+  {
+   "id": "R-60",
+   "row": "function airBriefing"
+  },
+  {
+   "id": "R-61",
+   "row": "function basedOnCarrier"
+  },
+  {
+   "id": "R-62",
+   "row": "function transferPlane"
+  },
+  {
+   "id": "R-63",
+   "row": "function sendMission"
+  },
+  {
+   "id": "R-64",
+   "row": "function threatRadius"
+  },
+  {
+   "id": "R-65",
+   "row": "function citiesHeld"
+  },
+  {
+   "id": "R-66",
+   "row": "function botCeasefireAnswer"
+  },
+  {
+   "id": "R-67",
+   "row": "function facilityPass"
+  },
+  {
+   "id": "R-68",
+   "row": "function garrisonPin"
+  },
+  {
+   "id": "R-69",
+   "row": "function siteOrderHolder"
+  },
+  {
+   "id": "R-70",
+   "row": "function diversionAllowed"
+  },
+  {
+   "id": "R-71",
+   "row": "function airDispatch"
+  },
+  {
+   "id": "R-72",
+   "row": "function holdable"
+  },
+  {
+   "id": "R-73",
+   "row": "function occupy"
+  },
+  {
+   "id": "R-74",
+   "row": "function pay"
+  },
+  {
+   "id": "R-75",
+   "row": "function charge"
+  },
+  {
+   "id": "R-76",
+   "row": "function homeCountries"
+  },
+  {
+   "id": "R-77",
+   "row": "function giftsNeeded"
+  },
+  {
+   "id": "R-78",
+   "row": "function aidLedger"
+  },
+  {
+   "id": "R-79",
+   "row": "function useTool"
+  },
+  {
+   "id": "R-80",
+   "row": "function sweepIdle"
+  },
+  {
+   "id": "R-81",
+   "row": "function resumeWarOp"
+  },
+  {
+   "id": "R-82",
+   "row": "function tickRoomPass"
+  },
+  {
+   "id": "R-83",
+   "row": "function logLines"
+  },
+  {
+   "id": "R-84",
+   "row": "function openMatch"
+  },
+  {
+   "id": "R-85",
+   "row": "function pieceMeterOf"
+  },
+  {
+   "id": "R-86",
+   "row": "function oilAllocation"
+  },
+  {
+   "id": "R-87",
+   "row": "function captureReward"
+  },
+  {
+   "id": "R-88",
+   "row": "function readinessRules"
+  },
+  {
+   "id": "R-89",
+   "row": "function satelliteRules"
+  },
+  {
+   "id": "R-90",
+   "row": "function regionLabel"
+  },
+  {
+   "id": "R-91",
+   "row": "function tickMatch"
+  },
+  {
+   "id": "R-92",
+   "row": "!/usr/bin/env python3"
+  },
+  {
+   "id": "R-93",
+   "row": "(label, anchor, replacement, marker the RED must name, must this one be red?)"
+  },
+  {
+   "id": "R-94",
+   "row": "function run"
+  },
+  {
+   "id": "R-95",
+   "row": "function eq"
+  },
+  {
+   "id": "R-96",
+   "row": "function fail"
+  }
+ ]
+}

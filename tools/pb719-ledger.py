@@ -14,6 +14,7 @@ Shape:
 The script refuses to write while any hit is unassigned. No code change.
 """
 import argparse
+import json
 import pathlib
 import re
 import sys
@@ -320,6 +321,53 @@ def heading_of(lines, index):
     return "document preamble"
 
 
+# PB-793: stable ids. Until this card the generated rows were numbered by SCAN ORDER, so a hit that
+# landed above an existing section renumbered every row below it: PB-808's rename moved R-82, and
+# PB-809's renumber pushed R-90 to R-91 and R-93 to R-94 in the runbook, the derivations and the
+# pb743 arms. The id is now a property of the ROW, kept in an append-only registry beside the
+# ledger: a heading the registry already carries keeps its id, a heading it has never seen takes
+# the next free R-number, and a heading that disappears keeps its entry, so its number is never
+# handed to a different row. First entry for a heading wins; nothing here is ever rewritten.
+REGISTRY = "docs/re/UNVERIFIED_LEDGER.ids.json"
+REGISTRY_DOC = (
+    "Append-only id registry for docs/re/UNVERIFIED_LEDGER.md (PB-793). One entry per ledger row:\n"
+    "a row's heading and the R-number it was minted with. tools/pb719-ledger.py assigns from this\n"
+    "file and never rewrites an entry, so a new hit cannot renumber a row that already exists and a\n"
+    "retired heading keeps its number out of circulation. Regenerate with\n"
+    "`python3 tools/pb719-ledger.py`; commit this file with the ledger.\n"
+)
+
+
+def load_ids(root):
+    """[(id, heading)] in registry order. A malformed file is a STOP, never a silent re-mint."""
+    path = root / REGISTRY
+    if not path.exists():
+        return []
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError) as err:
+        sys.stderr.write("PB719_LEDGER FAIL - %s is not readable JSON (%s); refusing to re-mint "
+                         "ids from scratch\n" % (REGISTRY, err))
+        raise
+    raw = data.get("rows") if isinstance(data, dict) else None
+    out = []
+    seen = set()
+    for entry in raw or []:
+        rid = str(entry.get("id", ""))
+        row = str(entry.get("row", ""))
+        if not re.match(r"^R-\d+$", rid) or not row or row in seen:
+            continue
+        seen.add(row)
+        out.append((rid, row))
+    return out
+
+
+def save_ids(root, entries):
+    body = {"note": REGISTRY_DOC, "rows": [{"id": rid, "row": row} for rid, row in entries]}
+    (root / REGISTRY).write_text(json.dumps(body, indent=1) + "\n")
+
+
+
 def scan(root):
     out = []
     for rel in SCAN_DIRS:
@@ -485,12 +533,32 @@ def main():
         for hit in row_hits:
             assignment[(hit["file"], hit["line"])] = rid
 
-    # The generated rows start after all three hand-written banks, so R-06..R-15 keep their ids.
-    n = len(FIVE) + len(NEXT_FIVE) + len(THIRD_FIVE) + len(FOURTH_FIVE)
+    # The generated rows start after all four hand-written banks, so R-06..R-21 keep their ids.
+    # PB-793: the registry, not the scan order, decides the id after that. A heading the registry
+    # already carries keeps its number; a heading it has never seen takes the next free R-number
+    # at the END of the sequence, so a hit that lands in the middle of the tree cannot move a row
+    # that is already published.
+    entries = load_ids(root)
+    by_heading = {row: rid for rid, row in entries}
+    used = {rid for rid, _row in entries}
+    for bank in (FIVE, NEXT_FIVE, THIRD_FIVE, FOURTH_FIVE):
+        for rid, *_rest in bank:
+            used.add(rid)
+    next_n = 1 + max([int(rid.split("-")[1]) for rid in used] or [0])
+    added = []
+    for heading in groups:
+        if heading in by_heading:
+            continue
+        while ("R-%02d" % next_n) in used:
+            next_n += 1
+        rid = "R-%02d" % next_n
+        by_heading[heading] = rid
+        used.add(rid)
+        added.append((rid, heading))
+        next_n += 1
     retired_ids = set()
     for heading, group in groups.items():
-        n += 1
-        rid = "R-%02d" % n
+        rid = by_heading[heading]
         first = group[0]
         blob = " ".join(h["text"] for h in group)
         files = sorted({h["file"] for h in group})
@@ -642,6 +710,14 @@ def main():
             tmp = fh.name
         fresh = pathlib.Path(tmp).read_text()
         pathlib.Path(tmp).unlink()
+        # PB-793: an id minted here was never written to the registry, so the check never passes on
+        # a tree whose ids have not been committed. The ledger diff below is what reds, but the
+        # reason is named - a reader must not think the row is renumbered.
+        if added:
+            sys.stderr.write("PB719_LEDGER CHECK: %d row(s) have no id in %s yet (%s); the "
+                             "generator mints them at write time, so run it and commit the registry "
+                             "with the ledger.\n"
+                             % (len(added), REGISTRY, ", ".join("%s=%s" % (rid, row[:40]) for rid, row in added[:5])))
         if on_disk != fresh:
             diff = difflib.unified_diff(on_disk.splitlines(True), fresh.splitlines(True),
                                         fromfile="docs/re/UNVERIFIED_LEDGER.md (checked in)",
@@ -656,6 +732,14 @@ def main():
         return 0
 
     (root / "docs" / "re" / "UNVERIFIED_LEDGER.md").write_text("\n".join(lines) + "\n")
+    # PB-793: append-only. New ids are added at the end of the registry; existing entries are
+    # written back exactly as they were read, so a regeneration is never a renumber.
+    if added:
+        save_ids(root, entries + added)
+        print("registry: +%d new id(s) appended (%s)" % (len(added), ", ".join("%s=%s" % (rid, row[:48]) for rid, row in added)))
+    elif not (root / REGISTRY).exists():
+        save_ids(root, entries)
+        print("registry: created with %d id(s)" % len(entries))
     print("PB719_LEDGER OK - %d hits, %d rows, 0 unassigned" % (len(hits), len(rows)))
     print("methods: " + ", ".join("%s=%d" % (k, v) for k, v in sorted(methods.items())))
     print("five: " + " ".join("%s=%d" % (rid, len(five[rid])) for rid, *_ in FIVE))
