@@ -270,6 +270,9 @@ const NEVER_ENDS = {
   // PB-828: measured the same way. Ending-token scan (resign|abandon|end_reason|surrender|finish)
   // returns ZERO matches in 251 lines; the actions are read from the source with their lines.
   "pb828-landing-smoke-live.mjs": "measured: 0 ending orders in 251 lines; reads GET / (:128) and /api/version (:136), opens the signed-out landing page (:150-:190) and the ?debug=1 door (:206-:225), and registers no account or room at all - no ending order",
+  // PB-830: measured the same way. Ending-token scan (resign|abandon|end_reason|surrender|finish)
+  // returns ZERO matches in 273 lines; the actions are read from the source with their lines.
+  "pb830-past-coldwar-live.mjs": "measured: 0 ending orders in 273 lines; opens a 1986 Blue bot war (:160-:163), proves the clock running (:175) and lets the mandatory window elapse on its own (:180), presses Begin Hostilities in the War panel (:188-:200), then watches rounds and red orders for ten rounds (:243-:252) and closes the page - the press starts a war, it does not end one, and the run's BOARD total read 2 -> 2",
 };
 
 const urlLegs = readdirSync(here)
