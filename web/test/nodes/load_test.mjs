@@ -22,6 +22,9 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { SHIPPED_LOAD_FLOOR } from "../loadfloor.mjs";
+// PB-823: the relative verdict, the median, the 0.90x margin and the 5-sample floor all live in
+// web/test/loadrel.mjs - this node only measures and prints.
+import { RELATIVE_MARGIN, MIN_SAMPLES, METRICS, readBase, readSitting, relativeVerdict } from "../loadrel.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
@@ -773,6 +776,50 @@ export async function run(ctx = {}) {
     ? Number(process.env.OPENCHQ_LOAD_HEADROOM)
     : DEFAULT_HEADROOM;
 
+  // PB-823 (PM ruling, room 16806): the gate is RELATIVE. The 10x number is our own engineering
+  // target, not a rule from the original game, so it stays in the output as a WARN line - with host
+  // busy, iowait and load1 beside it - and it no longer fails the suite on its own. The verdict that
+  // can fail the suite is the tip's median against the base sha's median, measured on the same bench
+  // cores in one sitting, and web/test/loadrel.mjs is the only place that decides it.
+  //
+  // Two doors, both graded by that module:
+  //   OPENCHQ_LOAD_RELATIVE_FILE  the WHOLE sitting (base + tip, N=5 each), graded from the file with
+  //                               no bench run. The calibration and the mutant arm use this door.
+  //   OPENCHQ_LOAD_BASE_FILE      the BASE's samples from this sitting; the node measures the tip
+  //                               itself (N=5) and grades its medians against that base's median.
+  const sitPath = String(process.env.OPENCHQ_LOAD_RELATIVE_FILE || "").trim();
+  const basePath = String(process.env.OPENCHQ_LOAD_BASE_FILE || "").trim();
+
+  // ---- the whole-sitting door: grade the bench script's two sides, measure nothing --------------
+  if (sitPath) {
+    const parsed = readSitting(sitPath);
+    if (parsed.error) throw new Error("relative gate: " + parsed.error);
+    const verdict = relativeVerdict(parsed.sitting.base, parsed.sitting.tip, parsed.sitting);
+    console.log(`load_test: SITTING ${sitPath} - both sides graded from the file, no bench run`);
+    console.log("load_test: " + verdict.line);
+    for (const metric of METRICS) {
+      const value = verdict.tip.median[metric];
+      if (!Number.isFinite(value) || value > floor) continue;
+      const host = parsed.sitting.tip.host || {};
+      console.log(
+        `load_test: WARN absolute ${metric} headroom ${fmt(value)} (tip median) is below the shipped ${floor}x floor ` +
+          `- WARNING, not a failure (PB-823): host busy ${pctOf(host.busy)} iowait ${pctOf(host.iowait)} ` +
+          `load1 ${Number.isFinite(Number(host.load1)) ? Number(host.load1).toFixed(2) : "unknown"}`
+      );
+    }
+    if (!verdict.ok) throw new Error(verdict.line);
+    return;
+  }
+
+  const baseFile = basePath ? readBase(basePath) : null;
+  if (baseFile && baseFile.error) throw new Error("relative gate: " + baseFile.error);
+  if (baseFile) {
+    console.log(
+      `load_test: RELATIVE arm armed - base ${baseFile.base.sha || "unread"} read from ${basePath}, ` +
+        `tip measured here against its median (margin ${RELATIVE_MARGIN}x)`
+    );
+  }
+
   // PB-779: a sample fixture grades the GRADE, not the machine. It pins the readings the probe would
   // report and skips the host gates, because no host was measured - said out loud, never silently.
   const audit = sampleFixture();
@@ -788,10 +835,13 @@ export async function run(ctx = {}) {
   if (!host) return;
   const { startedLoad1, cores, coreReading, pairModel, baseline } = host;
 
-  // Stop at the first sample that clears the floor: an idle run costs one probe, and only a
-  // short one pays for the re-takes that tell a spike apart from a slowdown.
+  // PB-823: a relative run needs every sample (the verdict is a MEDIAN of them), so it does not stop
+  // at the first clear. The absolute arm keeps PB-779's best-of-2: an idle run costs one probe, and
+  // only a short one pays for the re-takes that tell a spike apart from a slowdown.
+  const relative = Boolean(baseFile);
+  const want = relative ? relativeSampleCount() : SAMPLES;
   const taken = [];
-  for (let i = 1; i <= SAMPLES; i++) {
+  for (let i = 1; i <= want; i++) {
     // A fixture carries one reading per sample; past its last entry there is nothing to stand in for,
     // so the loop ends rather than falling through to the 1000-room bench.
     const pinned = audit ? audit[i - 1] : null;
@@ -801,10 +851,10 @@ export async function run(ctx = {}) {
     taken.push(sample);
     const budgetS = Number(sample.report.budgetMs) > 0 ? (Number(sample.report.budgetMs) / 1000).toFixed(2) : "the";
     console.log(
-      `load_test: sample ${i}/${SAMPLES} tick ${sample.report.tickHeadroom}x / round ${sample.report.roundHeadroom}x ` +
+      `load_test: sample ${i}/${want} tick ${sample.report.tickHeadroom}x / round ${sample.report.roundHeadroom}x ` +
         `(${sample.score > floor ? "clears" : "short of"} >${floor}x in the ${budgetS} s round), ${sample.text}`
     );
-    if (sample.score > floor) break;
+    if (!relative && sample.score > floor) break;
   }
 
   // PB-779: best-of-2 keeps the better sample, and the leg line names WHICH one it kept. A count
@@ -819,22 +869,8 @@ export async function run(ctx = {}) {
   const readings = taken.map((sample, at) => "sample " + (at + 1) + " tick " + sample.report.tickHeadroom +
     "x / round " + sample.report.roundHeadroom + "x").join(", ");
 
-  if (!(report.tickHeadroom > floor)) {
-    throw new Error(
-      "tick headroom " + report.tickHeadroom + "x, need >" + floor + "x inside the " +
-        (Number(report.budgetMs) / 1000).toFixed(2) + " s round -- best of " + tried + " (" + readings +
-        "; " + kept + "), " + best.text +
-        (best.contended ? "; the host was CONTENDED during that sample (" + best.why + "), so re-run alone before reading it as a code regression" : "")
-    );
-  }
-  if (!(report.roundHeadroom > floor)) {
-    throw new Error(
-      "round headroom " + report.roundHeadroom + "x, need >" + floor + "x including the store slice -- best of " +
-        tried + " (" + readings + "; " + kept + "), " + best.text +
-        (best.contended ? "; the host was CONTENDED during that sample (" + best.why + "), so re-run alone before reading it as a code regression" : "")
-    );
-  }
-
+  // The measured line prints BEFORE any grading now, so a WARN run still carries its own numbers
+  // instead of dying on a throw that a reader would read as "no sample was taken".
   console.log(
     `load_test: headroom floor ${floor}x, ${report.rooms} rooms x ${report.pieces} pieces, tick ${report.tickHeadroom}x, ` +
       `round ${report.roundHeadroom}x, held ${report.heldWrites} writes, ` +
@@ -845,4 +881,74 @@ export async function run(ctx = {}) {
       (taken.length > 1 ? ", " + kept : "") + ", " + best.text + ")" +
       (best.contended ? "; GREEN TAKEN ON A CONTENDED HOST (" + best.why + ") -- re-run alone to confirm the margin" : "")
   );
+
+  // ---- the absolute arm: a WARN line, never a red ---------------------------------------------
+  // PM 15849 §2 still keeps the shipped floor at 10x, so the NUMBER does not move here; what moves is
+  // what a short read against it means. A reading under the floor on this box is the box's own mood
+  // (four shas read 9.1-10.2x in one window, 12/12 red), so it is printed with the host state beside
+  // it and the suite is not failed on it. Only the relative arm below can fail.
+  const warned = [];
+  for (const metric of ["tick", "round"]) {
+    const value = metric === "tick" ? report.tickHeadroom : report.roundHeadroom;
+    if (value > floor) continue;
+    warned.push(metric);
+    console.log(
+      `load_test: WARN absolute ${metric} headroom ${fmt(value)} is below the shipped ${floor}x floor ` +
+        `- WARNING, not a failure (PB-823: the gate is relative to a base sha on the same bench cores); ` +
+        `${best.text}; best of ${tried} (${readings}; ${kept})`
+    );
+  }
+  if (!warned.length) {
+    console.log(`load_test: absolute ${floor}x floor cleared on both arms (tick ${report.tickHeadroom}x, round ${report.roundHeadroom}x)`);
+  }
+
+  // ---- the relative arm: the only thing that can fail the suite -------------------------------
+  if (relative) {
+    const tipSide = {
+      sha: tipSha(),
+      pair: cores ? cores.join(",") : null,
+      tick: taken.map((sample) => sample.report.tickHeadroom),
+      round: taken.map((sample) => sample.report.roundHeadroom),
+      host: { busy: best.busy, iowait: best.iowait, load1: startedLoad1 },
+    };
+    // The base side needs the full MIN_SAMPLES (the margin describes a median of five); the tip side
+    // here is what this suite run paid for, and the line prints both counts.
+    const verdict = relativeVerdict(baseFile.base, tipSide, { minTip: 1 });
+    console.log("load_test: " + verdict.line);
+    if (!verdict.ok) throw new Error(verdict.line);
+  } else {
+    console.log(
+      "load_test: WARN relative arm NOT graded - no base readings for this sitting " +
+        "(set OPENCHQ_LOAD_BASE_FILE for a suite run, OPENCHQ_LOAD_RELATIVE_FILE for a whole sitting; " +
+        "the bench pair and the alternation are the gate's, see the README)"
+    );
+  }
+}
+
+// 0.90x is the calibrated margin and 5 samples per sha is the shape it describes; a suite run that
+// wants a longer tip side can ask for it, and this is the only knob (the margin is not one).
+function relativeSampleCount() {
+  const n = Number(process.env.OPENCHQ_LOAD_SAMPLES);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : MIN_SAMPLES;
+}
+
+const fmt = (value) => (Number.isFinite(Number(value)) ? Math.round(Number(value) * 100) / 100 + "x" : "unknownx");
+
+// The tip's name for the relative line. A suite run knows the tree it is in, so it asks git; the env
+// door stays for a host script that measures a tree it did not check out.
+function tipSha() {
+  const named = String(process.env.OPENCHQ_LOAD_TIP_SHA || "").trim();
+  if (named) return named;
+  try {
+    const out = spawnSync("git", ["-C", root, "rev-parse", "--short=9", "HEAD"], { encoding: "utf8", timeout: 10000 });
+    const sha = String(out.stdout || "").trim();
+    return /^[0-9a-f]{7,}$/.test(sha) ? sha : "tip";
+  } catch {
+    return "tip";
+  }
+}
+
+function pctOf(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? (n * 100).toFixed(0) + "%" : "unknown";
 }

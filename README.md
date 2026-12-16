@@ -34,6 +34,36 @@ reference tree beside it; neither is required unless you want the reference-byte
 `OPENCHQ_LOAD_HEADROOM` sets the headroom multiple the load test must clear (default 10). A leg is
 graded best-of-2 and its summary line names the sample it kept (PB-779, PM 15889 (i)).
 
+### The load gate is relative (PB-823)
+
+The 10x multiple is our own engineering target, not a rule recovered from the original game, and this
+box's honest samples read 9.1-10.2x. So the load leg no longer fails the suite on the absolute number.
+It prints it as a `load_test: WARN absolute ...` line with host busy, iowait and load1 beside it, and
+the run stays green.
+
+What can fail is the RELATIVE arm: in one sitting, base sha and tip sha alternate on the same bench
+cores, N=5 per sha, and the tip FAILS when its median tick **or** round headroom is below 0.90x the
+base's median. `web/test/loadrel.mjs` is the only place that decides the median, the margin (0.90) and
+the sample floor (5); `web/test/nodes/load_test.mjs` only measures and prints. Two doors:
+
+- `OPENCHQ_LOAD_BASE_FILE` - the base side's samples from the sitting; the suite's own leg measures the
+  tip and grades its median against that base. This is the shape a gate run uses.
+- `OPENCHQ_LOAD_RELATIVE_FILE` - a whole sitting (both sides, N=5 each) written by the bench script;
+  the leg grades it and runs no bench. Calibrations and mutant arms use this door.
+
+**Which cores, and why base and tip must share them.** The suite keeps `taskset -c 4,5,6,7`. The load
+node does not grade the affinity it inherits: it picks its own pair from the box's fastest clock class
+and SUBTRACTS every candidate pair that touches the runner's affinity (PB-757). With the suite on 4-7
+the pairs `4,5` and `6,7` are gone, so the leg's line reads
+`bench pair 2,3 chosen by the load leg (its own pin; runner holds 4,5,6,7) from 2,3 8,9 ...`. That
+printed pair is the pair the relative gate pins BOTH sides to (`OPENCHQ_LOAD_OWN_PIN=0`, so the node
+grades the pair it was handed instead of picking a second one) - two runs on two different quiet pairs
+would compare the cores, not the trees. A pair that overlaps 4-7 is refused, and so is a sample that
+comes back BUSY: an unusable sample is not a reading and the sitting is not a verdict.
+
+The bench half lives outside the tree at `/mnt/nas/host-ops/openchq/pb823/relbench.mjs`, because it
+runs two checkouts and one sitting is a host fact, not a repository one.
+
 ## Data pack
 
 Original art and the extracted map are not in this repository. Point the game at a local extract:

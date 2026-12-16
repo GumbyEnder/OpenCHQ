@@ -14,10 +14,11 @@
 // Arms:
 //   (a) the kept sample is the better of two: 6.9/10.4 then 10.2/10.6 keeps sample 2, both sample
 //       lines carry their own tick and round, and the leg line names `kept sample 2/2`.
-//   (b) best-of-2 does not buy a green: 8.1/9.8 and 8.4/9.9 are both short, the run is still red,
-//       and the message names `best of 2 samples` with BOTH readings - it must not read as if a
-//       sample were missing.
-//   (c) the floor is untouched: DEFAULT_HEADROOM === 10 and SAMPLES === 2; 10.4x clears, 9.6x does not.
+//   (b) best-of-2 never buys a green against the ABSOLUTE floor, but since PB-823 (PM 16806) the floor
+//       is a WARN: 8.1/9.8 and 8.4/9.9 both print a WARN line carrying their own reading and the kept
+//       sample, and the run is GREEN. Only the relative arm can fail the suite.
+//   (c) the floor is untouched: DEFAULT_HEADROOM === 10 and SAMPLES === 2; 10.4x clears and prints no
+//       WARN, 9.6x prints a WARN naming the 10x bar.
 //   (d) one clear ends the loop: a first sample that clears means one probe, and the leg line says
 //       `1 sample` - the re-take is paid only by a short read.
 import path from "node:path";
@@ -38,12 +39,21 @@ export async function run(ctx = {}) {
   const saved = {
     sample: process.env.OPENCHQ_LOAD_SAMPLE,
     floor: process.env.OPENCHQ_LOAD_HEADROOM,
+    relative: process.env.OPENCHQ_LOAD_RELATIVE_FILE,
+    base: process.env.OPENCHQ_LOAD_BASE_FILE,
+    count: process.env.OPENCHQ_LOAD_SAMPLES,
   };
 
   // Drive the real run() with one fixture, capturing its lines. Returns {lines, message, threw}.
   async function drive(sample) {
     process.env.OPENCHQ_LOAD_SAMPLE = sample;
     delete process.env.OPENCHQ_LOAD_HEADROOM;
+    // PB-823: the relative doors are a gate run's, not this pin's. Left set (a suite run armed with a
+    // base file), they would make the fixture run try to grade relative and this arm would measure the
+    // harness instead of the floor rule.
+    delete process.env.OPENCHQ_LOAD_RELATIVE_FILE;
+    delete process.env.OPENCHQ_LOAD_BASE_FILE;
+    delete process.env.OPENCHQ_LOAD_SAMPLES;
     const lines = [];
     const say = console.log;
     console.log = (...args) => { lines.push(args.map(String).join(" ")); };
@@ -87,18 +97,31 @@ export async function run(ctx = {}) {
       if (!/2 samples/.test(leg)) fail("pb779: (a) the leg line does not say 2 samples: " + JSON.stringify(leg));
     }
 
-    // ---- (b) best-of-2 does not buy a green ------------------------------------------------------
+    // ---- (b) two short samples are a WARN, not a red (PB-823) ------------------------------------
+    // The absolute floor no longer fails the suite: PM 16806 rules the gate relative, so the same two
+    // short readings must still print, and print as WARN lines carrying both samples, and the run must
+    // come back GREEN. A pin that still expected a throw here is what would red the suite on a quiet box.
     {
-      const { threw, message } = await drive("8.1/9.8,8.4/9.9");
-      if (!threw) fail("pb779: (b) two short samples were graded GREEN - best-of-2 bought a pass");
-      if (!/best of 2 samples/.test(message)) fail("pb779: (b) the red does not say 'best of 2 samples': " + message);
-      if (!/sample 1 tick 8\.1x \/ round 9\.8x/.test(message) || !/sample 2 tick 8\.4x \/ round 9\.9x/.test(message)) {
-        fail("pb779: (b) the red does not carry both readings: " + message);
+      const { lines, threw, message } = await drive("8.1/9.8,8.4/9.9");
+      if (threw) fail("pb779: (b) two short samples still failed the suite after PB-823 made the floor a WARN: " + message);
+      const warns = lines.filter((line) => /^load_test: WARN absolute /.test(line));
+      if (warns.length !== 2) {
+        fail("pb779: (b) the short run printed " + warns.length + " absolute WARN lines, not one per arm: " +
+          JSON.stringify(lines));
       }
-      if (!/kept sample 2\/2/.test(message)) fail("pb779: (b) the red does not name the kept sample: " + message);
+      const all = warns.join("\n");
+      if (!/tick 8\.4x/.test(all) || !/round 9\.9x/.test(all)) {
+        fail("pb779: (b) the WARN lines do not carry both readings: " + all);
+      }
+      if (!/kept sample 2\/2/.test(all)) fail("pb779: (b) the WARN does not name the kept sample: " + all);
+      if (!/WARNING, not a failure/.test(all)) fail("pb779: (b) the short line does not say it is not a failure: " + all);
+      const leg = lines.find((line) => /^load_test: headroom floor /.test(line)) || "";
+      if (!/tick 8\.4x/.test(leg) || !/round 9\.9x/.test(leg)) {
+        fail("pb779: (b) the measured line lost the readings: " + JSON.stringify(leg));
+      }
     }
 
-    // ---- (c) the floor is untouched --------------------------------------------------------------
+    // ---- (c) the floor is untouched, and a short read against it is a WARN ----------------------
     if (mod.DEFAULT_HEADROOM !== 10) {
       fail("pb779: (c) DEFAULT_HEADROOM is " + mod.DEFAULT_HEADROOM + ", not the 10x PM 15849 §2 keeps");
     }
@@ -106,9 +129,14 @@ export async function run(ctx = {}) {
     {
       const clear = await drive("10.4/10.6");
       if (clear.threw) fail("pb779: (c) a 10.4x tick sample did not clear a 10x floor: " + clear.message);
+      if (clear.lines.some((line) => /^load_test: WARN absolute /.test(line))) {
+        fail("pb779: (c) a 10.4x/10.6x sample warned against the 10x floor: " + JSON.stringify(clear.lines));
+      }
       const short = await drive("9.6/9.8");
-      if (!short.threw) fail("pb779: (c) a 9.6x tick sample cleared a 10x floor");
-      if (!/>10x/.test(short.message)) fail("pb779: (c) the 9.6x red does not name the 10x bar: " + short.message);
+      if (short.threw) fail("pb779: (c) a 9.6x tick sample failed the suite: " + short.message);
+      const warn = short.lines.find((line) => /^load_test: WARN absolute tick /.test(line)) || "";
+      if (!/>?10x floor|10x floor/.test(warn)) fail("pb779: (c) the 9.6x WARN does not name the 10x bar: " + warn);
+      if (!/9\.6x/.test(warn)) fail("pb779: (c) the 9.6x WARN does not carry its reading: " + warn);
     }
 
     // ---- (d) one clear ends the loop -------------------------------------------------------------
@@ -128,6 +156,9 @@ export async function run(ctx = {}) {
     for (const [key, value] of Object.entries({
       OPENCHQ_LOAD_SAMPLE: saved.sample,
       OPENCHQ_LOAD_HEADROOM: saved.floor,
+      OPENCHQ_LOAD_RELATIVE_FILE: saved.relative,
+      OPENCHQ_LOAD_BASE_FILE: saved.base,
+      OPENCHQ_LOAD_SAMPLES: saved.count,
     })) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;

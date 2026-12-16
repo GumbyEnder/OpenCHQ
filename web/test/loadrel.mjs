@@ -1,0 +1,167 @@
+// PB-823: the load gate is RELATIVE to a base sha measured on the same bench cores in one sitting.
+//
+// Why this replaces the absolute verdict (PM ruling, room 16806): the 10x number is our own
+// engineering target, not a rule recovered from the original game, and this box's honest samples sit
+// at 9.1-10.2x - so a floor at 10x grades the host's mood, not the tree. Measured evidence on the
+// card: FOUR different shas (8ba70dc, 5755830, 0236850, 352a3e5) read 12 RED rows out of 12 samples
+// in one window, with no sha separable from another. A gate that cannot tell any tree apart from any
+// other tree is not a gate; it is a coin that always lands red.
+//
+// So the rule is one sitting, alternating: base sample, tip sample, base, tip ... on ONE bench pair
+// (the pair the load leg itself picked, printed in its log), N=5 per sha. The gate fails when the
+// tip's MEDIAN tick or round headroom is below 0.90x the base's median. The absolute 10x stays in the
+// output as a WARN line, with host busy, iowait and load1 beside it, and it never fails the suite on
+// its own.
+//
+// The margin is a calibration, not a knob: it sits below the spread base-vs-base shows on this host
+// (the card's 20-sample calibration reads base/tip at 0.97-1.03x on both metrics) and far above the
+// ~0.5x a doubled tick cost measures. Below the margin the tree is slower than the tree it replaces;
+// above it, the difference is inside what two runs of the SAME tree show each other.
+//
+// This module is the only place that DECIDES either number: median, margin, sample floor and the
+// verdict. load_test.mjs calls it, and web/test/nodes/pb823_relative_gate.mjs grades it, so the bench
+// script and the node cannot drift apart.
+
+import { readFileSync } from "node:fs";
+
+// Tip median / base median must be at least this, on BOTH the tick arm and the round arm.
+export const RELATIVE_MARGIN = 0.9;
+// The margin describes medians of this many samples. Fewer than this on either side is not a gate
+// run: it is refused by name rather than graded on a coin flip.
+export const MIN_SAMPLES = 5;
+// Both arms are graded, and both must clear the margin.
+export const METRICS = ["tick", "round"];
+
+// Median of the readings, ignoring anything that is not a finite number. Null when there is nothing
+// to take a median OF - never 0, because 0 would read as an infinite regression.
+export function median(values) {
+  const list = (Array.isArray(values) ? values : [])
+    .map(Number)
+    .filter((value) => Number.isFinite(value))
+    .sort((a, b) => a - b);
+  if (!list.length) return null;
+  const mid = Math.floor(list.length / 2);
+  return list.length % 2 ? list[mid] : (list[mid - 1] + list[mid]) / 2;
+}
+
+// One side of the sitting: { sha, pair, tick: [...], round: [...] } -> its counts and medians.
+export function sideReadings(side, fallbackSha = "unread") {
+  const tick = Array.isArray(side && side.tick) ? side.tick.map(Number).filter(Number.isFinite) : [];
+  const round = Array.isArray(side && side.round) ? side.round.map(Number).filter(Number.isFinite) : [];
+  return {
+    sha: (side && side.sha) || fallbackSha,
+    pair: (side && side.pair) || null,
+    tick,
+    round,
+    n: { tick: tick.length, round: round.length },
+    median: { tick: median(tick), round: median(round) },
+  };
+}
+
+const x = (value) => (Number.isFinite(value) ? (Math.round(value * 1000) / 1000) + "x" : "unknown");
+const ratioText = (value) => (Number.isFinite(value) ? (Math.round(value * 1000) / 1000) + "x" : "unknown");
+
+// The verdict. `base` and `tip` are the two sides of one sitting; `options.margin` exists so a pin can
+// drive the edge, and defaults to the calibrated number.
+//
+// Fails, in the order they are worth reading:
+//   - a missing/under-sampled side: the margin describes medians of MIN_SAMPLES, so a 2-sample side is
+//     refused as under-sampled, not graded on two numbers that the same tree would not repeat;
+//   - a metric whose tip median is below margin x base median.
+// Everything else passes, and the line names both medians, both ratios and both counts, so a reader
+// never has to trust a bare PASS.
+export function relativeVerdict(base, tip, options = {}) {
+  const margin = Number.isFinite(Number(options.margin)) && Number(options.margin) > 0
+    ? Number(options.margin)
+    : RELATIVE_MARGIN;
+  const need = Number.isFinite(Number(options.minSamples)) && Number(options.minSamples) > 0
+    ? Math.floor(Number(options.minSamples))
+    : MIN_SAMPLES;
+  // A suite run measures its own tip side shorter than the gate bench does (best-of-2 by default), so
+  // the tip floor can be named separately; the base side always needs the gate's N.
+  const needTip = Number.isFinite(Number(options.minTip)) && Number(options.minTip) > 0
+    ? Math.floor(Number(options.minTip))
+    : need;
+  const b = sideReadings(base, "base");
+  const t = sideReadings(tip, "tip");
+  const pair = t.pair || b.pair || "unread";
+  const fails = [];
+  const rows = [];
+
+  for (const metric of METRICS) {
+    if (b.n[metric] < need) {
+      fails.push(`base ${b.sha} has ${b.n[metric]} ${metric} samples, not the ${need} the ${margin}x margin is calibrated on`);
+    }
+    if (t.n[metric] < needTip) {
+      fails.push(`tip ${t.sha} has ${t.n[metric]} ${metric} samples, not the ${needTip} the ${margin}x margin is calibrated on`);
+    }
+    const ratio = b.median[metric] !== null && t.median[metric] !== null && b.median[metric] > 0
+      ? t.median[metric] / b.median[metric]
+      : null;
+    const pass = Number.isFinite(ratio) ? ratio >= margin : null;
+    rows.push({ metric, base: b.median[metric], tip: t.median[metric], ratio, pass });
+    if (pass === null) {
+      fails.push(`${metric} arm unreadable: base median ${x(b.median[metric])}, tip median ${x(t.median[metric])}`);
+    } else if (!pass) {
+      fails.push(
+        `${metric} ${x(t.median[metric])} / base ${x(b.median[metric])} = ${ratioText(ratio)} is below the ` +
+        `${margin}x margin`
+      );
+    }
+  }
+
+  const table = `${rows.map((row) => row.metric + " " + x(row.tip) + "/" + x(row.base) + " = " + ratioText(row.ratio)).join("; ")}`;
+  const nText = `n tip ${t.n.tick}/base ${b.n.tick}`;
+  const ok = fails.length === 0;
+  const line = ok
+    ? `relative gate PASS: tip ${t.sha} vs base ${b.sha} on bench pair ${pair} - ${table} (margin ${margin}x, ` +
+      `${nText}, median of each side's own samples in one sitting)`
+    : `relative gate FAIL: tip ${t.sha} vs base ${b.sha} on bench pair ${pair} - ${fails.join("; ")} ` +
+      `(${table}; ${nText}; margin ${margin}x)`;
+
+  return { ok, margin, minSamples: need, pair, base: b, tip: t, rows, fails, line };
+}
+
+// The sitting file the bench script writes, in the shape relativeVerdict takes:
+//   { margin?, pair, base: { sha, tick: [...], round: [...] }, tip: { sha, tick: [...], round: [...] } }
+// Returns { sitting } or { error } - a malformed file is named, never silently graded as empty.
+export function readSitting(file) {
+  let text;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (err) {
+    return { error: `cannot read ${file}: ${err.message}` };
+  }
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch (err) {
+    return { error: `${file} is not JSON: ${err.message}` };
+  }
+  if (!json || typeof json !== "object" || !json.base || !json.tip) {
+    return { error: `${file} has no base/tip sides` };
+  }
+  return { sitting: json };
+}
+
+// The base-only file the suite run is handed: the base's samples from the same sitting, so the node's
+// own tip samples can be graded against a median the base actually produced.
+//   { sha, pair, tick: [...], round: [...] }
+export function readBase(file) {
+  let text;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (err) {
+    return { error: `cannot read ${file}: ${err.message}` };
+  }
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch (err) {
+    return { error: `${file} is not JSON: ${err.message}` };
+  }
+  if (!json || typeof json !== "object" || (!Array.isArray(json.tick) && !Array.isArray(json.round))) {
+    return { error: `${file} has no tick/round readings` };
+  }
+  return { base: json };
+}
