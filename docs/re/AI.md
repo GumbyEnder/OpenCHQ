@@ -888,3 +888,136 @@ dropped -> `PB817-calm-buy`; wrong kind -> `PB817-concealed-army`; tree byte-ide
 | 9401314 (pre-PB-807, head buy) | 0/0 | 3/5 | 5/5 | 5/5 |
 | 1823112 (the stack, before this card) | 0/0 | 0/0 | 0/0 | 0/0 |
 | this card | 0/0 | 3/5 | 4/4 | 5/5 |
+
+### 11c. The post-30 arms: a witnessed refusal, and the DOSBox runbook that would decide them (PB-819)
+
+**What the port does now.** Above round `0x1e` the concealed year's pass is no longer a silent
+`return false`. `armyInfantryBuy` (web/server/bot.mjs) files ONE `bot_skip` row per pass, `arm
+"army-pass-late"`, whose sentence names both arms that are live there (3269 -> force kinds 2..4;
+3372 -> tank kind 1, with `0x1478` = 0 in live play), both inputs still owed (`0xe934` at 3275, the
+`0xc394` 0x80 bit at 3363) and the counter pair the contradiction is about (`0xc3b6..0xc3bb`). The
+row carries the whole census (`armyCounterCensus`) under BOTH readings of `FUN_107e_04ae`'s stride -
+`reader` puts the acting seat at `0xc3b6/b7/b8`, `stride` puts it at `0xc3b9/ba/bb` - plus the land
+share 3274 compares under each (75 vs 50 on the node's 3/1/1-vs-2/2/0 fixture). Nothing is bought
+above round 30: the arms stay NOT PORTED, and the row is the debt.
+
+**Two gates, not one - measured.** The loop above the army pass ends at 3260's own floor before it
+ever asks an arm. `local_a` is `0x1e` (30) by default and `0x14` (20) for the concealed year from
+round 30 (3260-3262), and a real concealed room sits UNDER that floor: at seed 32, 9999, both seats
+botting, the pass files 13 (blue) / 28 (red) `pb797` floor skips by r30 and 43 / 58 by r60, and no
+arm is reached at all. Topping the bank up is what makes 3269/3372 reachable - and there the port
+witnesses instead of buying. So the card's "nothing buys after r30" has two causes and only one of
+them is this card's: the floor is PB-797's rule and already ships; the arm gate is the debt below.
+
+**Ground for the refusal (UNVERIFIED, ledger R-99).** Four inputs, none of them carried by this port:
+
+1. `0xe934` - the home-garrison percentage, written once per pass at 065c :1013-1025 as `100`, or
+   `0x32` when that routine's `local_4` is 0, else `50 + ((local_20*100)/local_4) >> 1`, then
+   averaged with 100 (`(x + 100) >> 1`) while `0xe488` is clear. Its two counters are accumulated at
+   :1030-1050 over the 84 sites from the `0xc394` matrix bit, the `0xe814 & 4` site flag and
+   `FUN_16ee_0728`'s distance term. The force arm's first limb cannot be evaluated without it.
+2. The `0xc394` matrix's 0x80 bit - read three times on this path (:918, :3339, :3363) and masked
+   `& 0x7f` where it is used as a cost (:918). Every reader treats CLEAR as "counts"; nothing read
+   here says what SET means. The tank's whole odds term at 3373 is that counter.
+3. The draw is the exe's own stream (`FUN_2724_006f`, :19810), so an arm ported against the port's
+   RNG cannot be validated arm by arm - only the whole pass can.
+4. Whose records `0xc3b6..0xc3bb` count is contradicted by `FUN_107e_04ae` itself: the stride at
+   :823 / :830-832 puts the ACTING seat at `0xc3b9/0xba/0xbb`, while every reader inside 3bd0 names
+   `0xc3b6..b8` as its own. The port may not pick a side.
+
+**THE DOSBOX RUNBOOK (Q88) - written, NOT RUN. Every expected value below is UNVERIFIED.**
+The book's entry is `docs/re/DOSBOX_RUNBOOK.md#r-99`; the addresses it spends are the instruction
+cites from the export's own listing (`/mnt/nas/host-ops/openchq/pb819/asm-3bd0.txt`, 439
+instructions, `FUN_107e_3bd0 @ 107e:3bd0`):
+
+| the byte | the instruction that reads it |
+| --- | --- |
+| the pass entry | `107e:3bd0` (`FUN_107e_3bd0`, 439 instructions dumped) |
+| the force arm's round gate | `107e:3c3d` `CMP word ptr [0x1476],0x1e`, then `107e:3c44` `CMP word ptr [0x19e],0x4` |
+| the census pair | `107e:3c4e` `MOV AL,[0xc3b7]`, `107e:3c55` `MOV AL,[0xc3b6]` |
+| the land share | `107e:3c67-3c72` (`MOV AX,0x64; MUL; DIV`), result in `[BP-0x12]` |
+| `0xe934` and its compare | `107e:3c75` `MOV AL,[0xe934]`, `107e:3c7a` `CMP word ptr [BP-0x12],AX` (unsigned, `JA`) |
+| the second limb | `107e:3c7f-3c94` (`c3b7 << 2 / 3` vs `0xc3ba`, unsigned) |
+| the force arm's draw | `107e:3c96` `CALLF 0x2000:72af` |
+| the queue's matrix read | `107e:3e8b-3e99` (`site*0x54 + slot`, `LES SI,[0xc394]`, `& 0x7f`) |
+| the tank's 0x80 test | `107e:3f14` `LES SI,[0xc394]`, `107e:3f18` `TEST byte ptr ES:[BX+SI],0x80` |
+| the tank's round gate | `107e:3f6c` `CMP word ptr [0x1476],0x1e`, `107e:3f73` `CMP word ptr [0x1478],0x0`, `107e:3f7a` cash/40 above 0x14 |
+| the tank's draw | `107e:3f86` `CALLF 0x2000:72af` |
+| the odds compare | `107e:3f8f-3f9f` (`(exposed << 9) / enemySites` vs the draw byte) |
+| the kind dispatch | `107e:3fab` `CALLF 0x1000:ac58` (`FUN_1ac5_0008`), 0 = infantry, 0xff = table full |
+
+The force arm's comparison is UNSIGNED at `107e:3c7a` and `0xe934` is zero-extended at `107e:3c78`
+(`SUB AH,AH`), which is why the decompiled `*(byte *)0xe934 < share` is exact and not a sign read.
+Method and house style are `docs/re/DOSBOX_RUNBOOK.md`'s (DOSBox 0.74-3, `CHQ.EXE`, one human seat,
+difficulty default, war room reached, `DS:0x1478` = 0).
+*a. Whose counters `0xc3b6..0xc3bb` are (settles input 4, and with it the direction of 3274/3275).*
+- era/side/speed: 1942, Blue human, Red AI, speed 1. Then the same in 9999 at speed 2.
+- setup: `bp 107e:3bd0` (the AI pass entry). Let Red take three passes. Between pass 2 and pass 3
+  buy Red one land unit through the debugger's own route (sell nothing; a Red buy of any kind moves
+  exactly one record), so the acting seat's roster changes by one and the other's does not.
+- read: at each hit, `d ds:c350 l 1` (the owner word `0xe942` is derived from it, `0xc350 = e942 ^
+  0xc0`), then `d ds:c3b6 l 6` (the six bytes), then `d ds:906 l 100` and count the records whose
+  `(byte & 0xc0) == *c350`, splitting land from hull on the low nibble (`> 6` = hull, 04ae :823).
+- expected: ONE of the two spans moves by +1 on pass 3 and matches the census exactly - `c3b6/c3b7`
+  (then the reader reading holds and 3270-3275 is the ACTING seat's own pair) or `c3b9/c3ba` (then
+  the stride holds and every reader in 3bd0 is naming the enemy's pair). The air span moves the same
+  way at `c3b8` (reader) or `c3bb` (stride) if a plane is bought instead.
+- falsifies the port's neutrality if: BOTH spans move, or the census matches neither under `*c350`
+  being either 0x40 or 0x80 - then `04ae` is being misread as a census and the pair needs its own
+  row before any arm is ported.
+
+*b. What the `0xc394` matrix's 0x80 bit means (settles input 2, the tank's odds term).*
+- era/side/speed: 1986, Blue human, Red AI, speed 1 - it has both islands and connected ground.
+- setup: `d ds:c394 l 4` first, to read the matrix far pointer (offset then segment). Then
+  `bp 107e:3363` (the tank draw's read, inside the enemy-site scan at 3359-3368) and
+  `bp 107e:0918` (065c's own read of the same table, the `& 0x7f` cost use).
+- read: at each `3363` hit, dump the addressed byte and BOTH of its index pairs - the decompiler
+  prints `auStack_1a[5]*0x54 + auStack_1a[4]` here but `auStack_1a[4]*0x54 + local_a` at :3339 and
+  `local_1c*0x54 + local_1c` at :918, so the run must record which pair the asm actually forms and
+  whether the two are transposes of one square table or two tables. Name the two sites/units by
+  their cells (`ds:0xf5e`/`0x1006` words for sites, `0x96e`/`0xa3e` for units) so the pair means
+  something on the map.
+- expected: with Red's site on the far island and Blue's home across water, the bit reads SET
+  (0x80); with the two sites adjacent and connected it reads CLEAR, and the same byte read at :918
+  is the route cost `& 0x7f`. If a CONNECTED pair reads SET, 0x80 is not "no route" and the tank's
+  odds term at 3373 (`(local_26 << 9)/local_8`, exposed over enemy sites) is not that counter -
+  input 2 stays open and the arm stays unported.
+
+*c. `0xe934`, the force arm's first limb (settles input 1).*
+- era/side/speed: 1986, Blue human, Red AI, speed 1; then 1942 for the era-0/1 comparison.
+- setup: `bp 107e:1026` (065c's tail, immediately before the store and the `0xeaf2` decrement).
+- read: at each hit, `d ds:e934 l 1`, `d ds:e488 l 1` (the contact latch the shift is conditioned
+  on) and the two accumulators 065c has just finished (`local_4`, `local_20`). Take it on three
+  consecutive passes: one with every own site linked, one after losing a site (so `local_4` drops by
+  more than one), and one where Red holds more than `0x14` own records (latch set, 1008).
+- expected: `100` when `local_4` is 0 is WRONG - the code stores `0x32` there and `100` only at the
+  `0x53 < local_1c` exit; so expect `50` on an empty-link pass, `50 + ((local_20*100)/local_4) >> 1`
+  on a linked one, and the `(x + 100) >> 1` average while `0xe488` is clear. A pass where the value
+  is outside 50..100 falsifies the formula and re-opens R-99 with the actual accumulator pair named.
+
+**A/B, seed 32, both seats level 3, base `8ba70dc` vs this tip** (`tools/pb819-late-army-ab.mjs`,
+one AI pass per seat per round, buyers applied on a snapshot):
+
+| era | round | base pieces blue/red | tip pieces blue/red | base late-skip rows | tip late-skip rows |
+| --- | --- | --- | --- | --- | --- |
+| 9999 | r30 | 1/1 (infantry 1 / infantry 1) | 1/1 (infantry 1 / infantry 1) | 0/0 | 0/0 |
+| 9999 | r40 | 1/1 | 1/1 | 0/0 | 0/0 (as dealt) - 9/9 (funded) |
+| 9999 | r60 | 1/1 | 1/1 | 0/0 | 0/0 (as dealt) - 29/29 (funded) |
+| 1942 | r30 | 32/39 (16 inf, 3 tank, 2 sub, 3 cruiser, 1 carrier, 7 air / 15 inf, 5 tank, 3 sub, 6 cruiser, 1 carrier, 9 air) | identical | 0/0 | 0/0 |
+| 1942 | r40 | 31/37 | identical | 0/0 | 0/0 |
+| 1942 | r60 | 23/30 (14 inf, 2 tank, 7 air / 17 inf, 1 tank, 2 sub, 1 cruiser, 9 air) | identical | 0/0 | 0/0 |
+
+So the piece counts are IDENTICAL on both sides of the fence at every sample and in both eras, and
+that is the honest result: as dealt, the concealed room never reaches the arm (the floor ends the
+loop, 13..58 floor skips a side); funded above the floor, the arm IS reached and the tip witnesses
+9 rows by r40 and 29 by r60 where the base refused silently. This card changes what the pass SAYS,
+not what it buys, and 1942 is untouched by construction - the post-30 arms are era index 4's pass,
+and the 1942 numbers above are the null that proves the era gate still holds.
+
+**Graded** by `web/test/nodes/pb819_late_army.mjs` (a witness row that names 3269/3372/0xe934/
+0xc394/0xc3b6/0x1478; the round-0x1e edge still buys and files nothing; the census exact on a known
+3/1/1 vs 2/2/0 board with both land shares; 1942/1986 at r0x1f file nothing; 35 rounds as dealt stop
+at the floor while 35 funded rounds witness on every pass above r30 with no kind-0 buy there) and
+`web/test/mutants/pb819_late_army_mutants.py` (silent refusal -> `PB819-late-arm`; window opened ->
+`PB819-late-arm`; census flipped -> `PB819-late-census`; era gate dropped -> `PB819-late-era`; tree
+byte-identical after).

@@ -1287,10 +1287,78 @@ export function armyAirBuy(match, side, events, level = null, focus = null) {
 // tank arms are live and their gates (`0xe934`'s land-share test at 3275, the exposure draw at 3387)
 // are unported, so the fallback is NOT claimed there - named in docs/re/AI.md 11b as a gap, not
 // carried silently. 2023 keeps its own setup purchase (setupBuyAtDeal), which is not this routine.
+//
+// ---- PB-819: the post-30 window is a WITNESSED refusal, not a silent hole ----------------------
+//
+// 3269 is a ROUND gate, not an era gate: `(0x1e < round) || (era != 4)`. 3372 is a round gate plus
+// the replay word `0x1478`, which is 0 in live play (the standing treatment the air tail states), so
+// past round 0x1e the concealed year may buy hulls (kinds 2..4) at 3276-3283 or a tank (kind 1) at
+// 3374, and 3389's kind-0 create is no longer the pass's answer. This port still does not claim
+// either arm - four inputs are unread (AI.md 11b, ledger R-97) and one of them, whose records
+// `0xc3b6..0xc3bb` count, decides the arm outright - but the refusal now LEAVES A ROW: one
+// `bot_skip` per pass that names both live arms, both owed inputs, and the counter census under
+// BOTH readings of FUN_107e_04ae's stride (:823, :830-832). A `return false` with nothing to read
+// was the thing that let PB-817's window look like a decision instead of a debt.
+const RECORD_TABLE = 100;      // 04ae :816 `for (local_1a = 0; local_1a < 100; ...)` - the 0x906 army table
+const AIR_TABLE = 0x1e;        // 04ae :828 `for (local_1a = 0; local_1a < 0x1e; ...)` - the 0x1364 air table
+
+// The census 04ae builds, per seat, against the three byte names the post-30 arms read. `reading`
+// repeats it both ways on purpose: the stride at :823 puts the ACTING seat at 0xc3b9/0xba/0xbb and
+// the other at 0xc3b6/b7/b8, while every reader inside 3bd0 names 0xc3b6..b8 as its own. Until a
+// DOSBox `d ds:c350` at the AI turn entry settles it (AI.md 11c), a port may not pick a side.
+export function armyCounterCensus(match, side) {
+  const own = { land: 0, hull: 0, air: 0 };
+  const other = { land: 0, hull: 0, air: 0 };
+  for (const piece of (match && Array.isArray(match.pieces) ? match.pieces : [])) {
+    if (!piece || Number(piece.strength) <= 0) continue;
+    const bucket = piece.side === side ? own : other;
+    if (layerOf(piece) === "air") bucket.air += 1;
+    else if (String(piece.domain) === "sea") bucket.hull += 1;
+    else if (String(piece.domain) === "land") bucket.land += 1;
+  }
+  for (const bucket of [own, other]) {
+    bucket.land = Math.min(bucket.land, RECORD_TABLE - bucket.hull);
+    bucket.hull = Math.min(bucket.hull, RECORD_TABLE);
+    bucket.air = Math.min(bucket.air, AIR_TABLE);
+  }
+  return {
+    own, other,
+    // 0xc3b6..0xc3bb under the two readings. `reader` = "3bd0 treats these as the acting seat's";
+    // `stride` = "04ae's own +3 puts the acting seat at 0xc3b9 and this is the other seat's".
+    reader: { c3b6: own.land, c3b7: own.hull, c3b8: own.air, c3b9: other.land, c3ba: other.hull, c3bb: other.air },
+    stride: { c3b6: other.land, c3b7: other.hull, c3b8: other.air, c3b9: own.land, c3ba: own.hull, c3bb: own.air },
+  };
+}
+
+// The row the refusal files. Exported so a node can grade its wording: the sentence has to name the
+// two arms, the two unread inputs and the census, or it is not a witness.
+export function armyLateArmRow(match, side, round) {
+  const census = armyCounterCensus(match, side);
+  const share = (land, hull) => (land + hull === 0 ? 0 : Math.floor((land * 100) / (land + hull)));
+  return {
+    type: "bot_skip", side, arm: "army-pass-late", round,
+    reason: "PB819-late-arm: the post-30 arms are live (3269 -> force kinds 2..4; 3372 -> tank kind 1,"
+      + " 0x1478 is 0 in live play) and this port claims neither: 0xe934 (065c :1013-1025) and the"
+      + " 0xc394 0x80 bit (:3363) are unread, and whose records 0xc3b6..0xc3bb count is unsettled"
+      + " (04ae :823, :830-832). No kind-0 buy is claimed above round 0x1e.",
+    counters: {
+      // 3270-3275 read `0xc3b6` and `0xc3b7` as a land/hull pair and take their land share; the
+      // census gives that pair both ways, so the runbook's read has an expected shape to match.
+      landShareReader: share(census.reader.c3b6, census.reader.c3b7),
+      landShareStride: share(census.stride.c3b6, census.stride.c3b7),
+      ...census,
+    },
+  };
+}
+
 export function armyInfantryBuy(match, side, events, level = null, focus = null) {
   if (eraIndexOf(match) !== 4) return false;                 // concealed year only (0x19e == 4)
-  if ((Number(match && match.round) || 0) > 0x1e) return false;  // 3260/3386: the other arms are live
   const sink = Array.isArray(events) ? events : [];
+  const round = Number(match && match.round) || 0;
+  if (round > 0x1e) {                                        // 3269 / 3372: the other arms are live
+    sink.push(armyLateArmRow(match, side, round));
+    return false;
+  }
   const price = priceOf("infantry");
   if (!Number.isFinite(price)) return false;
   const seat = match.sides && match.sides[side];

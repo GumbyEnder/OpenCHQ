@@ -4,12 +4,12 @@ Every `UNVERIFIED` / `PORT DECISION` hit in `docs/re/**/*.md`, `web/server/**` a
 `web/test/**` is either a row below or listed in the hit map against its row. Generated
 by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigned.
 
-**274 hits -> 98 rows.** The five rules PB-719 names are R-01..R-05.
+**276 hits -> 99 rows.** The five rules PB-719 names are R-01..R-05.
 
 **1 hit is out of bank** - each is its own open question, named and counted and
 never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's start-money VALUE (PB-265), not the width of the 0x148e field).
 
-**10 rows link to `docs/re/DOSBOX_RUNBOOK.md`** (the link rides in the status cell): R-02, R-15, R-33, R-53, R-59, R-63, R-67, R-73, R-91, R-94. The runbook is not swept by this generator - it repeats these rows' status cells, so its own text would mint a second copy of each.
+**11 rows link to `docs/re/DOSBOX_RUNBOOK.md`** (the link rides in the status cell): R-02, R-15, R-33, R-53, R-59, R-63, R-67, R-73, R-91, R-94, R-99. The runbook is not swept by this generator - it repeats these rows' status cells, so its own text would mint a second copy of each.
 
 | id | rule | manual | Ghidra / DS | port value | last card | method | status |
 |---|---|---|---|---|---|---|---|
@@ -111,12 +111,15 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 | R-96 | function fail | manual not cited | const TAG = /\b(UNVERIFIED/UNMEASURED/STAND-IN)\b/archive's (own )?note/never recovered/i; | no open value read here (1 hit in web/test/nodes/pb244_plain_text.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-97 | 11b. The kind-0 fallback — how the AI builds an army on an EMPTY board (PB-817) | manual not cited | **What is missing before either arm can be ported (UNVERIFIED, row R-97).** Four inputs, none of | no open value read here (1 hit in docs/re/AI.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-98 | 2.2 The site band: the owner's, or the owner `^ 0xc0`? (PB-822, OPEN) | manual not cited | itself is UNVERIFIED until this question is settled by the two reads the card names: the capture | no open value read here (1 hit in docs/re/AI.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-99 | 11c. The post-30 arms: a witnessed refusal, and the DOSBox runbook that would decide them (PB-819) | manual not cited | **Ground for the refusal (UNVERIFIED, ledger R-99).** Four inputs, none of them carried by this port: | no open value read here (2 hits in docs/re/AI.md) | unrecorded | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-99) |
 
 ## Hit map
 
 - `docs/re/AI.md:249` -> R-98  itself is UNVERIFIED until this question is settled by the two reads the card names: the capture
 - `docs/re/AI.md:591` -> R-07  `0x146a`/`0x146c` name the two capitals stays **UNVERIFIED** — the DOSBox read (break the 0xe47e
 - `docs/re/AI.md:837` -> R-97  **What is missing before either arm can be ported (UNVERIFIED, row R-97).** Four inputs, none of
+- `docs/re/AI.md:912` -> R-99  **Ground for the refusal (UNVERIFIED, ledger R-99).** Four inputs, none of them carried by this port:
+- `docs/re/AI.md:928` -> R-99  **THE DOSBOX RUNBOOK (Q88) - written, NOT RUN. Every expected value below is UNVERIFIED.**
 - `docs/re/COMBAT.md:345` -> R-12  **Aircraft are exempt - VERIFIED (PB-723, room 15185); the earlier UNVERIFIED label is RETIRED by PB-676.**
 - `docs/re/ECONOMY.md:141` -> R-17  Still an APPROXIMATION, UNVERIFIED against the original: `movementBlocked` stops a whole side when
 - `docs/re/ECONOMY.md:178` -> R-18  - Live 1918/1942 monitor capture (DOSBox) — the only UNVERIFIED item in the era gating.
@@ -184,15 +187,15 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/server/bot-c20dba7.mjs:494` -> R-65  // recorded UNVERIFIED on PB-250). So the shipped rule is stated here instead of guessed at:
 - `web/server/bot.mjs:515` -> R-07  // local_6 != 0 && 0xe8de == 0 stays UNVERIFIED, because local_28's radius has already been spent by
 - `web/server/bot.mjs:527` -> R-06  // decompiler shadowed the wrong variable is the site defence's own open byte at 1186/1191, UNVERIFIED
-- `web/server/bot.mjs:1383` -> R-65  // PORT DECISION, not a recovered rule. The original's AI both offers and answers a cease fire -
-- `web/server/bot.mjs:1386` -> R-65  // recorded UNVERIFIED on PB-250). So the shipped rule is stated here instead of guessed at:
-- `web/server/bot.mjs:1419` -> R-66  // PORT DECISION (PM 12122 §2): the exe's 0xe488 is MATCH-wide - one admiral finding the other's
-- `web/server/bot.mjs:1736` -> R-67  // player-visible residue of the marker stays UNVERIFIED (DOSBox), as 14707 records.
-- `web/server/bot.mjs:1820` -> R-68  // PORT DECISION: the port's site ids are not a byte (the era tables carry 84 rows, the board's asset
-- `web/server/bot.mjs:1944` -> R-69  // PORT DECISION: the port's own "moving" is the `path` the movement module writes (issueOrder), and
-- `web/server/bot.mjs:1960` -> R-70  // meaning and no port field: it stays UNVERIFIED (GROUNDWORK.md §8) and is not modelled here. The
-- `web/server/bot.mjs:2386` -> R-71  // PORT DECISION (PB-806, PM 16328 item 4): both lines below are ACCEPTED as not-ported, with a ledger
-- `web/server/bot.mjs:2387` -> R-71  // row (docs/re/UNVERIFIED_LEDGER.md, regenerated with tools/pb719-ledger.py), not a silent delta:
+- `web/server/bot.mjs:1451` -> R-65  // PORT DECISION, not a recovered rule. The original's AI both offers and answers a cease fire -
+- `web/server/bot.mjs:1454` -> R-65  // recorded UNVERIFIED on PB-250). So the shipped rule is stated here instead of guessed at:
+- `web/server/bot.mjs:1487` -> R-66  // PORT DECISION (PM 12122 §2): the exe's 0xe488 is MATCH-wide - one admiral finding the other's
+- `web/server/bot.mjs:1804` -> R-67  // player-visible residue of the marker stays UNVERIFIED (DOSBox), as 14707 records.
+- `web/server/bot.mjs:1888` -> R-68  // PORT DECISION: the port's site ids are not a byte (the era tables carry 84 rows, the board's asset
+- `web/server/bot.mjs:2012` -> R-69  // PORT DECISION: the port's own "moving" is the `path` the movement module writes (issueOrder), and
+- `web/server/bot.mjs:2028` -> R-70  // meaning and no port field: it stays UNVERIFIED (GROUNDWORK.md §8) and is not modelled here. The
+- `web/server/bot.mjs:2454` -> R-71  // PORT DECISION (PB-806, PM 16328 item 4): both lines below are ACCEPTED as not-ported, with a ledger
+- `web/server/bot.mjs:2455` -> R-71  // row (docs/re/UNVERIFIED_LEDGER.md, regenerated with tools/pb719-ledger.py), not a silent delta:
 - `web/server/capitals.mjs:152` -> R-72  // (FUN_23aa_0e1c, FUN_23aa_054c) actually do is still UNVERIFIED. This rule is recorded here and in
 - `web/server/discoveries.mjs:60` -> R-53  // PORT DECISION, UNVERIFIED (PM 12033): the exe's 84-row subtype table has no ???? row to copy from,
 - `web/server/economy.mjs:577` -> R-73  // states that this is UNVERIFIED and needs a DOSBox experiment before anyone flips it.
@@ -393,7 +396,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 
 - **DISASSEMBLY**: 84 rows (R-01, R-03, R-04, R-05, R-06, R-07, R-08, R-09, R-17, R-19, R-20, R-21, R-11, R-12, R-13, R-14, R-16, R-22, R-23, R-24, R-25, R-26, R-27, R-28, R-29, R-30, R-31, R-32, R-34, R-35, R-36, R-37, R-38, R-39, R-40, R-41, R-42, R-43, R-45, R-46, R-47, R-48, R-49, R-50, R-51, R-52, R-54, R-55, R-56, R-57, R-58, R-60, R-61, R-62, R-64, R-65, R-66, R-68, R-69, R-70, R-71, R-72, R-74, R-75, R-76, R-77, R-78, R-79, R-81, R-82, R-83, R-84, R-85, R-86, R-87, R-88, R-89, R-90, R-92, R-93, R-95, R-96, R-97, R-98)
 - **DISASSEMBLY + DOSBOX**: 2 rows (R-02, R-10)
-- **DOSBOX**: 10 rows (R-18, R-15, R-33, R-53, R-59, R-63, R-67, R-73, R-91, R-94)
+- **DOSBOX**: 11 rows (R-18, R-15, R-33, R-53, R-59, R-63, R-67, R-73, R-91, R-94, R-99)
 - **MANUAL**: 2 rows (R-44, R-80)
 
 ## The five PB-719 rules, ruled (PB-728)

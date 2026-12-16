@@ -163,3 +163,23 @@ appear here has no derivation on the record and reds.
 `FUN_1eb5_039e @ 1eb5:03FB` hardcodes `0x1DDE` (`decompiled.c:11320`) and tests no era. That address
 is already cited by `web/server/peace.mjs:26` and `web/test/nodes/pb504_notes.mjs:15`; it is repeated
 here only so the R-53 split's `RUNTIME (R-53 sub-experiment)` line has a cite in this file too.
+
+## R-99 - the post-30 army pass (PB-819)
+
+Every address in the book's R-99 entry comes from the export's own instruction listing for
+`FUN_107e_3bd0`, dumped with `DumpAsm.java` (headless Ghidra 12.1.4, program `CHQ_unpacked.EXE`,
+project `/home/gumbyender/agents/game/ghidra-probe/CHQ.gpr`, 439 instructions, kept at
+`/mnt/nas/host-ops/openchq/pb819/asm-3bd0.txt`), against the export this note's header names:
+
+| breakpoint | the instruction | the decompiled line it is |
+|---|---|---|
+| `107e:3bd0` | `PUSH BP` (function entry, `FUN_107e_3bd0 @ 107e:3bd0`) | 3230-3424 |
+| `107e:3c3d` | `CMP word ptr [0x1476],0x1e` / `JA`, then `CMP word ptr [0x19e],0x4` | 3269 |
+| `107e:3c75` | `MOV AL,[0xe934]` (zero-extended by `SUB AH,AH` at :3c78) | 3274 |
+| `107e:3f14` | `LES SI,[0xc394]` - the far pointer of the pair matrix | 3363 |
+| `107e:3f18` | `TEST byte ptr ES:[BX+SI],0x80` - the tank's exposure term | 3363 |
+| `107e:3f6c` | `CMP word ptr [0x1476],0x1e` / `CMP word ptr [0x1478],0x0` | 3372 |
+| `107e:3f86` | `CALLF 0x2000:72af` - the exe's own draw (`FUN_2724_006f`) | 3373 |
+
+No address here is invented: each is the instruction the decompiler's line was read from, and the
+same tokens are cited in `docs/re/AI.md` 11c. The book spends them, so this note carries them.

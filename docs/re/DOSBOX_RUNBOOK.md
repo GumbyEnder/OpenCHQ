@@ -542,3 +542,48 @@ hit that is neither named nor marked reds.
   - RUNTIME (R-73) web/test/nodes/t021_layers.mjs:332 - Q50(a): does a plane away on a mission survive its base's capture - derived in this card, breakpoint 1c0d:02ce
   - RUNTIME (R-73) web/test/nodes/t021_layers.mjs:334 - the same Q50(a) string seen from the source registry - settles with the line above
   - LABEL web/test/nodes/territory.mjs:334 - pinned in that file: choice (whether the 1990 original does the same is UNVERIFIED), not a recovered rule. Without
+
+<a id="r-99"></a>
+
+### R-99 - PB-819: the post-30 army pass - whose counters, what the 0xc394 0x80 bit is, and 0xe934
+
+- **status**: COMPLETE
+- **era/side/speed**: 1942, Blue human, Red AI, speed 1 for the counter read; 1986, Blue human, Red
+  AI, speed 1 for the matrix bit and `0xe934` (it has both islands and connected ground); the same
+  counter read once more in 9999 at speed 2, which is the era the pass's round gate is written for.
+- **setup**: DOSBox 0.74-3, `CHQ.EXE`, one human seat, difficulty default, war room reached
+  (`DS:0x1478` = 0). Reserve the breakpoints BEFORE the first AI turn. For the counter read, buy Red
+  one land unit through the debugger between its second and third pass, so the acting seat's roster
+  moves by exactly one and the other's does not - a single snapshot cannot separate the two readings
+  of `FUN_107e_04ae`'s stride because the two spans are symmetric. For the matrix read, pick one Red
+  site on the far island and one Blue home site adjacent to the front, and name both by their cells
+  (`DS:0xf5e`/`0x1006` words for sites) before the run.
+- **breakpoint**: `107e:3bd0` (the AI pass entry), `107e:3c3d` (the force arm's round gate),
+  `107e:3c75` (the `0xe934` load), `107e:3f14` and `107e:3f18` (the matrix pointer load and the
+  `0x80` test), `107e:3f6c` (the tank's round gate), `107e:3f86` (the tank's draw).
+- **read**: at each `107e:3bd0` hit, `d ds:c350 l 1` (the owner word `0xe942` is `0xc350 ^ 0xc0`,
+  written from `0xdb02` at :10425-10428), then `d ds:c3b6 l 6` (the six bytes `0xc3b6..0xc3bb`), then
+  `d ds:906 l 100` and count the records whose `(byte & 0xc0) == *c350`, splitting land from hull on
+  the low nibble (`> 6` = hull, 04ae :823). At each `107e:3c75` hit, read `[BP-0x12]` (the land
+  share), `d ds:e934 l 1` and `d ds:e488 l 1`. At each `107e:3f14` hit, `SI` is the matrix offset and
+  `ES` its segment and `BX` the index, so `d ES:BX l 1` reads the byte the next instruction tests;
+  do the same at `107e:3e99` (the same table, masked `& 0x7f` as a cost). Record the index pair the
+  asm forms at BOTH sites (`site*0x54 + slot` at :3e8b-3e92 and at :3f09-3f11) and the two cells it
+  names.
+- **expected**:
+  - if the reader reading holds (every reader inside `3bd0` names `0xc3b6..b8` as the ACTING
+    seat's): the span that moves by +1 on pass 3 is `c3b6/c3b7` (and `c3b8` if a plane is bought),
+    and `0xc3b9..bb` is the other seat's.
+  - if the stride reading holds (`04ae`'s `+3` at :823 / :830-832): the span that moves is
+    `c3b9/c3ba` (and `c3bb`), and `0xc3b6..b8` is the OTHER seat's - which makes 3270-3275 read the
+    enemy's land share against the seat's own `0xe934`, and flips the force arm's direction.
+  - if BOTH spans move, or the census matches neither under `*c350` being 0x40 or 0x80: `04ae` is
+    not a plain census, R-99 re-opens, and the pair needs its own row before any arm is ported.
+  - if a CONNECTED pair of sites reads `0x80` at `107e:3f18`: the bit is not "no route", the tank's
+    odds term at 3373 is not that counter, and input 2 stays open.
+  - if `0xe934` reads `100` on a pass where 065c's `local_4` was 0: the store at :1017 is
+    misread and the 50-formula needs re-deriving; expect `50` there and
+    `50 + ((local_20*100)/local_4) >> 1` otherwise, averaged `(x + 100) >> 1` while `0xe488` is
+    clear, i.e. always inside 50..100.
+  - if any run shows `0xe934` outside 50..100, the formula is wrong and R-99 re-opens with the
+    accumulator pair named.
