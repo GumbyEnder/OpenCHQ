@@ -359,6 +359,55 @@ try {
   const r0 = await room();
   mark("1986 blue match open", Boolean(r0 && r0.id), "id " + (r0 && r0.id) + " round " + (r0 && r0.round));
 
+  // --- 0. the cold war has to be spent before production can be graded -----------------------
+  //
+  // Measured on web head 8ba70dc, 2026-12-16: a 1986 buy does NOT tire its site while the peace
+  // is on. Buying an infantry at Reykjavik (site 1, 133,14) at round 0, clock held, charges the
+  // pool 50000 -> 40000 and places the piece (37 -> 38), and the site's `readyRound` is written
+  // by NOTHING: the 1986 mask stays {1:4825} and the same read in 1942 writes readyRound 12 on
+  // the city it bases. That is the shipped rule, not a defect in this leg's subject:
+  // config/game.json placement.readiness says "Peacetime is N/A: this build has no peace state,
+  // so every production tires its site", and 1986 OPENS in the cold war (PB-245b/T-035). The
+  // three-box arm therefore needs a war, and this leg starts one the same way a player does -
+  // wait the window out, then press Begin Hostilities - before it grades a single box.
+  let peaceRow = "era holds no peace";
+  if (r0 && r0.peace && r0.peace.active) {
+    const t0 = Date.now();
+    // The window is spent in WALL time only while the clock is RUNNING (PB-830 row 2/3: the seat's
+    // clock was started, and units reached 0 after 129.1 s with no press). This leg's own flow used
+    // to press the clock later; it presses it here first, because a held clock freezes the window
+    // and Begin Hostilities never enables.
+    if (["held", "paused"].includes(String(r0.clock))) {
+      await page.click("#clockBtn").catch(() => {});
+      await sleep(600);
+    }
+    await page.click('.navbtn[data-dialog="war"]').catch(() => {});
+    await sleep(500);
+    let pressed = false;
+    for (let i = 0; i < 100 && !pressed; i += 1) {
+      pressed = await page.evaluate(() => {
+        const b = [...document.querySelectorAll("#dialogBody button")].find((x) => /Begin Hostilities/i.test(x.textContent));
+        if (!b || b.disabled) return false;
+        b.click();
+        return true;
+      });
+      if (!pressed) await sleep(2000);
+    }
+    await page.waitForFunction(() => {
+      const r = window.__chq.room();
+      return Boolean(r) && (!r.peace || r.peace.active === false);
+    }, null, { timeout: 30000, polling: 200 }).catch(() => {});
+    await page.click("#dialogClose").catch(() => {});
+    await sleep(600);
+    const afterPress = await room();
+    const off = !(afterPress.peace && afterPress.peace.active);
+    peaceRow = "window spent in " + ((Date.now() - t0) / 1000).toFixed(1) + " s, Begin Hostilities pressed " + pressed
+      + ", peace.active " + String(afterPress.peace && afterPress.peace.active) + ", round " + afterPress.round;
+    mark("the cold war is spent and the war is on before a box is graded", pressed && off, peaceRow);
+  } else {
+    mark("the era opens at war, so production tires a site", true, peaceRow);
+  }
+
   // --- 1. a fresh board: every legal cell is state 1 -------------------------------------------
   const inf = await arm("infantry");
   const h = counts(inf);
@@ -521,7 +570,146 @@ try {
     "cell " + (cell ? cell.x + "," + cell.y : "none") + " box " + (backCell ? backCell.box : "absent")
       + " rgba " + pxBack.join(",") + " -> " + JSON.stringify(inkBack));
 
-  mark("the page raised no script error", pageErrors.length === 0, pageErrors.join(" ; ").slice(0, 300));
+  // --- 5. PB-831 arm: the readiness timer, not the stack rule, on a SECOND unit at one city -----
+  //
+  // The card's shape: 1942 Blue, a tank, both buys in the SAME round with no clock tick between
+  // them, and the second click on a NAMED FREE footprint cell of the SAME city. A different cell
+  // rather than the one the first unit stands on, because placement.mjs tests occupancy first
+  // (~:710) and the site timer second (~:752): clicking the occupied cell answers "already holds a
+  // unit" and would pass this arm while grading the wrong rule. The clock is never pressed, so the
+  // round cannot step between the two clicks and the refusal cannot be a decayed-timer artefact.
+  //
+  // Mutant: `value !== 1` at placement.mjs:751 dropped -> an unready site accepts the buy, a second
+  // piece lands, the pool is charged, and the rows below go red.
+  // A SEPARATE CONTEXT, not a second page in the 1986 one: a page in the same context shares the
+  // seat's cookies, so it comes up already signed in to the match the first page opened and the
+  // launch form is not there (measured: page.selectOption('#launch select[name="era"]') timed out
+  // 30 s on arm-local-r4). A fresh context gets a fresh seat, which is what a second player is.
+  const context2 = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await context2.addInitScript(classifyInPage);
+  const page2 = await context2.newPage();
+  const errors2 = [];
+  page2.on("pageerror", (err) => errors2.push("1942 arm: " + String(err)));
+  const room1942 = () => page2.evaluate(() => window.__chq.room());
+  const legal1942 = () => page2.evaluate(() => window.__chq.legalCells(6000));
+  const clickIn1942 = async (cell) => {
+    const point = await page2.evaluate(({ x, y }) => window.__chq.cellToScreen(x, y), cell);
+    if (!point) {
+      await page2.click("#camFit").catch(() => {});
+      await sleep(250);
+      const again = await page2.evaluate(({ x, y }) => window.__chq.cellToScreen(x, y), cell);
+      if (!again) return false;
+      await page2.mouse.click(again.x, again.y);
+      await sleep(900);
+      return true;
+    }
+    await page2.mouse.click(point.x, point.y);
+    await sleep(900);
+    return true;
+  };
+  const buyArm1942 = async (kind) => {
+    await page2.click('#nav button[data-dialog="buy"]');
+    await sleep(300);
+    await page2.click('button.buyrow[data-kind="' + kind + '"]');
+    await page2.waitForFunction(() => window.__chq.state().placement === true, null, { timeout: 15000 }).catch(() => {});
+    await sleep(350);
+    return legal1942();
+  };
+  const noteOf1942 = () => page2.evaluate(() => [
+    window.__chq.toast ? window.__chq.toast() : "",
+    document.getElementById("boardNote") ? document.getElementById("boardNote").textContent : "",
+  ].join(" | "));
+
+  await page2.goto(BASE, { waitUntil: "domcontentloaded" });
+  await page2.waitForFunction(() => !document.body.classList.contains("booting"), null, { timeout: 20000 });
+  if (!(await page2.evaluate(() => Boolean(window.__chq && window.__chq.me())))) {
+    await page2.fill("#register input[name=username]", "pb831" + Date.now().toString(36).slice(-7));
+    await page2.fill("#register input[name=password]", "pw-" + Math.random().toString(36).slice(2, 12));
+    await page2.click("#register button[type=submit]");
+    await page2.waitForSelector("#play:not(.hidden)", { timeout: 20000 });
+  }
+  await page2.selectOption('#launch select[name="era"]', "1942");
+  await page2.selectOption('#launch select[name="side"]', "blue");
+  await page2.click('#launch button[type=submit]');
+  await page2.waitForFunction(() => window.__chq.room() && String(window.__chq.room().era) === "1942",
+    null, { timeout: 30000, polling: 100 });
+  const seat0 = await room1942();
+  mark("1942 blue match open with the clock held",
+    Boolean(seat0 && seat0.id) && Number(seat0.round) === 0 && ["held", "paused"].includes(String(seat0.clock)),
+    "id " + (seat0 && seat0.id) + " round " + (seat0 && seat0.round) + " clock " + (seat0 && seat0.clock)
+      + " cash " + (seat0 && seat0.seat && seat0.seat.cash));
+
+  const tankMask = await buyArm1942("tank");
+  const hat = counts(tankMask);
+  const readyCell1942 = tankMask.filter((c) => c.box === 1)[Math.floor(tankMask.filter((c) => c.box === 1).length / 2)];
+  const cash0 = Number(seat0.seat.cash);
+  const pieces0 = (seat0.pieces || []).length;
+  mark("a 1942 board offers ready tank cells", Boolean(readyCell1942) && (hat[1] || 0) > 0, JSON.stringify(hat));
+  if (readyCell1942) await clickIn1942(readyCell1942);
+  await sleep(1400);
+  const afterFirst = await room1942();
+  const cash1 = Number(afterFirst.seat.cash);
+  const pieces1 = (afterFirst.pieces || []).length;
+  mark("the first tank is bought: one piece, the pool charged, no tick",
+    pieces1 === pieces0 + 1 && cash1 < cash0 && Number(afterFirst.round) === 0,
+    "pieces " + pieces0 + " -> " + pieces1 + ", cash " + cash0 + " -> " + cash1 + ", round " + afterFirst.round);
+
+  // The city that buy created its timer on: the nearest blue city to the cell that was clicked.
+  const boughtCity = (afterFirst.sites || [])
+    .filter((s) => s.owner === "blue" && String(s.kind) === "city" && Number(s.readyRound) > 0)
+    .map((s) => ({ ...s, d: Math.max(Math.abs(s.x - readyCell1942.x), Math.abs(s.y - readyCell1942.y)) }))
+    .filter((s) => s.d <= 3)
+    .sort((a, b) => a.d - b.d)[0] || null;
+  mark("the bought city carries the timer its own poolReadiness wrote", Boolean(boughtCity),
+    boughtCity ? boughtCity.name + " (" + boughtCity.x + "," + boughtCity.y + ") readyRound " + boughtCity.readyRound
+      : "no blue city within 3 cells of " + readyCell1942.x + "," + readyCell1942.y);
+
+  const tankMask2 = await buyArm1942("tank");
+  const hat2 = counts(tankMask2);
+  // A NAMED free footprint cell of the same city: the nearest mask cell that is NOT ready and is
+  // not the cell the first unit stands on. The refusal sentence below must name this same city,
+  // which is what proves the cell belongs to it rather than to a neighbour.
+  const secondCell = tankMask2
+    .filter((c) => c.box !== 1 && !(c.x === readyCell1942.x && c.y === readyCell1942.y)
+      && Math.max(Math.abs(c.x - readyCell1942.x), Math.abs(c.y - readyCell1942.y)) <= 2)
+    .sort((a, b) => Math.max(Math.abs(a.x - readyCell1942.x), Math.abs(a.y - readyCell1942.y))
+      - Math.max(Math.abs(b.x - readyCell1942.x), Math.abs(b.y - readyCell1942.y)))[0] || null;
+  mark("the same city still offers an unready free cell, and it is not the occupied one",
+    Boolean(secondCell) && (hat2[2] || 0) + (hat2[3] || 0) > 0,
+    secondCell ? "cell " + secondCell.x + "," + secondCell.y + " box " + secondCell.box
+      : "no unready mask cell within 2 cells " + JSON.stringify(hat2));
+
+  let cash2 = cash1;
+  let pieces2 = pieces1;
+  let round2 = Number(afterFirst.round);
+  let sentence = "";
+  if (secondCell) {
+    await clickIn1942(secondCell);
+    await sleep(1200);
+    const refused = await room1942();
+    cash2 = Number(refused.seat.cash);
+    pieces2 = (refused.pieces || []).length;
+    round2 = Number(refused.round);
+    sentence = await noteOf1942();
+  }
+  const named = /isn't ready: it will be ready at round (\d+)/.exec(sentence);
+  mark("the second buy in the same round is refused with the ready round named",
+    Boolean(named) && Boolean(boughtCity) && Number(named[1]) === Number(boughtCity.readyRound),
+    "\"" + sentence.slice(0, 160).replace(/\s+/g, " ") + "\"" + (named ? " vs readyRound " + boughtCity.readyRound : ""));
+  mark("the refusal names THIS city, not a neighbour and not the stack rule",
+    Boolean(boughtCity) && sentence.includes(boughtCity.name + " isn't ready")
+      && !/already holds a unit/.test(sentence),
+    "city " + (boughtCity ? boughtCity.name : "none"));
+  mark("the refused click charges nothing and places nothing",
+    cash2 === cash1 && pieces2 === pieces1,
+    "cash " + cash1 + " -> " + cash2 + ", pieces " + pieces1 + " -> " + pieces2);
+  mark("no clock tick between the two buys", round2 === 0,
+    "round " + Number(afterFirst.round) + " -> " + round2);
+  await page2.screenshot({ path: path.join(OUT, "pb831-same-round-second-buy.png") });
+
+  mark("the page raised no script error",
+    pageErrors.length === 0 && errors2.length === 0,
+    pageErrors.concat(errors2).join(" ; ").slice(0, 300));
 } catch (err) {
   mark("leg threw", false, err && err.message ? err.message : String(err));
 } finally {
