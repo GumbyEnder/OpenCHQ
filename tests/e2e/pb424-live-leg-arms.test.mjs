@@ -238,6 +238,20 @@ const NEVER_ENDS = {
   "pb604-invite-handover-live.mjs": "measured: 0 ending orders in 291 lines; an ordinary-form invite A->B (:201-:210), B declines (:219-:223), A opens a 1942 solo war (:225), names B and B accepts (:231-:250) - no ending order",
   "pb607-capital-live.mjs": "measured: 0 ending orders in 287 lines; a 2023 room opens with one drawn capital per side (:177-:180) and red captures ONE of blue's two (:232-:261, counts 2/2 -> 1/3), so the war continues - no ending order",
   "pb611-coldwar-held.mjs": "measured: 0 ending orders in 213 lines; a 2023 room is dealt held at round 0 (:153-:165) and Solo to Two-Player hands the untouched seat over (:185-:197) - no ending order",
+  // PB-829: the nine --url legs that landed after the last sweep. Each is classified from its OWN
+  // pinned run against 8ba70dc on 2026-12-16 (logs /mnt/nas/host-ops/openchq/pb829/game-run/*.log),
+  // and every one of those runs answered "BOARD ... total 2 -> 2" - no ranked row was written by any
+  // of them. The ending-token scan (resign|abandon|end_reason|surrender|finish) returns ZERO matches
+  // in every file; a failing run is named with its own failure, never smoothed into a pass.
+  "pb670-meter-live.mjs": "measured rc=1 BOARD 2->2: 0 ending orders in 319 lines; protocol-level 1986 deal, the peace window, resume_war and land orders walking/halting one cell a round (:10-:18). Its run failed on its own fixture - PB670_LIVE_FAIL 'no piece could be staged beside expensive ground (six candidates)' - and still wrote no ranked row",
+  "pb679-facility-seat.mjs": "measured rc=0 BOARD 2->2: 0 ending orders in 347 lines; a local-server fixture room (fuel.inPerWell 130) opened from the launch form (:117-:119), the owner seat's bot_facility row and the other seat's frames read through the debug pane (:283, :321) - no ending order",
+  "pb679-live-leak.mjs": "measured rc=0 BOARD 2->2: 0 ending orders in 195 lines; a served 1986 red seat opened from the launch form (:87-:89) and the seat log plus Debug pane read for facility text (:141) - no ending order",
+  "pb693-combat-live.mjs": "measured rc=1 BOARD 2->2: 0 ending orders in 301 lines; protocol-level 1942 one-exchange leg that orders a blue tank into contact and reads both hit lines (:10-:18). Its run failed on the live host - 0 hit lines at rounds 4 and 5 and its debug door answered 404 'debug is off' - and still wrote no ranked row",
+  "pb740-sight-memory.mjs": "measured rc=0 BOARD 2->2: 0 ending orders in 773 lines; a crafted saved war with both seats human, red ordering its destroyer away so blue watches a lost contact at its last-seen cell (:1-:11) - no ending order",
+  "pb756-setclock-mutants.mjs": "measured rc=0 BOARD 2->2: 0 ending orders in 193 lines; a mutant battery around the ship leg's clock assertions (M-1 release skipped, M-2 runner green while the leg is red), grading the leg's own verdict line (:11-:15) - no ending order",
+  "pb765-berlin-shot.mjs": "measured rc=0 BOARD 2->2: 0 ending orders in 144 lines; the 1280x800 round-0 blue frames for 1918, 1942 and 1986 with one screenshot per era and the capital label set asserted (:1-:12) - no ending order",
+  "pb788-air-live.mjs": "measured rc=3 BOARD 2->2: 0 ending orders in 497 lines; the RED bot's flight read from ONE surface, the service log's air line, which needs tools/pinned-leg.mjs --server-log (:1-:12). Run through the plain live runner it SKIPPED its witness arm (no server stdout: witness=null, 14 arms 1 failed), so its rc is not a pass - and it wrote no ranked row",
+  "pb809-idle-hold-live.mjs": "measured rc=0 BOARD 2->2: 0 ending orders in 77 lines; stage A of the idle-hold shell - opens a real 1942 room, starts the clock at speed 6, proves the round advancing and prints the room id and two rounds (:1-:5) - no ending order",
 };
 
 const urlLegs = readdirSync(here)
