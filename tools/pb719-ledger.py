@@ -299,7 +299,11 @@ def out_of_bank(hit):
 SCAN_DIRS = ["docs/re", "web/server", "web/test"]
 HIT = re.compile(r"UNVERIFIED|PORT DECISION")
 RUNBOOK = "docs/re/DOSBOX_RUNBOOK.md"
-RUNBOOK_ENTRY = re.compile(r"^### (R-\d\d) - ", re.M)
+# PB-822: two digits, not exactly two. R-100 is the first row past R-99 and every pattern here that
+# read `R-\d\d` stopped matching it - the pin map lost its pin (so the row was re-minted from document
+# order on the next render, and one new heading sorting ahead of it moved it to R-101), and the runbook
+# link census lost the entry. Measured on the R-100 cut. `\d{2,}` keeps R-01..R-99 matching as before.
+RUNBOOK_ENTRY = re.compile(r"^### (R-\d{2,}) - ", re.M)
 # PB-743a: the runbook is the PLAN for the open needs-DOSBox rows - it repeats every one of their
 # status cells and cites the experiment each already carries. Sweeping it would mint a second copy
 # of each row under a `### R-xx` heading, so the book is skipped here on purpose and the ledger
@@ -506,7 +510,7 @@ def main():
     checked_in = root / "docs/re/UNVERIFIED_LEDGER.md"
     if checked_in.exists():
         for line in checked_in.read_text(errors="replace").splitlines():
-            m = re.match(r"\|\s*(R-\d\d)\s*\|\s*(.*?)\s*\|", line)
+            m = re.match(r"\|\s*(R-\d{2,})\s*\|\s*(.*?)\s*\|", line)
             if m and int(m.group(1)[2:]) > base_id:
                 pinned.setdefault(m.group(2), m.group(1))
 
