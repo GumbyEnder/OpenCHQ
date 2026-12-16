@@ -264,6 +264,9 @@ const NEVER_ENDS = {
   // that branch is cut from 8ba70dc, where the leg file does not exist yet, and A-EXH's ghost arm would
   // red the entry as naming a file that is gone - so it rides this branch on the 823 tip, where PB-829's nine entries are re-cut beside it.
   "pb824-ai-turns.mjs": "measured, BOARD line total 2 -> 2, ending-token scan 0 in 415 lines; a solo 1942 human-blue / bot-red war at L3 is opened from the launch form (:309-:312) on a registered test account (:299) and played to round 20 at speed 4, with red's visible pieces, moves, order spells and sight lines sampled in-page (:355-:384) - no ending order",
+  // PB-827: measured the same way. Ending-token scan (resign|abandon|end_reason|surrender|finish)
+  // returns ZERO matches in 345 lines; the actions are read from the source with their lines.
+  "pb827-save-reload-live.mjs": "measured: 0 ending orders in 345 lines; opens a 1942 Blue bot war (:231-:234), runs the clock to round 3+ and holds it (:245-:257), reloads the seat in place (:266), saves at that round (:277-:285), Quits to the lobby (:290), reloads (:292) and resumes the slot (:293-:319), so the war is left by Quit, not by an ending order - no ending order",
 };
 
 const urlLegs = readdirSync(here)
