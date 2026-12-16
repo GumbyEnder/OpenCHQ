@@ -238,6 +238,11 @@ const NEVER_ENDS = {
   "pb604-invite-handover-live.mjs": "measured: 0 ending orders in 291 lines; an ordinary-form invite A->B (:201-:210), B declines (:219-:223), A opens a 1942 solo war (:225), names B and B accepts (:231-:250) - no ending order",
   "pb607-capital-live.mjs": "measured: 0 ending orders in 287 lines; a 2023 room opens with one drawn capital per side (:177-:180) and red captures ONE of blue's two (:232-:261, counts 2/2 -> 1/3), so the war continues - no ending order",
   "pb611-coldwar-held.mjs": "measured: 0 ending orders in 213 lines; a 2023 room is dealt held at round 0 (:153-:165) and Solo to Two-Player hands the untouched seat over (:185-:197) - no ending order",
+  // PB-826: the cold-war fog/Intel leg. Measured on the live host (8ba70dc): the run's own BOARD
+  // line read total 2 -> 2, and the leg never presses Begin Hostilities - the peace window is run to
+  // zero and the run-out SENTENCE is read, which is the counter's own report, not the press (that
+  // press is pb507-peaceclock-live.mjs's arm). It buys one Intel scan at round 0 and closes the page.
+  "pb826-coldwar-intel-live.mjs": "measured: one live run at 8ba70dc, ranked rows 0 -> 0 (/api/leaderboard total 2 -> 2) - a 1986 Blue bot room at round 0, one Intel scan bought inside the cold war (:167-:190), the peace window run to zero (:242) and its sentence read (:243-:256); Begin Hostilities is never pressed and no ending order is given",
 };
 
 const urlLegs = readdirSync(here)
