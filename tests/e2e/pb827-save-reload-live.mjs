@@ -167,6 +167,12 @@ function ownerDelta(a, b) {
   };
 }
 
+// Rider 2 (room 16890): an ABSOLUTE pin on the tally itself. 3b/7b compare the owner map to itself,
+// so a payload that names no owner at all compares equal and would pass while proving nothing. The
+// tally is therefore asserted before it is used: an ownerless payload (0 blue / 0 red cities) reds
+// 3b and 7b instead of passing them.
+const OWNERS_PINNED = (tally) => Boolean(tally) && tally.blueCities > 0 && tally.redCities > 0;
+
 function boardDelta(a, b) {
   const moved = [];
   for (let i = 0; i < Math.max(a.cells.length, b.cells.length); i += 1) {
@@ -304,9 +310,10 @@ try {
     boardDelta(before, after));
   await shot("01-after-reload");
   const reloadOwners = ownerDelta(before, after);
+  const reloadPinned = OWNERS_PINNED(reloadOwners.tally[0]);
   mark("3b: the ownership map survives the reload - every site, its kind and its owner (city and base)",
-    reloadOwners.ok && reloadOwners.sites[0] > 0,
-    JSON.stringify(reloadOwners));
+    reloadOwners.ok && reloadOwners.sites[0] > 0 && reloadPinned,
+    JSON.stringify(Object.assign({ pinned: reloadPinned }, reloadOwners)));
   mark("3c: no page error across the reload", pageErrors.length === 0, pageErrors.join(" | "));
 
   // ---- (b) save -> quit -> reload -> resume -------------------------------------------------
@@ -362,9 +369,10 @@ try {
   mark("7: the resumed war comes back with a HELD clock (a resume is not a play command)",
     resumed.clock !== "running", "clock " + resumed.clock);
   const resumeOwners = ownerDelta(after, resumed);
+  const resumePinned = OWNERS_PINNED(resumeOwners.tally[0]);
   mark("7b: the ownership map survives Save -> Quit -> reload -> Resume - every site, kind and owner",
-    resumeOwners.ok && resumeOwners.sites[0] > 0,
-    JSON.stringify(resumeOwners));
+    resumeOwners.ok && resumeOwners.sites[0] > 0 && resumePinned,
+    JSON.stringify(Object.assign({ pinned: resumePinned }, resumeOwners)));
   await shot("04-resumed");
 
   mark("8: no page error for the whole leg", pageErrors.length === 0, pageErrors.join(" | "));

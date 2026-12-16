@@ -265,8 +265,9 @@ const NEVER_ENDS = {
   // red the entry as naming a file that is gone - so it rides this branch on the 823 tip, where PB-829's nine entries are re-cut beside it.
   "pb824-ai-turns.mjs": "measured, BOARD line total 2 -> 2, ending-token scan 0 in 415 lines; a solo 1942 human-blue / bot-red war at L3 is opened from the launch form (:309-:312) on a registered test account (:299) and played to round 20 at speed 4, with red's visible pieces, moves, order spells and sight lines sampled in-page (:355-:384) - no ending order",
   // PB-827: measured the same way. Ending-token scan (resign|abandon|end_reason|surrender|finish)
-  // returns ZERO matches in 387 lines; the actions are read from the source with their lines.
-  "pb827-save-reload-live.mjs": "measured: 0 ending orders in 387 lines; opens a 1942 Blue bot war (:265-:268), runs the clock to round 3+ and holds it (:279-:291), reloads the seat in place (:300), saves at that round (:315-:324), Quits to the lobby (:328), reloads (:330) and resumes the slot (:331-:359), so the war is left by Quit, not by an ending order - no ending order",
+  // reads 395 lines with ONE prose match and no code token: the word "finished" in the :24 comment
+  // about pb199's result line. The actions are read from the source with their lines.
+  "pb827-save-reload-live.mjs": "measured: 0 ending orders in 395 lines (scan: 1 prose match, \"finished\" in the :24 comment; 0 code tokens); opens a 1942 Blue bot war (:271-:274), runs the clock to round 3+ and holds it (:285-:297), reloads the seat in place (:306), saves at that round (:322-:331), Quits to the lobby (:335), reloads (:337) and resumes the slot (:338-:366), so the war is left by Quit, not by an ending order - no ending order",
   // PB-828: measured the same way. Ending-token scan (resign|abandon|end_reason|surrender|finish)
   // returns ZERO matches in 251 lines; the actions are read from the source with their lines.
   "pb828-landing-smoke-live.mjs": "measured: 0 ending orders in 251 lines; reads GET / (:128) and /api/version (:136), opens the signed-out landing page (:150-:190) and the ?debug=1 door (:206-:225), and registers no account or room at all - no ending order",
