@@ -588,7 +588,7 @@ def main():
         lines.append("**%d rows link to `docs/re/DOSBOX_RUNBOOK.md`** (the link rides in the status cell): %s. "
                      "The runbook is not swept by this generator - it repeats these rows' status "
                      "cells, so its own text would mint a second copy of each.\n"
-                     % (len(runbook_ids), ", ".join(sorted(runbook_ids))))
+                     % (len(runbook_ids), ", ".join(sorted(runbook_ids, key=lambda r: int(r[2:])))))
     lines.append("| id | rule | manual | Ghidra / DS | port value | last card | method | status |")
     lines.append("|---|---|---|---|---|---|---|---|")
     for rid, rule, manual, evidence, port, card, method, status in rows:
