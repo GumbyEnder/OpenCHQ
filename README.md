@@ -47,7 +47,15 @@ base's median. `web/test/loadrel.mjs` is the only place that decides the median,
 the sample floor (5); `web/test/nodes/load_test.mjs` only measures and prints. Two doors:
 
 - `OPENCHQ_LOAD_BASE_FILE` - the base side's samples from the sitting; the suite's own leg measures the
-  tip and grades its median against that base. This is the shape a gate run uses.
+  tip and grades its median against that base. This is the shape a gate run uses. The file must be
+  FRESH: one older than 2 hours is refused by name (its age and the limit in the message), because a
+  base from an earlier window compares two host moods. Re-bench the base instead of reusing it.
+
+  ```sh
+  # base file written by this sitting's bench, then the suite run grades the tip against it
+  OPENCHQ_LOAD_BASE_FILE=/mnt/nas/host-ops/openchq/pb823/rel/base-<sha>.json taskset -c 4,5,6,7 node web/test/run.mjs
+  ```
+
 - `OPENCHQ_LOAD_RELATIVE_FILE` - a whole sitting (both sides, N=5 each) written by the bench script;
   the leg grades it and runs no bench. Calibrations and mutant arms use this door.
 

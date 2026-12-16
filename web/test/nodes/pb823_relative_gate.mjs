@@ -19,7 +19,9 @@
 //       graded, the table printed, PASS/FAIL decided - and the mutant sitting throws.
 //   (g) the base-file door, driven through the REAL run() with a sample fixture (no bench): the tip's
 //       own five readings are graded against the sitting's base median.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+//   (h) a base file older than 2 h is REFUSED by name (age and limit in the message) and spends no
+//       bench samples; the same file at 1.9 h still grades. Freshness is the gate's own condition.
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -210,6 +212,46 @@ export async function run(ctx = {}) {
       if (!threw) fail("pb823: (g) a tip reading half the base's tick passed the base-file door");
       if (!/tick .* below the 0\.9x margin/.test(message)) {
         fail("pb823: (g) the doubled-tick tip did not fail on the margin by name: " + message);
+      }
+    }
+    // (h) a base file from an EARLIER sitting is refused by name, not graded (PM, room 16820).
+    // The host moves 9.1-10.2x between windows, so an old base compares two moods. Freshness is the
+    // gate's own condition; a stale file must say its age and the limit instead of producing a ratio.
+    process.env.OPENCHQ_LOAD_SAMPLE = "9.7/9.9,9.5/9.8,9.9/10,9.6/9.7,9.8/9.9";
+    {
+      const stale = path.join(dir, "base-stale.json");
+      writeFileSync(stale, JSON.stringify({
+        sha: "8ba70dc", pair: "2,3",
+        tick: [9.4, 9.8, 9.6, 10.1, 9.5], round: [9.8, 10, 9.9, 10.1, 9.7],
+      }));
+      const threeHoursAgo = (Date.now() - 3 * 3600 * 1000) / 1000;
+      utimesSync(stale, threeHoursAgo, threeHoursAgo);
+      process.env.OPENCHQ_LOAD_BASE_FILE = stale;
+      const { lines, threw, message } = await drive(mod);
+      if (!threw) fail("pb823: (h) a 3 h old base file was graded instead of refused: " + JSON.stringify(lines));
+      if (!message.includes("past the 2 h limit")) {
+        fail("pb823: (h) the refusal does not name the 2 h limit: " + message);
+      }
+      if (!message.includes("3 h old")) fail("pb823: (h) the refusal does not name the file's age: " + message);
+      if (!message.includes("same sitting as this tip") || !message.includes("re-bench the base")) {
+        fail("pb823: (h) the refusal does not say what to do instead: " + message);
+      }
+      if (lines.some((line) => line.startsWith("load_test: sample "))) {
+        fail("pb823: (h) a stale base still spent bench samples: " + JSON.stringify(lines));
+      }
+      // The edge: the same file under the limit is still a base (1.9 h reads, it does not refuse).
+      const fresh = path.join(dir, "base-fresh-edge.json");
+      writeFileSync(fresh, JSON.stringify({
+        sha: "8ba70dc", pair: "2,3",
+        tick: [9.4, 9.8, 9.6, 10.1, 9.5], round: [9.8, 10, 9.9, 10.1, 9.7],
+      }));
+      const nearlyTwoHoursAgo = (Date.now() - 1.9 * 3600 * 1000) / 1000;
+      utimesSync(fresh, nearlyTwoHoursAgo, nearlyTwoHoursAgo);
+      process.env.OPENCHQ_LOAD_BASE_FILE = fresh;
+      const edge = await drive(mod);
+      if (edge.threw) fail("pb823: (h) a 1.9 h old base file was refused: " + edge.message);
+      if (!edge.lines.some((line) => line.startsWith("load_test: relative gate PASS"))) {
+        fail("pb823: (h) a 1.9 h old base did not grade: " + JSON.stringify(edge.lines));
       }
     }
   } finally {

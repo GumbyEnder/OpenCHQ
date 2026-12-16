@@ -22,13 +22,18 @@
 // verdict. load_test.mjs calls it, and web/test/nodes/pb823_relative_gate.mjs grades it, so the bench
 // script and the node cannot drift apart.
 
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 
 // Tip median / base median must be at least this, on BOTH the tick arm and the round arm.
 export const RELATIVE_MARGIN = 0.9;
 // The margin describes medians of this many samples. Fewer than this on either side is not a gate
 // run: it is refused by name rather than graded on a coin flip.
 export const MIN_SAMPLES = 5;
+// PB-823 gate condition (PM, room 16820): a base file is only a base if it came from the SAME
+// sitting as the tip it is graded against. The host's own mood moves 9.1-10.2x between windows, so a
+// base measured hours earlier grades two different machines and calls the difference a regression.
+// Past this age the door REFUSES by name; the operator re-benchmarks the base instead of reusing it.
+export const MAX_BASE_AGE_HOURS = 2;
 // Both arms are graded, and both must clear the margin.
 export const METRICS = ["tick", "round"];
 
@@ -147,12 +152,32 @@ export function readSitting(file) {
 // The base-only file the suite run is handed: the base's samples from the same sitting, so the node's
 // own tip samples can be graded against a median the base actually produced.
 //   { sha, pair, tick: [...], round: [...] }
-export function readBase(file) {
+//
+// PB-823 gate condition (room 16820): the file must also be FRESH. A base older than
+// MAX_BASE_AGE_HOURS is refused with the age and the limit in the message, because grading a tip
+// taken now against a base taken hours ago compares two host moods and calls the gap a regression.
+// `options.maxAgeHours` / `options.now` exist so a pin can drive the edge without waiting.
+export function readBase(file, options = {}) {
   let text;
   try {
     text = readFileSync(file, "utf8");
   } catch (err) {
     return { error: `cannot read ${file}: ${err.message}` };
+  }
+  const maxAgeHours = Number(options.maxAgeHours) > 0 ? Number(options.maxAgeHours) : MAX_BASE_AGE_HOURS;
+  const now = Number.isFinite(Number(options.now)) ? Number(options.now) : Date.now();
+  let ageMs;
+  try {
+    ageMs = now - statSync(file).mtimeMs;
+  } catch (err) {
+    return { error: `cannot stat ${file} for its age: ${err.message}` };
+  }
+  if (ageMs > maxAgeHours * 3600 * 1000) {
+    const age = Math.round((ageMs / 3600000) * 10) / 10;
+    return {
+      error: `${file} is ${age} h old, past the ${maxAgeHours} h limit - the base must come from the same ` +
+        `sitting as this tip; re-bench the base instead of reusing it`,
+    };
   }
   let json;
   try {
