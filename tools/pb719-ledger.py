@@ -506,7 +506,10 @@ def main():
     checked_in = root / "docs/re/UNVERIFIED_LEDGER.md"
     if checked_in.exists():
         for line in checked_in.read_text(errors="replace").splitlines():
-            m = re.match(r"\|\s*(R-\d\d)\s*\|\s*(.*?)\s*\|", line)
+            # PB-821: \d+ and not \d\d - the map has to keep pinning past R-99. A two-digit
+            # pattern silently stops reading rows the moment a mint lands on R-100, so the next
+            # new section sorts against an unpinned neighbour and the two of them can swap ids.
+            m = re.match(r"\|\s*(R-\d+)\s*\|\s*(.*?)\s*\|", line)
             if m and int(m.group(1)[2:]) > base_id:
                 pinned.setdefault(m.group(2), m.group(1))
 
