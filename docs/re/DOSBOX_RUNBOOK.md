@@ -587,3 +587,27 @@ hit that is neither named nor marked reds.
     clear, i.e. always inside 50..100.
   - if any run shows `0xe934` outside 50..100, the formula is wrong and R-99 re-opens with the
     accumulator pair named.
+
+
+<a id="r-100"></a>
+
+### R-100 - PB-820: a remembered contact - does the original paint a route, and is the cap the same three?
+
+- **status**: EXPERIMENT NOT YET DERIVED
+- **the run (filed by PB-820, not yet run)**: 1986, one human seat, Red AI, speed 1. Order a Red unit
+  along a route longer than three cells so that part of it crosses a cell the seat can see, then let
+  the unit walk out of sight and let its sighting memory age (`DS:0xc46` low bits reaching 7 - the
+  point where `FUN_194c_061c` stops drawing the row, R-04). Before it ages out, put the pointer back
+  over the remembered row and watch the map: a route that appears means a memory row is drawable
+  where this port draws none, a route of exactly three cells means the manual's cap covers a memory
+  row too, and a route longer than three means the cap is a sighted-contact rule. Repeat with Show
+  Paths armed and the pointer off the unit, because the port's cap paints there as well.
+- **what is missing**: no cite in this tree names the painter that walks a piece's route onto the map,
+  the buffer it walks, or the comparison that stops at three cells - the cap is the manual's sentence
+  (`p.12`, manual_pages l.310) and the port's config, not an address. Three things must be derived
+  before a breakpoint can be spent: (1) the painter and the DS segment/offset of the path array it
+  walks, so a breakpoint can land on the draw; (2) the gate that decides whether a row whose
+  `0xc46 & 7` counter has aged - seen, not currently sighted - is drawable at all; (3) the constant
+  and the compare that limit the walk to three cells, and whether own and enemy pieces take the same
+  compare. Until those three are named the run above settles the port's question by observation and
+  cannot produce a `seg:off`.

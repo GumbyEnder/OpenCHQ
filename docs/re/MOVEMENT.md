@@ -834,3 +834,25 @@ rate, so a later ruling can move the number without reddening the row and the ga
 **Nothing here is unverified in the disassembly sense**: both halves are read off exported lines
 with the md5 checked, and both are reproduced on the port's own board in the node above. What is
 open is the RATE (D-017), and the node says so in the voice of a token rather than a claim.
+
+## PB-820 - an enemy route is the first three steps, and a remembered row shows no path at all
+
+**What the port does.** A seat's view carries its own pieces' full route and an enemy piece's first
+`rules.enemyRouteSteps()` steps (`enemyRouteSteps = 3`, `config/game.json`; `web/server/view.mjs:105`
+slices a cloned path). The manual says the same about the interface: "You can only see the first
+three moves of an enemy unit" (`p.12`, manual_pages l.310). PB-820 measured both halves on one unit,
+one camera, one round: the owning seat hovering that unit paints a **12**-cell route, the other seat
+hovering the same unit in the same frame paints **3**, read back from `paintReport.hoverPath` rather
+than counted off the image (room 16765; frames, crops and md5s under
+`/mnt/nas/host-ops/openchq/pb820/`). Show Paths paints the same route with the pointer off the unit,
+so the cap is not a hover-only effect - both halves of the manual sentence hold.
+
+**The half the manual does not cover: a contact the seat remembers but cannot see right now.**
+`web/server/view.mjs:697` draws no route there at all - `const steps = memory ? [] : enemyRoutes(unit);`
+and `routes[unit.id]` is set only when `steps.length` - so a remembered row is a hoverable badge (the
+"Moving" line, strength, the intel/satellite tail) with no path behind it. That is a port choice, not
+a read rule: no disassembly in this tree names the painter that walks a route onto the map or the
+comparison that stops it at three cells, so the cap is the manual's sentence and the port's config
+rather than an address.
+
+**UNVERIFIED (DOSBox, manual p.12 l.310): does the original blink a route on a hovered remembered row, and does the 3-step cap apply there too? Port stays view.mjs:697, no path. PB-820**
