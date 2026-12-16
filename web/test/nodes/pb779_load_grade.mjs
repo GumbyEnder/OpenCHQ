@@ -48,6 +48,7 @@ export async function run(ctx = {}) {
     const say = console.log;
     console.log = (...args) => { lines.push(args.map(String).join(" ")); };
     let message = null;
+    let skipped = false;
     try {
       msg: {
         try {
@@ -58,12 +59,13 @@ export async function run(ctx = {}) {
           break msg;
         } catch (err) {
           message = String((err && err.message) || err);
+          skipped = Boolean(err && err.skip);
         }
       }
     } finally {
       console.log = say;
     }
-    return { lines, message, threw: message !== null };
+    return { lines, message, threw: message !== null, skipped };
   }
 
   try {
@@ -88,14 +90,19 @@ export async function run(ctx = {}) {
     }
 
     // ---- (b) best-of-2 does not buy a green ------------------------------------------------------
+    // PB-823 re-anchored this arm: 8.1x and 8.4x are inside the host-ceiling band, so two short
+    // samples now leave SKIP-with-reason instead of RED. The arm's claim - best-of-2 is not a pass -
+    // is the same claim, and it must still carry both readings so a skip cannot read as a missing sample.
     {
-      const { threw, message } = await drive("8.1/9.8,8.4/9.9");
+      const { threw, skipped, message } = await drive("8.1/9.8,8.4/9.9");
       if (!threw) fail("pb779: (b) two short samples were graded GREEN - best-of-2 bought a pass");
-      if (!/best of 2 samples/.test(message)) fail("pb779: (b) the red does not say 'best of 2 samples': " + message);
+      if (!skipped) fail("pb779: (b) two in-band samples were graded a RED, not the host-ceiling SKIP: " + message);
+      if (!/host ceiling/.test(message)) fail("pb779: (b) the skip does not name the host ceiling: " + message);
+      if (!/best of 2 samples/.test(message)) fail("pb779: (b) the skip does not say 'best of 2 samples': " + message);
       if (!/sample 1 tick 8\.1x \/ round 9\.8x/.test(message) || !/sample 2 tick 8\.4x \/ round 9\.9x/.test(message)) {
-        fail("pb779: (b) the red does not carry both readings: " + message);
+        fail("pb779: (b) the skip does not carry both readings: " + message);
       }
-      if (!/kept sample 2\/2/.test(message)) fail("pb779: (b) the red does not name the kept sample: " + message);
+      if (!/kept sample 2\/2/.test(message)) fail("pb779: (b) the skip does not name the kept sample: " + message);
     }
 
     // ---- (c) the floor is untouched --------------------------------------------------------------
@@ -106,9 +113,12 @@ export async function run(ctx = {}) {
     {
       const clear = await drive("10.4/10.6");
       if (clear.threw) fail("pb779: (c) a 10.4x tick sample did not clear a 10x floor: " + clear.message);
+      // PB-823: 9.6x is still not a pass, but it is now the host-ceiling SKIP rather than a RED -
+      // the floor is the bar, and the band is where this box's ceiling sits against it.
       const short = await drive("9.6/9.8");
       if (!short.threw) fail("pb779: (c) a 9.6x tick sample cleared a 10x floor");
-      if (!/>10x/.test(short.message)) fail("pb779: (c) the 9.6x red does not name the 10x bar: " + short.message);
+      if (!short.skipped) fail("pb779: (c) a 9.6x tick was graded a RED, not the host-ceiling SKIP: " + short.message);
+      if (!/>10x/.test(short.message)) fail("pb779: (c) the 9.6x skip does not name the 10x bar: " + short.message);
     }
 
     // ---- (d) one clear ends the loop -------------------------------------------------------------

@@ -69,6 +69,63 @@ export const BASELINE_MS = 3000;
 // web/test/nodes/pb803_load_floor_pins.mjs (a) fails by name if one comes back.
 export const DEFAULT_HEADROOM = SHIPPED_LOAD_FLOOR;
 
+// ---- PB-823: the host-ceiling band -------------------------------------------------------------
+//
+// The shipped 10x floor sits ON this box's ceiling for this probe, so a reading below the floor is
+// not evidence about a SHA. Measured 2026-12-16 (four SHAs x three rounds x two samples, the pair
+// the leg picks): tick 9.3-10.0x, round 9.5-10.2x, host 6-7% busy, load1 1.68-2.76 - and one hour
+// earlier the same pin read the BASE 10.4x and the TIP 10.3x, then the coin landed the other way.
+// The two SHAs were not separable in either direction, so a RED there attributed a host mood to a
+// tree.
+//
+// A reading in [CEILING_SHARE x floor, floor] is inside the range this box's own honest samples
+// occupy, so it leaves SKIP with its numbers rather than RED. Below the band it REDs, because no
+// host mood measured here explains a reading that low.
+//
+// The edge is 0.6 x floor = 6.0x, calibrated on the same 36 samples: the worst honest sample read
+// 6.6x (66% of the floor, a host spike - two of the 24 tick readings were 6.6x and 7.1x beside a
+// 9.3-10.0 body) and a tick slowed ~2x reads ~4.8x (48%). 60% sits between them with ~6 points of
+// clearance on each side, which is the widest honest separation this box offers: the band can tell
+// a ~1.7x-or-worse slowdown from a spike, and cannot tell a 1.2x one from the floor's own margin.
+// The floor itself does not move - PM 15849 §2 keeps it at 10x, and PB-785 (d) owns 9-vs-10.
+export const CEILING_SHARE = 0.6;
+
+// The grade, pure, so a node can drive it with a fixture instead of a bench run. `arm` is the
+// reading that decided it: a tick short at 9.6x / round 12x is still short.
+export function headroomGrade(tick, round, floor) {
+  const t = Number(tick);
+  const r = Number(round);
+  const f = Number(floor);
+  const clears = (value) => Number.isFinite(value) && Number.isFinite(f) && f > 0 && value > f;
+  const arm = t <= r ? "tick" : "round";
+  const reading = t <= r ? t : r;
+  const edge = Number.isFinite(f) && f > 0 ? f * CEILING_SHARE : null;
+  let verdict = "red";
+  if (clears(t) && clears(r)) verdict = "pass";
+  else if (Number.isFinite(reading) && edge !== null && reading >= edge) verdict = "ceiling";
+  return { verdict, arm, reading, floor: f, edge };
+}
+
+// The sentence a ceiling skip carries: the readings, the band, the sample it kept, and the pair the
+// number belongs to - a skip that cannot name its cores is not attributable to a SHA either.
+export function ceilingMessage({ tick, round, floor, edge, pair, host, tried, kept, readings }) {
+  return "SKIP (host ceiling) tick " + tick + "x / round " + round + "x is inside the host-ceiling band [" +
+    edge + "x, " + floor + "x], which needs >" + floor + "x to pass - this box's own samples read " +
+    "6.6-10.2x with no SHA separable, so a reading this close to the floor cannot be read as a code " +
+    "regression and this is NOT a pass; best of " + tried + " (" + readings + "; " + kept + "), bench pair " +
+    pair + ", " + host + "; a tick slowed ~2x measures ~" + (floor * 0.48).toFixed(1) +
+    "x and still REDs, so re-run alone before reading this as anything";
+}
+
+// The sentence a red below the band carries. Same readings, and it says why the host is not the
+// explanation this time.
+export function belowBandMessage({ tick, round, floor, edge, pair, host, tried, kept, readings }) {
+  return "tick headroom " + tick + "x / round " + round + "x, need >" + floor + "x to pass or a reading " +
+    "inside the host-ceiling band [" + edge + "x, " + floor + "x] - below the band no host mood measured " +
+    "on this box explains it (best of " + tried + ": " + readings + "; " + kept + "), bench pair " + pair +
+    ", " + host + "; this is a code regression, not a busy host";
+}
+
 // PB-779: the SAMPLE fixture door - the readings the probe would report, one "tick/round" pair per
 // sample, comma-separated. A node leg that grades the GRADE must not run the 1000-room bench (it costs
 // wall time and it measures the host), so this pins the numbers the loop consumes and the run says so.
@@ -819,20 +876,25 @@ export async function run(ctx = {}) {
   const readings = taken.map((sample, at) => "sample " + (at + 1) + " tick " + sample.report.tickHeadroom +
     "x / round " + sample.report.roundHeadroom + "x").join(", ");
 
-  if (!(report.tickHeadroom > floor)) {
-    throw new Error(
-      "tick headroom " + report.tickHeadroom + "x, need >" + floor + "x inside the " +
-        (Number(report.budgetMs) / 1000).toFixed(2) + " s round -- best of " + tried + " (" + readings +
-        "; " + kept + "), " + best.text +
-        (best.contended ? "; the host was CONTENDED during that sample (" + best.why + "), so re-run alone before reading it as a code regression" : "")
-    );
+  // PB-823: three verdicts, not two. Above the floor a pass, inside the host-ceiling band a SKIP
+  // that carries its numbers (a skip is not a pass and the runner counts it), below the band a RED.
+  // Both short arms are named: a 9.6x tick beside a 12x round is still short.
+  const grade = headroomGrade(report.tickHeadroom, report.roundHeadroom, floor);
+  const bits = {
+    tick: report.tickHeadroom, round: report.roundHeadroom, floor, edge: grade.edge,
+    pair: cores ? cores.join(",") : "unpinned (no pair was graded)",
+    host: best.text, tried, kept, readings,
+  };
+  if (grade.verdict === "ceiling") {
+    const message = ceilingMessage(bits);
+    console.log("load_test: " + message);
+    const skip = new Error(message);
+    skip.skip = true;
+    if (ctx && typeof ctx.skip === "function") { ctx.skip(message); return; }
+    throw skip;
   }
-  if (!(report.roundHeadroom > floor)) {
-    throw new Error(
-      "round headroom " + report.roundHeadroom + "x, need >" + floor + "x including the store slice -- best of " +
-        tried + " (" + readings + "; " + kept + "), " + best.text +
-        (best.contended ? "; the host was CONTENDED during that sample (" + best.why + "), so re-run alone before reading it as a code regression" : "")
-    );
+  if (grade.verdict !== "pass") {
+    throw new Error(belowBandMessage(bits));
   }
 
   console.log(
