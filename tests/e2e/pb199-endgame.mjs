@@ -14,12 +14,14 @@
 //   (d) War > "Leave the match" ended the room on one click, with no confirm.
 //
 // Arms per viewport (1280x800, 1024x768):
-//   (a1) after the resign the result line is "You resigned. Red wins." and names no capital;
+//   (a1) after the resign the result line carries the seat's own banner ("We resigned", "Our noble
+//        quest was lost!") over the shared fact sentence "Blue resigned. Red wins.", and its
+//        capital list appears exactly when the server sent one (PB-465 banners, PB-490 list);
 //   (a2) the room's note is the same sentence (result.reason/result.by drive the page, not the note);
 //   (b1) exactly one Log line carries that sentence, visible to the seat that resigned;
 //   (c1) Resign and the strip's ▶ are disabled, and the clock is still held;
-//   (a3/a4/b2/c2) after a RELOAD: the line, the note, the one Log line and both disabled controls
-//        survive; the clock is still held;
+//   (a3/a4/b2/c2) after a RELOAD: the line is byte-identical, the note, the one Log line and both
+//        disabled controls survive; the clock is still held;
 //   (c3) the ▶ handler itself refuses on the over frame even when the disabled attribute is removed
 //        (the client half of the server's "The match is already over."), clock unchanged;
 //   (d1) War > Leave the match with the confirm DISMISSED leaves the match running;
@@ -85,7 +87,7 @@ const snapshot = (page) => page.evaluate(() => {
     over: room ? Boolean(room.over) : null,
     clock: room ? room.clock : null,
     note: room ? room.note : null,
-    result: room && room.result ? { reason: room.result.reason, by: room.result.by ?? null, winner: room.result.winner ?? null } : null,
+    result: room && room.result ? { reason: room.result.reason, by: room.result.by ?? null, winner: room.result.winner ?? null, capitals: Array.isArray(room.result.capitals) ? room.result.capitals.length : null } : null,
     line: window.__chq.result(),
     logTexts: log.map((line) => String(line && line.text || "")),
     clockDisabled: clockBtn ? clockBtn.disabled : null,
@@ -185,8 +187,20 @@ async function main() {
     })();
     mark("(a1) the resign reaches the over frame" + at, Boolean(overOk), overOk ? overOk.line : "no over frame within 12 s");
     const after = overOk || await snapshot(page);
-    mark("(a1) the result line names the resignation" + at, after.line === "You resigned. Red wins.", JSON.stringify(after.line));
-    mark("(a1) the resignation names no capital" + at, !/Capitals/i.test(after.line), JSON.stringify(after.line));
+    // PB-832: this arm used to demand one literal - "You resigned. Red wins." and no capitals at
+    // all. Two accepted cards moved the line under it. PB-465 made the banner the exe's own
+    // sentences, printed first ("We resigned", "Our noble quest was lost!", data/exe_strings.txt
+    // :631/:632) with the shared fact sentence underneath; PB-490 put the seat-gated capital list
+    // on the end screen, so a 1942 resignation legitimately carries it. The arms grade the
+    // components the design does promise, and the list only congruent with what the server sent.
+    const banner = ["We resigned", "Our noble quest was lost!"];
+    mark("(a1) the result line carries the seat's own end banner" + at,
+      banner.every((text) => after.line.split("\n").includes(text)), JSON.stringify(after.line));
+    mark("(a1) the result line names the resignation and the winner" + at,
+      after.line.includes(SENTENCE), JSON.stringify(after.line));
+    mark("(a1) the capital list on the end screen matches what the server sent" + at,
+      after.line.includes(" Capitals: ") === Boolean(after.result && after.result.capitals),
+      JSON.stringify({ line: after.line, capitals: after.result && after.result.capitals }));
     mark("(a2) the room's note is the same sentence" + at, after.note === SENTENCE, JSON.stringify(after.note));
     mark("(a2) the result carries the resigning side" + at,
       after.result && after.result.reason === "resignation" && after.result.by === "blue" && after.result.winner === "red",
@@ -201,7 +215,9 @@ async function main() {
     // ---- reload ---------------------------------------------------------------------------
     await reload(page);
     const reloaded = await snapshot(page);
-    mark("(a3) the result line survives the reload" + at, reloaded.line === "You resigned. Red wins.", JSON.stringify(reloaded.line));
+    mark("(a3) the result line survives the reload byte-for-byte" + at,
+      reloaded.line === after.line && reloaded.line.includes(SENTENCE),
+      JSON.stringify({ before: after.line, after: reloaded.line }));
     mark("(a4) the note survives the reload" + at, reloaded.note === SENTENCE, JSON.stringify(reloaded.note));
     mark("(b2) the Log line survives the reload" + at,
       reloaded.logTexts.filter((text) => text === SENTENCE).length === 1,
