@@ -37,7 +37,11 @@ export const name = "pb807_buy_in_loop";
 
 const BOT = "red";
 const FOE = "blue";
-const STACK = 9;        // enemy infantry on a city cell: a negative score, so 1183 does NOT leave
+const STACK = 9;        // enemy infantry ONE cell from a city: a negative score, so 1183 does NOT
+                        // leave the loop. PB-808: not ON the cell - the shortlist charges a piece by
+                        // its approach, so a stack ON the site is the most negative site AND its cell
+                        // is taken, which moves 1185's buy to a neighbour and grades placement instead
+                        // of the anchor. One cell off keeps the site the lowest-scored and its cell free.
 const GUARD_RING = 5;   // an idle own defender inside 1750's reach (3..50 cells)
 
 function fail(message) {
@@ -98,7 +102,7 @@ function hotBoard(era, cashBillions) {
   const isolation = (site) => homes.filter((other) => other !== site && cheb(other, site) <= 15).length;
   const hot = homes.slice().sort((a, b) => isolation(a) - isolation(b))[0];
   for (let i = 0; i < STACK; i += 1) {
-    match.pieces.push(landPiece(FOE + ":stack:" + i, FOE, "infantry", Number(hot.x), Number(hot.y)));
+    match.pieces.push(landPiece(FOE + ":stack:" + i, FOE, "infantry", Number(hot.x) + 1, Number(hot.y)));
   }
   match.pieces.push(landPiece(BOT + ":guard", BOT, "infantry",
     Number(hot.x) - GUARD_RING, Number(hot.y)));

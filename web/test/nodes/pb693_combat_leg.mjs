@@ -40,6 +40,20 @@
 //   at r3, quiet at r4, 80 -> 60 at r5). The leg grades the FIRST exchange, wherever the two sides
 //   actually meet; the pinned rounds are the measurement below, not a claim about the buy.
 //
+//   PB-808 RE-BASELINE (this card): the score is 0fa4's shortlist now, and the red pass MEETS 1185
+//   on this deal where the retired strength/25 sum did not. Measured on the shipped board at the
+//   deal (r0): the tip reads 2 of red's 83 sites negative - site 17 at 150,34 (-25) and site 15 at
+//   155,32 (-19) - while the base 8ba70dc reads NONE of the 83 negative, so 1183's loop is only
+//   entered on the tip. The loop's buy at 1185 then spends the red pass's head action at r1 ("buy
+//   infantry at 149,33") and r2 ("buy infantry at 156,16"), and the tank's march is deferred from
+//   r1 to r3 (order red:open:tank:2 -> 179,30), so the pair meets at 4 instead of 3: both 100 -> 80
+//   at r4, quiet at r5, 80 -> 60 at r6. The 107e limbs that put those two sites under zero are
+//   12f3-1306 (an entry enters above `sign*10+10` on `strength - 0xe2ae`, not on strength alone)
+//   and 1321-1338 (the weight is `(radius - route) * value / 100`, so the approach is priced in),
+//   with 150d-1518 leaving an un-intercepted threat standing. The cells and the amount are NOT
+//   re-anchored: r4 falls by the matrix's 20 on the same four site-free cells, which is what this
+//   leg is for.
+//
 //   SEEDS is the answer to "green at seed 32 and at 35/37/38": with the aircraft gone the deal is
 //   the era's constant and the four seeds grade the same exchange. A seed that the bot's draws
 //   could still move (a ground order into the pair's cells) reds the run instead of being papered
@@ -95,8 +109,10 @@ const ORDER = { x: 178, y: 23 };
 // PB-807 re-baseline (room 16539): 3 and 5, measured on this branch at all four seeds. The pair
 // met at 4/6 while the red pass spent its head action on PB-671's hoisted buy; the buy is 1185's
 // arm now and a calm pass never reaches it (1183), so the red tank's order lands one round earlier.
-const CONTACT_ROUND = 3;
-const SECOND_ROUND = 5;
+// PB-808: 4 and 6 - two red sites score negative at the deal, so 1185 DOES fire (r1 and r2 buys)
+// and the tank's march goes back to r3. Measured at seed 32; the loop below re-measures the round.
+const CONTACT_ROUND = 4;
+const SECOND_ROUND = 6;
 const MAX_ROUNDS = 8;
 const TANK = 2; // kind code: the matrix is indexed attacker*10 + target
 

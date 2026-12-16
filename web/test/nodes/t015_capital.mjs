@@ -53,10 +53,20 @@ export async function run(ctx) {
   const { fail } = ctx;
   const say = (what, actual) => fail(what + ": " + JSON.stringify(actual));
 
-  // ---- the score's sign, which needs no board ------------------------------------------------
+  // ---- the score's sign ------------------------------------------------------------------------
+  // PB-808: the score weights a piece by its approach over the shipped terrain, so this fixture puts
+  // the defender ON the site cell (an approach of zero cells, cost 0) instead of four cells out.
+  // MEASURED on the shipped 1942 grid at (11..14,10), one cell to (10,10): the four cells are
+  // terrain 13 and the walker charges 13 each, so 0xe2ae = 52; the infantry class doubles it
+  // (107e:12bd-12c1, `SHL word[0xe2ae],1`) to 104, and `value = strength - 0xe2ae` = 100 - 104 =
+  // -4. 0fa4's own collection test is `iVar12*10 + 10 < local_14` at decompiled.c :1550 (asm
+  // 107e:12f3-1306), i.e. a FRIEND needs value > 20: -4 fails it and the entry never reaches the
+  // shortlist, so the site reads 0. Three cells out the same walk is 39, doubled 78, value 22 ->
+  // the entry clears :1550 and scores +3, and on the cell value is 100 -> +20. So the four-cell
+  // reading is the threshold's, not inferred: it is the line at :1550 refusing the entry.
   const site = { id: "s", kind: "capital", owner: "blue", x: 10, y: 10 };
   const quiet = {
-    pieces: [piece("a", "blue", "infantry", 14, 10)],
+    pieces: [piece("a", "blue", "infantry", 10, 10)],
     sites: [site],
   };
   if (siteThreat(quiet, site) <= 0) say("our own lone defender did not score positive", siteThreat(quiet, site));

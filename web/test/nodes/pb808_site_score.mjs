@@ -79,18 +79,26 @@ function sweep(from, to) {
   return { cheap, rough, cost, route: (cheap >> 1) + rough };
 }
 
-// The shortlist weight, 107e:12a2-1342, for one piece against the capital. `hostilesBefore` is how
+// The shortlist weight, 107e:12a2-1342, for one piece against a site. `hostilesBefore` is how
 // many hostile entries the scan collected earlier, which is how far the local_16 ladder has halved.
-function weightOf(sidePiece, hostilesBefore = 0) {
-  const line = sweep(sidePiece, CAPITAL);
+// `opts` carries the site (default: the home capital), the acting seat, and the site's own local_28
+// for the weight's radius: 25 for the flagged home capital, 20 for any other city-like kind
+// (1352-1356), which is what a NEUTRAL capital reads.
+function weightOf(sidePiece, hostilesBefore = 0, opts = {}) {
+  const site = opts.site || CAPITAL;
+  const acting = opts.acting || "blue";
+  const radius = opts.radius || CAPITAL_RADIUS;
+  const line = sweep(sidePiece, site);
   const infantry = String(sidePiece.kind) === "infantry";
-  const hostile = sidePiece.side === CAPITAL.owner ? false : true;
+  // The site's band: its owner, else the acting seat (107e:1030 ORs the seat's band into a neutral
+  // byte). A piece whose side is not that band is the hostile the sign follows.
+  const hostile = sidePiece.side !== (site.owner || acting);
   const penalty = (infantry ? Math.min(200, line.cost * 2) : line.cost)
     + (hostile ? HOSTILE_LADDER >> hostilesBefore : 0);
   const route = infantry ? line.route + line.rough : line.route;
   const charged = route < 3 ? 0 : route;                       // 107e:1316-131c
   const value = Math.max(10, Number(sidePiece.strength) - penalty);
-  return { weight: Math.max(1, Math.trunc(((CAPITAL_RADIUS - charged) * value) / 100)), route, charged };
+  return { weight: Math.max(1, Math.trunc(((radius - charged) * value) / 100)), route, charged };
 }
 
 export async function run() {
@@ -220,6 +228,40 @@ export async function run() {
   must(thresholdScore === -tankW.weight,
     "PB808-friend-threshold: the tank's " + (-tankW.weight) + " must stand with the thin garrison "
       + "present, scored " + thresholdScore);
+
+  // ---- neutral-band ----------------------------------------------------------------------------
+  // A NEUTRAL site carries no owner, and 107e:1030 ORs the ACTING seat's band into the site byte
+  // before any reader sees it (0xc350 = 0xe942 ^ 0xc0 is that same band word, 1361-1363). So on a
+  // neutral site the acting seat's own units are FRIENDS. The retired line compared
+  // `piece.side === site.owner`; with no owner that comparison is false for every piece, so the
+  // acting seat's own defender was collected as a threat and its own site read negative - which is
+  // exactly the bug this arm exists to keep buried.
+  const NEUTRAL = { id: 61, x: 154, y: 30, kind: "capital", type: 1 }; // the loader's neutral row: no owner
+  const NEUTRAL_RADIUS = 20;                                          // 1352-1353, kind < 3 and not 0xe47e
+  const neutralBoard = (pieces) => ({ era: "1942", round: 5, pieces, sites: [{ ...NEUTRAL }],
+    capitals: { blue: { x: 20, y: 20 }, red: { x: 30, y: 30 } } });
+  const ownOn = piece("blue:own", "blue", "infantry", NEUTRAL.x, NEUTRAL.y);
+  const foeOn = piece("red:foe", "red", "infantry", NEUTRAL.x, NEUTRAL.y);
+  const ownW = weightOf(ownOn, 0, { site: NEUTRAL, radius: NEUTRAL_RADIUS });
+  const foeW = weightOf(foeOn, 0, { site: NEUTRAL, radius: NEUTRAL_RADIUS });
+  const ownNeutral = neutralBoard([ownOn]);
+  const ownNeutralScore = siteThreat(ownNeutral, ownNeutral.sites[0], "blue");
+  must(ownNeutralScore === ownW.weight,
+    "PB808-neutral-band: our own infantry standing on a NEUTRAL site is a FRIEND there - 107e:1030 "
+      + "ORs the acting seat's band into a neutral byte - so it scores +" + ownW.weight + " and the "
+      + "site is not threatened; scored " + ownNeutralScore + " (-" + ownW.weight
+      + " is the retired `piece.side === site.owner` reading, where a neutral site's owner is nothing)");
+  const foeNeutral = neutralBoard([foeOn]);
+  const foeNeutralScore = siteThreat(foeNeutral, foeNeutral.sites[0], "blue");
+  must(foeNeutralScore === -foeW.weight,
+    "PB808-neutral-band: an ENEMY infantry on the same neutral site is the hostile and scores -"
+      + foeW.weight + "; scored " + foeNeutralScore);
+  // The two bands are the same rule, so the same board read by the other seat swaps them.
+  const ownSeenByRed = siteThreat(ownNeutral, ownNeutral.sites[0], "red");
+  must(ownSeenByRed === -foeW.weight,
+    "PB808-neutral-band: the neutral site's band follows the ACTING seat - blue's own infantry is "
+      + "the hostile to red on the same cell, so red must read -" + foeW.weight + " (the hostile "
+      + "ladder's 2 is charged, which is why it is not -" + ownW.weight + "); scored " + ownSeenByRed);
 
   // ---- exe-sign ---------------------------------------------------------------------------------
   const exeScore = siteScoreExe(withTank, withTank.sites[0], "blue");

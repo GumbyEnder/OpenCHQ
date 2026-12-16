@@ -15,8 +15,12 @@
 //   seat is owed.
 //
 // WHAT THIS NODE GRADES (each failure names its token)
-//   PB679-entry    a live 1986 room, computer seat dry with In < Out, files a bot_facility row, and
-//                  no round files two of them
+//   PB679-refused  a live 1986 room, computer seat dry with In < Out, files NO facility row in 400
+//                  rounds - because the site loop spends all three of the pass's slots (1202) and
+//                  1257's `1 < local_e` therefore refuses the tail. PB-808 measured this arm's
+//                  replacement: see the note at its fixture below.
+//   PB679-entry    a live 2023 room, same dry+deficit seat, files a bot_facility row at the pinned
+//                  round 1, and no round files two of them
 //   PB679-fields   the row is exactly {round, type, side, siteId, cell}; the cell is the site's own
 //                  cell; there is no path, no piece id and no `to` on it
 //   PB679-console  the server console got `bot <room> r<N> facility <side> site <id> at <x>,<y>`
@@ -145,32 +149,58 @@ async function drive(options, tag, inspect) {
 const rowsOf = (actions) => (Array.isArray(actions) ? actions.filter((row) => row && row.type === "bot_facility") : []);
 
 export async function run() {
-  // ---- PB679-entry / fields / console / fog: the 1986 room ------------------------------------
-  // The computer holds BLUE: at In 130 its eleven fields do not cover its cities and its reserve
-  // drains out, so the PB-671 gate opens. The human holds RED, whose In 1040 over Out 1000 stays in
-  // surplus - if the entry ever names red, the human side ran a pass it must not run.
+  // ---- PB679-refused: the 1986 dry room, and why its tail does not run ---------------------------
+  // PB-808 re-anchor (was PB679-entry). The rule this arm graded is unchanged: a side whose own
+  // reserve is 0 and whose own In < Out spends one slot of its pass on a NEUTRAL facility site
+  // (1256-1265, resolve_combat(1,5)). What changed is that the ported score keeps the pass's three
+  // slots SPENT, so the tail's own precondition never holds. Measured on this room at the PP-808
+  // tip: blue reads 17-21 negative-scoring own sites at every round from r0 to r262 (the retired
+  // strength/25 sum read 12-13 and decayed to 1 by r263), the site loop therefore dispatches three
+  // defenders per pass and exits on 1202's action limb with local_c = 3, and 1257's `1 < local_e`
+  // - local_e = 4 - local_c - is false in 334 of 334 graded rounds. On the base 8ba70dc the same
+  // room reaches a pass with local_c = 1 at r263 (kind "no-site") and files the row at r264.
+  // So the arm inverts rather than weakens: it grades that the tail is REFUSED while the defence
+  // holds the slots, and the row itself is graded by the 2023 arms below, which do reach it.
   await drive({ era: "1986", side: "red", inScale: 130, zeroReserve: false, seed: PIN }, "fire",
-    async ({ gate, roomId, roomFrame, printed, tick }) => {
+    async ({ gate, roomId, tick }) => {
       let seen = null;
+      let reached = 0;
       for (let round = 0; round < FIRE_ROUNDS && !seen; round += 1) {
         tick();
         const dbg = gate.debugRoom(roomId);
-        if (!dbg) fail("PB679-entry: the room vanished from the lobby");
+        if (!dbg) fail("PB679-refused: the room vanished from the lobby");
         if (dbg.over) break;
+        reached = Number(dbg.round);
         const rows = rowsOf(dbg.botActions);
         if (rows.length) seen = { round: Number(dbg.round), rows, row: rows[rows.length - 1] };
       }
-      ok(seen, "PB679-entry: " + FIRE_ROUNDS + " rounds of a dry 1986 room with In < Out filed no "
-        + "bot_facility row at all");
+      ok(reached >= 300, "PB679-refused: the room only reached round " + reached
+        + " of the " + FIRE_ROUNDS + " this arm grades - a short room proves nothing about the gate");
+      ok(!seen, "PB679-refused: the 1986 dry room filed a bot_facility row at round "
+        + (seen && seen.round) + " (" + JSON.stringify(seen && seen.row) + "). If the tail now runs,"
+        + " this arm's inversion is stale and the row arms below are the wrong ones");
+    });
 
-      // PB679-entry: exactly one in its round, and it is the COMPUTER's side only.
+  // ---- PB679-entry / fields / console / fog: the 2023 room -----------------------------------
+  // The same dry+deficit seat, at the era whose board leaves the loop at 1183 (no own site scores
+  // negative on the 2023 deal), so 1202 never spends a slot and 1257's gate holds at round 1.
+  await drive({ era: "2023", side: "blue", inScale: 10, zeroReserve: true, seed: PIN }, "entry",
+    async ({ gate, roomId, roomFrame, printed, tick }) => {
+      tick();
+      const dbg = gate.debugRoom(roomId);
+      if (!dbg) fail("PB679-entry: the room vanished from the lobby");
+      const round = Number(dbg.round);
+      const rows = rowsOf(dbg.botActions).filter((row) => Number(row.round) === round);
+      ok(rows.length > 0, "PB679-entry: the pinned 2023 round " + round + " filed no bot_facility row: "
+        + JSON.stringify((dbg.botActions || []).map((row) => [row.round, row.type])));
+      const seen = { round, rows, row: rows[rows.length - 1] };
       eq(seen.rows.length, 1, "PB679-entry: the round filed " + seen.rows.length + " bot_facility rows");
-      eq(seen.row.side, "blue", "PB679-entry: the row names side " + JSON.stringify(seen.row.side)
-        + "; the human holds red and the computer holds blue");
+      eq(seen.row.side, "red", "PB679-entry: the row names side " + JSON.stringify(seen.row.side)
+        + "; the human holds blue and the computer holds red");
       eq(Number(seen.row.round), seen.round, "PB679-entry: the row's round does not match the room's: row "
         + seen.row.round + " vs room " + seen.round);
 
-      // PB679-fields: the four fields the card names, and nothing that carries the route.
+      // ---- PB679-fields
       eq(Object.keys(seen.row).sort(), ["cell", "round", "side", "siteId", "type"],
         "PB679-fields: the row is not exactly {round, type, side, siteId, cell}: " + JSON.stringify(seen.row));
       ok(Number.isInteger(Number(seen.row.siteId)),
@@ -179,8 +209,6 @@ export async function run() {
         "PB679-fields: the row carries no cell: " + JSON.stringify(seen.row));
       ok(!/"(path|to|pieceId|piece)"/.test(JSON.stringify(seen.row)),
         "PB679-fields: the row carries the order's route or its piece: " + JSON.stringify(seen.row));
-
-      // The cell is the SITE's own cell, read from the seat's own frame.
       const frame = roomFrame();
       const site = (frame.sites || []).find((row) => row && Number(row.id) === Number(seen.row.siteId));
       ok(site, "PB679-fields: site " + seen.row.siteId + " is not on the seat's board");
@@ -189,17 +217,15 @@ export async function run() {
       ok(Number(seen.row.siteId) >= 0x40, "PB679-fields: site " + seen.row.siteId
         + " is not a facility row (ids 64..83)");
 
-      // PB679-console: one operator line, in the console's own words for every other bot action.
+      // ---- PB679-console
       const wanted = "bot " + roomId + " r" + Number(seen.row.round) + " facility " + seen.row.side
         + " site " + Number(seen.row.siteId) + " at " + Number(seen.row.cell.x) + "," + Number(seen.row.cell.y);
       const lines = printed.filter((line) => /^\s*bot /.test(line) && / facility /.test(line));
       ok(lines.includes(wanted), "PB679-console: the console never printed " + JSON.stringify(wanted)
         + "; facility lines seen: " + JSON.stringify(lines.slice(-4)));
 
-      // PB679-fog: the seat's own log is the channel the OTHER seat reads too. The entry must not
-      // have become a line there - neither the site, nor its name, nor the cell the row names.
-      const dbg = gate.debugRoom(roomId);
-      const seatLog = (dbg.log && Array.isArray(dbg.log.red)) ? dbg.log.red : [];
+      // ---- PB679-fog: the human's own log must not carry the entry
+      const seatLog = (dbg.log && Array.isArray(dbg.log.blue)) ? dbg.log.blue : [];
       const text = seatLog.map((line) => String(line && line.text ? line.text : line)).join("\n");
       ok(!/facility/i.test(text), "PB679-fog: the seat log carries a facility sentence: " + text.slice(0, 300));
       const cellText = Number(seen.row.cell.x) + "," + Number(seen.row.cell.y);

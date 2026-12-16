@@ -634,7 +634,9 @@ export function siteShortlist(match, site, side) {
     const strength = Number(piece.strength);
     if (!Number.isFinite(strength) || strength <= 0) continue;             // 107e:113b-1144
     if (squaredDistance(site, piece) >= limit) continue;                    // 107e:11bb-11c1
-    const friend = piece.side === site.owner;                               // 107e:11c6-11db
+    // 1361-1363 ORs 0xc350 into a NEUTRAL site's byte before anything reads it, so a neutral site's
+    // band is the acting seat's: its own units are friends there, not hostiles.
+    const friend = piece.side === siteSideBand(site, side);                 // 107e:11c6-11db
     const sign = friend ? 1 : -1;
     const line = approachLine(piece, site);
     let route = (line.cheap >> 1) + line.rough;                             // 107e:12a2-12b0

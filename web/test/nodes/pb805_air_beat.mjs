@@ -125,8 +125,12 @@ export async function run(ctx) {
       piece("guard", BOT, "infantry", contested.x, contested.y + 6)];
     // TEN enemies = -40 of threat against best's -32: 1176-1182 picks the LOWEST score first, so the
     // contested site is the pass's first visit even though best is the one the plane launches at.
-    for (let i = 0; i < 10; i += 1) pieces.push(piece("ce" + i, FOE, "infantry", contested.x + 1 + i, contested.y));
-    for (let i = 0; i < 8; i += 1) pieces.push(piece("be" + i, FOE, "infantry", best.x + 1 + i, best.y));
+    // PB-808: five enemies against three, not ten against eight. The ported score weights a piece by
+    // its approach and clamps the site at +-0x7f (1449-1457), so ten adjacent infantry saturate the
+    // byte and BOTH sites read -127, which is a tie the pick loop cannot rank. Five against three
+    // keeps the contested site strictly the lowest while staying under the clamp.
+    for (let i = 0; i < 5; i += 1) pieces.push(piece("ce" + i, FOE, "infantry", contested.x + 1 + i, contested.y));
+    for (let i = 0; i < 3; i += 1) pieces.push(piece("be" + i, FOE, "infantry", best.x + 1 + i, best.y));
     const match = board([home, best, park, contested], pieces, 0);
     const trace = {};
     const events = ordersFor(match, BOT, { trace });

@@ -142,15 +142,43 @@ the port.
   `calculate_distance @ 188b:0216` returns `dx² + dy²` with X wrapping at `0xa0` (COMBAT.md §1).
 * **Which units.** `(0x906 & 0xf) < 7` — every combat kind; transports and empty slots never count
   (1469).
-* **Weight.** `strength / 0x19` (25) per piece (1487, 1494), signed `+1` when the piece belongs to
-  the same side as the site's owner and `-1` otherwise (1501-1507). The pieces are collected into a
-  shortlist and summed (1442-1447); the sum is negated when the site belongs to the other side
-  (1449-1450), clamped to ±127 (1452-1457), and a zero becomes 1 (1458-1459).
+* **The shortlist, not a sum of strengths.** Each candidate piece becomes ONE entry with a WEIGHT
+  (PB-808, ported in `web/server/bot.mjs` `siteShortlist`). Per entry, in the exe's order:
+  * `local_1a = (0xe7fa >> 1) + 0xe7fb` (1532) — the approach's **route**: half the cheap (class
+    <= 2, i.e. water) cells plus every rough one, both left by `FUN_16ee_0728` mode 5 (`1529`);
+  * an infantry-class piece (`(kind & 0xf) + 0x1a01 == 1`, 1533) **doubles** `0xe2ae` (1534, `SHL`)
+    and adds its rough cells to the route again;
+  * a hostile entry pays the decaying ladder `local_16` — add, then halve (1178-1182 of `0bd6`'s
+    caller; here 1536-1539), which starts at 2 while the site's kind nibble is under 5;
+  * `local_14 = strength - 0xe2ae` (1549), the value `0xe2ae` being the walker's DS:0x011C cost sum
+    over the same line, capped at 100 (`16ee:5514-5520`);
+  * the collection test is `iVar12*10 + 10 < local_14` (**1550**): a **friend** must clear 20, a
+    **hostile** 0. Under it the value floors at 10 (1551), a route under 3 cells charges 0 (1554),
+    the weight is `(local_28 - route) * value / 100` (1558) floored at 1, and the entry's score is
+    `weight * ±1` (1563). The table stops at `0x32` entries (1565).
+* **The pairing pass** (1396-1458) — the entries are MATCHED OFF, not added:
+  * take the most negative entry (`FUN_107e_15ba(0xffff, ...)`, 1398) and the largest entry above
+    its magnitude (`FUN_107e_15ba(1, ...)`, 1403): both are zeroed and the floor `local_e` resets
+    (1427-1432);
+  * with no taker, a **friendly** entry whose `route + band(piece-to-piece distance)` fits inside
+    `route*3/2` of the hostile (`1420`, `0xeed0` + `modify_movement_cost`) cancels the pair —
+    the interception arm — and if none does, the threat is added to `local_14` and `local_e` keeps
+    its magnitude (1421-1426);
+  * then every friendly entry smaller than `local_e` is dropped (1450-1456) and the rest summed.
+* **Orientation and range.** The sum is negated when the site's band word reads `0xc350`
+  (1459-1461), clamped to ±`0x7f` (1462-1467), and a zero becomes 1 (1468-1470). The band the
+  friend test reads is the site byte with `0xc350` ORed into a NEUTRAL site (1030; the same word
+  `0xe942 = 0xc350 ^ 0xc0` is the acting seat's), which is why a neutral site's own units are
+  friendly there (PB-822 keeps the polarity itself open; ledger R-98).
 * **Already answered.** A piece whose order word `0x3650` equals `site | 0x200` is counted
   separately (1470-1472) so a site already being reinforced is not reinforced twice.
 
-So: **a site of ours scores negative when hostile strength (strength/25, within 15-25 cells) near it
-outweighs friendly strength.** That sign is the only threat test either defence routine uses.
+So: **a site of ours scores negative when hostile WEIGHT that nothing answered survives the pairing
+— a piece's strength minus what its own approach cost it, scaled by how much of the site's radius is
+left over — not when raw strength/25 outweighs friendly strength.** That sign is the only threat test
+either defence routine uses, and the port's `siteThreat` is this score in the shortlist's orientation
+(`siteScoreExe` is the literal return). `pb808_site_score` grades each limb; the retired strength/25
+reading is what the port carried while only the sign was read.
 
 ### 2.1 The -1 latch arm at 1384-1394: its first limb is dead code (PB-815)
 
@@ -184,15 +212,43 @@ there, which means:
 **Consequence for the site loop.** `1178` picks only sites whose stored score is strictly negative
 (`*(char *)(site + 0xea6e) < 0`), and `1183` leaves the loop when none is. With the first limb dead,
 a calm own site scores 0 (no shortlist) or its own positive sum, so `1185` — the buy — has no
-candidate on a calm board, in the original as well as in the port. The port therefore does not carry
-the arm: `siteThreat` keeps the sign and the radius, and `pb815_site_latch` pins the calm-capital 0
-so a future port of the dead limb reds by name.
+candidate on a board where nothing is threatened, in the original as well as in the port. The port
+does not carry the latch arm; `siteThreat` is the shortlist and its pairing pass (§2), and
+`pb815_site_latch` pins the calm-capital 0 so a future port of the dead limb reds by name.
+
+**What PB-808 changed underneath this section.** The port now reads the score the shortlist gives,
+which is what makes 1185's buy reachable at all on a live deal: measured on the shipped 1942 board at
+r0, two of red's 83 sites score negative under the ported score (site 17 at 150,34 = -25, site 15 at
+155,32 = -19) where the retired strength/25 sum scored none, so `1183` is entered and 1185 buys at
+r1/r2. That also moves the passes the combat legs grade (pb693/pb788 contact 3 -> 4 and 4 -> 5) and it
+is why a dry 1986 room's facility tail (1256-1265, `1 < local_e`) no longer runs while the site loop
+spends all three slots (pb679).
 
 The `1186`/`1191` write is a decompiler artifact rather than a rule: both arms store
 `*(undefined1 *)(local_e + 0xeb78) = 2`, and `local_e` is `0x54` (84) after the
 `for (local_e = 0; local_e < 0x54; ...)` scan at `1176` — one record past the 84-site table, where
 the acting site is `local_6`. Whether the image really writes index `0x54` or Ghidra shadowed the
 variable owes one DOSBox read of `0bd6`'s loop (ledger R-06); no port rule reads that byte.
+
+### 2.2 The site band: the owner's, or the owner `^ 0xc0`? (PB-822, OPEN)
+
+The score reads a site's BAND, not its owner: `1030` ORs `0xc350` into a neutral site's byte before
+any reader sees it, and the site loop's own test at `1177` compares that band against `0xe942`, which
+is `0xc350 ^ 0xc0`. Two readings fit every cite this page has:
+
+* **the byte stores the OWNER's band** — `0xc350` is the neutral word, `0xe942` the acting seat's,
+  and `1177`'s compare selects the sites of the side that is acting (the port's reading: own sites,
+  `siteScoreExe` negating when the band IS the acting seat's, 1459-1461 tests `0xc350`);
+* **the byte stores the owner `^ 0xc0`** — the same two words swap roles, `1177` selects the
+  ENEMY's sites, and the own-site negation at 1459-1461 is the one that fires for our own sites.
+
+Nothing read so far separates them: both are consistent with the loader's `or byte [bx+0x1102],0x18`
+(`20b1:0c13`), with `0xc350 = side*0x40 + 0x40` (`10425-10428`, `10873`) and with `0xe942 = 0xc350 ^
+0xc0`. The port therefore keeps `siteSideBand` as the OWNER-of-record with the acting seat ORed in
+for a neutral site, which is what the neutral-band arm of `pb808_site_score` grades, and the polarity
+itself is UNVERIFIED until this question is settled by the two reads the card names: the capture
+write's disassembly at `12248`, then a DOSBox memory read of ONE site byte before and after a capture
+— the byte's value there names which of the two words the loader wrote.
 
 ## 3. `FUN_107e_1612` — buy a defender at the site (lines 1607-1657)
 

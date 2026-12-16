@@ -20,6 +20,8 @@
 //        docs/re/COMBAT.md s6 :233-245 / s9 item 1, and restated by the port at
 //        web/server/air.mjs:1150-1197 (`const dealt = (Math.floor(before) >> 1) + 1;`).
 //     So the ladder is 100 -> 49 -> 24 -> 4: two halvings, then the matrix's tank->tank cell (20).
+//     (PB-808: the exchange lands two rounds after the second halving, so the last step is still the
+//     matrix alone - the ladder, not the round, is what ties the three amounts together.)
 //     The strike numbers are CITED (disassembly line above), not inferred, so this leg leaves no
 //     number open: the CORRECTION is the "same table" premise, not the amounts.
 //
@@ -84,7 +86,14 @@ const RED_CELL = { x: 177, y: 22 };
 const ORDER = { x: 178, y: 23 };
 // PB-807 re-baseline (room 16539): 3, not 4 - the red tank's march order lands one round earlier now
 // that a calm pass does not buy at the head (1185 sits inside 0bd6's site loop; 1183 exits first).
-const CONTACT_ROUND = 3;
+// PB-808: 5, measured. The ported score puts two of red's sites under zero at the deal (17 at
+// 150,34 = -25, 15 at 155,32 = -19; base 8ba70dc reads none of 83), so 1183 IS entered and 1185's
+// buy spends the red pass's head action at r1 and r2; the tank's march then lands at r3 and the air
+// pass takes one more slot, so the pair meets at 5 - TWO rounds after the second strike (r3). The
+// ladder is unchanged (100 -> r2 strike 49 -> r3 strike 24 -> r5 matrix 4) but the contact round now
+// carries the MATRIX alone, so the composed-sum arm is replaced by a matrix-only arm and the
+// composition is graded by PB788-strike-sum's replay (107e:12f3-1306, 1321-1338).
+const CONTACT_ROUND = 5;
 // The walk stops at CONTACT_ROUND+1 (the quiet round). A fixed COUNT of ticks was the old shape and
 // it both overshot the subject and repeated a row when a tick did not cross a round boundary.
 const MAX_TICKS = 10;
@@ -288,12 +297,17 @@ export async function run() {
     ok(contact, "PB788-strike-exchange: the walk never reached round " + CONTACT_ROUND);
     eq([contact.blue.fighting, contact.red.fighting], [RED_ID, BLUE_ID],
       "PB788-strike-exchange: at round " + CONTACT_ROUND + " the pair does not name each other");
-    const composed = strikeDeal(second.blue.strength) + cell;
-    const composedFall = Number((Number(second.blue.strength) - contact.blue.strength).toFixed(2));
-    eq(composedFall, composed, "PB788-strike-ladder: at round " + CONTACT_ROUND + " the blue tank lost "
-      + composedFall + ", not the second strike's halving of " + second.blue.strength + " plus the"
-      + " matrix's tank->tank " + cell + " = " + composed + " (strike first: "
-      + strikeDeal(second.blue.strength) + " + " + cell + ")");
+    // PB-808 re-anchor: the pair meets two rounds after the second strike, so the contact round's
+    // blue fall is the MATRIX ALONE. The strike-then-exchange composition is graded by the ladder
+    // arm below, which replays start -> strike -> strike -> exchange onto this same strength.
+    const beforeContact = at(CONTACT_ROUND - 1);
+    ok(beforeContact, "PB788-strike-exchange: round " + (CONTACT_ROUND - 1) + " is missing from the walk");
+    eq(beforeContact.blue.fighting, null, "PB788-strike-exchange: the pair was already engaged at"
+      + " round " + (CONTACT_ROUND - 1) + ", so the pinned round is not the FIRST exchange");
+    const contactFall = Number((Number(beforeContact.blue.strength) - contact.blue.strength).toFixed(2));
+    eq(contactFall, cell, "PB788-strike-ladder: at round " + CONTACT_ROUND + " the blue tank lost "
+      + contactFall + ", not the matrix's tank->tank " + cell + " (no strike lands in this round: the"
+      + " second plane struck at round 3, which the ladder arm below replays)");
     const redFall = Number((Number(first.red.strength) - contact.red.strength).toFixed(2));
     eq(redFall, cell, "PB788-strike-exchange: the red tank lost " + redFall + " in the exchange, not the"
       + " matrix's tank->tank " + cell);

@@ -67,6 +67,14 @@ const MUTANTS = [
     to: "    if (value <= sign * 10) continue;                                       // MUTANT\n",
     expect: "PB808-friend-threshold",
   },
+  {
+    // The neutral band dropped: the retired `piece.side === site.owner` reading, under which a
+    // NEUTRAL site has no owner and the acting seat's own units are collected as hostiles.
+    id: "M-7-neutral-band-uses-owner",
+    from: "    const friend = piece.side === siteSideBand(site, side);                 // 107e:11c6-11db\n",
+    to: "    const friend = piece.side === site.owner;                               // MUTANT\n",
+    expect: "PB808-neutral-band",
+  },
 ];
 
 const original = readFileSync(BOT);
