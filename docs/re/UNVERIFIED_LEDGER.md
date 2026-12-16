@@ -9,7 +9,7 @@ by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigne
 **1 hit is out of bank** - each is its own open question, named and counted and
 never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's start-money VALUE (PB-265), not the width of the 0x148e field).
 
-**12 rows link to `docs/re/DOSBOX_RUNBOOK.md`** (the link rides in the status cell): R-02, R-100, R-15, R-33, R-53, R-59, R-63, R-67, R-73, R-91, R-94, R-99. The runbook is not swept by this generator - it repeats these rows' status cells, so its own text would mint a second copy of each.
+**12 rows link to `docs/re/DOSBOX_RUNBOOK.md`** (the link rides in the status cell): R-02, R-15, R-33, R-53, R-59, R-63, R-67, R-73, R-91, R-94, R-99, R-100. The runbook is not swept by this generator - it repeats these rows' status cells, so its own text would mint a second copy of each.
 
 | id | rule | manual | Ghidra / DS | port value | last card | method | status |
 |---|---|---|---|---|---|---|---|
