@@ -214,3 +214,36 @@ two real browser contexts:
 1986 and 2023 open in the cold war, where no round runs until hostilities are declared, so the
 different-moments arm has to use a wartime era (1942 here). Exit 0 when every check passed.
 
+## pb824-ai-turns.mjs — the opponent actually plays, measured on the seat's own wire (PB-824)
+
+    node tests/e2e/pb824-ai-turns.mjs                                             # this tree's HEAD, own server
+    node tests/e2e/pb824-ai-turns.mjs --url=https://openchq-web-production.up.railway.app --expect=8ba70dc
+    node tests/e2e/pb824-ai-turns.mjs --rounds=20 --speed=4 --out=<dir>
+
+The node suite drives `bot.mjs` directly, so a wiring break between "the clock ticks" and "the AI
+pass runs" - the guard in `bot.mjs`, the lobby's level stamp, the tick's call site - ships green.
+This leg plays a real 1942 war as Blue against COL. BUCK ZEAL (3) and measures the OPPONENT off the
+seat's own view (`room()`), sampled in the page every 60 ms (a route can appear and be eaten between
+two roundtrips at these speeds). Tree mode starts this worktree's server with `OPENCHQ_COMMIT` set to
+this tree's HEAD and pins that same short sha, which is how the mutant arm reds the leg without a
+product byte reaching a host; a `--url` run grades the host it names and is pinned by `CHQ_EXPECT`.
+
+Arms (10 checks, exit 0 only when all pass):
+
+- the host serves the build the leg pins (`/api/version`, twice);
+- a solo 1942 war is open as blue against the lobby's L3, clock held at round 0;
+- the clock and the speed are set by absolute ops (`{op:"run"}`, `{op:"speed",speed:N}`) and both
+  confirmations read the server's state twice with a gap;
+- the war plays to round 20 with the seat's own view of red at each round edge: the count of red
+  units visible RISES (live 8ba70dc: 11 -> 16, 8 new ids);
+- red MOVED: distinct red ids whose cell changed between two samples (live: 14);
+- red ORDERED: walking spells - a route appears where there was none, or a step arrives with no
+  route to read (a one-cell order is spent inside one tick); a four-cell walk is ONE order, and the
+  spell closes only after a sample with neither a route nor a step (live: 21);
+- the seat received threat or sight Log lines (`tag` spotted|threat|serious, `key` sight:*)
+  (live: 38);
+- no page error during the run.
+
+The limits of the measurement are stated in the leg: a re-target mid-walk stays one spell, so the
+order count is a lower bound on the server's own op log, and red is only counted while the Blue seat
+can SEE it - which is what the card asks for.
