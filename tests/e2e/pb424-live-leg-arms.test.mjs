@@ -267,6 +267,9 @@ const NEVER_ENDS = {
   // PB-827: measured the same way. Ending-token scan (resign|abandon|end_reason|surrender|finish)
   // returns ZERO matches in 387 lines; the actions are read from the source with their lines.
   "pb827-save-reload-live.mjs": "measured: 0 ending orders in 387 lines; opens a 1942 Blue bot war (:265-:268), runs the clock to round 3+ and holds it (:279-:291), reloads the seat in place (:300), saves at that round (:315-:324), Quits to the lobby (:328), reloads (:330) and resumes the slot (:331-:359), so the war is left by Quit, not by an ending order - no ending order",
+  // PB-828: measured the same way. Ending-token scan (resign|abandon|end_reason|surrender|finish)
+  // returns ZERO matches in 251 lines; the actions are read from the source with their lines.
+  "pb828-landing-smoke-live.mjs": "measured: 0 ending orders in 251 lines; reads GET / (:128) and /api/version (:136), opens the signed-out landing page (:150-:190) and the ?debug=1 door (:206-:225), and registers no account or room at all - no ending order",
 };
 
 const urlLegs = readdirSync(here)
