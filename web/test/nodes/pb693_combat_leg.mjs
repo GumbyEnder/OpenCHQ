@@ -42,8 +42,8 @@
 //
 //   PB-808 RE-BASELINE (this card): the score is 0fa4's shortlist now, and the red pass MEETS 1185
 //   on this deal where the retired strength/25 sum did not. Measured on the shipped board at the
-//   deal (r0): the tip reads 2 of red's 83 sites negative - site 17 at 150,34 (-25) and site 15 at
-//   155,32 (-19) - while the base 8ba70dc reads NONE of the 83 negative, so 1183's loop is only
+//   deal (r0): the tip reads 2 of red's 84 own rows negative - site 17 at 150,34 (-25) and site 15
+//   at 155,32 (-19) - while the base 8ba70dc reads NONE of them negative, so 1183's loop is only
 //   entered on the tip. The loop's buy at 1185 then spends the red pass's head action at r1 ("buy
 //   infantry at 149,33") and r2 ("buy infantry at 156,16"), and the tank's march is deferred from
 //   r1 to r3 (order red:open:tank:2 -> 179,30), so the pair meets at 4 instead of 3: both 100 -> 80

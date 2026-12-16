@@ -304,7 +304,12 @@ RUNBOOK_ENTRY = re.compile(r"^### (R-\d\d) - ", re.M)
 # status cells and cites the experiment each already carries. Sweeping it would mint a second copy
 # of each row under a `### R-xx` heading, so the book is skipped here on purpose and the ledger
 # says so. It is not a hit nobody assigned; it is the hit map's own index.
-SKIP = {"docs/re/UNVERIFIED_LEDGER.md", RUNBOOK}
+SKIP = {"docs/re/UNVERIFIED_LEDGER.md", RUNBOOK, "web/server/bot-c20dba7.mjs"}
+# PB-822: `bot-c20dba7.mjs` is the VERBATIM pre-port seat (t032 imports it; its md5 is pinned to the
+# blob and tools/t032-bot-vs-bot.mjs states so), so a label inside it is a historical record and not an
+# open question - it cannot be edited to say RETIRED without breaking the verbatim claim. Its R-64 hit
+# moved to the live reader (bot.mjs threatRadius, RETIRED by PB-808) and its R-65 hits to bot.mjs's
+# cease-fire decision, so the row survives with a live home and this file contributes no hit.
 # PB-727: a hit whose own line says RETIRED records a label that was settled, not an open unknown.
 # It stays a row (the ledger still maps the hit) but its status is SETTLED.
 RETIRED = re.compile(r"RETIRED")

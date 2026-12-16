@@ -475,6 +475,11 @@ function homeSeat(match, side) {
 }
 
 function threatRadius(match, site, side) {
+  // R-64: RETIRED by PB-808 - the distance folding this row called UNVERIFIED is ported, not missing:
+  // route = (cheap >> 1) + rough and weight = (radius - route) * value / 100 at 107e:12a2-12b0 /
+  // 12ed / 1321-1338, a route under 3 cells charging 0 (1316-131c), and the pairing's interception arm
+  // reaching with the piece-to-piece band (1462-14e3). What stays open for this score is the band's
+  // polarity, which PB-822 owns.
   // PB-546: a levelled site keeps its row and its asset-list kind, so the ruin test comes first.
   // The kind checks below are the pre-card read on purpose: switching them to the subtype would
   // reclassify every kind/type mismatch on the board, which this card did not measure.

@@ -218,11 +218,23 @@ does not carry the latch arm; `siteThreat` is the shortlist and its pairing pass
 
 **What PB-808 changed underneath this section.** The port now reads the score the shortlist gives,
 which is what makes 1185's buy reachable at all on a live deal: measured on the shipped 1942 board at
-r0, two of red's 83 sites score negative under the ported score (site 17 at 150,34 = -25, site 15 at
-155,32 = -19) where the retired strength/25 sum scored none, so `1183` is entered and 1185 buys at
-r1/r2. That also moves the passes the combat legs grade (pb693/pb788 contact 3 -> 4 and 4 -> 5) and it
-is why a dry 1986 room's facility tail (1256-1265, `1 < local_e`) no longer runs while the site loop
-spends all three slots (pb679).
+r0, two of red's 84 own rows score negative under the ported score (site 17 at 150,34 = -25, site 15
+at 155,32 = -19) where the retired strength/25 sum scored none, so `1183` is entered and 1185 buys at
+r1/r2. The denominator is the own-row set, not the 0..83 slot table: red holds 23 cities, 60 painted
+docks and the Volga-Ural oilfield row (`russia_volga_ural`), and the oilfield scores 0, so the "83"
+this section carried first was the city+dock frame (23 + 60) dropping that row; the negative set, the
+two ids and their scores are identical in both frames. That also moves the passes the combat legs
+grade (pb693/pb788 contact 3 -> 4 and 4 -> 5) and it is why a dry 1986 room's facility tail
+(1256-1265, `1 < local_e`) no longer runs while the site loop spends all three slots (pb679).
+
+**One fixture moved that the card's list did not name: `pb788_air_dispatch`'s park board took 8
+stacked enemies down to 3.** At 8 the best site clamps (raw sum -148 -> -127) and outranks the
+ten-enemy contest site (-115), so 1176-1182 visits the best site first, 1190's defence finds no idle
+unit inside 1750's 2500 squared reach, and the pass reaches the 1197 gate at `local_c` 2 with no
+defence spent: measured on the tip, the cap arm reads 0 site defences, 1 garrison hold, `airAsked`
+1 and one queued air order, three reds. At 3 the best site is -58, the contest site is visited and
+defended, and the buy + one defence + one garrison shape (the only way to reach `local_c` 3 before
+1197) is the one graded. The 8 was the same +-0x7f tie pb805's own re-anchor names.
 
 The `1186`/`1191` write is a decompiler artifact rather than a rule: both arms store
 `*(undefined1 *)(local_e + 0xeb78) = 2`, and `local_e` is `0x54` (84) after the
