@@ -115,6 +115,14 @@ const FINGERPRINT = (page) => page.evaluate(() => {
   const cells = pieces
     .map((p) => String(p.id) + "@" + Number(p.x) + "," + Number(p.y))
     .sort();
+  // PM condition 1 on PB-827: the state's OWNERSHIP map, not just the units. Every site carries the
+  // owner the page paints (city and base alike), so the map is read from the same payload the seat
+  // draws and sorted by site id.
+  const sites = Array.isArray(room.sites) ? room.sites : [];
+  const owners = sites
+    .map((s) => String(s.id) + ":" + String(s.siteKind || s.kind || "?") + ":" + String(s.owner || "none"))
+    .sort();
+  const tally = (siteKind, side) => sites.filter((s) => String(s.siteKind || s.kind) === siteKind && String(s.owner || "none") === side).length;
   return {
     id: room.id || null,
     era: room.era || null,
@@ -125,12 +133,38 @@ const FINGERPRINT = (page) => page.evaluate(() => {
     clock: room.clock || null,
     pieceCount: pieces.length,
     cells,
+    sites: sites.length,
+    owners,
+    ownerTally: {
+      blueCities: tally("city", "blue"), redCities: tally("city", "red"),
+      blueBases: tally("base", "blue"), redBases: tally("base", "red"),
+      neutral: tally("city", "none") + tally("base", "none"),
+    },
+    capitals: room.capitals ? [room.capitals.blue && room.capitals.blue.x + "," + room.capitals.blue.y,
+      room.capitals.red && room.capitals.red.x + "," + room.capitals.red.y].join("/") : null,
   };
 });
 
 function sameBoard(a, b) {
   return a.round === b.round && a.cash === b.cash && a.clock === b.clock &&
-    a.pieceCount === b.pieceCount && JSON.stringify(a.cells) === JSON.stringify(b.cells);
+    a.pieceCount === b.pieceCount && JSON.stringify(a.cells) === JSON.stringify(b.cells) &&
+    JSON.stringify(a.owners) === JSON.stringify(b.owners);
+}
+
+// The ownership half on its own, so the row can name it: the same site, the same kind, the same owner.
+function ownerDelta(a, b) {
+  const diff = [];
+  for (let i = 0; i < Math.max(a.owners.length, b.owners.length); i += 1) {
+    if (a.owners[i] !== b.owners[i]) diff.push({ before: a.owners[i] || null, after: b.owners[i] || null });
+  }
+  return {
+    ok: diff.length === 0,
+    sites: [a.sites, b.sites],
+    tally: [a.ownerTally, b.ownerTally],
+    capitals: [a.capitals, b.capitals],
+    changed: diff.slice(0, 8),
+    changedCount: diff.length,
+  };
 }
 
 function boardDelta(a, b) {
@@ -269,7 +303,11 @@ try {
     sameBoard(before, after),
     boardDelta(before, after));
   await shot("01-after-reload");
-  mark("3b: no page error across the reload", pageErrors.length === 0, pageErrors.join(" | "));
+  const reloadOwners = ownerDelta(before, after);
+  mark("3b: the ownership map survives the reload - every site, its kind and its owner (city and base)",
+    reloadOwners.ok && reloadOwners.sites[0] > 0,
+    JSON.stringify(reloadOwners));
+  mark("3c: no page error across the reload", pageErrors.length === 0, pageErrors.join(" | "));
 
   // ---- (b) save -> quit -> reload -> resume -------------------------------------------------
   const savedRound = Number(after.round);
@@ -323,6 +361,10 @@ try {
     boardDelta(after, resumed));
   mark("7: the resumed war comes back with a HELD clock (a resume is not a play command)",
     resumed.clock !== "running", "clock " + resumed.clock);
+  const resumeOwners = ownerDelta(after, resumed);
+  mark("7b: the ownership map survives Save -> Quit -> reload -> Resume - every site, kind and owner",
+    resumeOwners.ok && resumeOwners.sites[0] > 0,
+    JSON.stringify(resumeOwners));
   await shot("04-resumed");
 
   mark("8: no page error for the whole leg", pageErrors.length === 0, pageErrors.join(" | "));
