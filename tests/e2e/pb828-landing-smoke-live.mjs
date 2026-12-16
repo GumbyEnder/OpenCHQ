@@ -21,9 +21,14 @@
 //      "Debug", with the panel still closed. Without this row, row 5 could pass by deleting the
 //      control instead of gating it;
 //   8  0 page errors, one 1280x800 screenshot.
+//   9  no ranked row moved. Both BOARD reads have to be NUMBERS and equal: a null read on either
+//      side is RED, not a pass, because "the board was unreadable" is not "the board was unchanged"
+//      (the null-passing form was measured green on a host whose /api/leaderboard answered no
+//      total, room 16910 rider 1).
 //
 // The mutant (web/public/app.js, DEBUG_ARMED returns true) reds 5 and 6 by name and leaves 7 green:
-// the door still opens, but every visitor is now standing in it.
+// the door still opens, but every visitor is now standing in it. Second mutant (this file's
+// readBoardTotal returns null) reds row 9 by name and leaves the landing rows green.
 import { spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
@@ -229,9 +234,12 @@ try {
     JSON.stringify({ landing: pageErrors, door: doorErrors }));
 
   const boardAfter = await readBoardTotal();
+  // Rider 1 (room 16910 / 16895): a null on either side is RED. An unreadable board is not an
+  // unchanged board, and the old `=== null ||` form passed a host that answered no total.
+  const boardRead = boardBefore !== null && boardAfter !== null;
   mark("9: no ranked row moved - this leg registers no account and opens no room",
-    boardBefore === null || boardAfter === null || boardBefore === boardAfter,
-    JSON.stringify({ before: boardBefore, after: boardAfter }));
+    boardRead && boardBefore === boardAfter,
+    JSON.stringify({ before: boardBefore, after: boardAfter, read: boardRead }));
 
   writeFileSync(path.join(OUT, "pb828-shots.json"), JSON.stringify({ shots: [shot] }, null, 2));
   await context.close();
