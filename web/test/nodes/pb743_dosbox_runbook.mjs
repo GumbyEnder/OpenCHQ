@@ -65,7 +65,7 @@ function ledgerRows(text) {
     if (!line.startsWith("| ")) continue;
     const cells = line.split("|").map((cell) => cell.trim());
     const idCell = cells[1] || "";
-    const id = (/^\[?(R-\d\d)\]?/.exec(idCell) || [])[1];
+    const id = (/^\[?(R-\d{2,})\]?/.exec(idCell) || [])[1];
     if (!id) continue;
     // 8 columns plus the two split edges: status is the second from the end, method the third.
     // The runbook link rides inside the status cell, so the id cell stays bare for the banks that
@@ -79,7 +79,7 @@ function ledgerRows(text) {
 function hitCounts(text) {
   const counts = new Map();
   for (const line of text.split("\n")) {
-    const m = /^- `[^`]+:\d+` -> (R-\d\d)\s/.exec(line);
+    const m = /^- `[^`]+:\d+` -> (R-\d{2,})\s/.exec(line);
     if (m) counts.set(m[1], (counts.get(m[1]) || 0) + 1);
   }
   return counts;
@@ -90,7 +90,7 @@ function bookEntries(text) {
   const entries = [];
   let cur = null;
   for (const line of text.split("\n")) {
-    const head = /^### (R-\d\d) - (.+)$/.exec(line);
+    const head = /^### (R-\d{2,}) - (.+)$/.exec(line);
     if (head) {
       cur = { id: head[1], title: head[2].trim(), fields: {}, current: null };
       entries.push(cur);
