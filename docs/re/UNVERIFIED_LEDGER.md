@@ -113,8 +113,8 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 
 ## Hit map
 
-- `docs/re/AI.md:535` -> R-07  `0x146a`/`0x146c` name the two capitals stays **UNVERIFIED** — the DOSBox read (break the 0xe47e
-- `docs/re/AI.md:781` -> R-97  **What is missing before either arm can be ported (UNVERIFIED, row R-97).** Four inputs, none of
+- `docs/re/AI.md:577` -> R-07  `0x146a`/`0x146c` name the two capitals stays **UNVERIFIED** — the DOSBox read (break the 0xe47e
+- `docs/re/AI.md:823` -> R-97  **What is missing before either arm can be ported (UNVERIFIED, row R-97).** Four inputs, none of
 - `docs/re/COMBAT.md:345` -> R-12  **Aircraft are exempt - VERIFIED (PB-723, room 15185); the earlier UNVERIFIED label is RETIRED by PB-676.**
 - `docs/re/ECONOMY.md:141` -> R-17  Still an APPROXIMATION, UNVERIFIED against the original: `movementBlocked` stops a whole side when
 - `docs/re/ECONOMY.md:178` -> R-18  - Live 1918/1942 monitor capture (DOSBox) — the only UNVERIFIED item in the era gating.
@@ -180,18 +180,18 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/server/bot-c20dba7.mjs:280` -> R-64  // site, relative to the site's owner. UNVERIFIED: the original also folds in each piece's distance
 - `web/server/bot-c20dba7.mjs:491` -> R-65  // PORT DECISION, not a recovered rule. The original's AI both offers and answers a cease fire -
 - `web/server/bot-c20dba7.mjs:494` -> R-65  // recorded UNVERIFIED on PB-250). So the shipped rule is stated here instead of guessed at:
-- `web/server/bot.mjs:513` -> R-07  // local_6 != 0 && 0xe8de == 0 stays UNVERIFIED, because local_28's radius has already been spent by
-- `web/server/bot.mjs:525` -> R-06  // decompiler shadowed the wrong variable is the site defence's own open byte at 1186/1191, UNVERIFIED
-- `web/server/bot.mjs:529` -> R-64  // site, relative to the site's owner. UNVERIFIED: the original also folds in each piece's distance
-- `web/server/bot.mjs:1194` -> R-65  // PORT DECISION, not a recovered rule. The original's AI both offers and answers a cease fire -
-- `web/server/bot.mjs:1197` -> R-65  // recorded UNVERIFIED on PB-250). So the shipped rule is stated here instead of guessed at:
-- `web/server/bot.mjs:1230` -> R-66  // PORT DECISION (PM 12122 §2): the exe's 0xe488 is MATCH-wide - one admiral finding the other's
-- `web/server/bot.mjs:1547` -> R-67  // player-visible residue of the marker stays UNVERIFIED (DOSBox), as 14707 records.
-- `web/server/bot.mjs:1631` -> R-68  // PORT DECISION: the port's site ids are not a byte (the era tables carry 84 rows, the board's asset
-- `web/server/bot.mjs:1755` -> R-69  // PORT DECISION: the port's own "moving" is the `path` the movement module writes (issueOrder), and
-- `web/server/bot.mjs:1771` -> R-70  // meaning and no port field: it stays UNVERIFIED (GROUNDWORK.md §8) and is not modelled here. The
-- `web/server/bot.mjs:2197` -> R-71  // PORT DECISION (PB-806, PM 16328 item 4): both lines below are ACCEPTED as not-ported, with a ledger
-- `web/server/bot.mjs:2198` -> R-71  // row (docs/re/UNVERIFIED_LEDGER.md, regenerated with tools/pb719-ledger.py), not a silent delta:
+- `web/server/bot.mjs:538` -> R-07  // not ported: 0xe8de and 0xcb46 are both UNVERIFIED against the live original - local_28's radius is
+- `web/server/bot.mjs:547` -> R-06  // decompiler shadowed the wrong variable is the site defence's own open byte at 1186/1191, UNVERIFIED
+- `web/server/bot.mjs:551` -> R-64  // site, relative to the site's owner. UNVERIFIED: the original also folds in each piece's distance
+- `web/server/bot.mjs:1216` -> R-65  // PORT DECISION, not a recovered rule. The original's AI both offers and answers a cease fire -
+- `web/server/bot.mjs:1219` -> R-65  // recorded UNVERIFIED on PB-250). So the shipped rule is stated here instead of guessed at:
+- `web/server/bot.mjs:1252` -> R-66  // PORT DECISION (PM 12122 §2): the exe's 0xe488 is MATCH-wide - one admiral finding the other's
+- `web/server/bot.mjs:1569` -> R-67  // player-visible residue of the marker stays UNVERIFIED (DOSBox), as 14707 records.
+- `web/server/bot.mjs:1653` -> R-68  // PORT DECISION: the port's site ids are not a byte (the era tables carry 84 rows, the board's asset
+- `web/server/bot.mjs:1777` -> R-69  // PORT DECISION: the port's own "moving" is the `path` the movement module writes (issueOrder), and
+- `web/server/bot.mjs:1793` -> R-70  // meaning and no port field: it stays UNVERIFIED (GROUNDWORK.md §8) and is not modelled here. The
+- `web/server/bot.mjs:2219` -> R-71  // PORT DECISION (PB-806, PM 16328 item 4): both lines below are ACCEPTED as not-ported, with a ledger
+- `web/server/bot.mjs:2220` -> R-71  // row (docs/re/UNVERIFIED_LEDGER.md, regenerated with tools/pb719-ledger.py), not a silent delta:
 - `web/server/capitals.mjs:152` -> R-72  // (FUN_23aa_0e1c, FUN_23aa_054c) actually do is still UNVERIFIED. This rule is recorded here and in
 - `web/server/discoveries.mjs:60` -> R-53  // PORT DECISION, UNVERIFIED (PM 12033): the exe's 84-row subtype table has no ???? row to copy from,
 - `web/server/economy.mjs:577` -> R-73  // states that this is UNVERIFIED and needs a DOSBox experiment before anyone flips it.
@@ -452,7 +452,7 @@ exact experiment is written above.
 - **status**: SETTLED (VERIFIED) (2 open hits)
 - **method**: DISASSEMBLY
 - **evidence**: FUN_107e_0fa4 :1304-1602: radius 20 at :1353, 15 at :1356, 25 at :1359 for the single site in 0xe47e, written at :1147 from 0x146a/0x146c; the seat table FUN_20b1_01b6 :13169 stores 17 (Paris) and 11 (Berlin)
-- **ruling**: The circle belongs to the acting seat's own home site, not to the player's seat and not to the view's centre: 0xe47e is one byte written once per AI turn (:1147) from the seat table (:13169), and the score routine reads it only in the 0x19 = 25 arm (:1359). The UI's selected_site is a different variable that holds the same slot between turns only by accident. PB-815 reads the score's -1 arm (1384-1394) on the bytes, and its FIRST limb is dead: 13aa compares the zero-extended WHOLE 0x1102 byte with 3, while 13a1 has already required `(byte & 0xc0) == 0xe942`, and 0xe942 = 0xc350 ^ 0xc0 with 0xc350 = side*0x40 + 0x40 (:10428, :10873), so the byte is >= 0x40 there and `byte < 3` cannot hold (even a neutral site carries 0x18 from the loader, 20b1:0c13). The SECOND limb (1386-1387) is therefore the only reachable path to `local_1c = -1`: `0xcb46 < 0x55` is the region byte (0..0x53), `local_6` counts enemy records inside twice the radius (:1481-1482) and `0xe8de` is the own strength within ten cells (:1488-1495). Not ported; what the -1 buys over the negative sum the same leaf already carries is the open question this row now holds.
+- **ruling**: The circle belongs to the acting seat's own home site, not to the player's seat and not to the view's centre: 0xe47e is one byte written once per AI turn (:1147) from the seat table (:13169), and the score routine reads it only in the 0x19 = 25 arm (:1359). The UI's selected_site is a different variable that holds the same slot between turns only by accident. PB-815 reads the score's -1 arm (1384-1394) on the bytes, and its FIRST limb is dead: 13aa compares the zero-extended WHOLE 0x1102 byte with 3, while 13a1 has already required `(byte & 0xc0) == 0xe942`, and 0xe942 = 0xc350 ^ 0xc0 with 0xc350 = side*0x40 + 0x40 (:10428, :10873), so the byte is >= 0x40 there and `byte < 3` cannot hold (even a neutral site carries 0x18 from the loader, 20b1:0c13). The SECOND limb (1386-1387) is therefore the only reachable path to `local_1c = -1`, and PB-816 read both of its bytes to their writers instead of leaving them at a label. At 13b7 the compare is `CMP byte[BX+0xcb46],0x54 / 13bc JA`, so the clause runs for 0..0x54. `0xcb46 + i` is not a fixed region id: FUN_107e_065c (107e:065c, 1154 bytes) clears all 84 slots to 0xff (107e:068f) and fills them per call with 0xfe (:0756), 0x54 (:076b, :0a1d), 0xfd (:0932) and 0xfe (:0a2c), while FUN_107e_0b86 (107e:0b86, the three `-0x34ba` forms) stores a SITE INDEX chosen on the route matrix at `*(int *)0xc394` (stride 0x54, byte `& 0x7f`): so 0..0x53 is a link, 0x54 is one past the last slot, 0xfd/0xfe are status marks and 0xff is unset, and all 28 references in the export sit inside those two functions plus eleven readers. Exactly two readers admit the 0x54 sentinel (:1386 and the air filter FUN_107e_1f38 :2092); every other reader is strict `< 0x54` (:963, :1031, :3074, :3079, :19441). `0xe8de + i` is our strength within ten cells in 25ths, written only in FUN_107e_0fa4 at 107e:0fc7 (reset to 0) and 107e:116e (`ADD` the record's strength 0x89e `IDIV 0x19`, for each own army record with dist^2 under 0x65 = 101, :114d) with no clamp, and read by :1387, :2094, :2695, :2950, :3075 and :3606. local_6 is the contact counter at 107e:1138, so the arm can only fire with an enemy in contact - never on a calm board. Not ported: neither byte has a port field (the port has no link pass and no 0xc394 matrix, and siteShortlist keeps no own-strength radius sum). What the -1 buys over the negative sum the same leaf already carries is the open question this row now holds.
 
 ### R-08 - 5. What the unit does on arrival (what a site cell adds beyond the entrench flag)
 

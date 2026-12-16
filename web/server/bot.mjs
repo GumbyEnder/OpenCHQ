@@ -509,14 +509,36 @@ function threatRadius(match, site, side) {
 // settles the card's premise: the original does not reach 1185 (the site loop's buy, gated on a
 // negative stored score at 1178/1183) on a calm board either - a calm own site scores 0, not -1.
 //
-// The SECOND limb is the only reachable path to the -1 body, and it is not ported here: its read of
-// local_6 != 0 && 0xe8de == 0 stays UNVERIFIED, because local_28's radius has already been spent by
-// the time it runs: 0xcb46 < 0x55 is the site's REGION byte (0..0x53, so the test is nearly always
-// true), local_6 counts the enemy records inside TWICE that radius (1481-1482), and 0xe8de is the
-// own strength within ten cells (1488-1495). Read plainly: an own site with enemy records near it
-// and no friendly strength within ten cells. What the -1 buys over the negative sum the body already
-// has is the open question - the body also doubles the negative shortlist, and that shortlist is the
-// sum path AI.md S2.1 describes, not a second score (ledger R-07).
+// The SECOND limb is the only reachable path to the -1 body, and it is not ported here. PB-816 read
+// both of its bytes to their writers, and neither has a port field:
+// `13b7 CMP byte[BX+0xcb46],0x54 / 13bc JA 1bd1` skips only bytes ABOVE 0x54, so the clause runs for
+// 0..0x54. 0xcb46+i is NOT a fixed "one of 84 regions" id: FUN_107e_065c (107e:065c, 1154 bytes, 14
+// of the export's 28 references) clears all 0x54 = 84 slots to 0xff (107e:068f) and fills them per
+// turn - 0xfe (:0756), 0x54 (:076b, :0a1d), 0xfd (:0932), 0xfe (:0a2c) - while FUN_107e_0b86
+// (107e:0b86, the three -0x34ba forms) stores a SITE INDEX chosen on the route matrix at
+// *(int *)0xc394 (stride 0x54, byte & 0x7f). So the byte is a link (0..0x53), the sentinel 0x54 = one
+// past the last slot, a status mark (0xfd, 0xfe) or unset (0xff), and this reader plus the air filter
+// FUN_107e_1f38 (:2092) are the only two that admit the sentinel - every other reader is strict
+// < 0x54 (:963, :1031, :3074, :3079, :19441). The clause therefore means "the link pass has
+// touched this site", not "the region number is in range".
+// 13be CMP word[BP-0x4],0x0 / 13c2 JZ is the pass's contact counter, incremented once per enemy
+// record whose squared distance to the site is within twice that record's band (1131 SHL AX,1 /
+// 1133 CMP / 1136 JBE / 1138 INC word[BP-0x4]). 13c4 CMP byte[BX+0xe8de],0x0 / 13c9 JNZ is own
+// strength within ten cells in 25ths: its only two writers are in this routine, the reset at mode 0
+// (107e:0fc7 MOV byte[SI+0xe8de],AL, AL = 0) and 107e:116e ADD byte[BX+0xe8de],AL where AL is the
+// record's strength 0x89e IDIV 0x19 (107e:1142-1166), taken for each of the 100 army records of our
+// own side (owner bits 0xe942) whose squared distance stays under 0x65 = 101 (107e:114d). It is an
+// 8-bit accumulate with no clamp, so it wraps.
+// Read plainly: an own site the link pass has touched, with an enemy record in contact and no own
+// strength inside ten cells - the "lost the neighbourhood" arm. local_28's radius has already been
+// spent by the time it runs and local_6 requires contact, so the limb can never fire on a calm board
+// and cannot stand in for the hoisted buy PB-807 removed.
+// Neither value has a port field (siteShortlist folds our pieces in as POSITIVE rows and keeps no
+// own-strength radius sum, and the port has no link pass and no 0xc394 route matrix), so the limb is
+// not ported: 0xe8de and 0xcb46 are both UNVERIFIED against the live original - local_28's radius is
+// the same routine this section already rules. What the -1 buys over the negative sum the body has
+// stays the open question. The body also doubles the negative shortlist, which is the sum path
+// AI.md S2.1 describes, not a second score.
 //
 // The 1186/1191 write is a decompiler artifact, not a rule: both arms write
 // `*(undefined1 *)(local_e + 0xeb78) = 2` with local_e left at 0x54 (84) by the

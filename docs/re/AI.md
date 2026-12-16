@@ -174,12 +174,54 @@ even `0xe942 == 0` would leave the byte at `>= 0x18`. No reachable state puts a 
 there, which means:
 * the **first limb** — an own site with `0xe78c == 0` — never sets `local_1c` and never doubles the
   shortlist, and
-* the **second limb** is the only path to the `-1` body: `0xcb46 < 0x55` is the site's region byte
-  (regions are 0..0x53, so the test is nearly always true), `local_6` counts the enemy records inside
-  twice the radius (`1481-1482`), and `0xe8de` is the own strength within ten cells (`1488-1495`).
-  Read plainly: an own site with enemy records near it and no friendly strength within ten cells. It
-  is not ported, and what the `-1` buys over the negative sum the same leaf already carries is the
-  open question (ledger R-07).
+* the **second limb** is the only path to the `-1` body, and both of its bytes are per-site STATE the
+  original rebuilds rather than tables (PB-816):
+  * `13b7 CMP byte[BX+0xcb46],0x54 / 13bc JA 1bd1` skips only bytes ABOVE `0x54`, so the clause runs
+    for the byte `0..0x54`. `13be CMP word[BP-0x4],0x0 / 13c2 JZ` is the pass's contact counter,
+    incremented once per enemy record whose squared distance to this site is within twice that
+    record's band (`1131 SHL AX,1 / 1133 CMP / 1136 JBE / 1138 INC word[BP-0x4]`). `13c4 CMP
+    byte[BX+0xe8de],0x0 / 13c9 JNZ` is the own-strength accumulator described next.
+  * `0xcb46 + i` is not a fixed "one of 84 regions" id. The export carries 28 references to it and
+    every writer is `FUN_107e_065c` (`107e:065c`, 1154 bytes, 14 of the 28): it clears all
+    `0x54` = 84 slots to `0xff` (`107e:068f`) and then fills them per call - `0xfe` (`:0756`),
+    `0x54` (`:076b`, `:0a1d`), `0xfd` (`:0932`), `0xfe` (`:0a2c`) - while its setter `FUN_107e_0b86`
+    (`107e:0b86`, 79 bytes, the three `-0x34ba` forms) stores a SITE INDEX chosen on the route
+    matrix at `*(int *)0xc394` (stride `0x54`, byte `& 0x7f`). A site's byte is therefore a link
+    (`0..0x53`), the sentinel `0x54` = one past the last slot, a status mark (`0xfd`, `0xfe`) or
+    unset (`0xff`); no load-time writer exists anywhere else in the export. Exactly two readers
+    admit the sentinel - this arm (`:1386`) and the air filter `FUN_107e_1f38` (`:2092`) - and every
+    other reader is strict `< 0x54` (`:963`, `:1031`, `:3074`, `:3079`, `:19441`). The overlay
+    `FUN_268b_0384` (`:19427-19460`) paints the same byte as four marker codes (`<0x54` -> 10,
+    `<0xfd` -> `0xe`, `0xfe` -> `0xc`, `0xfd` -> 4). So the clause means "the link pass has touched
+    this site", not "the region number is in range".
+  * `0xe8de + i` is our strength standing within ten cells, in 25ths. It has exactly two writers,
+    both in `FUN_107e_0fa4`: the reset when the routine is entered in its reset mode
+    (`107e:0fc7 MOV byte[SI+0xe8de],AL` with `AL = 0`, beside the `0xe78c`/`0xe6da`/`0xe2bc`
+    clears) and the accumulate (`107e:116e ADD byte[BX+0xe8de],AL`, where `AL` is the record's
+    strength `0x89e` `IDIV 0x19` at `107e:1142-1166`), taken for each of the 100 army records of the
+    acting side (owner bits `0xe942`) whose squared distance to the site stays under `0x65` = 101
+    (`107e:114d`). It is an 8-bit accumulate with no clamp, so it wraps. Five other rules read it:
+    the air filter `FUN_107e_1f38` (`:2094`, enemy near-strength `0xe6da` at most twice it), the
+    march gate `FUN_107e_307a` (`:2695`, `3 < 0xe8de` or a score above -2), `resolve_combat`
+    (`:2950`), `execute_combat`'s mission seeds (`:3075`, `0xcb46 == 0x54 && 0xe8de < 5`) and
+    `calculate_combat`'s strike score (`:3606`, `(0xe6da - 0xe8de) * 2 <= local_e`).
+  Read plainly: an own site the link pass has touched, with an enemy record in contact and no own
+  strength inside ten cells - the "lost the neighbourhood" arm. It cannot fire on a calm board at
+  all (`local_6` is 0 there), so it is not the thing that buys on a quiet map and not the thing
+  PB-807's re-baseline removed. Neither value has a port field: `siteShortlist` folds our pieces in
+  as POSITIVE rows and accumulates no own-strength radius sum, and the port has no link pass and no
+  `0xc394` route matrix. The limb is therefore not ported and stays an open hit on R-07; what the
+  `-1` buys over the negative sum the same leaf already carries is still the open question.
+
+  **Optional check (PB-816, unverified until a run lands).** 1942, both seats on AI, speed 6.
+  (a) Break `107e:13b7` and count hits per AI turn: the prediction is zero on a calm turn and a
+  small count only on turns with contact, because `local_6` (`107e:1138`) is 0 on a calm board.
+  (b) After the first AI turn, dump `DS:0xcb46` through `0xcb46+0x53` and count the distinct values:
+  `0xff` for untouched rear sites, `0..0x53` for links, `0x54` for own frontier sites, `0xfd`/`0xfe`
+  for the two marks. If the array instead reads `0..0x53` in slot order, the load-time "region"
+  reading is right and this section is wrong.
+  (c) The card's calm-buy question: 1942, rounds 1-5, no player input; count `107e:1185` hits per AI
+  turn. The prediction is 0, which is what PB-807's re-baseline assumes.
 
 **Consequence for the site loop.** `1178` picks only sites whose stored score is strictly negative
 (`*(char *)(site + 0xea6e) < 0`), and `1183` leaves the loop when none is. With the first limb dead,
