@@ -8,9 +8,12 @@
 //   M-2  the pin map is ignored, scan-order allocation restored -> L2 and L3 must red.
 //   M-3  the pin map is re-used (the used_ids guard removed) so one id can be handed to two
 //        headings -> L1's shared-pin sentence must red.
-//   M-4  the pin pattern is narrowed back to two digits -> the mint at R-100 stops being pinned and
-//        the next document can take its id; L2's phase 2 must red. (Beyond the frozen minimum: it
-//        is the arm that grades the one-line tools/ change this card carries.)
+//   M-4  the pin pattern is narrowed back to two digits -> R-100 stops being pinned. On the PB-821
+//        tree R-100 was the probe's own mint, so L2's phase 2 red; PB-822 ships R-100 as a real row,
+//        so the same narrowing loses a SHIPPED row first and L2 reds on "an existing id moved" at
+//        its first render. Same mutation, same card subject, the sentence the tree now says. (Beyond
+//        the frozen minimum: it is the arm that grades the one-line tools/ change this card
+//        carries.)
 //
 // Nothing here writes to the repository: the generator is copied to a scratch dir before it is
 // mutated, and the pin source lives in a throwaway tree.
@@ -161,9 +164,12 @@ export async function run() {
   {
     const tag = "M-4";
     green(tag, "L2 on the control generator", legL2, fresh("m4-control"), GENERATOR);
-    const mutant = mutantGenerator(tag, String.raw`m = re.match(r"\|\s*(R-\d+)\s*\|\s*(.*?)\s*\|", line)`,
+    // PB-822 moved the shipped pin pattern from \d+ to \d{2,} (one vocabulary with RUNBOOK_ENTRY).
+    // The mutant edits the SHIPPED literal, so it now narrows that shipped form back to exactly two
+    // digits - the same arm, aimed at the line the generator actually carries.
+    const mutant = mutantGenerator(tag, String.raw`m = re.match(r"\|\s*(R-\d{2,})\s*\|\s*(.*?)\s*\|", line)`,
       String.raw`m = re.match(r"\|\s*(R-\d\d)\s*\|\s*(.*?)\s*\|", line)  # M-4`);
-    const said = red(tag, "L2", legL2, fresh("m4"), mutant, "is not pinned");
+    const said = red(tag, "L2", legL2, fresh("m4"), mutant, "an existing id moved");
     const sum = restoreGenerator(mutant);
     green(tag, "L2 after restoring the generator", legL2, fresh("m4-restored"), mutant);
     rows.push(tag + " RED - pin pattern narrowed to two digits: " + said.split("\n")[0]
