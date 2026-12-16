@@ -238,6 +238,9 @@ const NEVER_ENDS = {
   "pb604-invite-handover-live.mjs": "measured: 0 ending orders in 291 lines; an ordinary-form invite A->B (:201-:210), B declines (:219-:223), A opens a 1942 solo war (:225), names B and B accepts (:231-:250) - no ending order",
   "pb607-capital-live.mjs": "measured: 0 ending orders in 287 lines; a 2023 room opens with one drawn capital per side (:177-:180) and red captures ONE of blue's two (:232-:261, counts 2/2 -> 1/3), so the war continues - no ending order",
   "pb611-coldwar-held.mjs": "measured: 0 ending orders in 213 lines; a 2023 room is dealt held at round 0 (:153-:165) and Solo to Two-Player hands the untouched seat over (:185-:197) - no ending order",
+  // PB-827: measured the same way. Ending-token scan (resign|abandon|end_reason|surrender|finish)
+  // returns ZERO matches in 345 lines; the actions are read from the source with their lines.
+  "pb827-save-reload-live.mjs": "measured: 0 ending orders in 345 lines; opens a 1942 Blue bot war (:231-:234), runs the clock to round 3+ and holds it (:245-:257), reloads the seat in place (:266), saves at that round (:277-:285), Quits to the lobby (:290), reloads (:292) and resumes the slot (:293-:319), so the war is left by Quit, not by an ending order - no ending order",
 };
 
 const urlLegs = readdirSync(here)
