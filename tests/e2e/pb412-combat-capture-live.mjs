@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
 import { echoStart, echoEnd, legMarker } from "./build-echo.mjs";
-import { registerLegAccount } from "./testaccount.mjs";
+import { registerLegAccount, LOCAL_TEST_TOKEN } from "./testaccount.mjs";
 import { pinAtStartup } from "./pin.mjs";
 
 await pinAtStartup(import.meta.url);
@@ -46,6 +46,12 @@ mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const CITY = /sevastopol/i;
+// PB-842: the leg's own deal. The launch form's payload is {op:"bot", era, side} and carries no
+// seed field (app.js builds it), so an unpinned leg redraws the world every run - the sha reruns
+// went 1 green / 1 red on identical bytes for exactly that reason. The pin rides the same op the
+// form sends, through the PB-650 test door, and the read-back below refuses the leg if the room
+// did not deal it.
+const SEED = 20260724;
 const rows = [];
 let failed = 0;
 let unprobed = 0;
@@ -112,9 +118,15 @@ async function main() {
   if (!BASE) {
     const port = await freePort();
     const dataDir = mkdtempSync(path.join(tmpdir(), "openchq-pb412-"));
+    // PB-842: registerLegAccount reads the secret from THIS process's env, so the leg sets it
+    // too - one token for the spawn and for the register route (run-soak.sh's shape).
+    process.env.OPENCHQ_TEST_TOKEN = process.env.OPENCHQ_TEST_TOKEN || LOCAL_TEST_TOKEN;
     child = spawn(process.execPath, ["web/server/main.mjs"], {
       cwd: root,
-      env: { ...process.env, OPENCHQ_WEB_HOST: "127.0.0.1", OPENCHQ_WEB_PORT: String(port), OPENCHQ_WEB_DATA: dataDir },
+      env: { ...process.env, OPENCHQ_WEB_HOST: "127.0.0.1", OPENCHQ_WEB_PORT: String(port), OPENCHQ_WEB_DATA: dataDir,
+        // PB-842: this leg's own test door - the same two facts pinnedSeed() asks for (PB-650):
+        // the host flag, and the secret the register route marks the leg's account with.
+        OPENCHQ_DEBUG: "1", OPENCHQ_TEST_TOKEN: process.env.OPENCHQ_TEST_TOKEN || LOCAL_TEST_TOKEN },
       stdio: ["ignore", "pipe", "pipe"],
     });
     child.stderr.on("data", (data) => process.stderr.write("[server] " + data));
@@ -147,14 +159,36 @@ async function main() {
   // PB-425: the one registration path (PB-424). On a loopback base this is the page's own form;
   // on a live base it presents OPENCHQ_TEST_TOKEN or throws before the page is touched, so this
   // leg can never put a ranked account on a real board.
-    await registerLegAccount(page, { username: name, password: "pw-" + Math.random().toString(36).slice(2, 12), base: BASE });
+    // PB-842: test:true on the leg's own server forces the token path, so the account carries
+    // users.is_test - the second fact pinnedSeed() asks for. On a GIVEN host the old rules stand.
+    await registerLegAccount(page, { username: name, password: "pw-" + Math.random().toString(36).slice(2, 12), base: BASE, test: !GIVEN });
     await page.waitForSelector("#play:not(.hidden)", { timeout: 25000 });
-    await page.selectOption('#launch select[name="era"]', "1942");
-    await page.selectOption('#launch select[name="side"]', "blue");
-    await page.click("#launch button[type=submit]");
+    if (GIVEN) {
+      await page.selectOption('#launch select[name="era"]', "1942");
+      await page.selectOption('#launch select[name="side"]', "blue");
+      await page.click("#launch button[type=submit]");
+    } else {
+      // PB-842: the seed rides the {op:"bot"} the form would send, through the page's own channel
+      // (full-match.mjs / pb693's pattern) - the form's payload has no seed field to fill.
+      await page.evaluate(({ era, seed }) => window.__chq.send({ op: "bot", era, side: "blue", seed }), { era: "1942", seed: SEED });
+    }
     await page.waitForFunction(() => window.__chq && window.__chq.room() && window.__chq.room().round !== undefined,
       null, { timeout: 25000, polling: 100 });
     await sleep(400);
+    if (!GIVEN) {
+      // PB-842: the pin is measured, not assumed. A host without the door, or an unmarked account,
+      // IGNORES the seed and deals a lottery - this refuses the leg rather than grading a deal the
+      // room never dealt (full-match.mjs's rule, PB-717).
+      const seedBack = await page.evaluate(async () => {
+        const cur = window.__chq.room() || {};
+        if (!cur.id) return { error: "no room id" };
+        const res = await fetch("/api/debug/room?id=" + encodeURIComponent(String(cur.id)));
+        if (!res.ok) return { status: res.status };
+        const body = await res.json().catch(() => null);
+        return { capitalSeed: body && body.capitalSeed !== undefined ? body.capitalSeed : null };
+      }).catch((e) => ({ error: String(e) }));
+      mark(Number(seedBack.capitalSeed) === SEED, "the deal is pinned to seed " + SEED, JSON.stringify(seedBack));
+    }
 
     const boardW = await page.evaluate(() => Number(window.__chq.board().width) || 320);
     const opened = await SAMPLE(page);
@@ -253,28 +287,46 @@ async function main() {
       // strike arm below is a plane's only job - matching the probe exactly.
       const round = Number(sample.round);
       const wave = attackers;
-      for (const lead of wave) {
-        if (orderedRound.get(lead.id) === round) continue;
-        const sent = await page.evaluate(({ id, x, y }) => {
-          try { window.__chq.send({ op: "order", piece: id, to: { x, y } }); return true; } catch (err) { return String(err); }
-        }, { id: lead.id, x: city.x, y: city.y });
-        orderedRound.set(lead.id, round);
-        const row = tried.find((t) => t.id === lead.id);
-        if (row) { row.rounds = (row.rounds || 1) + 1; row.sent = sent; }
-        else tried.push({ id: lead.id, ordered: true, gap: lead.gap, sent, round });
-        console.log("[order] r" + round + " " + lead.id + " (" + lead.kind + ", gap " + lead.gap + ") -> Sevastopol: " + JSON.stringify(sent));
-      }
-      // PB-842: every blue plane flies a STRIKE mission at the city cell each round. The server's
-      // readiness gate refuses the not-ready ones, so refusals are counted, not assumed away.
+      // PB-842 stabilization (sha reruns were 1 green / 1 red on identical bytes): the old
+      // issue was one page.evaluate round-trip PER piece (~25 per round), and at speed 5
+      // server ticks landed between round-trips, so the same wave entered the fight
+      // staggered by host jitter - the red sha-run burned 1020 orders / 1264 strikes over
+      // ~57 rounds with 16 of 18 pieces dead en route, the green sha-run flipped at r23
+      // on 350/161. Batch each round's move orders and strike missions into ONE evaluate
+      // so they are sent synchronously inside the page and land in a single server batch.
+      // The per-round gates, per-piece sent values and logging are unchanged.
+      const pendingMoves = wave.filter((lead) => orderedRound.get(lead.id) !== round);
       const planes = (sample.pieces || []).filter((piece) => piece.kind === "aircraft");
-      for (const plane of planes) {
-        if (strikeRound.get(plane.id) === round) continue;
-        const sent = await page.evaluate(({ id, x, y }) => {
-          try { window.__chq.send({ op: "mission", piece: id, mode: "strike", to: { x, y } }); return true; } catch (err) { return String(err); }
-        }, { id: plane.id, x: city.x, y: city.y });
-        strikeRound.set(plane.id, round);
-        if (sent !== true) strikeRefusals += 1;
-        console.log("[strike] r" + round + " " + plane.id + " -> Sevastopol: " + JSON.stringify(sent));
+      const pendingStrikes = planes.filter((plane) => strikeRound.get(plane.id) !== round);
+      if (pendingMoves.length + pendingStrikes.length > 0) {
+        const batch = await page.evaluate(({ moves, strikes, x, y }) => {
+          const out = { moves: [], strikes: [] };
+          for (const id of moves) {
+            try { window.__chq.send({ op: "order", piece: id, to: { x, y } }); out.moves.push(true); } catch (err) { out.moves.push(String(err)); }
+          }
+          for (const id of strikes) {
+            try { window.__chq.send({ op: "mission", piece: id, mode: "strike", to: { x, y } }); out.strikes.push(true); } catch (err) { out.strikes.push(String(err)); }
+          }
+          return out;
+        }, { moves: pendingMoves.map((lead) => lead.id), strikes: pendingStrikes.map((plane) => plane.id), x: city.x, y: city.y });
+        for (let i = 0; i < pendingMoves.length; i += 1) {
+          const lead = pendingMoves[i];
+          const sent = batch.moves[i];
+          orderedRound.set(lead.id, round);
+          const row = tried.find((t) => t.id === lead.id);
+          if (row) { row.rounds = (row.rounds || 1) + 1; row.sent = sent; }
+          else tried.push({ id: lead.id, ordered: true, gap: lead.gap, sent, round });
+          console.log("[order] r" + round + " " + lead.id + " (" + lead.kind + ", gap " + lead.gap + ") -> Sevastopol: " + JSON.stringify(sent));
+        }
+        // PB-842: every blue plane flies a STRIKE mission at the city cell each round. The server's
+        // readiness gate refuses the not-ready ones, so refusals are counted, not assumed away.
+        for (let i = 0; i < pendingStrikes.length; i += 1) {
+          const plane = pendingStrikes[i];
+          const sent = batch.strikes[i];
+          strikeRound.set(plane.id, round);
+          if (sent !== true) strikeRefusals += 1;
+          console.log("[strike] r" + round + " " + plane.id + " -> Sevastopol: " + JSON.stringify(sent));
+        }
       }
       // A piece that has left the board while the city is still red is a lost attacker.
       for (const t of tried) {
@@ -302,11 +354,18 @@ async function main() {
       const held = await SAMPLE(page);
       const cityNow = (held.sites || []).find((site) => CITY.test(String(site.name || "")));
       if (cityNow && cityNow.owner === "blue") {
-        for (const piece of (held.pieces || []).filter((piece) => piece.domain === "land")) {
-          const sent = await page.evaluate(({ id, x, y }) => {
-            try { window.__chq.send({ op: "order", piece: id, to: { x, y } }); return true; } catch (err) { return String(err); }
-          }, { id: piece.id, x: cityNow.x, y: cityNow.y });
-          garrison.push({ id: piece.id, sent });
+        // Batched like the issue loop above - one evaluate, all garrison orders sent
+        // synchronously, so the hold phase does not reintroduce staggered entry.
+        const ids = (held.pieces || []).filter((piece) => piece.domain === "land").map((piece) => piece.id);
+        if (ids.length > 0) {
+          const batch = await page.evaluate(({ ids, x, y }) => {
+            const out = [];
+            for (const id of ids) {
+              try { window.__chq.send({ op: "order", piece: id, to: { x, y } }); out.push(true); } catch (err) { out.push(String(err)); }
+            }
+            return out;
+          }, { ids, x: cityNow.x, y: cityNow.y });
+          for (let i = 0; i < ids.length; i += 1) garrison.push({ id: ids[i], sent: batch[i] });
         }
       }
       console.log("[hold] clock slowed, garrison of " + garrison.length + " onto the city at r" + (ownedAt ? ownedAt.round : "?"));
