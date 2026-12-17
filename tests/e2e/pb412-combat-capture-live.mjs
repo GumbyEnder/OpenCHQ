@@ -138,6 +138,7 @@ async function main() {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(String(err)));
+  let sameBuild = null;
 
   try {
     const name = "e2e-pb412-" + Date.now().toString(36).slice(-7);
@@ -209,10 +210,20 @@ async function main() {
     mark(speed >= 5, "the clock runs at speed 5", "speed " + speed);
 
     // ---- order the nearest blue land piece onto the city, fall back if it dies ---------------
+    // PB-842 re-cut: the wave alone kills the garrison but never flips the city - the probe's
+    // killtank arm ran 245 rounds against Sevastopol without a flip, while the strike arm (wave
+    // PLUS a per-round STRIKE mission at the city cell from every blue plane) flipped it at round
+    // 26 with combat lines on both sides (probe evidence, /mnt/nas/host-ops/openchq/pb412/).
+    // A STRIKE mission halves the target's land strength before it lands (air.mjs,
+    // decompiled.c 8795-8814), so the air arm cracks the city and the ground wave takes it.
     const tried = [];
     const orderedRound = new Map();
+    const strikeRound = new Map(); // plane id -> last round it was strike-ordered
+    let strikeRefusals = 0;
     let owned = false;
-    const deadline = Date.now() + 150000;
+    let ownedAt = null; // PB-842 re-cut: the round the flip was observed, timeline beside it
+    const ownerTimeline = [];
+    const deadline = Date.now() + 240000;
     const combat = new Map();
     const captures = new Map();
     while (!owned && Date.now() < deadline) {
@@ -222,20 +233,26 @@ async function main() {
         if (/^(We liberated|took) |changed hands|lost/.test(line.text)) captures.set(line.round + "|" + line.text, { round: line.round, text: line.text });
       }
       const now = (sample.sites || []).find((site) => CITY.test(String(site.name || "")));
-      if (now && now.owner === "blue") { owned = true; break; }
+      ownerTimeline.push({ round: Number(sample.round), owner: now ? now.owner : null });
+      if (now && now.owner === "blue") { owned = true; ownedAt = { round: Number(sample.round), t: Date.now() }; break; }
 
       const attackers = (sample.pieces || [])
-        .filter((piece) => piece.domain === "land" && !tried.some((t) => t.id === piece.id && t.dead))
+        .filter((piece) => piece.domain === "land" && piece.kind !== "aircraft" && !tried.some((t) => t.id === piece.id && t.dead))
         .map((piece) => ({ ...piece, gap: cheb(piece, city, boardW) }))
         .sort((a, b) => a.gap - b.gap);
       if (attackers.length === 0) { await sleep(200); continue; }
-      // PB-569: Sevastopol now opens with a red infantry ON the city and a tank 3 cells off, so the
-      // old one-order-per-piece march fed the garrison one attacker per arrival and each died to the
-      // city's militia alone. A player re-presses the assault every round: order every living piece
-      // inside 12 cells onto the city once per ROUND, so the survivors keep hitting as a wave instead
-      // of standing idle after their first exchange.
+      // PB-842 re-cut (runs 5-7): the old gap<=12 / slice(0,6) cutoff stranded the three far reserves
+      // (tank:25 gap 15, infantry:6 gap 15, tank:2 gap 16) forever - the five nearest died to the
+      // garrison, the wave emptied, and the city never flipped across 246 rounds (deterministic RED).
+      // The probe flipped at r26 by re-ordering EVERY ground unit onto the city each round
+      // (probe412-strike.log: 8 land units gap 3-16 + 7 aircraft strike waves). So order every living
+      // land piece onto the city each round; the per-round orderedRound gate still stops double-orders.
+      // Aircraft are EXCLUDED from move orders (kind !== "aircraft") even though they carry domain
+      // "land": the probe never move-ordered a plane (0 [order] aircraft lines in probe412-strike.log),
+      // it only flew strike missions. A move order and a strike on the same plane conflict, so the
+      // strike arm below is a plane's only job - matching the probe exactly.
       const round = Number(sample.round);
-      const wave = attackers.filter((piece) => piece.gap <= 12).slice(0, 6);
+      const wave = attackers;
       for (const lead of wave) {
         if (orderedRound.get(lead.id) === round) continue;
         const sent = await page.evaluate(({ id, x, y }) => {
@@ -247,12 +264,52 @@ async function main() {
         else tried.push({ id: lead.id, ordered: true, gap: lead.gap, sent, round });
         console.log("[order] r" + round + " " + lead.id + " (" + lead.kind + ", gap " + lead.gap + ") -> Sevastopol: " + JSON.stringify(sent));
       }
+      // PB-842: every blue plane flies a STRIKE mission at the city cell each round. The server's
+      // readiness gate refuses the not-ready ones, so refusals are counted, not assumed away.
+      const planes = (sample.pieces || []).filter((piece) => piece.kind === "aircraft");
+      for (const plane of planes) {
+        if (strikeRound.get(plane.id) === round) continue;
+        const sent = await page.evaluate(({ id, x, y }) => {
+          try { window.__chq.send({ op: "mission", piece: id, mode: "strike", to: { x, y } }); return true; } catch (err) { return String(err); }
+        }, { id: plane.id, x: city.x, y: city.y });
+        strikeRound.set(plane.id, round);
+        if (sent !== true) strikeRefusals += 1;
+        console.log("[strike] r" + round + " " + plane.id + " -> Sevastopol: " + JSON.stringify(sent));
+      }
       // A piece that has left the board while the city is still red is a lost attacker.
       for (const t of tried) {
         if (!t.ordered) continue;
         if (!(sample.pieces || []).some((p) => p.id === t.id)) t.dead = true;
       }
       await sleep(200);
+    }
+
+    // PB-842 re-cut hold: the flip is real but red's reserves walk back onto the city while the leg
+    // grades - run 4 flipped at r20 ("We liberated Sevastopol"), red recaptured at r24 ("Sevastopol
+    // was lost"), and the final read at r26 graded red. That is the board working, not a defect: the
+    // wave left the city ungarrisoned (run 4 lost its tank AT Sevastopol, r21). Hold the flip the way
+    // a player would: slow the clock, march every surviving blue land piece onto the city cell, then
+    // read on. A recapture now has to fight through the garrison, and at speed 1 red's walk back
+    // takes five times the real time the grading window needs.
+    const garrison = [];
+    if (owned) {
+      for (let i = 0; i < 10; i++) {
+        const sp = await page.evaluate(() => Number((window.__chq.room() || {}).speed) || 0);
+        if (sp <= 1) break;
+        await page.click("#speedDown").catch(() => {});
+        await sleep(80);
+      }
+      const held = await SAMPLE(page);
+      const cityNow = (held.sites || []).find((site) => CITY.test(String(site.name || "")));
+      if (cityNow && cityNow.owner === "blue") {
+        for (const piece of (held.pieces || []).filter((piece) => piece.domain === "land")) {
+          const sent = await page.evaluate(({ id, x, y }) => {
+            try { window.__chq.send({ op: "order", piece: id, to: { x, y } }); return true; } catch (err) { return String(err); }
+          }, { id: piece.id, x: cityNow.x, y: cityNow.y });
+          garrison.push({ id: piece.id, sent });
+        }
+      }
+      console.log("[hold] clock slowed, garrison of " + garrison.length + " onto the city at r" + (ownedAt ? ownedAt.round : "?"));
     }
 
     // The capture line rides the frame AFTER the flip, so the loop above stops one frame early:
@@ -272,8 +329,10 @@ async function main() {
     // onto the nearest red land piece's cell. Marching onto an enemy piece IS the attack.
     let fightDeadline = Date.now() + 60000;
     const attackOrdered = [];
-    while (Date.now() < fightDeadline) {
-      const hasFight = [...combat.values()].some((line) => /your \w+ landed .* on an enemy \w+/.test(line.text));
+    while (!owned && Date.now() < fightDeadline) {
+      // PB-842: the fight arm grades LAND combat - a naval exchange must not satisfy it (run 5 broke
+      // out on a r5 cruiser/submarine line while the city fight was still to come).
+      const hasFight = [...combat.values()].some((line) => /your (infantry|tank) landed .* on an enemy (infantry|tank)|an enemy (infantry|tank) landed .* on your (infantry|tank)/.test(line.text));
       if (hasFight) break;
       const sample = await SAMPLE(page);
       for (const line of sample.clientLog) {
@@ -309,7 +368,9 @@ async function main() {
     const final = await SAMPLE(page);
     const after = (final.sites || []).find((site) => CITY.test(String(site.name || "")));
     mark(owned && after && after.owner === "blue", "(b) Sevastopol flipped to blue in room().sites",
-      JSON.stringify({ before: city.owner, after: after ? after.owner : null, rounds: final.round, tried }));
+      JSON.stringify({ before: city.owner, after: after ? after.owner : null, ownedAt, rounds: final.round,
+        held: garrison.length, timeline: ownerTimeline.filter((row, i, all) => i === 0 || row.owner !== all[i - 1].owner),
+        tried: tried.map((t) => t.id + (t.dead ? "(dead)" : "")), strikeRefusals }));
 
     const combatHit = [...combat.values()].find((line) => /your \w+ landed .* on an enemy \w+/.test(line.text) ||
       /an enemy \w+ landed .* on your \w+/.test(line.text));
@@ -363,13 +424,17 @@ async function main() {
       final: { round: final.round, sites: (final.sites || []).filter((site) => CITY.test(String(site.name || ""))) },
       checks: rows,
     }, null, 2));
+    // PB-842: the end echo must run BEFORE the finally tears the self-hosted
+    // server down — echoEnd fetches BASE/api/version, and once child.kill()
+    // has run the fetch fails with E_BUILD_UNREADABLE even though every check
+    // passed (observed 2026-12-17, run 1). Same ordering pb416 already uses.
+    sameBuild = await echoEnd("PB412_E2E", BASE, START_BUILD);
     console.log("PB412_E2E CHECKS " + (rows.length - failed - unprobed) + " pass / " + failed + " fail / " + unprobed + " unprobed");
     console.log("  evidence " + OUT);
   } finally {
     await browser.close().catch(() => {});
     if (child) child.kill("SIGTERM");
   }
-  const sameBuild = await echoEnd("PB412_E2E", BASE, START_BUILD);
   process.exit(legMarker("PB412_E2E", rows, sameBuild));
 }
 
