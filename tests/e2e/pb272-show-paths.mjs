@@ -129,8 +129,12 @@ async function main() {
   mark("the strip carries a Show Paths row", Boolean(rows.paths) && /path/i.test(rows.paths.text), JSON.stringify(rows.paths));
   mark("Show Paths is OFF on first load and says so", rows.paths && rows.paths.pressed === "false",
     rows.paths ? "aria-pressed=" + rows.paths.pressed : "no row");
-  mark("the Show Paths tooltip names the port choice and the page",
-    Boolean(rows.paths) && /port.s choice/i.test(rows.paths.title) && /p\.32/.test(rows.paths.title), rows.paths && rows.paths.title);
+  // PB-456 scrubbed the title (app.js:4822-4823 — no provenance in a player-facing title), so the
+  // port-choice and page-cite grade is stale. Re-graded to the scrubbed title per row 17216 item 2:
+  // it must still name the key and the whole-world-plus-zoom scope.
+  mark("the Show Paths tooltip names the key and the whole-world-plus-zoom scope",
+    Boolean(rows.paths) && /Show Paths/i.test(rows.paths.title) && /\(D\)/.test(rows.paths.title) && /zoom/i.test(rows.paths.title),
+    rows.paths && rows.paths.title);
   mark("the strip carries a Satellite Mode row", Boolean(rows.sats) && /satellite/i.test(rows.sats.text), JSON.stringify(rows.sats));
 
   // ---- 2. three real orders, drawn by nobody while the toggle is off ----------------------------
@@ -223,8 +227,16 @@ async function main() {
   if (hoverArm) {
     const at = await page.evaluate(({ x, y }) => window.__chq.cellToScreen(x, y), hoverArm);
     await page.mouse.move(at.x, at.y);
-    await sleep(400);
-    const hoverReport = await paint(page);
+    // The hover line draws only while the blink is ON (BLINK_MS = 250, unitpath.mjs:19-20; the
+    // dark phase draws nothing, render.mjs:2642-2645), so one fixed dwell samples the blink at
+    // random. Row 17229 rules a poll of the paint report with a 5 s cap in BOTH hover arms.
+    let hoverReport = { hoverPath: 0 };
+    const hoverUntil = Date.now() + 5000;
+    while (Date.now() < hoverUntil) {
+      hoverReport = await paint(page);
+      if (hoverReport.hoverPath > 0) break;
+      await sleep(120);
+    }
     mark("hovering a unit with a destination draws its route", hoverReport.hoverPath > 0,
       "hoverPath=" + hoverReport.hoverPath + " for " + hoverArm.id + " (" + hoverArm.steps + " steps)");
   } else {

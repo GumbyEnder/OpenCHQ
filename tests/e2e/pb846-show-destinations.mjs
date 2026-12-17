@@ -19,8 +19,9 @@
 //   2. war: 3 own units with real orders -> `v` draws exactly 3 lines; a 4th orderable own unit
 //      with no order draws none; the row's pressed state follows the key; the lines survive zoom;
 //      the row turns it off again;
-//   3. war: hovering an ordered own unit draws its route; every live ENEMY route is <= 3 steps
-//      (the server's slice — the client holds no cap);
+//   3. war: hovering an ordered own unit draws its route (blink poll, 5 s cap); a handed-over red
+//      seat orders a VISIBLE enemy whose server-sliced route (<= 3 steps) lands on blue's wire and
+//      draws on hover; hidden enemy pieces carry 0 route or destination entries on the wire;
 //   4. peace: 3 own ground units given starting destinations -> `v` draws exactly 3 lines; the 4th
 //      shows none; hovering one for ~1 s draws its destination; no enemy piece carries a
 //      destination (owner-only wire, AC 4); the lines survive zoom;
@@ -212,6 +213,14 @@ async function main() {
       mark("the lines survive the zoom (the manual says the key works in zoom as well)", zoomed.pending === planned.ordered.length,
         "pending=" + zoomed.pending + " at the zoomed view");
       await pageA.screenshot({ path: path.join(OUT, "pb846-war-zoom-1280x800.png") });
+      // Zoom back out to the whole world before the hover arms: at 6x with the camera following
+      // another unit, a far piece maps OFF-canvas, the pointer never lands on its badge, and the
+      // hover reads the stale pointer's piece instead (the +/- pair is app.js:2277-2278).
+      for (let i = 0; i < 6; i++) {
+        await pageA.keyboard.press("-");
+        await sleep(90);
+      }
+      await sleep(300);
     } else {
       mark("the lines survive the zoom", false, "no ordered unit to focus");
     }
@@ -232,30 +241,209 @@ async function main() {
     if (hoverArm) {
       const at = await pageA.evaluate(({ x, y }) => window.__chq.cellToScreen(x, y), hoverArm);
       await pageA.mouse.move(at.x, at.y);
-      // pb272's dwell, verbatim: 400 ms. A wartime unit walks between the move and the paint, and
-      // a longer dwell lets it leave the pointer — the peace arm below may dwell a full second
-      // because a peacetime unit holds still.
-      await sleep(400);
-      const hoverReport = await paint(pageA);
+      // The hover line draws only while the blink is ON (BLINK_MS = 250, unitpath.mjs:19-20; the
+      // dark phase draws neither line nor caption, render.mjs:2642-2645), so one fixed dwell
+      // samples the blink at random — frodo saw hoverPath=0 red 3 of 4 runs at e736959 (rows
+      // 17229/17231). Poll the paint report to a 5 s cap instead, re-aiming at the piece's cell
+      // each pass: a wartime unit walks between samples and the pointer must stay on it.
+      let hoverReport = { hoverPath: 0 };
+      const hoverUntil = Date.now() + 5000;
+      while (Date.now() < hoverUntil) {
+        const spot = await pageA.evaluate((id) => {
+          const room = window.__chq.room();
+          const piece = (room.pieces || []).find((q) => q.id === id);
+          return piece ? window.__chq.cellToScreen(piece.x, piece.y) : null;
+        }, hoverArm.id);
+        if (spot) await pageA.mouse.move(spot.x, spot.y);
+        hoverReport = await paint(pageA);
+        if (hoverReport.hoverPath > 0) break;
+        await sleep(120);
+      }
       mark("hovering an own unit with an order draws its route", hoverReport.hoverPath > 0,
         "hoverPath=" + hoverReport.hoverPath + " for " + hoverArm.id + " (" + hoverArm.steps + " steps)");
     } else {
       mark("hovering an own unit with an order draws its route", false, "no own unit held a route to hover");
     }
 
-    // The enemy cap: the client holds none, the server's slice is what the frame carries.
-    const live = await routesOf(pageA);
-    const ownSide = await pageA.evaluate(() => String((window.__chq.room() || {}).you));
-    const enemyRoutes = Object.entries(live).filter(([id]) => !id.startsWith(ownSide + ":"));
-    const overCap = enemyRoutes.filter(([, steps]) => Array.isArray(steps) && steps.length > 3);
-    if (enemyRoutes.length) {
-      mark("every enemy route in the live frame is at most the server's three steps",
-        overCap.length === 0,
-        enemyRoutes.length + " enemy routes, longest " + Math.max(0, ...enemyRoutes.map(([, s]) => (Array.isArray(s) ? s.length : 0))));
-    } else {
-      note("enemy route cap not sampled in the page: the frame carried no enemy route at this round",
-        "the cap is the server's slice (view.mjs:105); the client holds none");
+    // ---- AC3/AC5 (row 17216 item 1): a VISIBLE enemy that holds a route, on a real wire ----------
+    // The cap arm below used to degrade to a NOTE when the frame carried no enemy route, and a NOTE
+    // is a disclosure, never a pass. So this arm puts one there for certain: the red seat is handed
+    // to a second operator (window.__chq.soloToTwo -> { op: "solo_to_two" }, lobby.mjs:3168 — PB-584's
+    // seat transfer on the SAME war), that operator clicks the handover card's "Accept"
+    // (app.js:2537), and then orders a red piece blue can already see. What lands on blue's wire is
+    // the server's slice (view.mjs:105), pinned server-side by web/test/nodes/sight.mjs: "an enemy
+    // route is cut to its first enemyRouteSteps steps" (sight.mjs:90-111 — a five-step red:marcher
+    // route arrives as three).
+    const seatC = "e2e-pb846c-" + Date.now().toString(36).slice(-5);
+    const contextC = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const pageC = await contextC.newPage();
+    pageC.on("pageerror", (err) => pageErrors.push(String(err)));
+    await pageC.goto(BASE, { waitUntil: "domcontentloaded" });
+    await pageC.waitForFunction(() => !document.body.classList.contains("booting"), null, { timeout: 30000 });
+    await pageC.fill("#register input[name=username]", seatC);
+    await pageC.fill("#register input[name=password]", "pw-" + Math.random().toString(36).slice(2, 12));
+    await pageC.click("#register button[type=submit]");
+    await pageC.waitForSelector("#play:not(.hidden)", { timeout: 30000 });
+
+    await pageA.evaluate((user) => window.__chq.soloToTwo(user), seatC);
+    // the handover card renders on seatC's lobby; its button text is exactly "Accept" (app.js:2537)
+    await pageC.waitForFunction(() => {
+      const yes = [...document.querySelectorAll("button")].find((b) => (b.textContent || "").trim() === "Accept");
+      if (!yes) return false;
+      yes.click();
+      return true;
+    }, null, { timeout: 15000 });
+    // seatC now holds the red side of the SAME war: its frame lists red's pieces
+    await pageC.waitForFunction(() => {
+      const room = window.__chq.room();
+      return Boolean(room && (room.pieces || []).some((p) => String(p.side) === "red"));
+    }, null, { timeout: 15000 });
+
+    // the visible red piece nearest a blue piece (air excluded, as everywhere in this leg) — the
+    // nearest pair is the one most likely to stay in sight while it walks; if the fog hides every
+    // red piece for now, poll: the bot's war puts them in sight
+    let target = null;
+    const sightUntil = Date.now() + 10000;
+    while (Date.now() < sightUntil) {
+      target = await pageA.evaluate(() => {
+        const room = window.__chq.room();
+        const you = String(room.you);
+        const mine = (room.pieces || []).filter((p) => String(p.side) === you);
+        const foes = (room.pieces || []).filter((p) => String(p.side) !== you && p.domain !== "air");
+        let best = null;
+        for (const foe of foes) {
+          for (const own of mine) {
+            const gap = Math.max(Math.abs(foe.x - own.x), Math.abs(foe.y - own.y));
+            if (!best || gap < best.gap) best = { id: foe.id, gap, bx: own.x, by: own.y };
+          }
+        }
+        return best;
+      });
+      if (target) break;
+      await sleep(400);
     }
+
+    // seatC orders it toward the nearest blue piece; the route's arrival on seatC's OWN wire is the
+    // proof the server took the order (this leg's own order-loop idiom, :153-176)
+    const ordered = target
+      ? await pageC.evaluate(async (t) => {
+          const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+          const room = window.__chq.room();
+          const piece = (room.pieces || []).find((p) => p.id === t.id);
+          if (!piece) return { error: "the handed-over seat does not hold " + t.id };
+          const sx = Math.sign(t.bx - piece.x);
+          const sy = Math.sign(t.by - piece.y);
+          const k = Math.max(1, Math.min(4, t.gap - 1));
+          const tries = [[sx * k, sy * k], [sx * 3, sy * 3], [4, 0], [-4, 0], [0, 4], [0, -4], [2, 2], [-2, 2], [2, -2], [-2, -2], [1, 0], [-1, 0], [0, 1], [0, -1]];
+          for (const [dx, dy] of tries) {
+            if (!dx && !dy) continue;
+            const to = { x: piece.x + dx, y: piece.y + dy };
+            if (to.x < 0 || to.y < 0) continue;
+            window.__chq.send({ op: "order", piece: piece.id, to });
+            await wait(260);
+            const routes = (window.__chq.room() || {}).routes || {};
+            if (Array.isArray(routes[piece.id]) && routes[piece.id].length) return { id: piece.id };
+          }
+          return { error: "no order on " + t.id + " was taken by the server" };
+        }, target)
+      : { error: "blue's frame carried no visible enemy piece within 10 s" };
+
+    // One interleaved loop over blue's wire: sample the slice AND attempt the hover on the same
+    // fresh frame. A visible enemy's walk toward blue is only gap-1 steps (visibility means the
+    // gap sits inside sight), so the walk window is short — when the route expires before the
+    // hover lands, the handed-over seat re-orders the piece and the window reopens. The cap mark
+    // below samples the frame frozen at discovery, while the walk is fresh.
+    let enemyWire = null;
+    let capFrame = null;
+    let enemyHover = 0;
+    if (!ordered.error) {
+      const until = Date.now() + 10000;
+      let lastKeepalive = 0;
+      while (Date.now() < until && enemyHover === 0) {
+        const liveNow = await routesOf(pageA);
+        const steps = liveNow[ordered.id];
+        if (Array.isArray(steps) && steps.length) {
+          if (enemyWire === null) { enemyWire = steps.length; capFrame = liveNow; }
+          const spot = await pageA.evaluate((id) => {
+            const room = window.__chq.room();
+            const piece = (room.pieces || []).find((q) => q.id === id);
+            return piece ? window.__chq.cellToScreen(piece.x, piece.y) : null;
+          }, target.id);
+          if (spot) {
+            await pageA.mouse.move(spot.x, spot.y);
+            const rep = await paint(pageA);
+            if (rep.hoverPath > 0) { enemyHover = rep.hoverPath; break; }
+          }
+          await sleep(100);
+        } else if (Date.now() - lastKeepalive > 400) {
+          // the walk finished (or this frame lost sight of it): re-order one step — toward blue
+          // while there is distance, one step AWAY once adjacent (never onto the enemy's cell).
+          // Each accepted order reopens the route window.
+          lastKeepalive = Date.now();
+          await pageC.evaluate((t) => {
+            const room = window.__chq.room();
+            const piece = (room.pieces || []).find((p) => p.id === t.id);
+            if (!piece) return;
+            const gap = Math.max(Math.abs(t.bx - piece.x), Math.abs(t.by - piece.y));
+            const sx = Math.sign(t.bx - piece.x);
+            const sy = Math.sign(t.by - piece.y);
+            const away = gap < 2;
+            window.__chq.send({ op: "order", piece: piece.id, to: { x: piece.x + (away ? -sx : sx), y: piece.y + (away ? -sy : sy) } });
+          }, target);
+          await sleep(150);
+        } else {
+          await sleep(100);
+        }
+      }
+    }
+    mark("a visible enemy ordered by the handed-over seat puts its server-sliced route on blue's wire",
+      enemyWire !== null && enemyWire <= 3,
+      ordered.error ? ordered.error
+        : "enemy route on the wire: " + (enemyWire === null ? "none within 10 s" : enemyWire + " steps (cap 3)"));
+
+    // The enemy cap: the client holds none, the server's slice is what the frame carries. Sampled
+    // on the frame frozen at discovery — the frame that carried the handed-over order — so an empty
+    // set is a real red, not a disclosure. The note() degrade row 17216 item 1 retired is gone.
+    const ownSide = await pageA.evaluate(() => String((window.__chq.room() || {}).you));
+    const enemyRoutes = Object.entries(capFrame || {}).filter(([id]) => !id.startsWith(ownSide + ":"));
+    const overCap = enemyRoutes.filter(([, steps]) => Array.isArray(steps) && steps.length > 3);
+    mark("every enemy route in the live frame is at most the server's three steps",
+      enemyRoutes.length > 0 && overCap.length === 0,
+      enemyRoutes.length === 0
+        ? "the frame carried no enemy route even on the frame that held the handed-over order"
+        : overCap.length + " over the cap of " + enemyRoutes.length + " enemy routes, longest " +
+          Math.max(0, ...enemyRoutes.map(([, s]) => (Array.isArray(s) ? s.length : 0))));
+
+    // The bound is the wire's own step count plus one — it fails on an uncapped draw (5+ steps)
+    // whether the painter counts steps or points.
+    mark("hovering the visible enemy draws its route and no more than the server's slice (AC3)",
+      enemyHover > 0 && enemyWire !== null && enemyHover <= enemyWire + 1,
+      enemyWire === null ? "no enemy route on the wire to hover"
+        : "hoverPath=" + enemyHover + " for " + target.id + " (the wire carried " + enemyWire + " steps; the bound is one more)");
+
+    // ---- AC5: the hidden enemy carries nothing on the wire ---------------------------------------
+    // The view filter is subtractive (view.mjs: a piece a seat may not see is ABSENT from the
+    // payload, never sent with a hidden flag) and `destination` is owner-only (view.mjs:448-451).
+    // So on blue's wire no route key and no destination may belong to a red piece blue cannot see.
+    // The red roster is read from the handed-over seat — only red knows all of red.
+    const redRoster = await pageC.evaluate(() => ((window.__chq.room() || {}).pieces || [])
+      .filter((p) => String(p.side) === "red").map((p) => p.id));
+    const blueFrame = await pageA.evaluate(() => {
+      const room = window.__chq.room();
+      const you = String(room.you);
+      const foes = (room.pieces || []).filter((p) => String(p.side) !== you);
+      return {
+        seen: foes.map((p) => p.id),
+        routeKeys: Object.keys(room.routes || {}).filter((id) => !id.startsWith(you + ":")),
+        destKeys: foes.filter((p) => Boolean(p.destination)).map((p) => p.id),
+      };
+    });
+    const hidden = redRoster.filter((id) => !blueFrame.seen.includes(id));
+    const leaks = [...blueFrame.routeKeys, ...blueFrame.destKeys].filter((id) => hidden.includes(id));
+    mark("hidden enemy pieces carry 0 route or destination entries on blue's wire (AC5)",
+      leaks.length === 0,
+      redRoster.length + " red pieces on the red seat, " + blueFrame.seen.length + " visible to blue, " +
+      hidden.length + " hidden; leaks: " + JSON.stringify(leaks));
 
     // ---- the PEACE arm: 1986, an era that opens at peace ---------------------------------------
     const contextB = await browser.newContext({ viewport: { width: 1280, height: 800 } });
