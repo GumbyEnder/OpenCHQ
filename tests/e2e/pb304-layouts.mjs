@@ -277,6 +277,34 @@ try {
       JSON.stringify({ from: [movedPiece.x, movedPiece.y], now: after && [after.x, after.y] }));
     await shot("03-hostile-refused");
 
+    // ---- 3b. PB-844 (PM 17167 item 3): a garrison badge click with nothing selected --------------
+    // The transfer branch PB-844 added fires only when a unit is already selected, so this click must
+    // fall through to the old selection path. The hostile refusal above leaves the refused unit
+    // selected (measured), so the arm reaches the precondition through the page's own door - T-030
+    // AC3: Escape clears a selection, and clearing is not an order - then witnesses it before
+    // clicking. Measured on the page, not assumed from the diff.
+    await page.keyboard.press("Escape");
+    await sleep(150);
+    await page.evaluate(() => { const el = document.querySelector("#flash"); if (el) el.textContent = ""; });
+    const boardNow = await room();
+    const onSiteOwn = (boardNow.pieces || []).filter((p) => p.side === cur.you
+      && (boardNow.sites || []).some((s) => Number(s.x) === Number(p.x) && Number(s.y) === Number(p.y)));
+    const garrison = onSiteOwn.find((p) => onSiteOwn.filter((q) => Number(q.x) === Number(p.x) && Number(q.y) === Number(p.y)).length === 1);
+    if (mark(tag + ": the sandbox carries a single-piece own garrison to click", Boolean(garrison),
+      garrison ? garrison.id + " at " + garrison.x + "," + garrison.y : JSON.stringify(onSiteOwn.map((p) => p.id + "@" + p.x + "," + p.y)))) {
+      const selBefore = await page.evaluate(() => window.__chq.state().selected);
+      mark(tag + ": nothing is selected before the badge click", selBefore === null, String(selBefore));
+      await clickCell(garrison.x, garrison.y);
+      await sleep(300);
+      const sel = await page.evaluate(() => window.__chq.state().selected);
+      const flashAfter = String(await toast());
+      mark(tag + ": with nothing selected, the garrison badge click selects the garrison",
+        String(sel) === String(garrison.id), JSON.stringify({ garrison: garrison.id, selected: sel }));
+      mark(tag + ": the badge click is a selection, not a transfer",
+        !/Transferred/i.test(flashAfter), flashAfter);
+      await shot("03b-garrison-badge-selected");
+    }
+
     // ---- 4. Save Setup ----------------------------------------------------------------------
     await page.click("#layoutSaveBtn");
     await page.waitForSelector("#layoutSavePanel:not(.hidden)", { timeout: 8000 });
