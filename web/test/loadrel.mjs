@@ -84,6 +84,9 @@ function normalizeSkipped(value) {
 // drive the edge, and defaults to the calibrated number.
 //
 // Fails, in the order they are worth reading:
+//   - a pair mismatch between the two sides: the sitting is refused whole, before any sample
+//     arithmetic, because a tip on pair 0,1 against a base on pair 2,3 measures a machine change
+//     and not a code change (PB-838);
 //   - a missing/under-sampled side: the margin describes medians of MIN_SAMPLES, so a 2-sample side is
 //     refused as under-sampled, not graded on two numbers that the same tree would not repeat;
 //   - a metric whose tip median is below margin x base median.
@@ -115,6 +118,28 @@ export function relativeVerdict(base, tip, options = {}) {
     : "";
   const fails = [];
   const rows = [];
+
+  // PB-838: the pair guard. A relative gate compares CODE, so both sides of one sitting must have
+  // been measured on ONE bench pair. A tip measured on pair 0,1 against a base measured on pair 2,3
+  // is a machine change wearing a code change's clothes - the same shape as the freshness door, on
+  // the bench axis: refuse BY NAME, printing both pairs and both shas, instead of grading the delta
+  // and falling back to t.pair || b.pair as if one pair had carried both sides. A pair is a set of
+  // cores, so "3,2" and "2,3" are one pair and never a mismatch. A side that never wrote a pair is
+  // the "unread" fallback, not a mismatch: the guard fires only when BOTH sides name a pair.
+  const pairSet = (value) =>
+    String(value).split(",").map((core) => core.trim()).filter(Boolean).sort().join(",");
+  const pairMismatch = b.pair !== null && t.pair !== null && pairSet(b.pair) !== pairSet(t.pair);
+  if (pairMismatch) {
+    const fail =
+      `bench pair mismatch: base ${b.sha} measured on pair ${b.pair}, tip ${t.sha} measured on pair ${t.pair} - ` +
+      `one sitting must be measured on ONE bench pair, so this delta is a machine change and not a code change; ` +
+      `re-bench both sides on one pair`;
+    // Refuse the whole sitting here and now: every sample below compares two different benches, so
+    // a margin table over them would be noise next to the one thing worth reading - the refusal.
+    const line =
+      `relative gate FAIL: tip ${t.sha} vs base ${b.sha} on bench pair ${t.pair} != ${b.pair} - ${fail}`;
+    return { ok: false, margin, minSamples: need, pair, skipped, base: b, tip: t, rows: [], fails: [fail], line };
+  }
 
   for (const metric of METRICS) {
     if (b.n[metric] < need) {
