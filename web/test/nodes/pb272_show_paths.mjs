@@ -244,14 +244,17 @@ export async function run(ctx) {
     ok(fail, "the page binds d to Show Paths", /event\.key === "d" \|\| event\.key === "D"\) return toggleShowPaths\(\)/.test(app));
     ok(fail, "the page keeps the toggle off on first load", /let showPaths = false;/.test(app));
     ok(fail, "the page passes the toggle to the painter", /\n\s+showPaths,\n/.test(app));
-    ok(fail, "the page passes the hover path to the painter", /hoverPath: room \? hoverRoute\(hoverPiece, room\.routes\) : null/.test(app));
+    // PB-846: the hover line answers the war arm first and falls back to the owner-only peacetime
+    // destination — the pin grades the shape the page now ships, not the shape it shipped at PB-272.
+    ok(fail, "the page passes the hover path to the painter", /hoverPath: room \? \(hoverRoute\(hoverPiece, room\.routes\) \|\| hoverDestination\(hoverPiece\)\) : null/.test(app));
     // The merge §2b applies by hand: a delta's routes OVERWRITE by key, so the server's `[]`
     // replaces the dead unit's steps instead of merging beside them.
     ok(fail, "the page merges a delta's routes by overwrite", /const routes = \{ \.\.\.\(room\.routes \|\| \{\}\), \.\.\.\(delta\.routes \|\| \{\}\) \};/.test(app));
     ok(fail, "the strip has a Show Paths row", /id = "showPathsBtn"/.test(app));
     ok(fail, "the strip has a Satellite Mode row", /id = "satelliteModeBtn"/.test(app));
     ok(fail, "the Satellite row calls the existing view switch", /setViewMode\(viewMode === "satellites" \? "terrain" : "satellites"\)/.test(app));
-    ok(fail, "the painter gates the own-unit lines on the toggle", /opts\.showPaths \? paintPendingOrders/.test(render));
+    // PB-846: the gate opens on either display toggle — Show Paths (PB-272) or Show Destinations.
+    ok(fail, "the painter gates the own-unit lines on the toggle", /\(opts\.showPaths \|\| opts\.showDestinations\)\s*\?\s*paintPendingOrders/.test(render));
     // The property the card preserves, asserted as an ABSENCE: no route is sliced in the client and
     // there is no 3-step constant on the page side.
     ok(fail, "no client-side cap on a route", !/routes\[[^\]]*\]\s*\.\s*slice/.test(app) && !/slice\(0,\s*3\)/.test(app) && !/slice\(0,\s*3\)/.test(render));

@@ -816,6 +816,24 @@ export function hoverRoute(piece, routes) {
   return { from, to: path[path.length - 1], path };
 }
 
+// PB-846: the destination a hover draws when the piece carries NO route on the wire — the peacetime
+// arm of Show Destinations (manual p.21: "press Show Destinations or hold the cursor over the unit
+// in question"). `destination` is the owner-only starting-destination slice (view.mjs:451, set by
+// move.mjs's setStartingDestination), so this can only answer for one of your OWN units, and the
+// line it draws is the intent: one segment from the unit to the cell it was sent to. At war the
+// same unit's walked `path` rides `room.routes` and hoverRoute answers first; this is the fallback,
+// never a second line on the same unit. Same {from, to, path} shape hoverRoute returns, so
+// paintPreview draws it unchanged. A cleared destination, a foreign piece, or a unit with neither
+// gets null — every reader sees the same owner-only gate the wire already enforces.
+export function hoverDestination(piece) {
+  if (!piece || !piece.destination) return null;
+  const from = { x: Number(piece.x), y: Number(piece.y) };
+  const to = { x: Number(piece.destination.x), y: Number(piece.destination.y) };
+  if (!Number.isFinite(from.x) || !Number.isFinite(from.y)) return null;
+  if (!Number.isFinite(to.x) || !Number.isFinite(to.y)) return null;
+  return { from, to, path: [to] };
+}
+
 // The two sentences that say a piece is selected. They live here, next to PICK_HINT, because the
 // toast and the board note used to disagree: after a selection the toast still read "Select one of
 // your pieces" while the note named a route (PB-053). One helper per surface, one phrase naming the

@@ -2191,12 +2191,29 @@ export function paintPendingOrders(ctx, room, view, opts = {}) {
   // than a hovered route's and is stroked under a half-opaque casing, so a fresh preview reads as
   // the bright line and the old paths stay legible without covering it.
   const width = Math.max(1.2, scale * 0.34);
+  // PB-846: the layer answers two toggles now. Show Paths (PB-272) draws the wire's own `path`;
+  // Show Destinations draws that AND the peacetime intent — `piece.destination`, the owner-only
+  // slice view.mjs:451 sends for a unit holding a starting destination — as one segment from the
+  // unit to the cell it was sent to. A unit with neither shows no line under either toggle. The
+  // war path wins when a piece carries both (launchStartingDestinations clears the intent before
+  // it issues the order, so the wire never carries both at once).
+  const wantPaths = opts.showPaths === true;
+  const wantDestinations = opts.showDestinations === true;
   let drawn = 0;
   for (const piece of pieces) {
     if (!you || !piece || String(piece.side) !== you) continue;
     const path = Array.isArray(piece.path) ? piece.path : [];
-    if (!path.length) continue;
-    const points = [{ x: piece.x, y: piece.y }, ...path];
+    let points = null;
+    if (path.length && (wantPaths || wantDestinations)) {
+      points = [{ x: piece.x, y: piece.y }, ...path];
+    } else if (wantDestinations && piece.destination) {
+      const dx = Number(piece.destination.x);
+      const dy = Number(piece.destination.y);
+      if (Number.isFinite(dx) && Number.isFinite(dy)) {
+        points = [{ x: piece.x, y: piece.y }, { x: dx, y: dy }];
+      }
+    }
+    if (!points) continue;
     // Only paths that reach the visible board are traced; the seam offsets put a wrapped run back
     // on screen instead of streaking it across the middle.
     for (const shift of offsets) {
@@ -2538,7 +2555,10 @@ export function paintMatch(ctx, board, room, opts = {}) {
     // all. It now paints the same stack in the same order as the full board: ground, the orders
     // already on the wire, the preview, the route the player is hovering UNDER the pieces, then the
     // badges, the selection and the capital marks, and last of the map layers the caption over them.
-    const pending = opts.showPaths ? paintPendingOrders(ctx, room, flat, opts) : 0;
+    // PB-846: Show Destinations opens the same layer — the war arm draws the paths, the peace arm
+    // draws the intent segments — so the gate opens on either toggle.
+    const pending = (opts.showPaths || opts.showDestinations)
+      ? paintPendingOrders(ctx, room, flat, opts) : 0;
     flatLayers.push("pending");
     const preview = paintPreview(ctx, opts.preview, flat, opts);
     flatLayers.push("preview");
@@ -2605,7 +2625,10 @@ export function paintMatch(ctx, board, room, opts = {}) {
   // is this port's choice (PB-456: the note lives here, not in the button's tooltip). It gates the
   // own-unit order lines that were painted unconditionally before; nothing about the order changes,
   // only whether the line is drawn.
-  const pending = opts.showPaths ? paintPendingOrders(ctx, room, view, { ...opts, ink: theme.routeInk }) : 0;
+  // PB-846: the manual's OTHER display command (p.21) opens the same gate: Show Destinations draws
+  // the war paths and the peacetime intent segments alike, so the layer is reached by either key.
+  const pending = (opts.showPaths || opts.showDestinations)
+    ? paintPendingOrders(ctx, room, view, { ...opts, ink: theme.routeInk }) : 0;
   layers.push("pending");
   const preview = paintPreview(ctx, opts.preview, view, { ...opts, ink: theme.routeInk, casing: theme.routeCasing });
   layers.push("preview");

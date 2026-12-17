@@ -55,6 +55,7 @@ import {
   transferText,
   destinationMessage,
   destinationText,
+  hoverDestination,
 } from "./command.mjs";
 // PB-330: the act key the server's delivered line carries, so the page's own echo and the
 // server's copy of the same act are one row, not two.
@@ -379,6 +380,11 @@ let hoverKey = "";
 // off on first load — a port choice, said in the button's tooltip. `hoverPiece` is the unit under the
 // pointer, whose route the painter draws on hover (own: full; enemy: the server's 3-step slice).
 let showPaths = false;
+// PB-846: Show Destinations (manual p.21) — the manual's other display command. Same contract as
+// showPaths: a display toggle, off on first load (a port choice), the page's own state, no frame
+// sent. The key is `v`; Ctrl+V stays the oil alternate (its branch returns first). Which key the
+// original used is UNVERIFIED — `v` is this port's choice, DOSBox check owed.
+let showDestinations = false;
 let hoverPiece = null;
 // PB-443 (PM 11721): the hovered unit's "Moving"/"Unit Path" phase. The page owns the clock; the
 // words and the phase maths live in unitpath.mjs so the node leg can pin them. Reduced motion is a
@@ -918,6 +924,26 @@ function syncShowPaths() {
   button.classList.toggle("armed", showPaths);
 }
 
+// PB-846: Show Destinations, the manual's other display command (p.21: "press Show Destinations or
+// hold the cursor over the unit in question"). Same display-only contract as Show Paths: the state
+// is the page's alone, nothing about an order or a wire frame changes, and the row below gives a
+// way in while a field has focus.
+function toggleShowDestinations() {
+  showDestinations = !showDestinations;
+  syncShowDestinations();
+  say(showDestinations
+    ? "Show Destinations on: every own unit's destination is drawn — peacetime intents and wartime paths."
+    : "Show Destinations off.");
+  drawMatch();
+}
+
+function syncShowDestinations() {
+  const button = document.getElementById("showDestinationsBtn");
+  if (!button) return;
+  button.setAttribute("aria-pressed", showDestinations ? "true" : "false");
+  button.classList.toggle("armed", showDestinations);
+}
+
 // The row beside the Show Paths key, for Satellite Mode (manual p.32). It calls the same setViewMode
 // the `s` key does — the view is already shipped, so the row adds a way in, not a rule.
 function toggleSatelliteMode() {
@@ -1296,7 +1322,13 @@ function drawMatch() {
     // PB-272: the display toggle and the hovered unit's route. Both are the page's own view state;
     // `hoverPath` is built from `room.routes`, which already holds an enemy's server-side 3-step slice.
     showPaths,
-    hoverPath: room ? hoverRoute(hoverPiece, room.routes) : null,
+    // PB-846: the second display toggle (manual p.21). Same opts bag, same producer.
+    showDestinations,
+    // PB-846: the hover line answers the war arm first — `room.routes` already holds the enemy's
+    // server-side slice — then falls back to the owner-only peacetime `destination` (view.mjs:451),
+    // the only thing a peace-time room carries. hoverDestination is null for a unit with neither,
+    // so the painter draws what it is given and holds no cap of its own.
+    hoverPath: room ? (hoverRoute(hoverPiece, room.routes) || hoverDestination(hoverPiece)) : null,
     // PB-443: the same hover, in words and in blink phase (null when the unit has no destination).
     hoverPathStatus: room ? unitPathStatus(hoverPiece, Date.now(), { reducedMotion: REDUCED_MOTION }) : null,
     fog: fogFor(view),
@@ -2249,6 +2281,11 @@ window.addEventListener("keydown", (event) => {
   // Manual p.32, Menu Command Summary: "each unit's path is shown as a line on the screen (this works
   // in zoom as well)". `d` is free at this sha (PB-272; frodo 9653 §1 re-measured it).
   if (event.key === "d" || event.key === "D") return toggleShowPaths();
+  // PB-846: the manual's other display command (p.21, "press Show Destinations or hold the cursor
+  // over the unit in question"). `v` is free at this sha — the Ctrl+V oil alternate above returns
+  // first, and the Destinations row reaches the same toggle while a field has focus. Which key the
+  // original used is UNVERIFIED; `v` is this port's choice. DOSBox check owed.
+  if (event.key === "v" || event.key === "V") return toggleShowDestinations();
   const move = moves[event.key];
   if (!move) return;
   event.preventDefault();
@@ -4787,6 +4824,18 @@ function buildNav() {
   paths.addEventListener("click", toggleShowPaths);
   box.append(paths);
   syncShowPaths();
+  // PB-846: the manual's Show Destinations (p.21) — the same direct-control shape as Show Paths
+  // above, for the same reason: while a field has focus `v` is text, and the row is the way in.
+  const dests = document.createElement("button");
+  dests.type = "button";
+  dests.id = "showDestinationsBtn";
+  dests.className = "navbtn destbtn";
+  dests.textContent = "Destinations";
+  dests.title = "Show Destinations (V): every own unit's destination as a line — peacetime intents "
+    + "and wartime paths — in the whole-world view and in zoom.";
+  dests.addEventListener("click", toggleShowDestinations);
+  box.append(dests);
+  syncShowDestinations();
   const sats = document.createElement("button");
   sats.type = "button";
   sats.id = "satelliteModeBtn";
@@ -6189,6 +6238,8 @@ window.__chq = {
     buying,
     // PB-272: the Show Paths toggle, so a leg reads the page's state rather than a pixel.
     showPaths,
+    // PB-846: the Show Destinations toggle, same reason.
+    showDestinations,
     // PB-274: the view mode and the current macro state, read rather than inferred from a frame.
     viewMode,
     macroUndo: macroBook().undoable(),
