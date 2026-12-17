@@ -1768,6 +1768,26 @@ board.addEventListener("click", (event) => {
       if (dest) sendOrder(dest);
       return;
     }
+    // PB-844: at peace a selected ground unit's neighbour click is a transfer to the cell under the
+    // pointer (manual p.31: "Simply select the unit once, then select its new location"), and at the
+    // world fit a badge is wider than its cell (PB-175's own geometry), so a click on an EMPTY cell
+    // beside the unit resolved to the neighbour's badge and re-selected it with nothing on the wire -
+    // the same silence PB-843 removed for armed destinations. The pointer's own cell is the
+    // destination: when it holds no piece, the click is a transfer to it. A cell that holds a piece
+    // keeps the re-select below (T-030 AC2: clicking a friend selects that friend), the selected
+    // unit's own cell keeps the doors above (PB-175 inspect, PB-191 re-select, PB-245b arming),
+    // aircraft keep the mission branch, and the war keeps the walk. The server owns every refusal -
+    // water, wasteland, neutral or enemy ground, an occupied cell.
+    if (selected && atPeace() && notAir(selected)
+      && String(intent.piece.id) !== String(selected.id)
+      && !(wrapX(Number(selected.x), BOARD_W) === wrapX(Number(cell.x), BOARD_W)
+        && Number(selected.y) === Number(cell.y))
+      && !piecesOnScreen().some((piece) => wrapX(Number(piece.x), BOARD_W) === wrapX(Number(cell.x), BOARD_W)
+        && Number(piece.y) === Number(cell.y))) {
+      const transfer = transferMessage(selected, cell);
+      if (transfer) sendOrder(transfer);
+      return;
+    }
     const reclickSite = selected && String(intent.piece.id) === String(selected.id)
       ? siteUnderPiece(room.sites, intent.piece,
         { x: Number(intent.piece.x), y: Number(intent.piece.y) }, viewForCanvas().boardW)

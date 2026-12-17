@@ -246,7 +246,10 @@ try {
       const to = { x: blueLand.x + dx, y: blueLand.y + dy };
       await page.evaluate(() => { const el = document.querySelector("#flash"); if (el) el.textContent = ""; });
       await clickCell(to.x, to.y);
-      const line = await waitToast(/Transfer\.|refus|territory|water|wasteland|already|holds/i, 2500);
+      // PB-844: the success sentence is "Transferred. The unit is in its new location this round."
+      // (command.mjs transferText) - the old /Transfer\./ arm could never match it, so the witness
+      // recorded the toast as null on every landed transfer. The piece position stays the gate.
+      const line = await waitToast(/Transferred\.|Transfer\.|refus|territory|water|wasteland|already|holds/i, 2500);
       const now = await room();
       const piece = now && (now.pieces || []).find((p) => p.id === blueLand.id);
       if (piece && Number(piece.x) === Number(to.x) && Number(piece.y) === Number(to.y)) {
