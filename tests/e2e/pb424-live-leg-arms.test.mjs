@@ -90,55 +90,55 @@ const NEVER_ENDS = {
   "pb169-late-order-settle.mjs": "no match-ending action in source; never run against a live board",
   "pb170-selection-note.mjs": "no match-ending action in source; never run against a live board",
   "pb172-mission-replay.mjs": "no match-ending action in source; never run against a live board",
-  "pb173-speed-slots.mjs": "measured: 0 match_results rows added (rc=0)",
+  "pb173-speed-slots.mjs": "measured: BOARD line total 2 -> 2, ending-token scan 0 in 84 lines; the strip's clock-toggle widths and the readouts' whole strings at the widths the cards name. Its run failed on the current build - the speed axis no longer starts on the war-state readout (cold-war clause gone) and one click timed out - and still wrote no ranked row; evidence: host-ops/openchq/pb834/run/pb173-speed-slots.log - no ending order",
   "pb175-fit-zoom-inspect.mjs": "no match-ending action in source; never run against a live board",
   "pb177-bomb-note.mjs": "no match-ending action in source; never run against a live board",
   "pb178-bomb-radius.mjs": "no match-ending action in source; never run against a live board",
-  "pb179-header-boxes.mjs": "measured: 0 match_results rows added (rc=0)",
+  "pb179-header-boxes.mjs": "measured: BOARD line total 2 -> 2, ending-token scan 2 in 21 lines - both the confirm sentence the leg asserts and dismisses (\"Start a new game? This one is abandoned.\"), the match still running on the same room id after; the strip's controls never overlap and New asks before it abandons. Its run was green, 15/15; evidence: host-ops/openchq/pb834/run/pb179-header-boxes.log - no ending order",
   "pb181b-signout-1024.mjs": "no match-ending action in source; never run against a live board",
   "pb182-armed-decay.mjs": "no match-ending action in source; never run against a live board",
   "pb188-strike-radius.mjs": "no match-ending action in source; never run against a live board",
   "pb191-self-order-inspect.mjs": "no match-ending action in source; never run against a live board",
   "pb192-time-left.mjs": "no match-ending action in source; never run against a live board",
-  "pb205-save-resume.mjs": "measured: 0 match_results rows added (rc=1)",
+  "pb205-save-resume.mjs": "measured: BOARD line total 2 -> 2, ending-token scan 0 in 17 lines; Save Game, the overwrite confirmation and Resume Saved War at 1280x800 and 1024x768. Its run failed on the current build - a waitForFunction timed out at :232 in the resume flow (9 passed, 2 failed) - and still wrote no ranked row; evidence: host-ops/openchq/pb834/run/pb205-save-resume.log - no ending order",
   "pb205-two-human.mjs": "no match-ending action in source; never run against a live board",
   "pb226-aid-target.mjs": "no match-ending action in source; never run against a live board",
   "pb239-oil-flash.mjs": "no match-ending action in source; never run against a live board",
   "pb240-shop-text.mjs": "no match-ending action in source; never run against a live board",
   "pb242-refusal-ground.mjs": "no match-ending action in source; never run against a live board",
-  "pb245b-coldwar.mjs": "measured: 0 match_results rows added (rc=0)",
-  "pb245b-ship-peace.mjs": "measured: 0 match_results rows added (rc=0)",
+  "pb245b-coldwar.mjs": "measured: BOARD line total 2 -> 2, ending-token scan 0 in 20 lines; a 1986 open shows the cold war, the enemy hidden, a transfer works and Begin Hostilities leaves the peace. Its run failed on the current build - the seat no longer reads its own act (PB245B_E2E FAILED 4) - and still wrote no ranked row; evidence: host-ops/openchq/pb834/run/pb245b-coldwar.log - no ending order",
+  "pb245b-ship-peace.mjs": "measured: BOARD line total 2 -> 2, ending-token scan 0 in 36 lines; the peace control played from the page at 1280x800, manual p.31-32. Its run failed on the current build - the cold-war counter no longer leaves the strip while the war runs (3 failed / 30 checks) - and still wrote no ranked row; evidence: host-ops/openchq/pb834/run/pb245b-ship-peace.log - no ending order",
   "pb247-oil-word.mjs": "no match-ending action in source; never run against a live board",
-  "pb250-bot-ceasefire.mjs": "measured: 0 match_results rows added (rc=0)",
+  "pb250-bot-ceasefire.mjs": "measured: BOARD line total 2 -> 2, ending-token scan 0 in 18 lines; a human proposes a cease fire to the bot seat and the page reads the answer. Its run was green; evidence: host-ops/openchq/pb834/run/pb250-bot-ceasefire.log - no ending order",
   "pb263-message-level.mjs": "no match-ending action in source; never run against a live board",
   "pb272-show-paths.mjs": "no match-ending action in source; never run against a live board",
   "pb273-chat.mjs": "no match-ending action in source; never run against a live board",
   "pb274-macros.mjs": "no match-ending action in source; never run against a live board",
   "pb275-capital-alarm.mjs": "no match-ending action in source; never run against a live board",
-  "pb276-strip-geometry.mjs": "measured: 0 match_results rows added (rc=0)",
+  "pb276-strip-geometry.mjs": "measured: BOARD line total 2 -> 2, ending-token scan 8 in 41 lines - every match is the elementFromPoint geometry line itself (quit->quitBtn new->newBtn resign->resignBtn), button ids the leg measures, not actions it took; the right cluster never sits under the Sign out ghost, at both widths and all four eras. Its run was green; evidence: host-ops/openchq/pb834/run/pb276-strip-geometry.log - no ending order",
   "pb279-caption-vs-chat.mjs": "no match-ending action in source; never run against a live board",
   "pb280-canvas-recentre.mjs": "no match-ending action in source; never run against a live board",
   "pb281-macro-zoom-recall.mjs": "no match-ending action in source; never run against a live board",
   "pb283-sub-hide.mjs": "no match-ending action in source; never run against a live board",
   "pb289-resize-keep.mjs": "no match-ending action in source; never run against a live board",
-  "pb291-header-fit.mjs": "measured: 0 match_results rows added (rc=0)",
+  "pb291-header-fit.mjs": "measured: BOARD line total 2 -> 2, ending-token scan 0 in 19 lines; every header control fully visible and clickable at 1024x768 and 1280x800. Its run was green; evidence: host-ops/openchq/pb834/run/pb291-header-fit.log - no ending order",
   "pb293-air-inactive-page.mjs": "no match-ending action in source; never run against a live board",
   "pb296a-transfer-load.mjs": "no match-ending action in source; never run against a live board",
   "pb296b-paradrop.mjs": "no match-ending action in source; never run against a live board",
   "pb298-airmissions-fit.mjs": "no match-ending action in source; never run against a live board",
   "pb299-plane-label.mjs": "no match-ending action in source; never run against a live board",
   "pb300-refusal-labels.mjs": "no match-ending action in source; never run against a live board",
-  "pb304-layouts.mjs": "measured: 0 match_results rows added (rc=0)",
-  "pb308-layout-copy.mjs": "measured: 0 match_results rows added (rc=0)",
+  "pb304-layouts.mjs": "measured: BOARD line total 2 -> 2, ending-token scan 1 in 23 lines - the single match is the hidden-controls JSON on a PASS line, not an action; Layout Armies and Saved Layouts at 1280x800 and 1024x768. Its run failed on the current build - no friendly neighbour accepted a transfer - and still wrote no ranked row; evidence: host-ops/openchq/pb834/run/pb304-layouts.log - no ending order",
+  "pb308-layout-copy.mjs": "measured: BOARD line total 2 -> 2, ending-token scan 0 in 44 lines; a layout sandbox must not offer War as the way out, at 1280x800 and 1024x768. Its run was green; evidence: host-ops/openchq/pb834/run/pb308-layout-copy.log - no ending order",
   "pb309-switch-sides.mjs": "no match-ending action in source; never run against a live board",
   "pb310-show-common.mjs": "no match-ending action in source; never run against a live board",
-  "pb311-layout-strip.mjs": "measured: 0 match_results rows added (rc=0)",
+  "pb311-layout-strip.mjs": "measured: BOARD line total 2 -> 2, ending-token scan 0 in 32 lines; a layout's header strip must not describe a cold war, at 1280x800 and 1024x768. Its run failed on the current build - the full cold-war suffix is no longer in the readout's title, at both widths - and still wrote no ranked row; evidence: host-ops/openchq/pb834/run/pb311-layout-strip.log - no ending order",
   "pb312-no-opponent.mjs": "no match-ending action in source; never run against a live board",
   "pb314-password-gate.mjs": "no match-ending action in source; never run against a live board",
   "pb315-pause-handshake.mjs": "no match-ending action in source; never run against a live board",
   "pb316-mission-log-at-order.mjs": "no match-ending action in source; never run against a live board",
   "pb317-show-common-flag.mjs": "no match-ending action in source; never run against a live board",
-  "pb321-destination-one-seat.mjs": "measured: 0 match_results rows added (rc=1)",
+  "pb321-destination-one-seat.mjs": "measured: BOARD line total 2 -> 2, ending-token scan 0 in 35 lines; the peacetime starting destination through the page with two human seats. Its run failed on the current build - the server no longer acked the destination with the stored cell (null) - and still wrote no ranked row; evidence: host-ops/openchq/pb834/run/pb321-destination-one-seat.log - no ending order",
   "pb323-round-readout.mjs": "no match-ending action in source; never run against a live board",
   "pb326-save-row-pick.mjs": "no match-ending action in source; never run against a live board",
   "pb327-lobby-fit.mjs": "no match-ending action in source; never run against a live board",
@@ -168,11 +168,11 @@ const NEVER_ENDS = {
   "pb386-peace-names-firer.mjs": "no match-ending action in source; never run against a live board",
   "pb394-intel-bar.mjs": "no match-ending action in source; never run against a live board",
   "pb400-quit-live-scan.mjs": "no match-ending action in source; never run against a live board",
-  "pb402-airstrip-capture.mjs": "measured: 0 match_results rows added (rc=0)",
+  "pb402-airstrip-capture.mjs": "measured: BOARD line total 2 -> 2, ending-token scan 0 in 14 lines; a captured air strip destroys the aircraft based on it, from a player's seat. Its run failed on the current build - Bonn's own cell was not on the mask (PB402_E2E FAIL) - and still wrote no ranked row; evidence: host-ops/openchq/pb834/run/pb402-airstrip-capture.log - no ending order",
   "pb409-reveal-live.mjs": "no match-ending action in source; never run against a live board",
   "pb410-economy-live.mjs": "no match-ending action in source; never run against a live board",
-  "pb412-combat-capture-live.mjs": "measured: 0 match_results rows added (rc=0)",
-  "pb416-ceasefire-live.mjs": "measured: 0 match_results rows added (rc=0)",
+  "pb412-combat-capture-live.mjs": "measured: BOARD line total 2 -> 2, ending-token scan 0 in 317 lines; a seat attacks a red-held city and the fight reads on the panel. Its run failed on the current build - no capture row was read for (d) and the map carried no flip for (c) - and still wrote no ranked row; evidence: host-ops/openchq/pb834/run/pb412-combat-capture-live.log - no ending order",
+  "pb416-ceasefire-live.mjs": "measured: BOARD line total 2 -> 2, ending-token scan 0 in 31 lines; the cease-fire OFFER played from two real seats at 1280x800, manual L1032. Its run failed on the current build - blue no longer stages one cell short of contact with the clock running (1 failed / 20 checks) - and still wrote no ranked row; evidence: host-ops/openchq/pb834/run/pb416-ceasefire-live.log - no ending order",
   "placement-handcheck.mjs": "no match-ending action in source; never run against a live board",
   "ship-live.mjs": "no match-ending action in source; never run against a live board",
   // PB-628: the connection soak (T-007 AC6) that used to carry the soak.mjs name. It opens one bot
@@ -186,7 +186,7 @@ const NEVER_ENDS = {
   "soak.mjs": { rows: 1, how: "measured: one local 1942 soak, cap-resign at round 600 -> 1 match_results row (blue resign)", log: "notes/pb628-1942/report.json" },
   "speed-handcheck.mjs": "no match-ending action in source; never run against a live board",
   "t014-ac7-placement.mjs": "no match-ending action in source; never run against a live board",
-  "t014-ac7-wash-live.mjs": "measured: 0 match_results rows added (rc=0)",
+  "t014-ac7-wash-live.mjs": "measured: BOARD line total 2 -> 2, ending-token scan 0 in 335 lines; the cyan placement wash with unit badges captured on the production URL while the mask is armed. Its run was green; evidence: host-ops/openchq/pb834/run/t014-ac7-wash-live.log - no ending order",
   "t014-shots.mjs": "no match-ending action in source; never run against a live board",
   "t015-garrison-handcheck.mjs": "no match-ending action in source; never run against a live board",
   "t017-placement-click.mjs": "no match-ending action in source; never run against a live board",
@@ -308,6 +308,22 @@ const ghost = Object.keys(NEVER_ENDS).filter((name) => !NOT_A_LEG.has(name) && !
 check(ghost.length === 0, "A-EXH no NEVER_ENDS entry names a file that is gone or does not take --url", JSON.stringify(ghost));
 const overlap = urlLegs.filter((name) => name in ENDS && name in NEVER_ENDS);
 check(overlap.length === 0, "A-EXH no leg is in both tables", JSON.stringify(overlap));
+
+// PB-834 (PM 16925 / 17025): no NEVER_ENDS row may rest on a bare "(rc=N)" from an old sweep. An rc
+// is not a fact about the leg - pb756's moved between two runs of the same leg on the same tree
+// (1, then 0) - so the 829 ruling (room 16910) rests each classification on the BOARD line and the
+// ending-token scan instead, and the sixteen pre-829 rows were re-measured live at f1263e2
+// (evidence: host-ops/openchq/pb834/run/). The guard reds any row that still quotes a bare rc; the
+// two fixture arms prove the predicate can both red and green.
+const PB834_BARE_RC = /\(rc=\d+\)/;
+const pb834BareRc = (reason) => PB834_BARE_RC.test(String(reason));
+const bareRcRows = Object.entries(NEVER_ENDS).filter(([, why]) => pb834BareRc(why));
+check(bareRcRows.length === 0, "PB834 no NEVER_ENDS row rests on a bare (rc=N)",
+  JSON.stringify(bareRcRows.map(([name]) => name)));
+check(pb834BareRc("measured: 0 match_results rows added (rc=0)"),
+  "PB834-FIXTURE the guard reddens a bare rc row");
+check(!pb834BareRc(NEVER_ENDS["pb173-speed-slots.mjs"]),
+  "PB834 control a re-measured row reads clean");
 
 // ---- 3. AC (c): a live base with no token throws before any page work --------------------------
 const realToken = process.env.OPENCHQ_TEST_TOKEN;
