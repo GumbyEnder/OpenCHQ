@@ -208,6 +208,15 @@ async function main() {
   mark("the lines survive the zoom (the manual says the key works in zoom as well)", zoomed.pending === ownWithDest,
     "pending=" + zoomed.pending + " at the zoomed view, own units with a destination=" + ownWithDest);
   await page.screenshot({ path: path.join(OUT, "pb272-paths-zoom-1280x800.png") });
+  // PB-849 (PM 17256, from frodo 17249/17251 item 5): restore the whole-world view before the hover
+  // arm. At 6x with the camera following the focused unit, a far piece maps OFF-canvas and the
+  // pointer never lands on its badge, so the hover reads the stale pointer's piece instead (the +/-
+  // pair is app.js:2277-2278). pb846 restores here already; pb272's hover arm now does too.
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press("-");
+    await sleep(90);
+  }
+  await sleep(300);
 
   // ---- 4. the row turns it off again ------------------------------------------------------------
   await page.click("#showPathsBtn");
@@ -229,10 +238,19 @@ async function main() {
     await page.mouse.move(at.x, at.y);
     // The hover line draws only while the blink is ON (BLINK_MS = 250, unitpath.mjs:19-20; the
     // dark phase draws nothing, render.mjs:2642-2645), so one fixed dwell samples the blink at
-    // random. Row 17229 rules a poll of the paint report with a 5 s cap in BOTH hover arms.
+    // random. Row 17229 rules a poll of the paint report with a 5 s cap in BOTH hover arms, and
+    // PB-849 folds pb846's re-aim in: each pass re-reads the piece's cell and re-aims the pointer
+    // at it, so a unit that walks between samples stays under the cursor (the whole-world restore
+    // above keeps the cell on-canvas to begin with).
     let hoverReport = { hoverPath: 0 };
     const hoverUntil = Date.now() + 5000;
     while (Date.now() < hoverUntil) {
+      const spot = await page.evaluate((id) => {
+        const room = window.__chq.room();
+        const piece = (room.pieces || []).find((q) => q.id === id);
+        return piece ? window.__chq.cellToScreen(piece.x, piece.y) : null;
+      }, hoverArm.id);
+      if (spot) await page.mouse.move(spot.x, spot.y);
       hoverReport = await paint(page);
       if (hoverReport.hoverPath > 0) break;
       await sleep(120);
