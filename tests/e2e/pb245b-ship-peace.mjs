@@ -162,8 +162,29 @@ async function main() {
     const begin = [...body.querySelectorAll("button")].find((b) => /^Begin Hostilities$/.test(b.textContent.trim()));
     return { hasBegin: Boolean(begin), disabled: begin ? begin.disabled : null };
   });
-  mark("the cold war offers Begin Hostilities at round 0, the counter elapsed",
-    coldPanel.hasBegin && coldPanel.disabled === false, "disabled=" + coldPanel.disabled);
+  // PB-507: Begin Hostilities is gated until the real-time window ends; it is disabled at the open
+  // (manual l.996-998, l.1032), and no bot seat presses it (PB-521), so red acts: grade the gate,
+  // run the clock, wait the 2:00 window out in real time (7646 / 59.17 per s ~= 129 s), then press.
+  mark("the cold war offers Begin Hostilities, gated while the window holds units",
+    coldPanel.hasBegin && coldPanel.disabled === true, "disabled=" + coldPanel.disabled);
+  await red.keyboard.press("Escape");
+  await sleep(250);
+
+  // The lobby only steps the peace window on a RUNNING clock, so run it and wait the window out.
+  const redClockUp = await red.evaluate(() => Boolean(window.__chq.room() && window.__chq.room().clock === "running"));
+  if (!redClockUp) await red.click("#clockBtn");
+  await red.waitForFunction(() => {
+    const peace = window.__chq.room() && window.__chq.room().peace;
+    return Boolean(peace && peace.canResume === true);
+  }, null, { timeout: 150000, polling: 500 });
+
+  await red.click('.navbtn[data-dialog="war"]');
+  await red.waitForSelector("#dialogBody", { timeout: 10000 });
+  const coldArmed = await red.evaluate(() => {
+    const begin = [...document.querySelectorAll("#dialogBody button")].find((b) => /^Begin Hostilities$/.test(b.textContent.trim()));
+    return begin ? begin.disabled : null;
+  });
+  mark("Begin Hostilities arms once the counter ends", coldArmed === false, "disabled=" + coldArmed);
   const coldBegan = await red.evaluate(() => {
     const begin = [...document.querySelectorAll("#dialogBody button")].find((b) => /^Begin Hostilities$/.test(b.textContent.trim()));
     if (!begin) return false;
@@ -196,8 +217,11 @@ async function main() {
   await red.keyboard.press("Escape");
   await sleep(250);
 
-  // Run the clock: the cease-fire tool is a wartime act and the server refuses it on a held clock.
-  await blue.click("#clockBtn");
+  // The escape already ran the clock; ensure it is running for the cease-fire tool (the server
+  // refuses the offer on a held clock). An unconditional second click would PAUSE it, so only click
+  // when the clock is not already running.
+  const blueClockUp = await blue.evaluate(() => Boolean(window.__chq.room() && window.__chq.room().clock === "running"));
+  if (!blueClockUp) await blue.click("#clockBtn");
   await blue.waitForFunction(() => window.__chq.room() && window.__chq.room().clock === "running", null,
     { timeout: 15000, polling: 100 });
 

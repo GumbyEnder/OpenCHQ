@@ -115,8 +115,12 @@ async function main() {
     JSON.stringify(open.peace) + " round " + open.round);
   mark("it is the cold war, not a proposed cease-fire", Boolean(open.peace && open.peace.coldWar),
     "coldWar=" + (open.peace && open.peace.coldWar) + " by=" + (open.peace && open.peace.by));
-  mark("the counter is the config's ({} -> no forced wait)", Boolean(open.peace) && open.peace.remaining === 0,
-    "remaining=" + (open.peace && open.peace.remaining));
+  // PB-507: the counter is a real-time window, not a config seconds value. {} seeds 7646 units at
+  // 59.17 units/s (a 2:00.0 display); at the open the clock is held, so nothing has been spent and
+  // canResume is false - the window has not run out.
+  mark("the counter is the PB-507 real-time window ({} -> 7646 units, 2:00.0, not run out)",
+    Boolean(open.peace) && open.peace.units > 0 && open.peace.canResume === false && /^2:00\.0$/.test(open.peace.label || ""),
+    "units=" + (open.peace && open.peace.units) + " label=" + (open.peace && open.peace.label) + " canResume=" + (open.peace && open.peace.canResume));
   mark("the monitor strip prints the cold-war counter", /cold war/i.test(open.strip), open.strip);
   mark("the enemy is invisible at peace", open.pieces.every((p) => p.side !== "red"),
     open.pieces.length + " piece(s), sides " + [...new Set(open.pieces.map((p) => p.side))].join(","));
@@ -150,7 +154,10 @@ async function main() {
     await page.screenshot({ path: path.join(OUT, "pb245b-coldwar-1986-1280x800.png") });
   }
 
-  // War > Begin Hostilities (p.32 War Status).
+  // War > Begin Hostilities (p.32 War Status). PB-507 gates the press on the real-time window:
+  // Begin Hostilities stays disabled until the counter ends (manual l.996-998, l.1032), and no bot
+  // seat presses it (PB-521), so this seat grades the gate, runs the clock, waits the 2:00 window
+  // out in real time (7646 units / 59.17 per s ~= 129 s), then presses.
   await page.click('.navbtn[data-dialog="war"]');
   await sleep(250);
   const before = await page.evaluate(() => ({
@@ -163,7 +170,26 @@ async function main() {
   }));
   mark("War shows the counter and a Begin Hostilities button", /mandatory peace/i.test(before.counter) && /Begin Hostilities/.test(before.label),
     before.label + " :: " + before.counter.replace(/\s+/g, " ").slice(0, 160));
-  mark("Begin Hostilities is legal at round 0 with config {}", before.disabled === false, "disabled=" + before.disabled);
+  mark("Begin Hostilities is gated while the window holds units", before.disabled === true, "disabled=" + before.disabled);
+  await page.keyboard.press("Escape");
+  await sleep(250);
+
+  // The lobby only steps the peace window on a RUNNING clock, and speed does not change the
+  // 59.17 units/s drain, so run the clock and wait the window out (a held clock pauses it).
+  const clockUp = await page.evaluate(() => Boolean(window.__chq.room() && window.__chq.room().clock === "running"));
+  if (!clockUp) await page.click("#clockBtn");
+  await page.waitForFunction(() => {
+    const peace = window.__chq.room() && window.__chq.room().peace;
+    return Boolean(peace && peace.canResume === true);
+  }, null, { timeout: 150000, polling: 500 });
+
+  await page.click('.navbtn[data-dialog="war"]');
+  await sleep(250);
+  const armed = await page.evaluate(() => {
+    const btn = [...document.querySelectorAll("#dialogBody button")].find((b) => /Begin Hostilities/i.test(b.textContent));
+    return btn ? btn.disabled : null;
+  });
+  mark("Begin Hostilities arms once the counter ends", armed === false, "disabled=" + armed);
   await page.evaluate(() => {
     const btn = [...document.querySelectorAll("#dialogBody button")].find((b) => /Begin Hostilities/i.test(b.textContent));
     if (btn) btn.click();

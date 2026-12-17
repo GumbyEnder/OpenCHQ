@@ -326,12 +326,16 @@ async function main() {
     const p = (window.__chq.room().pieces || []).find((x) => String(x.id) === String(id));
     return p && p.x === 159 && p.y === 28;
   }, blueInf && blueInf.id, { timeout: 25000, polling: 150 });
-  const staged = await blue.evaluate(() => {
+  // PB-842: track the TWO PURCHASED staging pieces by their own ids. The old find() grabbed the
+  // first blue infantry that was not the x=79 garrison and the first red infantry, which on the
+  // PB-765 Berlin-area setup resolves to existing garrison/bot infantry instead of the bought pair.
+  // The bought pieces are already in hand as blueInf/redInf (blue moved to 159,28; red strength 100).
+  const staged = await blue.evaluate(([blueId, redId]) => {
     const r = window.__chq.room();
-    const mine = r.pieces.find((p) => p.side === "blue" && p.kind === "infantry" && p.x !== 79);
-    const foe = r.pieces.find((p) => p.side === "red" && p.kind === "infantry");
+    const mine = r.pieces.find((p) => String(p.id) === String(blueId));
+    const foe = r.pieces.find((p) => String(p.id) === String(redId));
     return { round: r.round, blue: mine && { x: mine.x, y: mine.y, s: mine.strength }, red: foe && { x: foe.x, y: foe.y, s: foe.strength } };
-  });
+  }, [blueInf && blueInf.id, redInf && redInf.id]);
   mark("blue is staged one cell short of contact, the clock running", Boolean(staged.blue && staged.red) &&
     staged.blue.x === 159 && staged.blue.y === 28 && staged.red.s === 100,
     "round " + staged.round + " " + JSON.stringify({ blue: staged.blue, red: staged.red }));

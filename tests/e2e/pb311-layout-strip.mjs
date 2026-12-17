@@ -191,7 +191,9 @@ try {
     mark(tag + ": the control war paints the ruled short form byte for byte", warLine === WAR_ROUND0, warLine);
     mark(tag + ": the control war still carries the peace copy", FORBIDDEN.test(warLine), warLine);
     const warTitle = await stripTitle();
-    mark(tag + ": the full cold-war suffix is in the readout's title", /cold war,\s*war may resume/i.test(warTitle), warTitle);
+    // PB-507 replaced the old "war may resume" fallback with the real-time counter, so the title
+    // arm grades the counter form ("cold war, 2:00.0 left"), never the retired sentence.
+    mark(tag + ": the full cold-war suffix is in the readout's title", /cold war, \d+:\d+\.\d+ left/i.test(warTitle), warTitle);
     await shot("02-war-strip");
 
     mark(tag + ": no page error", pageErrors.length === 0, JSON.stringify(pageErrors));

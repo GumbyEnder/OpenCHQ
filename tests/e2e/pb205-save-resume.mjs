@@ -174,8 +174,10 @@ try {
     await page.click("#speedUp");
     await page.click("#speedUp");
     await page.click("#clockBtn");
-    let cur = await waitRound(1);
-    mark(tag + ": one round played before the save", Boolean(cur), "round " + (cur && cur.round));
+    // PB-507 + ba714dc (PB-830): mandatory peace holds the round at 0 - rounds only step once the
+    // cold war ends. The save is therefore taken at round 0; the resume arm grades the round-trip.
+    let cur = await waitRound(0);
+    mark(tag + ": the save is taken at round 0 under mandatory peace", Boolean(cur) && Number(cur.round) === 0, "round " + (cur && cur.round));
     if (cur && cur.clock === "running") {
       await page.click("#clockBtn");
       await page.waitForFunction(() => window.__chq.room() && window.__chq.room().clock !== "running", null, { timeout: 8000 }).catch(() => {});
@@ -229,7 +231,9 @@ try {
     mark(tag + ": the overwrite controls sit inside the viewport", inside(confirmBox["#saveOverwrite"]) && inside(confirmBox["#saveBack"]),
       JSON.stringify(confirmBox));
     await page.click("#saveOverwrite");
-    await page.waitForFunction(() => /Overwrote saved war "leg war" at round \d+\./.test(document.querySelector("#flash")?.textContent || ""), null, { timeout: 12000 });
+    // PB-326: the overwrite saves under the PICKED slot's title ("Leg War"), not the lowercase name
+    // typed into the box, so the flash grades the slot title.
+    await page.waitForFunction(() => /Overwrote saved war "Leg War" at round \d+\./.test(document.querySelector("#flash")?.textContent || ""), null, { timeout: 12000 });
     const overToast = await page.textContent("#flash");
     mark(tag + ": Overwrite replaces the same slot", /Overwrote saved war/.test(String(overToast)), String(overToast));
     // Still one slot with that name, not two.
