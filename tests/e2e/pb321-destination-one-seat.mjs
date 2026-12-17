@@ -14,12 +14,15 @@
 //
 // Two precision notes, both measured rather than assumed (frodo, room 10236):
 //
-//   * The mover's Log gains TWO rows, not one. The page prints its own ack echo
-//     `noteLog([...destinationText(rounds)...])` (app.js:4602, text from command.mjs:349, "Starting
-//     destination set: N rounds of walking. It moves the moment war begins.") and the DELIVERED line
-//     arrives from `op:"log"` (app.js:4577-4578, "a destination is set; it moves when the war
-//     begins"). The two sentences differ, so appendLog's round+text dedupe keeps both. This leg
-//     grades the delivered sentence BY COUNT (exactly 1) and records the echo's text beside it.
+//   * The mover's Log gains ONE row, not two - re-cut against PB-330 (PM 10410 §4; the product
+//     leg is tests/e2e/pb330-log-dupe.mjs, the node pin web/test/nodes/pb330_one_line.mjs).
+//     PB-321 measured TWO rows: the page's ack echo `noteLog([...destinationText(rounds)...])`
+//     (command.mjs:382, "Starting destination set: N rounds of walking. It moves the moment war
+//     begins.") and the DELIVERED line from `op:"log"` ("a destination is set; it moves when the
+//     war begins"), kept apart by appendLog's round+text dedupe. PB-330 made the two sentences
+//     name the SAME act (acts.mjs `actKey`): the echo lands first and owns the row, and the
+//     delivered sentence is deduped from the paint while still carried on the mover's socket
+//     exactly once - the wire grade below is PB-321's own witness and stands.
 //   * The door is peacetime only: `move.mjs:655` refuses with DESTINATION_AT_WAR during a war, and
 //     `app.js:1430` only arms when `atPeace()`. The arm therefore runs in an era that OPENS at
 //     peace. In this build that is 1986/2023 only (`peace.mjs:31-35` COLD_WAR_ERAS), and a 1942 room
@@ -415,7 +418,9 @@ async function main() {
       continue;
     }
 
-    // (b) the mover's DELIVERED line, by count, plus the page's own ack echo recorded beside it.
+    // (b)/(d) the mover's Log, by count: PB-330 made the echo and the delivered line name the same
+    // act, the echo lands first and owns the row, and the delivered sentence is deduped from the
+    // paint - while the wire grade below still proves deliverSeatLog carried it to this socket.
     await sleep(450);
     await openLog(blue);
     await sleep(250);
@@ -424,11 +429,12 @@ async function main() {
     const delivered = blueRows.filter((row) => row.text === DELIVERED);
     const echo = blueRows.filter((row) => ECHO_RE.test(row.text));
     const blueDelta = blueRows.length - blueBefore;
-    mark("(b) the mover reads the delivered destination line exactly once" + at, delivered.length === 1,
-      "count=" + delivered.length + " rows=" + JSON.stringify(delivered));
-    mark("(d) the move's ack echo is the page's own second row, recorded not assumed" + at, echo.length === 1,
+    mark("(b) the mover reads the destination act exactly once, the echo's row owns it (PB-330)" + at,
+      echo.length === 1 && delivered.length === 0,
+      "echo=" + echo.length + " delivered=" + delivered.length + " rows=" + JSON.stringify(echo.map((row) => row.text)));
+    mark("(d) the move's ack echo is the row the player reads, recorded not assumed" + at, echo.length === 1,
       "count=" + echo.length + " text=" + JSON.stringify(echo.map((row) => row.text)));
-    mark("(d) the mover's Log gained exactly two rows for the one order" + at, blueDelta === 2,
+    mark("(d) the mover's Log gained exactly one row for the one order (PB-330)" + at, blueDelta === 1,
       "before=" + blueBefore + " after=" + blueRows.length + " delta=" + blueDelta);
 
     // (c) the OTHER seat: DOM delta 0 AND no op:"log" frame on red's own socket.
