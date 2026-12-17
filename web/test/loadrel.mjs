@@ -66,6 +66,20 @@ export function sideReadings(side, fallbackSha = "unread") {
 const x = (value) => (Number.isFinite(value) ? (Math.round(value * 1000) / 1000) + "x" : "unknown");
 const ratioText = (value) => (Number.isFinite(value) ? (Math.round(value * 1000) / 1000) + "x" : "unknown");
 
+// PB-835: what the bench threw away, in the shape the verdict names. Accepts the sitting's own
+// `skipped` list (objects with side/reason, or plain strings), or a bare count when the bench only
+// kept a number - a count with no reason is still named as an unnamed skip, never dropped.
+function normalizeSkipped(value) {
+  const list = Array.isArray(value) ? value : (Number.isFinite(Number(value)) && Number(value) > 0 ? [Number(value)] : []);
+  return list.map((row) => {
+    if (row && typeof row === "object") {
+      return { side: String(row.side || "side?"), reason: String(row.reason || row.why || "no reason given") };
+    }
+    if (typeof row === "number") return { side: "unknown", reason: row + " sample(s), no reason given" };
+    return { side: "unknown", reason: String(row) };
+  });
+}
+
 // The verdict. `base` and `tip` are the two sides of one sitting; `options.margin` exists so a pin can
 // drive the edge, and defaults to the calibrated number.
 //
@@ -90,6 +104,15 @@ export function relativeVerdict(base, tip, options = {}) {
   const b = sideReadings(base, "base");
   const t = sideReadings(tip, "tip");
   const pair = t.pair || b.pair || "unread";
+  // PB-835: a sample that was thrown away is part of the verdict. "n tip 4/base 5" is honest about the
+  // count but silent about WHY the fifth is missing, and the reader cannot tell a bench that dropped a
+  // busy sample from one that never took it. A skip is either retaken (and then it is a kept sample
+  // like any other) or named here; `sitting.skipped` / `options.skipped` carries what the bench threw
+  // away, and the line says so per side with the reason the bench gave.
+  const skipped = normalizeSkipped(options.skipped);
+  const skippedText = skipped.length
+    ? `, skipped ${skipped.length} named: ${skipped.map((row) => row.side + " " + row.reason).join(" | ")}`
+    : "";
   const fails = [];
   const rows = [];
 
@@ -120,11 +143,11 @@ export function relativeVerdict(base, tip, options = {}) {
   const ok = fails.length === 0;
   const line = ok
     ? `relative gate PASS: tip ${t.sha} vs base ${b.sha} on bench pair ${pair} - ${table} (margin ${margin}x, ` +
-      `${nText}, median of each side's own samples in one sitting)`
+      `${nText}, median of each side's own samples in one sitting${skippedText})`
     : `relative gate FAIL: tip ${t.sha} vs base ${b.sha} on bench pair ${pair} - ${fails.join("; ")} ` +
-      `(${table}; ${nText}; margin ${margin}x)`;
+      `(${table}; ${nText}; margin ${margin}x${skippedText})`;
 
-  return { ok, margin, minSamples: need, pair, base: b, tip: t, rows, fails, line };
+  return { ok, margin, minSamples: need, pair, skipped, base: b, tip: t, rows, fails, line };
 }
 
 // The sitting file the bench script writes, in the shape relativeVerdict takes:

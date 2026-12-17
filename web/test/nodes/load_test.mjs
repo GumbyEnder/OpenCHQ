@@ -794,7 +794,12 @@ export async function run(ctx = {}) {
   if (sitPath) {
     const parsed = readSitting(sitPath);
     if (parsed.error) throw new Error("relative gate: " + parsed.error);
-    const verdict = relativeVerdict(parsed.sitting.base, parsed.sitting.tip, parsed.sitting);
+    // PB-835 wire (frodo 17042 arm (c)): the producer names its skips under base.skipped / tip.skipped
+    // and says so itself - it writes no top-level list. The door builds the list the verdict reads and
+    // hands it over; the module told the truth, the caller did not ask it to.
+    const s = parsed.sitting;
+    const skipped = [...(Array.isArray(s.skipped) ? s.skipped : []), ...(Array.isArray(s.base?.skipped) ? s.base.skipped : []), ...(Array.isArray(s.tip?.skipped) ? s.tip.skipped : [])];
+    const verdict = relativeVerdict(s.base, s.tip, { ...s, skipped });
     console.log(`load_test: SITTING ${sitPath} - both sides graded from the file, no bench run`);
     console.log("load_test: " + verdict.line);
     for (const metric of METRICS) {
@@ -913,7 +918,9 @@ export async function run(ctx = {}) {
     };
     // The base side needs the full MIN_SAMPLES (the margin describes a median of five); the tip side
     // here is what this suite run paid for, and the line prints both counts.
-    const verdict = relativeVerdict(baseFile.base, tipSide, { minTip: 1 });
+    // PB-835 wire (frodo 17042 arm (c)): baseFile.base.skipped now exists on the base file; hand it
+    // to the verdict so a base that dropped a busy sample names it here too.
+    const verdict = relativeVerdict(baseFile.base, tipSide, { minTip: 1, skipped: baseFile.base.skipped });
     console.log("load_test: " + verdict.line);
     if (!verdict.ok) throw new Error(verdict.line);
   } else {
