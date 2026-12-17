@@ -16,11 +16,20 @@
 //   - the income leg's unit is state, not a constant: a peace seat reads "+500M/s" (PB-268), a war
 //     seat "+1.55b/rd", so the `b/rd` literals are gone and the DOM is graded against the page's
 //     own purseSummary(seat) plus "the strip is shorter than the title's full string".
-//   - the speed-1 -> 0 -> 6 walk now starts after 1986's one-round mandatory peace has ended, so
-//     the dropped "· cold war" clause is not read as the clock word walking the row.
+//   - the speed-1 -> 0 -> 6 walk starts after 1986's mandatory peace has ended, so the dropped
+//     "· cold war" clause is not read as the clock word walking the row. PB-842: the peace PB-507
+//     ships is a real-time window, not one round - PB-830 holds rounds at 0 while it runs - so the
+//     walk waits the window out on a running clock and presses Begin Hostilities itself (PB-521:
+//     no bot seat presses it) instead of burning the peace at speed 6.
 //   - the Sign out arm's 1440-vs-1280 width tie is gone: the <=1500 breakpoint's 2 px side padding
 //     makes the button 4 px narrower there by design; the squeeze it guards is still measured
 //     directly (right edge inside #account, scrollW <= clientW, hit test = BUTTON).
+//
+// PB-842: every clock toggle grades the FLIP, not the click - a remote frame can land after the
+// snap, and the old blind sleeps read the stale state (pb834 on f1263e2: the 1024 hold click read
+// a stale "running", the "back to running" check then passed vacuously, and the speed walk clicked
+// a button the server had already disabled). Toggles wait for the room's own clock to reach the
+// wanted state (bounded, one idempotent re-send); setSpeed waits for each click's effect.
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
@@ -185,12 +194,41 @@ try {
   }, { boxes: BOXES, row: ROW, label });
 
   const clockRunning = async () => (await page.evaluate(() => (window.__chq.room() || {}).clock)) === "running";
+  // PB-842: grade the FLIP, not the click. The handler sends the op the client's room state
+  // implies, so a stale frame in flight makes a click send the wrong op or nothing at all - the
+  // click lands, the server obeys, and the snap taken 600 ms later reads the state before it
+  // (pb834's 1024 no-op). Each toggle clicks and waits - bounded - for the room's own clock to
+  // reach the wanted state, and re-sends once if the state never arrived: with the client view
+  // stale in the not-want direction the re-send is the same op, and holds/runs are idempotent,
+  // so the re-send cannot flip the toggle back.
+  const flipClock = async (want) => {
+    const reached = () => page.waitForFunction((w) => (window.__chq.room() || {}).clock === w, want,
+      { timeout: 8000, polling: 100 }).then(() => true).catch(() => false);
+    await page.click("#clockBtn");
+    if (await reached()) return true;
+    await page.click("#clockBtn").catch(() => {});
+    return reached();
+  };
+  // PB-842: each click waits for the room's own speed to move (or the button to reach a range
+  // end) before the next one, and the click is bounded: the old blind 160 ms sleep re-read a
+  // stale speed and clicked a button the server had already disabled (pb834's #speedDown throw,
+  // 58 retries into a 30 s timeout).
   const setSpeed = async (want) => {
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 12; i++) {
       const s = await page.evaluate(() => Number((window.__chq.room() || {}).speed));
+      if (!Number.isFinite(s)) return false;
       if (s === want) return true;
-      await page.click(s < want ? "#speedUp" : "#speedDown");
-      await sleep(160);
+      const sel = s < want ? "#speedUp" : "#speedDown";
+      try {
+        await page.click(sel, { timeout: 5000 });
+      } catch {
+        continue; // the button raced to disabled at a range end - re-read and retry
+      }
+      await page.waitForFunction(([prev, q]) => {
+        const now = Number((window.__chq.room() || {}).speed);
+        const el = document.querySelector(q);
+        return !Number.isFinite(now) || now !== prev || Boolean(el && el.disabled);
+      }, [s, sel], { timeout: 3000, polling: 100 }).catch(() => {});
     }
     return false;
   };
@@ -258,18 +296,16 @@ try {
   for (const { w, h, label } of WIDTHS) {
     await page.setViewportSize({ width: w, height: h });
     await sleep(500);
-    if (!(await clockRunning())) { await page.click("#clockBtn"); await sleep(400); }
+    if (!(await clockRunning())) await flipClock("running");
     await setSpeed(1);
     await sleep(400);
 
     const run = await snap("running-" + label);
-    await page.click("#clockBtn");
-    await sleep(600);
+    await flipClock("held");
     const held = await snap("held-" + label);
     series.push(run, held);
     mark("the clock reads held at " + label, held.clock === "held", JSON.stringify({ clock: held.clock, stripInfo: held.rows.stripInfo?.text }));
-    await page.click("#clockBtn");
-    await sleep(500);
+    await flipClock("running");
     mark("the clock is back to running at " + label, await clockRunning());
 
     // THE CARD: nothing in the row may change width or move for a clock toggle.
@@ -432,17 +468,55 @@ try {
   await page.setViewportSize({ width: WIDTHS[0].w, height: WIDTHS[0].h });
   await sleep(400);
   // PB-341: measure this axis on the WAR-STATE readout. 1986 opens inside the mandatory peace, and
-  // its "· cold war" clause is a SERVER text that legitimately drops the moment the first round
-  // ends — measured on 99f889b: round 0 "1986 · blue · round 0 · running · cold war" is 224.17 px,
-  // round 1 "1986 · blue · round 1 · running" is 168.81 px. The old axis took its speed-1 baseline
-  // at round 0 and its speed-6 reading at round 1, so it graded a text change as a layout walk and
-  // red five arms ("#stripInfo keeps its width", "#purseChip keeps its width", and the three
-  // controls moving by the net 55.36 - 4.69 px of that reflow). What PB-173 pins is the CLOCK WORD
-  // walking the row: burn the peace first (speed 6 reaches round 1 inside a second), then walk the
-  // speeds with the same head text.
-  await setSpeed(6);
-  await sleep(900);
-  await setSpeed(1);
+  // its "· cold war" clause is a SERVER text that legitimately drops when the peace ends — measured
+  // on 99f889b: round 0 "1986 · blue · round 0 · running · cold war" is 224.17 px, the war-state
+  // readout 168.81 px. The old axis took its speed-1 baseline before the clause dropped and its
+  // speed-6 reading after, so it graded a text change as a layout walk and red five arms. What
+  // PB-173 pins is the CLOCK WORD walking the row: end the peace first, then walk the speeds with
+  // the same head text.
+  //
+  // PB-842: the peace PB-507 ships is a real-time window, not a round count — 7646 units at
+  // 59.17/s (a 2:00.0 display), PB-830 holds rounds at 0 while it runs, and the clause leaves the
+  // strip only when the window ends AND this seat presses Begin Hostilities (PB-521: no bot seat
+  // presses it). The old axis burned the peace at speed 6 and waited 15 s for the clause; under the
+  // shipped gate that wait cannot clear, and the walk then clicked a disabled #speedDown. So: wait
+  // the window out on a running clock — the lobby only steps it then, and a reconnect holds it
+  // (lobby seatView), so a held clock gets re-run — press, then walk.
+  const peaceWait = async () => {
+    const deadline = Date.now() + 200000;
+    while (Date.now() < deadline) {
+      const st = await page.evaluate(() => {
+        const room = window.__chq.room() || {};
+        return { clock: room.clock || "", canResume: Boolean(room.peace && room.peace.canResume === true) };
+      });
+      if (st.canResume) return true;
+      if (st.clock !== "running") await page.click("#clockBtn").catch(() => {});
+      await sleep(500);
+    }
+    return false;
+  };
+  const windowEnded = await peaceWait();
+  mark("the PB-507 peace window ends and arms Begin Hostilities", windowEnded,
+    JSON.stringify(await page.evaluate(() => {
+      const room = window.__chq.room() || {};
+      const peace = room.peace || {};
+      return { units: peace.units, label: peace.label, canResume: peace.canResume, clock: room.clock };
+    })));
+  // The walk measures the clock word, and speed 0's "paused" reads off a RUNNING clock (a held
+  // clock keeps its own word) — the press and the walk both need it up.
+  if (!(await clockRunning())) await flipClock("running");
+  await page.click('.navbtn[data-dialog="war"]');
+  await sleep(250);
+  await page.evaluate(() => {
+    const btn = [...document.querySelectorAll("#dialogBody button")].find((b) => /Begin Hostilities/i.test(b.textContent));
+    if (btn && !btn.disabled) btn.click();
+  });
+  await page.waitForFunction(() => {
+    const peace = (window.__chq.room() || {}).peace;
+    return !peace || peace.active !== true;
+  }, null, { timeout: 8000, polling: 100 }).catch(() => {});
+  await page.keyboard.press("Escape");
+  await sleep(250);
   let warState = false;
   try {
     await page.waitForFunction(
