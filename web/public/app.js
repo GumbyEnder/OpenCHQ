@@ -1750,6 +1750,24 @@ board.addEventListener("click", (event) => {
       say("Destination mode: click the cell this unit should move to the moment war begins. It may be outside friendly territory. Escape cancels.");
       return;
     }
+    // PB-843: an armed destination takes this click even when the pointer resolved to another
+    // unit's badge. The manual's gesture is "select it twice, then select its destination"
+    // (p.31) and the destination is the CELL under the pointer - "destinations do not have to be
+    // within friendly territory", so a cell beside or under a neighbour is still the armed unit's
+    // destination. At world fit a badge is wider than its cell, so a click two cells out landed
+    // inside the neighbour's box and this branch re-selected the neighbour and cleared the arm
+    // with nothing on the wire: the order died in silence, which is the card's defect. The armed
+    // unit's own cell keeps the doors above and below it (PB-175 inspect, PB-191 re-select), so
+    // nothing that already worked changes; Escape and any other door still clear the slot.
+    if (pendingDestination && selected && String(pendingDestination) === String(selected.id)
+      && atPeace() && notAir(selected)
+      && !(wrapX(Number(selected.x), BOARD_W) === wrapX(Number(cell.x), BOARD_W)
+        && Number(selected.y) === Number(cell.y))) {
+      const dest = destinationMessage(selected, cell);
+      pendingDestination = null;
+      if (dest) sendOrder(dest);
+      return;
+    }
     const reclickSite = selected && String(intent.piece.id) === String(selected.id)
       ? siteUnderPiece(room.sites, intent.piece,
         { x: Number(intent.piece.x), y: Number(intent.piece.y) }, viewForCanvas().boardW)
