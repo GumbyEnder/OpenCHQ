@@ -201,7 +201,9 @@ async function main() {
   const war = await page.evaluate(() => ({
     peace: window.__chq.room().peace,
     strip: (document.getElementById("info") || {}).textContent || "",
-    log: window.__chq.log().slice(-3).map((line) => line.text || ""),
+    // PB-842: the press logs "you began hostilities", then the war opening floods the log with
+    // "an enemy is in sight" visibility lines - scan the whole (short, round-0) log, not the last rows.
+    log: window.__chq.log().map((line) => line.text || ""),
   }));
   mark("Begin Hostilities leaves the peace for this seat", !war.peace || war.peace.active !== true, JSON.stringify(war.peace));
   mark("the strip stops printing the counter", !/cold war/i.test(war.strip), war.strip.trim());
