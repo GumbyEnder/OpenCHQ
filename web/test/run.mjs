@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { disarmSuiteEnv } from "./suite-env.mjs";
 import { connect, createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -442,6 +443,10 @@ async function runNodeTests(ctx) {
   }
 }
 
+// PB-839: disarmSuiteEnv lives in ./suite-env.mjs, not here - a node cannot import the suite's
+// entry module (run.mjs ends in a top-level `await main()`, so a node importing it deadlocks the
+// suite's own import of that node - an unsettled top-level await). See suite-env.mjs's header.
+
 export function makeContext(base, port, options = {}) {
   // The suite server may be running a fixture config (PB-507's suite config clears the peace
   // window); ctx.config must be the file the server actually reads, not the shipped default.
@@ -481,6 +486,10 @@ export function makeContext(base, port, options = {}) {
 }
 
 async function main() {
+  // PB-839: strip a stale base-file door from the environment before anything else reads it. The
+  // line names the key and the reason so a suite run never silently drops the operator's arm.
+  const disarmed = disarmSuiteEnv(process.env);
+  if (disarmed) console.log(disarmed);
   const port = await choosePort();
   if (port === 8787) fail("refusing port 8787");
   if (dataDir().includes(".local/share/openchq")) fail("test data dir is the real account database");
