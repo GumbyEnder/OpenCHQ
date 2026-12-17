@@ -386,7 +386,7 @@ const PB833_DISPOSITION = {
     pin: "web/test/nodes/pb670_meter.mjs",
   },
   "pb693-combat-live.mjs": {
-    localOnly: "the clean tank-vs-tank two-exchange beat is not reproducible under live 1942 war variance. Measured on f1263e2 (2026-12-16): the blue tank was pre-damaged 100->49 by round 1 with no hit line in the seat log and was destroyed after ONE exchange, so the quiet+second-exchange beat never completed; the PB-829 run on 8ba70dc was a clean two-exchange war but this leg's hard-coded CONTACT_ROUND=4 misgraded it (0 hit lines at r4, a strength move at r5) - fixed here to detect the exchange round, proven by replaying the PB-829 evidence (contact r3, quiet r4, second r5, 20/20/20). The ship 7314a90..f1263e2 changed no combat code, so the variance is not a regression.",
+    localOnly: "the clean tank-vs-tank two-exchange beat is not reproducible under live 1942 war variance. Measured on f1263e2 (2026-12-16): the blue tank was pre-damaged 100->49 by round 1 with no hit line in the seat log and was destroyed after ONE exchange, so the quiet+second-exchange beat never completed; the PB-829 run on 8ba70dc was a clean two-exchange war but this leg's hard-coded CONTACT_ROUND=4 misgraded it (0 hit lines at r4, a strength move at r5) - fixed here to detect the exchange round, proven by replaying the PB-829 evidence (contact r3, quiet r4, second r5, 20/20/20). The ship 7314a90..f1263e2 changed no combat code, so the variance is not a regression. Open observation (PM 17025), not a verdict: the 100->49 pre-damage with no hit line is worth one look - if it shows up again on a later live run, it becomes a card.",
     pin: "web/test/nodes/pb693_combat_leg.mjs",
   },
   "pb756-setclock-mutants.mjs": {
