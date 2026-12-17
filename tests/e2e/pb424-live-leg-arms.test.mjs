@@ -15,7 +15,7 @@
 // a page stub that would explode if registerLegAccount reached it) plus A-LWT, which runs
 // live-with-token.sh with no token and demands exit 3 before any leg starts.
 import { spawnSync } from "node:child_process";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { registerLegAccount, isLoopback } from "./testaccount.mjs";
@@ -372,6 +372,50 @@ check(pinned.length >= 28, "PIN-CENSUS batch 2 moved the corpus: " + pinned.leng
 check(PIN_READER.test(readFileSync(path.join(here, "pb296b-paradrop.mjs"), "utf8")),
   "PIN-296B the first gated leg compares CHQ_EXPECT");
 check(!PIN_READER.test("const expect = 1;"), "PIN-FIXTURE the pin scan does not match a file with no reader");
+
+// ---- PB-833: the four --url legs that are not green live get a disposition, and the arm reds any
+// left unmarked. PB-833 (PM 16910 / 16925 / 17005): pb670's staging fixture, pb693's exchange beat,
+// pb756's moving rc and pb788's witness surface are each EITHER green live twice in a row (two run
+// logs quoted under greenLive) OR marked local-only with the measured reason and the deterministic
+// node pin that carries the mechanic. A leg with neither is unmarked and the arm below reddens it;
+// the two fixture arms prove the predicate can both red and green.
+const PB833_LEGS = ["pb670-meter-live.mjs", "pb693-combat-live.mjs", "pb756-setclock-mutants.mjs", "pb788-air-live.mjs"];
+const PB833_DISPOSITION = {
+  "pb670-meter-live.mjs": {
+    localOnly: "staging fixture is board-dependent: the dry-halt arm needs a cell beside forest/mountain a blue land unit reaches inside the arrival window. Measured live (PB-829, 8ba70dc, 2026-12-16): the control one-step walk passed but all six staging candidates failed to arrive (PB670_LIVE_FAIL 'no piece could be staged beside expensive ground (six candidates)') - the live 1986 deal does not guarantee a reachable staging cell.",
+    pin: "web/test/nodes/pb670_meter.mjs",
+  },
+  "pb693-combat-live.mjs": {
+    localOnly: "the clean tank-vs-tank two-exchange beat is not reproducible under live 1942 war variance. Measured on f1263e2 (2026-12-16): the blue tank was pre-damaged 100->49 by round 1 with no hit line in the seat log and was destroyed after ONE exchange, so the quiet+second-exchange beat never completed; the PB-829 run on 8ba70dc was a clean two-exchange war but this leg's hard-coded CONTACT_ROUND=4 misgraded it (0 hit lines at r4, a strength move at r5) - fixed here to detect the exchange round, proven by replaying the PB-829 evidence (contact r3, quiet r4, second r5, 20/20/20). The ship 7314a90..f1263e2 changed no combat code, so the variance is not a regression.",
+    pin: "web/test/nodes/pb693_combat_leg.mjs",
+  },
+  "pb756-setclock-mutants.mjs": {
+    localOnly: "the battery's rc moved between two runs of the same leg on the same tree (1, then 0; the PB-829 pinned run rc=0 OK). The grading is deterministic - a run is red from the leg's own LEG_VERDICT line, not the runner's rc, and ship-live.mjs is restored byte for byte (md5 pair) - so the moving rc is the live runs' timing (the clean ship leg's crossing deadline and M-1's 30 s red cap are host-load sensitive), not a grading defect.",
+    pin: "web/test/nodes/pb134_clock_seat.mjs, web/test/nodes/pb164_speed_held.mjs",
+  },
+  "pb788-air-live.mjs": {
+    localOnly: "the witness arm grades the service-log airLine (bot.mjs), which is the server's own stdout. A --url run cannot read the server's stdout, so the leg skips the witness and is not graded (its own A4 arm; PB-829 measured witness=null, rc=3 SKIP). By design - PB-798 narrowed the verdict to that one surface (the message bar is fog-blind, the owner frame carries no air row). Graded on a bench sitting via tools/pinned-leg.mjs --server-log, which owns the server and tees its log.",
+    pin: "web/test/nodes/pb788_air_dispatch.mjs, web/test/nodes/pb788_strike_exchange.mjs",
+  },
+};
+function pb833Disposed(leg) {
+  const d = PB833_DISPOSITION[leg];
+  if (!d) return false;
+  if (Array.isArray(d.greenLive)) return d.greenLive.length >= 2 && d.greenLive.every(Boolean);
+  return Boolean(d.localOnly) && d.localOnly.length > 0 && Boolean(d.pin);
+}
+for (const leg of PB833_LEGS) {
+  check(pb833Disposed(leg), "PB833 " + leg + " is green-live-twice or local-only with reason and pin",
+    JSON.stringify(PB833_DISPOSITION[leg] || null));
+  const d = PB833_DISPOSITION[leg];
+  if (d && d.pin) {
+    for (const p of String(d.pin).split(",").map((s) => s.trim()).filter(Boolean)) {
+      check(existsSync(path.resolve(here, "..", "..", p)), "PB833-PIN " + leg + " names an existing node pin: " + p);
+    }
+  }
+}
+check(!pb833Disposed("pb999-never-landed.mjs"), "PB833-FIXTURE the disposition guard reddens a leg with no entry");
+check(pb833Disposed("pb788-air-live.mjs"), "PB833 control a marked local-only leg reads disposed");
 
 console.log("");
 if (failures.length) {

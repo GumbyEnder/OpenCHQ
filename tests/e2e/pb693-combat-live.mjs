@@ -49,8 +49,10 @@ const BLUE_CELL = { x: 181, y: 25 };
 const RED_ID = "red:open:tank:2";
 const RED_CELL = { x: 177, y: 22 };
 const ORDER = { x: 178, y: 23 };
-const CONTACT_ROUND = 4;
-const SECOND_ROUND = 6;
+// PB-833: the exchange round is no longer a constant. It is detected from the served payload (both
+// tanks losing CELL in one round); see the observation loop. The 2026-12-16 live reading put the
+// first exchange at round 3, not the 4 a local server's pacing suggested - the beat and the damage
+// are the era's constants, the absolute round is the host's pacing.
 const CELL = 20; // config measured.combat.damageMatrix rows[2][2], asserted at the end from the log
 const DEADLINE_MS = Number(process.env.OPENCHQ_PB693_DEADLINE_MS || 120000);
 const DEBUG = String(process.env.OPENCHQ_PB693_DEBUG || "") === "1";
@@ -199,9 +201,7 @@ async function main() {
     const startRed = red0 ? Number(red0.strength) : null;
 
     const started = Date.now();
-    let atContact = null;
-    let quiet = null;
-    let second = null;
+    let contactRound = null; // PB-833: the first tank-vs-tank exchange round, detected from the payload
     let lastRound = -1;
     while (Date.now() - started < DEADLINE_MS) {
       room = roomOf() || room;
@@ -218,10 +218,23 @@ async function main() {
           log: logRows(round),
         };
         evidence.rounds.push(row);
-        if (round === CONTACT_ROUND) atContact = row;
-        if (round === CONTACT_ROUND + 1) quiet = row;
-        if (round === SECOND_ROUND) second = row;
-        if (atContact && quiet && second) break;
+        // PB-833: the exchange round is detected, not assumed. The walk reaches contact when BOTH
+        // tanks each drop exactly CELL from their opening strength in the same round - the tank-vs-
+        // tank beat, read from the served payload. The live host measured the first exchange at
+        // round 3 (100->80 both, the hit lines on the contact cell); the old hard-coded
+        // CONTACT_ROUND=4 then graded a round that had already passed, reading 0 hit lines and a
+        // moved strength that were the leg looking at the wrong round, not a broken build. A local
+        // server's pacing and the live host's need not agree on the absolute round; the beat
+        // (exchange, quiet, exchange) and the damage are the era's constants, the round is not.
+        if (contactRound === null && row.blue && row.red
+            && startBlue !== null && startRed !== null
+            && Number((startBlue - row.blue.strength).toFixed(2)) === CELL
+            && Number((startRed - row.red.strength).toFixed(2)) === CELL) {
+          contactRound = round;
+        }
+        // Observe one round past the second exchange (contact + 2) so the quiet round and the
+        // second exchange are both in evidence before grading.
+        if (contactRound !== null && round >= contactRound + 3) break;
       }
       // The clock is released ONCE. `run` re-stamps the room's round start, so a loop that kept
       // sending it would hold the room at round 0 forever (measured: 120 s of one `run` every
@@ -229,21 +242,25 @@ async function main() {
       if (room && String(room.clock) === "held" && !released) { send({ op: "run" }); released = true; }
       await sleep(250);
     }
+    const rowAt = (n) => evidence.rounds.find((row) => row.round === n) || null;
+    const atContact = contactRound === null ? null : rowAt(contactRound);
+    const quiet = contactRound === null ? null : rowAt(contactRound + 1);
+    const second = contactRound === null ? null : rowAt(contactRound + 2);
     evidence.logLines = evidence.rounds.flatMap((row) => row.log.map((line) => ({ round: row.round, text: line.text, x: line.x, y: line.y })));
 
     // ---- 3/4/5: the exchange, its narration, and the beat ---------------------------------------
-    if (!atContact) throw new Error("the served walk never reached round " + CONTACT_ROUND
-      + ": " + JSON.stringify(evidence.rounds.map((row) => row.round)));
+    if (!atContact) throw new Error("the served walk never reached a tank-vs-tank exchange within the deadline"
+      + " (both tanks losing " + CELL + " in one round): rounds observed " + JSON.stringify(evidence.rounds.map((row) => row.round)));
     const blueFall = Number((startBlue - atContact.blue.strength).toFixed(2));
     const redFall = Number((startRed - atContact.red.strength).toFixed(2));
-    if (blueFall !== CELL) problems.push("round " + CONTACT_ROUND + ": the blue tank lost " + blueFall + ", not " + CELL);
-    if (redFall !== CELL) problems.push("round " + CONTACT_ROUND + ": the red tank lost " + redFall + ", not " + CELL);
+    if (blueFall !== CELL) problems.push("round " + contactRound + ": the blue tank lost " + blueFall + ", not " + CELL);
+    if (redFall !== CELL) problems.push("round " + contactRound + ": the red tank lost " + redFall + ", not " + CELL);
     const hitsAt = (lines, x, y) => (lines || []).filter((line) => Number(line.x) === Number(x) && Number(line.y) === Number(y)
       && / landed a hit on /.test(String(line.text || "")));
     const redHits = hitsAt(atContact.log, atContact.red.x, atContact.red.y);
     const blueHits = hitsAt(atContact.log, atContact.blue.x, atContact.blue.y);
-    if (redHits.length !== 1) problems.push("the seat log holds " + redHits.length + " hit line(s) on the red tank's cell at round " + CONTACT_ROUND);
-    if (blueHits.length !== 1) problems.push("the seat log holds " + blueHits.length + " hit line(s) on the blue tank's cell at round " + CONTACT_ROUND);
+    if (redHits.length !== 1) problems.push("the seat log holds " + redHits.length + " hit line(s) on the red tank's cell at round " + contactRound);
+    if (blueHits.length !== 1) problems.push("the seat log holds " + blueHits.length + " hit line(s) on the blue tank's cell at round " + contactRound);
     const wantAttack = "your tank landed a hit on an enemy tank for " + CELL + " (" + atContact.red.strength + " left)";
     const wantDefend = "an enemy tank landed a hit on your tank for " + CELL + " (" + atContact.blue.strength + " left)";
     if (redHits.length === 1 && String(redHits[0].text) !== wantAttack) {
@@ -259,13 +276,13 @@ async function main() {
         problems.push("a strength moved on the quiet round " + quiet.round);
       }
     } else {
-      problems.push("round " + (CONTACT_ROUND + 1) + " never arrived");
+      problems.push("round " + (contactRound + 1) + " never arrived");
     }
     if (second) {
       const again = Number((atContact.blue.strength - second.blue.strength).toFixed(2));
-      if (again !== CELL) problems.push("the second exchange (round " + SECOND_ROUND + ") dealt " + again + ", not " + CELL);
+      if (again !== CELL) problems.push("the second exchange (round " + second.round + ") dealt " + again + ", not " + CELL);
     } else {
-      problems.push("round " + SECOND_ROUND + " never arrived");
+      problems.push("round " + (contactRound + 2) + " never arrived");
     }
 
     try { ws.close(); } catch { /* the socket closing is not a failure */ }
