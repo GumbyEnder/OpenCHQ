@@ -26,19 +26,39 @@ WT, LOG = battery("pb650_seed_door_mutants", env_prefix="PB650")
 
 LOBBY = WT / "web/server/lobby.mjs"
 
-FLAG_CHECK = '    if (String(process.env.OPENCHQ_DEBUG || "") !== "1") return undefined;\n'
-NO_FLAG = "    // MUTANT M-1: the host flag is not consulted\n"
+# PB-847 re-cut: PB-788's fixtureNoAir repeats pinnedSeed's two gate lines verbatim, so a bare
+# gate line is no longer a unique anchor (it hits twice). Each M-1/M-2 anchor now spans the seed
+# door's OWN guard - the `requested` line fixtureNoAir does not have - so the mutant hits exactly
+# once and takes the seed door, not the fixture, away. M-3 re-anchors on the current bot op, which
+# PB-788 extended with the noAir argument: the seed is dropped to undefined in its own slot so the
+# argument positions stay intact.
+FLAG_CHECK = (
+    '    if (requested === undefined || requested === null || String(requested) === "") return undefined;\n'
+    '    if (String(process.env.OPENCHQ_DEBUG || "") !== "1") return undefined;\n'
+)
+NO_FLAG = (
+    '    if (requested === undefined || requested === null || String(requested) === "") return undefined;\n'
+    "    // MUTANT M-1: the host flag is not consulted\n"
+)
 
-ACCOUNT_CHECK = "    if (testOf.get(username) !== true) return undefined;"
-ANY_ACCOUNT = "    // MUTANT M-2: any caller may pin a seed"
+ACCOUNT_CHECK = (
+    '    if (requested === undefined || requested === null || String(requested) === "") return undefined;\n'
+    '    if (String(process.env.OPENCHQ_DEBUG || "") !== "1") return undefined;\n'
+    "    if (testOf.get(username) !== true) return undefined;"
+)
+ANY_ACCOUNT = (
+    '    if (requested === undefined || requested === null || String(requested) === "") return undefined;\n'
+    '    if (String(process.env.OPENCHQ_DEBUG || "") !== "1") return undefined;\n'
+    "    // MUTANT M-2: any caller may pin a seed"
+)
 
 BOT_CALL = (
     '    if (op === "bot") return startBot(username, message.era, message.side, message.handicap, '
-    "message.level, message.layout, pinnedSeed(username, message.seed));"
+    "message.level, message.layout, pinnedSeed(username, message.seed), fixtureNoAir(username, message.noAir));"
 )
 BOT_CALL_NO_SEED = (
     '    if (op === "bot") return startBot(username, message.era, message.side, message.handicap, '
-    "message.level, message.layout);"
+    "message.level, message.layout, undefined, fixtureNoAir(username, message.noAir));"
 )
 
 MUTANTS = [
