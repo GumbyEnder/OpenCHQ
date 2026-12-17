@@ -613,7 +613,11 @@ def main():
     lines.append("## Census by method\n")
     for method in sorted(methods):
         ids = [r[0] for r in rows if r[6] == method]
-        lines.append("- **%s**: %d rows (%s)" % (method, len(ids), ", ".join(ids)))
+        # PB-836 (PM 16951): the census list reads in numeric id order, like the runbook-link list
+        # above. The table's row order stays the sweep's grouping (PB-818: an id is a citation
+        # anchor, not a sort key) - only this render line sorts, so "R-18, R-15" can never render
+        # again and a regeneration cannot undo the order by accident.
+        lines.append("- **%s**: %d rows (%s)" % (method, len(ids), ", ".join(sorted(ids, key=lambda r: int(r[2:])))))
     lines.append("")
     lines.append("## The five PB-719 rules, ruled (PB-728)\n")
     for rid, rule, manual, evidence, port, card, method, ruling, detail in FIVE:
