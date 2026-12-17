@@ -25,6 +25,9 @@ import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
 import { pinAtStartup } from "./pin.mjs";
+// PB-845 (PM 17180): the transfer's painted bar line is the server's TRANSFER_NOTE, so the success
+// arm grades the exact sentence the player reads, imported from the module that owns it.
+import { TRANSFER_NOTE } from "../../web/server/move.mjs";
 
 await pinAtStartup(import.meta.url);
 
@@ -176,6 +179,18 @@ try {
       }
       return null;
     }
+    // PB-845 (PM 17180): wait until the flash bar reads exactly `text`. The transfer's painted line
+    // is the server's TRANSFER_NOTE, and an exact match (not a wide alternation) is the witness:
+    // a wide pattern could not tell a refusal from a landing.
+    async function waitExactToast(text, deadline = 12000) {
+      const start = Date.now();
+      while (Date.now() - start < deadline) {
+        const line = await toast();
+        if (String(line) === text) return String(line);
+        await sleep(80);
+      }
+      return null;
+    }
     async function clickCell(x, y) {
       const point = await page.evaluate(([cx, cy]) => window.__chq.cellToScreen(cx, cy), [x, y]);
       await page.mouse.click(point.x, point.y);
@@ -246,10 +261,11 @@ try {
       const to = { x: blueLand.x + dx, y: blueLand.y + dy };
       await page.evaluate(() => { const el = document.querySelector("#flash"); if (el) el.textContent = ""; });
       await clickCell(to.x, to.y);
-      // PB-844: the success sentence is "Transferred. The unit is in its new location this round."
-      // (command.mjs transferText) - the old /Transfer\./ arm could never match it, so the witness
-      // recorded the toast as null on every landed transfer. The piece position stays the gate.
-      const line = await waitToast(/Transferred\.|Transfer\.|refus|territory|water|wasteland|already|holds/i, 2500);
+      // PB-845 (PM 17180): the success arm grades the painted bar line with an exact match against
+      // TRANSFER_NOTE (move.mjs:760) - the server note the ack paints over the page's "Transferred."
+      // echo. Position alone is not enough, and the wide alternation that could not tell a refusal
+      // from a landing is gone: a landed transfer is witnessed by the sentence, not just the move.
+      const line = await waitExactToast(TRANSFER_NOTE, 2500);
       const now = await room();
       const piece = now && (now.pieces || []).find((p) => p.id === blueLand.id);
       if (piece && Number(piece.x) === Number(to.x) && Number(piece.y) === Number(to.y)) {
@@ -260,8 +276,9 @@ try {
       await clickCell(blueLand.x, blueLand.y);
       await sleep(150);
     }
-    mark(tag + ": a click moves a unit inside friendly territory", Boolean(moved), moved ? JSON.stringify(moved.to) : "no friendly neighbour accepted a transfer");
-    if (!moved) throw new Error("pb304: no friendly move landed on the page at " + tag);
+    mark(tag + ": a click moves a unit inside friendly territory", Boolean(moved && moved.line === TRANSFER_NOTE),
+      moved ? JSON.stringify({ to: moved.to, line: moved.line }) : "no friendly neighbour accepted a transfer");
+    if (!moved || moved.line !== TRANSFER_NOTE) throw new Error("pb304: no friendly move landed with the TRANSFER_NOTE sentence at " + tag);
 
     const redSite = (cur.sites || []).find((site) => site.owner === "red");
     if (!redSite) throw new Error("pb304: the board carries no red site at " + tag);
