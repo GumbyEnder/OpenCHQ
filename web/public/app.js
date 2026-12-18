@@ -69,7 +69,7 @@ import { fitScale, textBitmap, validateAtlas } from "./font.mjs";
 // The shell: the strip a match collapses the navigation into, and the box the map may fill.
 import { BOARD_H, BOARD_W, debugRows, fitCells, stripInfo, stripInfoParts, STRIP_TIER_MAX } from "./shell.mjs";
 // The navigation itself, and the two dialogues this page was missing: buying and the economy.
-import { NAV, buyRows, economyModel, foeIncomeValue, heldRows, navFor, navHint, oilLine, paydayRows, reserveLine, untypedCount, warControls } from "./dialogs.mjs";
+import { NAV, buyRows, economyModel, foeIncomeValue, foeOilRow, heldRows, navFor, navHint, oilLine, paydayRows, reserveLine, untypedCount, warControls } from "./dialogs.mjs";
 // T-031 step 3: the War Films replay. The pure view model lives in film.mjs so the node tests and the
 // page toggle the same four shows (Show Red / Blue / Common / Both) with one implementation.
 import {
@@ -3726,6 +3726,12 @@ const DIALOG_PAINTERS = {
       // will ever deliver. The row's text is decided in dialogs.mjs so a node test pins both states.
       definition(foe, "Opponent income", foeIncomeValue(model));
       definition(foe, "Opponent cities paid", String(model.opponent.income.cities));
+      // PB-850 (manual p.17 l.482 / p.27 l.844-845): the Alternate Function toggles between your
+      // oil situation and the opponent's, so the comparison carries their budget in the SAME format
+      // as the player's Stocks line (dialogs.mjs foeOilRow). In a free era's scenario the row is
+      // absent entirely, agreeing with the purse chip that prints no oil words (PB-365/PB-812).
+      const oilRow = foeOilRow(model);
+      if (oilRow) definition(foe, oilRow.label, oilRow.value);
       // PB-372 (manual L282-283 / L487): the comparison names cities, oil fields and bases held on
       // both sides. These are the foe's own holdings off the public site table, counted by the same
       // subtype reader as the player's column; their units stay seen-only and their cash stays ???.
@@ -3736,7 +3742,7 @@ const DIALOG_PAINTERS = {
       definition(foe, "Opponent units seen", String(model.units.known));
       definition(foe, "Opponent balance", "???");
       body.append(foe);
-      body.append(note("The Alternate Function compares the two sides: their income, and the cities, bases and oil fields they hold. Their unit count is only what your fog has shown you, and their balance prints ??? - there and here."));
+      body.append(note("The Alternate Function compares the two sides: their income and their oil, and the cities, bases and oil fields they hold. Their unit count is only what your fog has shown you, and their balance prints ??? - there and here."));
       return;
     }
     const dl = document.createElement("dl");

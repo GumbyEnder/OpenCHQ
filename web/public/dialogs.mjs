@@ -211,6 +211,24 @@ export function economyModel(room) {
       dry: seat.oil.dry === true,
     }
     : null;
+  // PB-850: the opponent's oil budget, normalized exactly like the player's own - the seat's
+  // foeOil row is the server's oilReadout for the other side (view.mjs, T-033's wire). The
+  // Opponent view draws THIS through foeOilRow, gated on the same server `uses` flag, so the
+  // panel and the purse chip can never disagree about when oil exists.
+  const foeOil = seat && seat.foeOil && typeof seat.foeOil === "object"
+    ? {
+      held: Number.isFinite(Number(seat.foeOil.held)) ? Number(seat.foeOil.held) : null,
+      cap: Number.isFinite(Number(seat.foeOil.cap)) ? Number(seat.foeOil.cap) : null,
+      in: Number.isFinite(Number(seat.foeOil.in)) ? Number(seat.foeOil.in) : null,
+      out: Number.isFinite(Number(seat.foeOil.out)) ? Number(seat.foeOil.out) : null,
+      demand: Number.isFinite(Number(seat.foeOil.demand)) ? Number(seat.foeOil.demand) : null,
+      unmet: seat.foeOil.unmet === true,
+      wells: Number(seat.foeOil.wells) || 0,
+      uses: seat.foeOil.uses !== false,
+      short: seat.foeOil.short === true,
+      dry: seat.foeOil.dry === true,
+    }
+    : null;
   const reserves = Array.isArray(seat && seat.reserves)
     ? seat.reserves
       // The fuel meter is the same oil under a generic name; with the oil budget present it is a
@@ -257,6 +275,7 @@ export function economyModel(room) {
     opponent: foe ? { income: foe, held: heldSites(room, enemy) } : null,
     held,
     oil,
+    foeOil,
     reserves,
     units: { own: you ? unitsOf(you) : 0, known: enemy ? unitsOf(enemy) : 0 },
   };
@@ -354,6 +373,20 @@ export function oilLine(oil) {
     (oil.out === null ? " / Out unknown" : " / Out " + oil.out);
   return "oil: " + held + cap + " held · " + flow + " a round" +
     (oil.short ? " · short" : "") + (oil.dry ? " · dry" : "");
+}
+
+// PB-850 (manual p.11 l.280-281, p.17 l.482, p.27 l.844-845): the Alternate Function toggles between
+// the player's oil situation and the opponent's, so the Economy dialogue's Opponent view carries the
+// foe's budget too - "a similar readout for your enemy's oil". The row IS the player's own line in
+// the same format (the same oilLine bytes, minus the "oil: " prefix the label already carries), and
+// the gate is the server's own `uses` flag, never an era name here (PB-365/PB-812): a free era's
+// scenario gets NO row at all, so the panel agrees with the purse chip that prints no oil words.
+export function foeOilRow(model) {
+  const oil = model && model.foeOil;
+  if (!oil || oil.uses !== true) return null;
+  const line = oilLine(oil);
+  const prefix = "oil: ";
+  return { label: "Opponent oil", value: line.startsWith(prefix) ? line.slice(prefix.length) : line };
 }
 
 // The "Last rounds" list. The Log panel used to draw the last 8 LINES, so a single chatty round
