@@ -82,3 +82,7 @@ tests/e2e/pb790-perf-probe-live/
 # PB-801 air-starvation measurement: per-round rows + summary per run, same rule as PB-790/798.
 tests/e2e/pb801-air-starvation-live/
 tests/e2e/pb801-loopback-*/
+
+# PB-855 save/resume parity leg + restore battery: per-run evidence dirs, same rule as PB-798/801.
+tests/e2e/pb855-save-reload-parity-*/
+tests/e2e/pb855-restore-mutants-*/
