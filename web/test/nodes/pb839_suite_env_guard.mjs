@@ -17,7 +17,11 @@
 //
 // Arms:
 // (a) unit - disarmSuiteEnv strips the key, returns the named line, is surgical to the other
-//     OPENCHQ_LOAD_* keys and unrelated keys, is idempotent, and reads process.env by default;
+//     OPENCHQ_LOAD_* keys and unrelated keys, is idempotent, and reads process.env by default.
+//     PB-853: the default-arg arm reads the disarm's effect inside the try, before the finally
+//     restores the caller's own value, so the pin passes under run-one-node.mjs with a clean,
+//     stale (OPENCHQ_LOAD_BASE_FILE=/tmp/x) AND empty (OPENCHQ_LOAD_BASE_FILE=) caller env;
+//     the restore itself is graded too - the pin must not leak its probe into the caller's env;
 // (b) wiring - run.mjs's main() calls disarmSuiteEnv before it spawns the server child;
 // (c) AC(2) - a child spawned WITH the stale base path armed disarms exactly as main() does, then
 //     pb736 + pb738 both stay green and the base-file door is never armed;
@@ -156,12 +160,22 @@ export async function run(ctx = {}) {
     const prevBase = process.env.OPENCHQ_LOAD_BASE_FILE;
     process.env.OPENCHQ_LOAD_BASE_FILE = "/tmp/pb839/default-arg-probe.json";
     let defaultLine = null;
-    try { defaultLine = disarmSuiteEnv(); } finally {
+    let afterDisarm = "not-run";
+    try {
+      defaultLine = disarmSuiteEnv();
+      // PB-853 (PM 17368): read the disarm's effect INSIDE the try. The finally restores the
+      // caller's own value, so the old post-finally read graded the RESTORE, not the disarm: with
+      // a stale or empty caller env it red this arm for the wrong reason, and the pin only passed
+      // under run-one-node.mjs when the operator's shell happened to be clean.
+      afterDisarm = process.env.OPENCHQ_LOAD_BASE_FILE;
+    } finally {
       if (prevBase === undefined) delete process.env.OPENCHQ_LOAD_BASE_FILE;
       else process.env.OPENCHQ_LOAD_BASE_FILE = prevBase;
     }
-    must(defaultLine !== null && process.env.OPENCHQ_LOAD_BASE_FILE === undefined,
+    must(defaultLine !== null && afterDisarm === undefined,
       "the default argument must read process.env, the way main() calls it");
+    must(process.env.OPENCHQ_LOAD_BASE_FILE === prevBase,
+      "the probe must restore the caller's own value, not leave the pin's probe behind");
 
     // ---- (b) wiring: main() disarms before anything spawns or reads the env ----------------------
     const runSrc = readFileSync(runPath, "utf8");
