@@ -74,6 +74,14 @@ try {
 
 const GIVEN = (argOf("url", process.env.E2E_URL || "") || "").replace(/\/+$/, "");
 const ERA = argOf("era", "1986");
+// PB-841: the side this leg launches as - both launch forms select it from this one constant, so
+// the counted side and the launched side cannot drift. The piece counts below are
+// THIS seat's own: room().pieces also carries every enemy piece the seat can see (view.mjs forSeat
+// ships own + visible-enemy), so an all-seats count moves when the other side orders on the same
+// second - the PB-841 false red, measured: "pieces 54 -> 56" on a row whose own count was 37 -> 38.
+const SIDE = "blue";
+const ownCount = (r) => (r && Array.isArray(r.pieces) ? r.pieces : []).filter((p) => p && p.side === SIDE).length;
+const boardCount = (r) => (r && Array.isArray(r.pieces) ? r.pieces : []).length;
 // Same default as the pb182 leg: a tests-only branch's HEAD is never the served sha, so pinning it by
 // default reds a correct page. Gate callers pass --expect=<live sha>; no flag = "any sha" + prints it.
 const EXPECT = argOf("expect", "");
@@ -353,7 +361,7 @@ try {
     await page.waitForSelector("#play:not(.hidden)", { timeout: 20000 });
   }
   await page.selectOption('#launch select[name="era"]', ERA);
-  await page.selectOption('#launch select[name="side"]', "blue");
+  await page.selectOption('#launch select[name="side"]', SIDE);
   await page.click('#launch button[type=submit]');
   await page.waitForFunction((w) => window.__chq.room() && String(window.__chq.room().era) === w, ERA, { timeout: 20000, polling: 100 });
   const r0 = await room();
@@ -434,11 +442,16 @@ try {
       : "no green classification in " + tried + " box-1 probes");
 
   // --- 2. one infantry build: it places, and the radius goes to the LONG state (22 rounds) -----
-  const before = ((await room()).pieces || []).length;
+  // PB-841: the graded count is the seat's OWN pieces; the board total rides the detail line so a
+  // same-second enemy order shows up as board+2/own+1 instead of reddening the row.
+  const rBefore = await room();
+  const before = ownCount(rBefore);
   if (readyCell) await clickCell(readyCell);
   await sleep(1000);
-  const bought = ((await room()).pieces || []).length;
-  mark("a ready cell places the piece", bought === before + 1, "pieces " + before + " -> " + bought);
+  const rAfter = await room();
+  const bought = ownCount(rAfter);
+  mark("a ready cell places the piece", bought === before + 1,
+    "pieces own " + before + " -> " + bought + " (board " + boardCount(rBefore) + " -> " + boardCount(rAfter) + ")");
 
   // The placed city's OWN cell, sampled the instant the piece lands. It is not a green reference:
   // the city it just created is 22 rounds out, so the same cell that was box 1 a moment ago now
@@ -540,14 +553,19 @@ try {
     "soon " + JSON.stringify(inkSoon) + " / green reference rgba " + (pxReady ? pxReady.join(",") : "none")
       + " " + JSON.stringify(greenRef));
 
-  const beforeRefusal = ((await room()).pieces || []).length;
+  // PB-841: the refusal is graded on the seat's OWN count too - this section runs with the clock
+  // stepping, so an enemy order between the two reads would move an all-seats count as well.
+  const rRefusalBefore = await room();
+  const beforeRefusal = ownCount(rRefusalBefore);
   if (soonCell) await clickCell(soonCell);
   const note = await page.evaluate(() => [
     window.__chq.toast ? window.__chq.toast() : "",
     document.getElementById("boardNote") ? document.getElementById("boardNote").textContent : "",
   ].join(" | "));
-  const afterRefusal = ((await room()).pieces || []).length;
-  mark("a soon cell places nothing", afterRefusal === beforeRefusal, "pieces " + beforeRefusal + " -> " + afterRefusal);
+  const rRefusalAfter = await room();
+  const afterRefusal = ownCount(rRefusalAfter);
+  mark("a soon cell places nothing", afterRefusal === beforeRefusal,
+    "pieces own " + beforeRefusal + " -> " + afterRefusal + " (board " + boardCount(rRefusalBefore) + " -> " + boardCount(rRefusalAfter) + ")");
   mark("the refusal names the round", /isn't ready/.test(note) && /ready at round/.test(note),
     note.slice(0, 180).replace(/\s+/g, " "));
   await page.screenshot({ path: path.join(OUT, "pb165-yellow-box.png") });
@@ -629,7 +647,7 @@ try {
     await page2.waitForSelector("#play:not(.hidden)", { timeout: 20000 });
   }
   await page2.selectOption('#launch select[name="era"]', "1942");
-  await page2.selectOption('#launch select[name="side"]', "blue");
+  await page2.selectOption('#launch select[name="side"]', SIDE);
   await page2.click('#launch button[type=submit]');
   await page2.waitForFunction(() => window.__chq.room() && String(window.__chq.room().era) === "1942",
     null, { timeout: 30000, polling: 100 });
@@ -643,13 +661,15 @@ try {
   const hat = counts(tankMask);
   const readyCell1942 = tankMask.filter((c) => c.box === 1)[Math.floor(tankMask.filter((c) => c.box === 1).length / 2)];
   const cash0 = Number(seat0.seat.cash);
-  const pieces0 = (seat0.pieces || []).length;
+  // PB-841: own-seat counts here too - the clock is held in this room, but the count must not
+  // depend on that hold staying true.
+  const pieces0 = ownCount(seat0);
   mark("a 1942 board offers ready tank cells", Boolean(readyCell1942) && (hat[1] || 0) > 0, JSON.stringify(hat));
   if (readyCell1942) await clickIn1942(readyCell1942);
   await sleep(1400);
   const afterFirst = await room1942();
   const cash1 = Number(afterFirst.seat.cash);
-  const pieces1 = (afterFirst.pieces || []).length;
+  const pieces1 = ownCount(afterFirst);
   mark("the first tank is bought: one piece, the pool charged, no tick",
     pieces1 === pieces0 + 1 && cash1 < cash0 && Number(afterFirst.round) === 0,
     "pieces " + pieces0 + " -> " + pieces1 + ", cash " + cash0 + " -> " + cash1 + ", round " + afterFirst.round);
@@ -688,7 +708,7 @@ try {
     await sleep(1200);
     const refused = await room1942();
     cash2 = Number(refused.seat.cash);
-    pieces2 = (refused.pieces || []).length;
+    pieces2 = ownCount(refused);
     round2 = Number(refused.round);
     sentence = await noteOf1942();
   }
