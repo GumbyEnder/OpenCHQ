@@ -364,9 +364,9 @@ export function transferMessage(piece, target) {
   return { op: "transfer", kind: "transfer", piece: piece.id, to };
 }
 
-export function transferText() {
-  return "Transferred. The unit is in its new location this round.";
-}
+// PB-848: transferText() is gone. The transfer sentence has ONE producer - the server's
+// TRANSFER_NOTE (web/server/move.mjs) - and it rides the ack's `note`. The bar and the Log row
+// both read it off the wire; a client-side copy of the wording is how the two surfaces drifted.
 
 // PB-245b (manual printed p.31): "A unit can be given a destination to which it will start to move
 // the moment war begins. To give a unit a destination, select it twice, then select its

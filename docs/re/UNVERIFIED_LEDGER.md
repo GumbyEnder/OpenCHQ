@@ -213,8 +213,8 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/server/late.mjs:870` -> R-79  // 20 x popcount ladder are UNVERIFIED (aftermath.mjs header); `fixedMoved` of `eligible`
 - `web/server/lobby.mjs:901` -> R-80  // PORT DECISION: the original is a single machine with no session and no deploy, so no manual page
 - `web/server/lobby.mjs:2244` -> R-81  // UNVERIFIED. This comment claims only what this build does; the ticket records the measurements.
-- `web/server/lobby.mjs:2860` -> R-82  // decided whether to accept is UNVERIFIED (it needs disassembly; the card records this), so
-- `web/server/lobby.mjs:2861` -> R-82  // the answer is a stated PORT DECISION - bot.mjs's botCeasefireAnswer: it accepts only when
+- `web/server/lobby.mjs:2863` -> R-82  // decided whether to accept is UNVERIFIED (it needs disassembly; the card records this), so
+- `web/server/lobby.mjs:2864` -> R-82  // the answer is a stated PORT DECISION - bot.mjs's botCeasefireAnswer: it accepts only when
 - `web/server/log.mjs:917` -> R-83  // player chose), otherwise the first city the walk moved. UNVERIFIED, as PM 12202 §4 asked
 - `web/server/log.mjs:948` -> R-83  // PORT DECISION: this REPLACES the PB-236 announcement for this one step instead of
 - `web/server/match.mjs:301` -> R-84  // is a concealed-information leak, not just a replay quirk. The exe's own seeding is UNVERIFIED

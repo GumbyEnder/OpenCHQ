@@ -6,7 +6,7 @@ import { botCeasefireAnswer, citiesHeld, ordersFor as botOrders, markNoAirMatch,
 import { boardPayload, matchSites } from "./board.mjs";
 import { eraOf, openMatch, piecesFor } from "./match.mjs";
 import { CONCEALED_SITE_COUNT, isConcealedEra } from "./worldgen.mjs";
-import { entrench, issueOrder, launchStartingDestinations, planOrder, repair, setStartingDestination, transferPiece } from "./move.mjs";
+import { entrench, issueOrder, launchStartingDestinations, planOrder, repair, setStartingDestination, TRANSFER_NOTE, transferPiece } from "./move.mjs";
 import { missionEventsForSeat, sendMission } from "./air.mjs";
 import { orderEscort } from "./escort.mjs";
 import { AID_HELD_MID_WAR, answerCeasefire, CEASEFIRE_NOTE, nukeStatus, toolOpensWhileHeld, toolsForEra, useTool } from "./late.mjs";
@@ -2550,7 +2550,10 @@ export function createLobby() {
     tellRoom(room);
     const peer = sockets.get(username);
     if (peer) {
-      const reply = { op: "transferred", id: message.id ?? null, piece: pieceId, to: result.to, rounds: 0 };
+      // PB-848: the ack carries the sentence. TRANSFER_NOTE (move.mjs) is the one producer for the
+      // transfer wording, and it rides `note` so the bar and the Log row read the same text off the
+      // wire instead of the page keeping its own copy of the wording.
+      const reply = { op: "transferred", id: message.id ?? null, piece: pieceId, to: result.to, rounds: 0, note: TRANSFER_NOTE };
       peer.send(reply);
       rememberReply(username, message.id, reply);
     }

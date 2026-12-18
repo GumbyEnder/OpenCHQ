@@ -52,7 +52,6 @@ import {
   siteUnderPiece,
   snapPlacementCell,
   transferMessage,
-  transferText,
   destinationMessage,
   destinationText,
   hoverDestination,
@@ -5642,16 +5641,22 @@ function connect() {
       if (cleared.trim()) say(cleared.trim());
     } else if (message.op === "transferred") {
       // PB-245 AC5: a transfer lands in the same round, so there is no round sentence to print and
-      // no path to keep drawn. Selection clears exactly as it does after an order (PB-324: one
-      // producer for both the sentence and the clearing).
+      // no path to keep drawn.
+      // PB-848: one act shows one sentence, and the bar and the Log row read the SAME text. The
+      // server's TRANSFER_NOTE (web/server/move.mjs) is the one producer - it rides the ack's
+      // `note`, and both surfaces below read it off the wire instead of keeping their own copy of
+      // the wording. The selection is still cleared (the unit moved), but the clearing adds no
+      // second sentence: the old clearSelectionSuffix() appended " Selection cleared." to the bar.
       settleOrder(message.id);
-      say(transferText() + clearSelectionSuffix());
+      clearCommand();
+      const transferSentence = String(message.note || "");
+      say(transferSentence);
       // PB-330: this echo owns the row; the server's delivered "a unit transferred" carries the same
       // key and is dropped by noteLog. The echo is the one with the sentence, and the row must not
       // repeat itself.
       noteLog([{
         round: room && room.round ? room.round : 0,
-        text: transferText().replace(/\.$/, ""),
+        text: transferSentence.replace(/\.$/, ""),
         key: actKey("transfer", message.piece, message.to),
       }]);
     } else if (message.op === "destination") {
@@ -6168,6 +6173,10 @@ window.__chq = {
   // The board's own one-liner. It sits under the canvas and used to disagree with the toast
   // (PB-053), so the e2e reads both (T-030 AC4).
   note: () => (boardNote && boardNote.textContent) || "",
+  // PB-848: the Log buffer the panel paints from - one row per act, with its key. The panel's
+  // #roundLog list only exists while the Log dialog is open, so a leg grading the dedupe and the
+  // wording reads the buffer paintLog projects (untagged rows are always painted).
+  logLines: () => log.lines.map((l) => ({ round: l.round, text: l.text, key: l.key || null, tag: l.tag || null })),
   // The drawn span of the hovered route, measured the way the painter draws it (T-030 AC5).
   previewSpan: () => {
     const span = routeSpan(preview, viewForCanvas());

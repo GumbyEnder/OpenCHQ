@@ -25,6 +25,12 @@ import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { evidenceDir } from "./evidence.mjs";
 import { pinAtStartup } from "./pin.mjs";
+// PB-848: the transfer sentence has one producer - the server's TRANSFER_NOTE - and the bar and the
+// Log row both read it. The leg grades the painted line against the SAME constant the server ships.
+import { TRANSFER_NOTE } from "../../web/server/move.mjs";
+// PB-848: the act key the page's echo and the server's delivered line share (PB-330) - the leg
+// grades the buffer by the SAME key producer the page uses, not by a string the leg invents.
+import { actKey } from "../../web/public/acts.mjs";
 
 await pinAtStartup(import.meta.url);
 
@@ -246,10 +252,11 @@ try {
       const to = { x: blueLand.x + dx, y: blueLand.y + dy };
       await page.evaluate(() => { const el = document.querySelector("#flash"); if (el) el.textContent = ""; });
       await clickCell(to.x, to.y);
-      // PB-844: the success sentence is "Transferred. The unit is in its new location this round."
-      // (command.mjs transferText) - the old /Transfer\./ arm could never match it, so the witness
-      // recorded the toast as null on every landed transfer. The piece position stays the gate.
-      const line = await waitToast(/Transferred\.|Transfer\.|refus|territory|water|wasteland|already|holds/i, 2500);
+      // PB-848 + ruling 17180-1: the wide alternation is gone. A neighbour may refuse (war declared,
+      // neutral ground, water) and a refusal is not the success arm, so the witness catches ANY
+      // painted line and the piece position stays the gate; the success sentence itself is graded
+      // EXACTLY against TRANSFER_NOTE below - one producer (the server), read off the ack's note.
+      const line = await waitToast(/./, 2500);
       const now = await room();
       const piece = now && (now.pieces || []).find((p) => p.id === blueLand.id);
       if (piece && Number(piece.x) === Number(to.x) && Number(piece.y) === Number(to.y)) {
@@ -262,6 +269,22 @@ try {
     }
     mark(tag + ": a click moves a unit inside friendly territory", Boolean(moved), moved ? JSON.stringify(moved.to) : "no friendly neighbour accepted a transfer");
     if (!moved) throw new Error("pb304: no friendly move landed on the page at " + tag);
+
+    // PB-848: the bar sentence graded exactly (ruling 17180-1), and the Log row: exactly one row
+    // for the act (the PB-330 actKey dedupe) reading the same text. The log row carries the
+    // sentence with the log list's trailing-dot convention, like every other act's echo.
+    mark(tag + ": the bar sentence is TRANSFER_NOTE exactly", moved.line === TRANSFER_NOTE, JSON.stringify(moved.line));
+    await sleep(250);
+    // The Log row is the buffer row paintLog projects (the panel's #roundLog list only exists while
+    // the Log dialog is open). The echo owns the row - the delivered "a unit transferred" carries
+    // the same act key and noteLog drops it - so exactly one buffer row carries the transfer's key,
+    // and it must read the same sentence as the bar (the log list's trailing-dot convention).
+    const logLines = await page.evaluate(() => window.__chq.logLines());
+    const transferKey = actKey("transfer", blueLand.id, moved.to);
+    const logHits = logLines.filter((l) => l && l.key === transferKey);
+    mark(tag + ": one log row for the transfer, the same sentence as the bar",
+      logHits.length === 1 && logHits[0].text === TRANSFER_NOTE.replace(/\.$/, ""),
+      JSON.stringify(logHits));
 
     const redSite = (cur.sites || []).find((site) => site.owner === "red");
     if (!redSite) throw new Error("pb304: the board carries no red site at " + tag);
