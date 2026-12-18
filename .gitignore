@@ -86,3 +86,4 @@ tests/e2e/pb801-loopback-*/
 # PB-855 save/resume parity leg + restore battery: per-run evidence dirs, same rule as PB-798/801.
 tests/e2e/pb855-save-reload-parity-*/
 tests/e2e/pb855-restore-mutants-*/
+tests/e2e/pb855-save-resume-mutants-*/

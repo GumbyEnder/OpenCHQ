@@ -19,19 +19,26 @@
 //   M-7 round-bump      the round number is bumped by one on load
 //
 // Verdict lines: one "PB855_ARM <id> <expect> <got> <detail>" per arm, then "PB855_MUTANTS n/n".
-// Exit 0 only when every arm graded as expected. Evidence JSON lands in
-// /mnt/nas/host-ops/openchq/pb855/mutants-<sha>.json (scratch copy on NAS write failure).
+// Exit 0 only when every arm graded as expected. Evidence JSON lands in the worktree under
+// tests/e2e/pb855-save-resume-mutants-<stamp>/ (PB-184/PB-301 rule: the default never leaves the
+// tree); --out=<dir> is honoured verbatim for hosts that want the NAS copy.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { evidenceDir } from "./evidence.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const PIN = "pb855_save_resume_parity.mjs";
 const PATCH_FILE = path.join(ROOT, "web/server/rooms.mjs");
-const EVIDENCE_DIR = "/mnt/nas/host-ops/openchq/pb855";
-const SCRATCH_DIR = "/home/gumbyender/.hermes/profiles/game/cache/scratch";
+
+function argOf(name, fallback = "") {
+  const hit = process.argv.find((value) => value.startsWith("--" + name + "="));
+  return hit ? hit.slice(name.length + 3) : fallback;
+}
+
+const OUT = evidenceDir("pb855-save-resume-mutants", argOf("out"));
 
 // The three anchors, each verified unique in the file before any arm runs.
 const OWNER_LINE = "    const owner = owners.get(key) ?? null;";
@@ -165,7 +172,7 @@ const passed = rows.filter((r) => r.ok).length;
 console.log("PB855_TREE " + (treeClean ? "CLEAN" : "DIRTY") + " md5=" + finalMd5);
 console.log("PB855_MUTANTS " + passed + "/" + rows.length);
 
-// Evidence: NAS first (house convention), scratch copy if the NAS write fails.
+// Evidence: the worktree resolver dir (created by evidenceDir at startup), or --out verbatim.
 const sha = spawnSync("git", ["-C", ROOT, "rev-parse", "--short", "HEAD"], { encoding: "utf8" }).stdout.trim() || "unknown";
 const evidence = {
   card: "PB-855", sha, pin: PIN, patchFile: "web/server/rooms.mjs",
@@ -173,20 +180,8 @@ const evidence = {
   passed, total: rows.length, rows,
 };
 const json = JSON.stringify(evidence, null, 2);
-let landed = null;
-try {
-  if (!existsSync(EVIDENCE_DIR)) mkdirSync(EVIDENCE_DIR, { recursive: true });
-  const nasPath = path.join(EVIDENCE_DIR, "mutants-" + sha + ".json");
-  writeFileSync(nasPath, json);
-  landed = nasPath;
-} catch {
-  landed = null;
-}
-if (!landed) {
-  const scratchPath = path.join(SCRATCH_DIR, "pb855-mutants-" + sha + ".json");
-  writeFileSync(scratchPath, json);
-  landed = scratchPath;
-}
-console.log("PB855_EVIDENCE " + landed);
+const evidencePath = path.join(OUT, "mutants-" + sha + ".json");
+writeFileSync(evidencePath, json);
+console.log("PB855_EVIDENCE " + evidencePath);
 
 process.exit(passed === rows.length && treeClean ? 0 : 1);
