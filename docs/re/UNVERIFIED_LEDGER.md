@@ -4,7 +4,7 @@ Every `UNVERIFIED` / `PORT DECISION` hit in `docs/re/**/*.md`, `web/server/**` a
 `web/test/**` is either a row below or listed in the hit map against its row. Generated
 by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigned.
 
-**277 hits -> 100 rows.** The five rules PB-719 names are R-01..R-05.
+**284 hits -> 100 rows.** The five rules PB-719 names are R-01..R-05.
 
 **1 hit is out of bank** - each is its own open question, named and counted and
 never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's start-money VALUE (PB-265), not the width of the 0x148e field).
@@ -65,7 +65,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 | R-50 | TODO — open RE questions | manual not cited | Date: 2026-11-12. Hand-maintained. Each entry states what is UNVERIFIED, what evidence exists in | no open value read here (1 hit in docs/re/TODO.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-51 | 1. Does the original's walker let a land unit cross a water gap without embarking? — MEASURED for a 1-cell gap; WIDTH UNVERIFIED (Q37) | manual not cited | ## 1. Does the original's walker let a land unit cross a water gap without embarking? — MEASURED for a 1-cell gap; WIDTH UNVERIFIED (Q37) | no open value read here (3 hits in docs/re/TODO.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-52 | The pin, and why this card has none | manual not cited | So this is the card's **UNVERIFIED** outcome: the arithmetic is decoded, the port fix exists as | no open value read here (1 hit in docs/re/WINTER_EDGE.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-53 | document preamble | p.31 | //   * STILL UNVERIFIED: the gate `d7e[i] < local_a` (a draw off the 100-byte walk-order permutation) | no open value read here (81 hits in 59 files) | PB-739 | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-53) |
+| R-53 | document preamble | p.31 | //   * STILL UNVERIFIED: the gate `d7e[i] < local_a` (a draw off the 100-byte walk-order permutation) | no open value read here (83 hits in 60 files) | PB-739 | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-53) |
 | R-54 | function sweepSlot | manual not cited | // the port reuses the last slot this match looked up and marks the read UNVERIFIED. | no open value read here (1 hit in web/server/aftermath.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-55 | function sweepBias | manual not cited | // anything else is UNVERIFIED and logged rather than swept around. | no open value read here (1 hit in web/server/aftermath.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-56 | function shiftAttitude | manual not cited | // (UNVERIFIED) in a string the server can hand a player, and this one rides the nuke_attitude | no open value read here (1 hit in web/server/aftermath.mjs) | unrecorded | DISASSEMBLY | OPEN |
@@ -104,9 +104,9 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 | R-89 | function satelliteRules | manual not cited | // the archive never printed a rate and Q53 is still open, so this is a PORT DECISION in config | no open value read here (1 hit in web/server/satellite.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-90 | function regionLabel | manual not cited | // choice: whether the 1990 original plays the hidden year on the 2023 map is UNVERIFIED. | no open value read here (1 hit in web/server/territory.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-91 | function tickMatch | manual not cited | // of the manual's undefined word (PORT DECISION, UNVERIFIED: docs/re/SYSTEMS.md §21 recovers the | no open value read here (2 hits in web/server/tick.mjs) | unrecorded | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-91) |
-| R-92 | !/usr/bin/env python3 | manual not cited | (source still carries "UNVERIFIED", so an entry-wide match stays green) | no open value read here (10 hits in 5 files) | unrecorded | DISASSEMBLY | OPEN |
+| R-92 | !/usr/bin/env python3 | manual not cited | (source still carries "UNVERIFIED", so an entry-wide match stays green) | no open value read here (11 hits in 6 files) | unrecorded | DISASSEMBLY | OPEN |
 | R-93 | (label, anchor, replacement, marker the RED must name, must this one be red?) | manual not cited | '"PB-609 / PB-733", "DISASSEMBLY", "UNVERIFIED",', | no open value read here (1 hit in web/test/mutants/pb733_ledger_mutants.py) | PB-733 | DISASSEMBLY | OPEN |
-| R-94 | function run | p.31 | // ---- what this node leaves UNVERIFIED, by the doc's own marks -------------------------------- | no open value read here (73 hits in 32 files) | PB-150 | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-94) |
+| R-94 | function run | p.31 | // ---- what this node leaves UNVERIFIED, by the doc's own marks -------------------------------- | no open value read here (77 hits in 33 files) | PB-150 | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-94) |
 | R-95 | function eq | manual not cited | const TAG = /\b(UNVERIFIED/UNMEASURED/STAND-IN)\b/archive's (own )?note/i; | no open value read here (1 hit in web/test/nodes/pb240_shop_text.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-96 | function fail | manual not cited | const TAG = /\b(UNVERIFIED/UNMEASURED/STAND-IN)\b/archive's (own )?note/never recovered/i; | no open value read here (1 hit in web/test/nodes/pb244_plain_text.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-97 | 11b. The kind-0 fallback — how the AI builds an army on an EMPTY board (PB-817) | manual not cited | **What is missing before either arm can be ported (UNVERIFIED, row R-97).** Four inputs, none of | no open value read here (1 hit in docs/re/AI.md) | unrecorded | DISASSEMBLY | OPEN |
@@ -249,6 +249,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/test/mutants/pb733_ledger_mutants.py:41` -> R-92  LEDGER = "docs/re/UNVERIFIED_LEDGER.md"
 - `web/test/mutants/pb733_ledger_mutants.py:58` -> R-93  '"PB-609 / PB-733", "DISASSEMBLY", "UNVERIFIED",',
 - `web/test/mutants/pb743_runbook_mutants.py:36` -> R-92  LEDGER = "docs/re/UNVERIFIED_LEDGER.md"
+- `web/test/mutants/pb861_oil_reserve_mutants.py:13` -> R-92  (d)  UNVERIFIED: the non-shortage floor (product-observed, RE docs silent).
 - `web/test/nodes/buy_message_text.mjs:8` -> R-53  // UNVERIFIED against the original until a capture shows a sub-1b balance; this node pins the
 - `web/test/nodes/combat_vs_doc.mjs:19` -> R-53  //   s10 :286 items the doc leaves open -> UNVERIFIED below, never filled from the manual's prose
 - `web/test/nodes/combat_vs_doc.mjs:511` -> R-94  // ---- what this node leaves UNVERIFIED, by the doc's own marks --------------------------------
@@ -381,6 +382,12 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/test/nodes/pb739_ledger_rows.mjs:121` -> R-94  must(existsSync(LEDGER), "pb739: docs/re/UNVERIFIED_LEDGER.md is missing");
 - `web/test/nodes/pb743_dosbox_runbook.mjs:44` -> R-53  const LEDGER = path.join(ROOT, "docs", "re", "UNVERIFIED_LEDGER.md");
 - `web/test/nodes/pb743_dosbox_runbook.mjs:153` -> R-94  must(existsSync(LEDGER), "pb743: docs/re/UNVERIFIED_LEDGER.md is missing");
+- `web/test/nodes/pb861_oil_reserve.mjs:35` -> R-53  //   (d) UNVERIFIED: the non-shortage floor. A covered round whose residual lands below the floor
+- `web/test/nodes/pb861_oil_reserve.mjs:37` -> R-53  //       of 40 - marked UNVERIFIED per the card). A SHORTAGE side never floors: it goes to 0 (arm b).
+- `web/test/nodes/pb861_oil_reserve.mjs:234` -> R-94  // ---- (d) UNVERIFIED: the non-shortage floor --------------------------------------------------
+- `web/test/nodes/pb861_oil_reserve.mjs:236` -> R-94  // UNVERIFIED (RE docs silent; product-observed, marked per PM 17688): a COVERED round whose
+- `web/test/nodes/pb861_oil_reserve.mjs:250` -> R-94  `(d) UNVERIFIED: a covered round's sub-floor residual leaves the floor ${floor}, not ${residual}`, fail);
+- `web/test/nodes/pb861_oil_reserve.mjs:254` -> R-94  console.log("pb861 arms ok: ledger movement + cap, seat-wire shortage transition, free-era pin, UNVERIFIED floor");
 - `web/test/nodes/prices.mjs:6` -> R-53  // in billions. The sub/cruiser/carrier row order is read from the p.28 icons and is UNVERIFIED.
 - `web/test/nodes/prices.mjs:95` -> R-94  if (!/row order from p\.28 icons: UNVERIFIED/.test(sourceOf("prices." + kind))) {
 - `web/test/nodes/prices.mjs:106` -> R-94  console.log("criterion 8 ok: every price, payEvery, cityIncome and the PB-150 payingCount carry their source; sub/cruiser/carrier carry the p.28 icon-
