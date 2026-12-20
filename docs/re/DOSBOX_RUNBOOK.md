@@ -187,8 +187,8 @@ hit that is neither named nor marked reds.
   so the expected reading is `0x4AAB` (19115) if the era branch ran and `0x1DDE` (7646) if the
   hardcoded one-player write wins (`web/server/peace.mjs:25-30`). That is a complete experiment for
   one hit of this row; it is named in the split below as `RUNTIME (R-53 sub-experiment)`.
-- **split**: 81 named questions, one per ledger hit (the hit map at this tree): 63 `LABEL` lines are
-  port labels already pinned by the file named on the line, and 18 `RUNTIME` lines are questions only
+- **split**: 83 named questions, one per ledger hit (the hit map at this tree): 64 `LABEL` lines are
+  port labels already pinned by the file named on the line, and 19 `RUNTIME` lines are questions only
   a run settles, each with the row or card that owns it. The row's own sentence is the first
   `RUNTIME` line and the sub-experiment above is the third and fourth.
   - RUNTIME (R-53) web/server/aftermath.mjs:44 - the rank/ladder gate itself - the run in this entry settles it
@@ -270,6 +270,8 @@ hit that is neither named nor marked reds.
   - LABEL web/test/nodes/pb739_ledger_rows.mjs:1 - pinned in that file: Node pb739_ledger_rows — PB-739: the fourth bank of UNVERIFIED ledger rows is ruled, and the ruling
   - LABEL web/test/nodes/pb739_ledger_rows.mjs:31 - pinned in that file: const LEDGER = path.join(ROOT, 'docs', 're', 'UNVERIFIED_LEDGER.md');
   - LABEL web/test/nodes/pb743_dosbox_runbook.mjs:36 - pinned in that file: const LEDGER = path.join(ROOT, 'docs', 're', 'UNVERIFIED_LEDGER.md');
+  - LABEL web/test/nodes/pb868_land_combat_guard.mjs:20 - pinned in that file: (p.24). Not UNVERIFIED. — the node's ALREADY-PINNED citation: the flank/rear size is RE-settled (COMBAT.md s2, T-009/T-009b), no open value is owed here
+  - RUNTIME (pin cadence) web/test/nodes/pb868_land_combat_guard.mjs:42 - the original's pin condition and duration - the port's pinRounds=4 is STAND-IN, UNMEASURED, with no original counterpart; a DOSBox pin-cadence run settles it
   - LABEL web/test/nodes/prices.mjs:6 - pinned in that file: in billions. The sub/cruiser/carrier row order is read from the p.28 icons and is UNVERIFIED.
   - LABEL web/test/nodes/start_money.mjs:28 - pinned in that file: md5 fb777c52); ???? showed 150 on the dialog and is UNVERIFIED (never reached the war room).
 
