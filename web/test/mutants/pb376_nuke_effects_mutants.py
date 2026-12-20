@@ -30,20 +30,28 @@ PIN = "web/test/nodes/_only.mjs"
 
 # (name, file, old, new, the arm text the red must carry)
 MUTANTS = [
+    # M-1 arms on seam, not a-blast: PB-391's seam block runs first and asserts the disc's
+    # site-levelling (strike.sites must carry the seam city), so emptying the caught gate
+    # reddens it before a-blast's levelled-set check (line 209) ever runs. nukeStrike returns
+    # `sites: doomed`, and doomed is built solely by this gate, so seam and a-blast read the
+    # same list; there is no caught-gate mutation that reddens a-blast while seam stays green.
+    # The mutation still removes exactly the levelling - only the arm that catches it moved.
     ("M-1-blast-levels", STRIKE,
-     '    const caught = DESTROYABLE.has(String(site.kind)) && inSquare(at, site, radius);',
+     '    const caught = DESTROYABLE.has(String(site.kind)) && inDisc(at, site, dist2);',
      '    const caught = false; // MUTANT M-1: the blast levels nothing',
-     "a-blast"),
+     "seam"),
     ("M-2-wasteland-floor", MOVE,
-     '    const floor = name === "wasteland" ? 0 : combat.attritionFloor * max;',
-     '    const floor = combat.attritionFloor * max; // MUTANT M-2: wasteland keeps the 20% floor',
+     '    const floored = name !== "wasteland" && (tableByte & 0x80) === 0;',
+     '    const floored = (tableByte & 0x80) === 0; // MUTANT M-2: wasteland keeps the 20% floor',
      "b-attrition"),
     ("M-3-switch-direction", AFTER,
      '    const to = from === firer ? null : enemy;',
      '    const to = from === firer ? enemy : null; // MUTANT M-3: the two directions are swapped',
      "c-switch"),
     ("M-4-ground-overlay", RENDER,
+     '      if (at < 0 || at >= cells.length || cells[at] === wastelandId) continue;\n'
      '      cells[at] = wastelandId;',
+     '      if (at < 0 || at >= cells.length || cells[at] === wastelandId) continue;\n'
      '      // MUTANT M-4: the page does not paint the burned cell',
      "a-blast"),
 ]
