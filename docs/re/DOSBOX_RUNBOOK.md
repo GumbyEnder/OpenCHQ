@@ -187,7 +187,7 @@ hit that is neither named nor marked reds.
   so the expected reading is `0x4AAB` (19115) if the era branch ran and `0x1DDE` (7646) if the
   hardcoded one-player write wins (`web/server/peace.mjs:25-30`). That is a complete experiment for
   one hit of this row; it is named in the split below as `RUNTIME (R-53 sub-experiment)`.
-- **split**: 81 named questions, one per ledger hit (the hit map at this tree): 63 `LABEL` lines are
+- **split**: 86 named questions, one per ledger hit (the hit map at this tree): 68 `LABEL` lines are
   port labels already pinned by the file named on the line, and 18 `RUNTIME` lines are questions only
   a run settles, each with the row or card that owns it. The row's own sentence is the first
   `RUNTIME` line and the sub-experiment above is the third and fourth.
@@ -270,6 +270,11 @@ hit that is neither named nor marked reds.
   - LABEL web/test/nodes/pb739_ledger_rows.mjs:1 - pinned in that file: Node pb739_ledger_rows — PB-739: the fourth bank of UNVERIFIED ledger rows is ruled, and the ruling
   - LABEL web/test/nodes/pb739_ledger_rows.mjs:31 - pinned in that file: const LEDGER = path.join(ROOT, 'docs', 're', 'UNVERIFIED_LEDGER.md');
   - LABEL web/test/nodes/pb743_dosbox_runbook.mjs:36 - pinned in that file: const LEDGER = path.join(ROOT, 'docs', 're', 'UNVERIFIED_LEDGER.md');
+  - LABEL web/test/nodes/pb864_oil_shortage_effects.mjs:7 - pinned in that file: no movement budget; air grounding not visible in that function (UNVERIFIED)."
+  - LABEL web/test/nodes/pb864_oil_shortage_effects.mjs:25 - pinned in that file: reset, the UNVERIFIED floor.
+  - LABEL web/test/nodes/pb864_oil_shortage_effects.mjs:44 - pinned in that file: (d) UNVERIFIED: the air mission door. The player's sendMission refuses a dry side with the
+  - LABEL web/test/nodes/pb864_oil_shortage_effects.mjs:49 - pinned in that file: port behaviour is pinned; the original's decision point stays UNVERIFIED. [M-4 bites]
+  - LABEL web/test/nodes/pb864_oil_shortage_effects.mjs:51 - pinned in that file: UNVERIFIED carried, not re-graded: the non-shortage floor (reserveFloor 40) - asserted and
   - LABEL web/test/nodes/prices.mjs:6 - pinned in that file: in billions. The sub/cruiser/carrier row order is read from the p.28 icons and is UNVERIFIED.
   - LABEL web/test/nodes/start_money.mjs:28 - pinned in that file: md5 fb777c52); ???? showed 150 on the dialog and is UNVERIFIED (never reached the war room).
 
@@ -467,7 +472,7 @@ hit that is neither named nor marked reds.
     cite has to attach to something the bytes compute, and there is nothing of that kind here - the
     row needs a ruling that says so (the sweep's grouping minted it from a footer), not a seg:off.
     That is PM business, and the split is what makes the case for it.
-- **split**: 73 named questions, one per ledger hit (the hit map at this tree): 67 `LABEL` lines and
+- **split**: 76 named questions, one per ledger hit (the hit map at this tree): 70 `LABEL` lines and
   6 `RUNTIME` lines, each with the row or card that owns it.
   - LABEL web/test/nodes/combat_vs_doc.mjs:511 - pinned in that file: - what this node leaves UNVERIFIED, by the doc's own marks -
   - LABEL web/test/nodes/combat_vs_doc.mjs:523 - pinned in that file: ' items UNVERIFIED; PB-347 fixed the s2.3 clause order and range unit, PB-348 the s6 per-kind sea amount and t
@@ -532,6 +537,9 @@ hit that is neither named nor marked reds.
   - RUNTIME (R-02) web/test/nodes/pb734_sight_memory.mjs:167 - the same round figure as the port's one-round-one-pass stand-in - settles with R-02
   - LABEL web/test/nodes/pb739_ledger_rows.mjs:121 - pinned in that file: must(existsSync(LEDGER), 'pb739: docs/re/UNVERIFIED_LEDGER.md is missing');
   - LABEL web/test/nodes/pb743_dosbox_runbook.mjs:153 - pinned in that file: must(existsSync(LEDGER), 'pb743: docs/re/UNVERIFIED_LEDGER.md is missing');
+  - LABEL web/test/nodes/pb864_oil_shortage_effects.mjs:250 - pinned in that file: (d) UNVERIFIED: the player's mission door refuses the dry side
+  - LABEL web/test/nodes/pb864_oil_shortage_effects.mjs:264 - pinned in that file: (d) UNVERIFIED: the mission door returned ${JSON.stringify(res)}, expected the oil refusal
+  - LABEL web/test/nodes/pb864_oil_shortage_effects.mjs:270 - pinned in that file: console.log("pb864 arms ok: independent income cut + covered branch, war grounding, hull contrast, UNVERIFIED air door");
   - LABEL web/test/nodes/prices.mjs:95 - pinned in that file: if (!/row order from p\.28 icons: UNVERIFIED/.test(sourceOf('prices.' + kind))) {
   - LABEL web/test/nodes/prices.mjs:106 - pinned in that file: console.log('criterion 8 ok: every price, payEvery, cityIncome and the PB-150 payingCount carry their source;
   - LABEL web/test/nodes/resources.mjs:122 - pinned in that file: must(!/recovered/archive/STAND-IN/UNVERIFIED/UNMEASURED/i.test(paid.error),
