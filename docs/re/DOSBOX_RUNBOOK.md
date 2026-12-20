@@ -270,6 +270,8 @@ hit that is neither named nor marked reds.
   - LABEL web/test/nodes/pb739_ledger_rows.mjs:1 - pinned in that file: Node pb739_ledger_rows — PB-739: the fourth bank of UNVERIFIED ledger rows is ruled, and the ruling
   - LABEL web/test/nodes/pb739_ledger_rows.mjs:31 - pinned in that file: const LEDGER = path.join(ROOT, 'docs', 're', 'UNVERIFIED_LEDGER.md');
   - LABEL web/test/nodes/pb743_dosbox_runbook.mjs:36 - pinned in that file: const LEDGER = path.join(ROOT, 'docs', 're', 'UNVERIFIED_LEDGER.md');
+  - LABEL web/test/nodes/pb861_oil_reserve.mjs:35 - pinned in that file: //   (d) UNVERIFIED: the non-shortage floor. A covered round whose residual lands below the floor
+  - LABEL web/test/nodes/pb861_oil_reserve.mjs:37 - pinned in that file: //       of 40 - marked UNVERIFIED per the card). A SHORTAGE side never floors: it goes to 0 (arm b).
   - LABEL web/test/nodes/prices.mjs:6 - pinned in that file: in billions. The sub/cruiser/carrier row order is read from the p.28 icons and is UNVERIFIED.
   - LABEL web/test/nodes/start_money.mjs:28 - pinned in that file: md5 fb777c52); ???? showed 150 on the dialog and is UNVERIFIED (never reached the war room).
 
@@ -532,6 +534,10 @@ hit that is neither named nor marked reds.
   - RUNTIME (R-02) web/test/nodes/pb734_sight_memory.mjs:167 - the same round figure as the port's one-round-one-pass stand-in - settles with R-02
   - LABEL web/test/nodes/pb739_ledger_rows.mjs:121 - pinned in that file: must(existsSync(LEDGER), 'pb739: docs/re/UNVERIFIED_LEDGER.md is missing');
   - LABEL web/test/nodes/pb743_dosbox_runbook.mjs:153 - pinned in that file: must(existsSync(LEDGER), 'pb743: docs/re/UNVERIFIED_LEDGER.md is missing');
+  - LABEL web/test/nodes/pb861_oil_reserve.mjs:234 - pinned in that file: // ---- (d) UNVERIFIED: the non-shortage floor --------------------------------------------------
+  - LABEL web/test/nodes/pb861_oil_reserve.mjs:236 - pinned in that file: // UNVERIFIED (RE docs silent; product-observed, marked per PM 17688): a COVERED round whose
+  - LABEL web/test/nodes/pb861_oil_reserve.mjs:250 - pinned in that file: `(d) UNVERIFIED: a covered round's sub-floor residual leaves the floor ${floor}, not ${residual}`, fail);
+  - LABEL web/test/nodes/pb861_oil_reserve.mjs:254 - pinned in that file: console.log("pb861 arms ok: ledger movement + cap, seat-wire shortage transition, free-era pin, UNVERIFIED floor");
   - LABEL web/test/nodes/prices.mjs:95 - pinned in that file: if (!/row order from p\.28 icons: UNVERIFIED/.test(sourceOf('prices.' + kind))) {
   - LABEL web/test/nodes/prices.mjs:106 - pinned in that file: console.log('criterion 8 ok: every price, payEvery, cityIncome and the PB-150 payingCount carry their source;
   - LABEL web/test/nodes/resources.mjs:122 - pinned in that file: must(!/recovered/archive/STAND-IN/UNVERIFIED/UNMEASURED/i.test(paid.error),
