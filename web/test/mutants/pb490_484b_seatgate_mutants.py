@@ -29,6 +29,10 @@ Nine mutants, one per door:
   M-9 film-header-sites-gated  filmFor drops the enemy's undiscovered rows  -> 484b (e)
   M-8 result-ungated           the end screen ships the raw list             -> 490 (f)
 
+PB-883 re-anchored M-1, M-2 and M-3 to the live text: the site gate is now the block predicate
+in forSeat (PB-502's per-row form) where the old one-line filter used to be. Row names, mutant
+intents and named arms are unchanged.
+
 "red as required" means rc != 0 AND the output carries the arm's own label. The clean tree is graded
 first; each mutant is restored byte-for-byte.
 
@@ -53,20 +57,39 @@ HIST = "web/server/history.mjs"
 MUTANTS = [
     (
         "M-1-site-gate-dropped", VIEW,
-        "    .filter((site) => site.owner !== enemySide || match.era !== CONCEALED_ERA || siteKnownTo(site, side))",
+        "    .filter((site) => {\n"
+        "      if (!concealed) return true;\n"
+        "      if (site.owner === side) return true;\n"
+        "      return siteKnownTo(site, side);\n"
+        "    })",
         "    .filter((site) => !(hidden && site.owner === enemySide))  // MUTANT M-1: the set-wide filter is back",
         SITES_NODE, "pb484b: (a)",
     ),
     (
         "M-2-site-gate-other-seat", VIEW,
-        "    .filter((site) => site.owner !== enemySide || match.era !== CONCEALED_ERA || siteKnownTo(site, side))",
-        "    .filter((site) => site.owner !== enemySide || match.era !== CONCEALED_ERA || siteKnownTo(site, enemySide))  // MUTANT M-2",
+        "    .filter((site) => {\n"
+        "      if (!concealed) return true;\n"
+        "      if (site.owner === side) return true;\n"
+        "      return siteKnownTo(site, side);\n"
+        "    })",
+        "    .filter((site) => {\n"
+        "      if (!concealed) return true;\n"
+        "      if (site.owner === side) return true;\n"
+        "      return siteKnownTo(site, enemySide);  // MUTANT M-2: the gate reads the enemy's bit\n"
+        "    })",
         SITES_NODE, "pb484b: (a)",
     ),
     (
         "M-3-site-gate-every-era", VIEW,
-        "    .filter((site) => site.owner !== enemySide || match.era !== CONCEALED_ERA || siteKnownTo(site, side))",
-        "    .filter((site) => site.owner !== enemySide || siteKnownTo(site, side))  // MUTANT M-3: every era gated",
+        "    .filter((site) => {\n"
+        "      if (!concealed) return true;\n"
+        "      if (site.owner === side) return true;\n"
+        "      return siteKnownTo(site, side);\n"
+        "    })",
+        "    .filter((site) => {\n"
+        "      if (site.owner === side) return true;\n"
+        "      return siteKnownTo(site, side);  // MUTANT M-3: every era gated\n"
+        "    })",
         SITES_NODE, "pb484b: (d)",
     ),
     (

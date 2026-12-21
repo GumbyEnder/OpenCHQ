@@ -14,6 +14,14 @@ it. web/test/nodes/pb404_reveal_attribution.mjs owns the arms. Five mutants, one
 
 M-2, M-3, M-4 and M-5 have to leave the arms they do not own green: a battery where every mutant
 reds every arm cannot tell "the attribution is wrong" from "the pin is red whatever happens".
+
+PB-883 re-anchored M-4 and M-5 to the live text: the crisis line passes the PB-408 group to
+sightText, which reads the door off the group itself - the mutant strips the source from the group
+it passes - and the frame loop's source line now reads through the PB-734 `live` binding, which
+is where the sight-over-bar precedence is enforced now that the loop no longer asks seenReason
+first; the mutant flips that shortcut so a covered piece answers intel before sight. Row names,
+mutant intents and named arms are unchanged.
+
 "red as required" means rc != 0 AND the output carries the arm's own sentence. The clean tree is
 graded first.
 
@@ -54,14 +62,14 @@ MUTANTS = [
     ),
     (
         "M-4-crisis-ignores-the-door", "web/server/log.mjs",
-        "      text: sightText(match, side, cell, count, count === 1 ? group[0].source : null),",
-        "      text: sightText(match, side, cell, count),  // MUTANT M-4: the sighting line ignores the reason",
+        "      text: sightText(match, side, cell, group),",
+        "      text: sightText(match, side, cell, group.map((other) => ({ ...other, source: null }))),  // MUTANT M-4: the sighting line ignores the reason",
         "(f) the crisis line for an intel-only reveal said",
     ),
     (
         "M-5-precedence-flipped", "web/server/view.mjs",
-        "    if (sighted) return \"sight\";",
-        "    if (sighted && scanGate(match, side, unit, now) !== true) return \"sight\";  // MUTANT M-5: the bar outranks the seat's own eyes",
+        "    const source = live ? \"sight\" : seenReason(unit, own, match, side, now, hidden);",
+        "    const source = live ? (scanGate(match, side, unit, now) === true ? \"intel\" : \"sight\") : seenReason(unit, own, match, side, now, hidden);  // MUTANT M-5: the bar outranks the seat's own eyes",
         "(h) a red piece one cell from a blue unit read source=",
     ),
 ]

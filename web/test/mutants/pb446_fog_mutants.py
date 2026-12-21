@@ -7,9 +7,15 @@ Chebyshev with X wrapping and no Y wrap, the frame flips on the step that closes
 again when the scout leaves, and a still submarine stays hidden inside the radius.
 
 Three mutants:
-  M-1 boundary-exclusive   withinSight uses < instead of <=            -> (b) red
+  M-1 boundary-exclusive   insideSight (rules.mjs) uses < instead of <=    -> (b) red
   M-2 always-sighted       seenReason answers "sight" without asking    -> (a) red
   M-3 sub-rule-dropped     the still-submarine exception is removed     -> (e) red
+
+PB-883 re-anchored all three to the live text: the sight boundary now sits in insideSight
+(rules.mjs) as a squared-distance comparison where the old withinSight one-liner used to be,
+seenReason's sight answer is the liveSight call where the old inline `sighted` test used to be,
+and the still-submarine exception is the two-line guard inline in liveSight. Row names, mutant
+intents and named arms are unchanged.
 
 "red as required" means rc != 0 AND the output carries the arm's own sentence. The clean tree is
 graded first; each mutant is restored byte-for-byte.
@@ -31,21 +37,23 @@ RUNNER = "web/test/run-one-node.mjs"
 
 MUTANTS = [
     (
-        "M-1-boundary-exclusive", "web/server/view.mjs",
-        "  return distance(from, to) <= sightCells();",
-        "  return distance(from, to) < sightCells();  // MUTANT M-1: the boundary cell is blind",
+        "M-1-boundary-exclusive", "web/server/rules.mjs",
+        "  return distance2(from, to) <= r2;",
+        "  return distance2(from, to) < r2;  // MUTANT M-1: the boundary cell is blind",
         "(b)",
     ),
     (
         "M-2-always-sighted", "web/server/view.mjs",
-        '    if (sighted) return "sight";',
-        '    return "sight";  // MUTANT M-2: every enemy is visible',
+        '  if (liveSight(match, side, unit, ownPieces, hidden, peace)) return "sight";',
+        '  return "sight";  // MUTANT M-2: every enemy is visible',
         "(a)",
     ),
     (
         "M-3-sub-rule-dropped", "web/server/view.mjs",
-        '  const subHidden = unit.kind === "submarine" && !movedThisRound(unit, match) && !unit.fighting;',
-        "  const subHidden = false;  // MUTANT M-3: a still boat is on the surface",
+        '  if (unit.kind === "submarine" && !movedThisRound(unit, match) && !unit.fighting\n'
+        '    && !inOwnDock(match, side, unit)) return false;',
+        '  if (unit.kind === "submarine" && false /* MUTANT M-3: a still boat is on the surface */\n'
+        '    && !inOwnDock(match, side, unit)) return false;',
         "(e)",
     ),
 ]

@@ -15,6 +15,10 @@ a product change and the verdict is the wire.
                             the meter and the first frame answers fuel null beside oil.held 3000
                             -> arm (a), naming the pair on 1918/1942/1986
 
+  PB-883 re-anchored M-2 to the live text: the frame loop's source line now reads through the PB-734
+  `live` binding (`live ? "sight" : seenReason(...)`) where the bare seenReason call used to be.
+  Row names, mutant intents and named arms are unchanged.
+
 Usage:  python3 web/test/mutants/pb637_frame_mutants.py [--worktree <path>] [--log <path>]
 """
 import pathlib
@@ -39,13 +43,13 @@ DIFF_KNOWN_ONLY = "    if (piece.id in last.pieces) pieces.push(piece); // MUTAN
 FULL = "    const full = !seatShadow(room, side);"
 FULL_ALWAYS = "    const full = true; // MUTANT M-3: every tell answers a whole frame"
 
-SEEN = "    const source = seenReason(unit, own, match, side, now, hidden);\n    if (!source) continue;"
+SEEN = '    const source = live ? "sight" : seenReason(unit, own, match, side, now, hidden);\n    if (!source) continue;'
 # The leak ships EVERY unseen red on every frame. (a) and (b) stay green under it by measurement,
 # not by construction: the round-0 roster (red:open:*) and the round-1 roster (red:infantry:1) do
 # not share ids, so the round-1 delta still carries a piece the round-0 view lacked, and (a)'s two
 # views leak identically. That is why (b) grades the PATH and (c) grades the RING.
-SEEN_LEAK = ('    const source = seenReason(unit, own, match, side, now, hidden)'
-             ' || "sight"; // MUTANT M-2: every unseen red rides the wire')
+SEEN_LEAK = ('    const source = live ? "sight" : (seenReason(unit, own, match, side, now, hidden)'
+             ' || "sight"); // MUTANT M-2: every unseen red rides the wire')
 
 # M-4 removes the touch loop in seatStatus (view.mjs) - the product hunk's +3 lines. The guard and
 # the loop are one block, so the mutant restores the exact old order: entry is read, `reserves` and

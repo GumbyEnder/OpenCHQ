@@ -23,8 +23,15 @@ node:
 
 A node pin throws at the FIRST failing arm, so each mutant reds one sentence and the verdict is
 that sentence, not a token found somewhere in the output: "red as required" means rc != 0 AND the
-single `Error: pb413: <sentence>` line is the declared sentence for that mutant. A third arm red or
-a missing one fails the row.
+single `ONE_CTX_FAIL <node>: pb413: <sentence>` line is the declared sentence for that mutant. A
+third arm red or a missing one fails the row.
+
+PB-883 re-anchored M-1 and M-2 to the live text: the hiding clause now sits inline in liveSight
+(view.mjs) as the two-line guard where the old one-line `const subHidden` binding used to be, and
+the aircraft's submarine clause sits at six spaces inside the ownPieces.some() callback. Row
+names, mutant intents and named arms are unchanged. PB-883 also repointed the verdict parser:
+the runner's failure line is `ONE_CTX_FAIL <node>: pb413: <sentence>`, not the old
+`Error: pb413:` form the battery was still matching.
 
 Usage:  python3 web/test/mutants/pb413_sub_doors_mutants.py [--worktree <path>] [--log <path>]
 Both `--x v` and `--x=v` are accepted; a bad invocation exits 64 instead of planting nothing and
@@ -48,14 +55,16 @@ RUNNER = "web/test/run-one-node.mjs"
 MUTANTS = [
     (
         "M-1-underwater-half-off", "web/server/view.mjs",
-        '  const subHidden = unit.kind === "submarine" && !movedThisRound(unit, match) && !unit.fighting;',
-        '  const subHidden = false;  // MUTANT M-1: the underwater half is off',
+        '  if (unit.kind === "submarine" && !movedThisRound(unit, match) && !unit.fighting\n'
+        '    && !inOwnDock(match, side, unit)) return false;',
+        '  if (unit.kind === "submarine" && false /* MUTANT M-1: the underwater half is off */\n'
+        '    && !inOwnDock(match, side, unit)) return false;',
         "(a) a stationary red submarine inside blue's cruiser ring leaked into blue's view",
     ),
     (
         "M-2-air-reveals-submarines", "web/server/view.mjs",
-        '        if (unit.kind === "submarine") return false;',
-        '        // MUTANT M-2: air is allowed to reveal a submarine',
+        '      if (unit.kind === "submarine") return false;',
+        '      // MUTANT M-2: air is allowed to reveal a submarine',
         "(b) a moving red submarine under blue's aircraft alone was revealed by air",
     ),
     (
@@ -91,12 +100,12 @@ def dirty_set(wt):
 
 
 def failure_sentences(out):
-    """The node's own failure sentence(s): `Error: pb413: <sentence>`.
+    """The node's own failure sentence(s): `ONE_CTX_FAIL <node>: pb413: <sentence>`.
 
     Matched on that line only. A stack frame, a log line or a summary that happens to carry the
     same words cannot credit an arm the node never reached.
     """
-    pattern = re.compile(r"^Error: pb413: (.*)$")
+    pattern = re.compile(r"^ONE_CTX_FAIL\s+\S+:\s+pb413:\s+(.*)$")
     return [hit.group(1) for hit in (pattern.match(line) for line in out.splitlines()) if hit]
 
 
