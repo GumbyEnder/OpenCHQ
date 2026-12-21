@@ -53,9 +53,10 @@
 //     pattern this node follows). CITED.
 //   - session_reload / dialog_persistence / pb317_show_common_persist pin the persistence seams
 //     around the saves. CITED.
-//   - pb741_packmatch_roundtrip: named in the card's list, but NO node by that name exists at
-//     91b5a64e (surveyed as absent). The round trip it would have pinned is graded here at D1/D2
-//     and by pb205's unpackMatch row.
+//   - pb741_packmatch_roundtrip: named in the card's list, and PRESENT at 91b5a64e - the
+//     film-row packMatch whitelist arm, green at f69a304 (frodo's lightgate run, room 17886;
+//     erratum E-1 strikes the earlier "surveyed as absent" claim). The round trip is graded
+//     here at D1/D2 and by pb205's unpackMatch row as well.
 //   - PB-855 (pb855-save-reload-parity @ 4a06d37): surveyed as NOT merged at 91b5a64e (not an
 //     ancestor of the base); its e2e save-reload/resume parity legs are not in this tree, so
 //     nothing is cited from them.
