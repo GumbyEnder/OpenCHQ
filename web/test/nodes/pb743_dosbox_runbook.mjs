@@ -255,6 +255,70 @@ export async function run() {
     }
   }
 
+  // (i) PB-885: the anchor tooth. (h) graded a LABEL line's shape; this grades its quote. Every
+  // LABEL line names a file:line and pins what that line carries, so the book is checked against
+  // the tree: an anchor whose cited line does not carry its text reds - the false green at
+  // e1caa79 (PB-880) was exactly this, and no shape check could see it. Normalisation is the
+  // card's: the "pinned in that file:" prefix and comment markers come off, quote style is
+  // equal, "/" reads as "|" on both sides whole-anchor (so "||" written "//" is equal), banner
+  // dash runs are decoration, whitespace collapses. A shared prefix grades MATCH_PREFIX only
+  // when the cited line's next character after it is a clause boundary (. , ; : ! ?) or end of
+  // line; the whole anchor being a prefix of the cited line is a match; an empty normalised
+  // cited line always reds.
+  const bookText = readFileSync(BOOK, "utf8");
+  let labelAnchors = 0;
+  for (const line of bookText.split("\n")) {
+    const m = /^\s*-\s+LABEL\s+(\S+):(\d+)\s+-\s+(.*)$/.exec(line);
+    if (!m) continue;
+    labelAnchors += 1;
+    const rel = m[1];
+    const lineNo = Number(m[2]);
+    const anchorText = m[3];
+    const where = "pb743: LABEL anchor " + rel + ":" + lineNo;
+    const full = path.join(ROOT, rel);
+    must(existsSync(full),
+      "(pb885-anchor-file-missing) " + where + " names a file that is not in the tree");
+    const citedLines = readFileSync(full, "utf8").split("\n");
+    must(lineNo >= 1 && lineNo <= citedLines.length,
+      "(pb885-anchor-line-past-eof) " + where + " is past the end of the file, which has " +
+      citedLines.length + " line(s)");
+    const grade = anchorGrade(anchorText, citedLines[lineNo - 1]);
+    must(grade !== "EMPTY_CITED",
+      "(pb885-anchor-empty-cited) " + where + " cites a line that normalises to empty");
+    must(grade === "MATCH" || grade === "MATCH_PREFIX",
+      "(pb885-anchor-cited-text) " + where + " does not carry its anchor text, grade " + grade +
+      ": " + anchorText.trim().slice(0, 90));
+  }
+  must(labelAnchors > 0, "(pb885-no-anchors) pb743: the runbook carries no LABEL anchor at all");
+
+  // (i) fixtures: the planted pairs the card asks for, graded by the same function as the book.
+  // The paraphrase's cited line is the anchor's prefix and ends on the line -> MATCH_PREFIX;
+  // the one-word-changed twin diverges mid-word -> MISMATCH; a blank cited line -> EMPTY_CITED;
+  // a truncated citation -> MATCH. A loosened normalisation reds here before it loosens on the book.
+  const fixtures = [
+    ["pb885-fx-paraphrase",
+     "the ladder bits stay as the archive encodes them - this node pins only the encoded half",
+     "the ladder bits stay as the archive encodes them",
+     "MATCH_PREFIX"],
+    ["pb885-fx-one-word-twin",
+     "the ladder bits stay as the archive encodes them - this node pins only the encoded half",
+     "the ladder bits stay as the archive encoded them",
+     "MISMATCH"],
+    ["pb885-fx-blank-line",
+     "any anchor text at all - the cited line is blank",
+     "",
+     "EMPTY_CITED"],
+    ["pb885-fx-truncated",
+     "the guard pins the port's side-absolute outline",
+     "the guard pins the port's side-absolute outline, always on, at every step of the loop",
+     "MATCH"],
+  ];
+  for (const [fxName, fxAnchor, fxCited, fxEp] of fixtures) {
+    const got = anchorGrade(fxAnchor, fxCited);
+    must(got === fxEp, "pb743: fixture " + fxName + " grades " + got + ", expected " + fxEp);
+  }
+  console.log("pb743: " + labelAnchors + " LABEL anchors graded against the tree, " + fixtures.length + " fixtures green");
+
   // (f) the generator still skips the book and still emits the link cell
   must(existsSync(GENERATOR), "pb743: tools/pb719-ledger.py is missing");
   const generator = readFileSync(GENERATOR, "utf8");
@@ -268,4 +332,37 @@ export async function run() {
   console.log("pb743: " + entries.length + " entries, " + complete + " " + COMPLETE + ", " + derived + " " + DERIVE +
     "; open rows " + openIds.join(", "));
   console.log("pb743: every open needs-DOSBox row has one entry, linked from its own ledger row, in ledger order");
+}
+
+// ---- PB-885 anchor tooth: normalisation and grading --------------------------------------------
+// Pure text in, grade out. The book's anchors and the fixtures in run() are graded by this one
+// function, so a fixture green proves the normalisation the book is graded with.
+
+const CLAUSE_BOUNDARY = new Set([".", ",", ";", ":", "!", "?"]);
+
+function anchorNorm(raw) {
+  let t = String(raw);
+  t = t.replace(/^\s*pinned in that file:\s*/i, "");         // the runbook's own prefix
+  t = t.replace(/^\s*(?:\/\/+|\/\*+|\*+|#+|<!--+)\s*/, "");  // comment markers
+  t = t.replace(/\s*\*\/\s*$/, "");
+  t = t.replace(/`/g, "");                                    // backticks dropped (R1)
+  t = t.replace(/['"\u2018\u2019\u201C\u201D]/g, '"');        // quote style equal (R1)
+  t = t.replace(/\s+/g, " ").trim();                           // whitespace collapses
+  t = t.replace(/-{2,}/g, "-");                                // banner dash runs are decoration
+  return t.split("/").join("|").replace(/\|{2,}/g, "|");       // "/" reads as "|", "||" as "//"
+}
+
+function anchorGrade(anchorRaw, citedRaw) {
+  const a = anchorNorm(anchorRaw);
+  const c = anchorNorm(citedRaw);
+  if (c === "") return "EMPTY_CITED";
+  if (a === "") return "MISMATCH";
+  if (a === c) return "MATCH";
+  if (c.startsWith(a)) return "MATCH"; // truncated citation: the whole anchor is a prefix
+  let i = 0;
+  const n = Math.min(a.length, c.length);
+  while (i < n && a[i] === c[i]) i += 1;
+  if (i === 0) return "MISMATCH";
+  const next = i < c.length ? c[i] : null;
+  return next === null || CLAUSE_BOUNDARY.has(next) ? "MATCH_PREFIX" : "MISMATCH";
 }

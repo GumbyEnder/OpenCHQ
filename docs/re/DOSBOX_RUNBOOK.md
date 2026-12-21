@@ -260,16 +260,16 @@ hit that is neither named nor marked reds.
   - LABEL web/test/nodes/pb728_ledger_rows.mjs:27 - pinned in that file: const LEDGER = path.join(ROOT, 'docs', 're', 'UNVERIFIED_LEDGER.md');
   - LABEL web/test/nodes/pb728_ledger_rows.mjs:39 - pinned in that file: const HIT = /UNVERIFIED/PORT DECISION/;
   - LABEL web/test/nodes/pb731_ledger_rows.mjs:1 - pinned in that file: Node pb731_ledger_rows — PB-731 (PM 15264 s4): the NEXT five UNVERIFIED ledger rows (R-06..R-10)
-  - LABEL web/test/nodes/pb731_ledger_rows.mjs:13 - pinned in that file: (4) no UNVERIFIED / PORT DECISION line in the tree reopens one of the five, with exactly two
+  - LABEL web/test/nodes/pb731_ledger_rows.mjs:13 - pinned in that file: (4) no UNVERIFIED / PORT DECISION line in the tree reopens one of the five, with three
   - LABEL web/test/nodes/pb731_ledger_rows.mjs:28 - pinned in that file: const LEDGER = path.join(ROOT, 'docs', 're', 'UNVERIFIED_LEDGER.md');
-  - LABEL web/test/nodes/pb731_ledger_rows.mjs:54 - pinned in that file: const HIT = /UNVERIFIED/PORT DECISION/;
+  - LABEL web/test/nodes/pb731_ledger_rows.mjs:71 - pinned in that file: const HIT = /UNVERIFIED/PORT DECISION/;
   - LABEL web/test/nodes/pb733_ledger_rows.mjs:1 - pinned in that file: Node pb733_ledger_rows — PB-733: the third bank of UNVERIFIED ledger rows is ruled, and the ruling
   - LABEL web/test/nodes/pb733_ledger_rows.mjs:30 - pinned in that file: const LEDGER = path.join(ROOT, 'docs', 're', 'UNVERIFIED_LEDGER.md');
   - LABEL web/test/nodes/pb733_ledger_rows.mjs:75 - pinned in that file: const HIT = /UNVERIFIED/PORT DECISION/;
   - LABEL web/test/nodes/pb734_sight_memory.mjs:13 - pinned in that file: port's cadence and is labelled UNVERIFIED - one port round is one pass today, so the two call
   - LABEL web/test/nodes/pb739_ledger_rows.mjs:1 - pinned in that file: Node pb739_ledger_rows — PB-739: the fourth bank of UNVERIFIED ledger rows is ruled, and the ruling
   - LABEL web/test/nodes/pb739_ledger_rows.mjs:31 - pinned in that file: const LEDGER = path.join(ROOT, 'docs', 're', 'UNVERIFIED_LEDGER.md');
-  - LABEL web/test/nodes/pb743_dosbox_runbook.mjs:36 - pinned in that file: const LEDGER = path.join(ROOT, 'docs', 're', 'UNVERIFIED_LEDGER.md');
+  - LABEL web/test/nodes/pb743_dosbox_runbook.mjs:44 - pinned in that file: const LEDGER = path.join(ROOT, 'docs', 're', 'UNVERIFIED_LEDGER.md');
   - LABEL web/test/nodes/pb873_marine_assault.mjs:31 - pinned in that file: UNVERIFIED: the size of the manual's "heavy losses" (p.9) - the guard pins the product's two answers (combat path loses the cargo whole, overrun path bills 25 per exchange); a Ghidra read of FUN_194c_03ba's cargo branch or a DOSBox leg settles the original's figures
   - LABEL web/test/nodes/pb873_marine_assault.mjs:38 - pinned in that file: UNVERIFIED: whether the manual's single tank ever fights alone - a multi-transport or weakened-garrison assault is the only reading in which "defeats the infantry, takes heavy losses" matches the product's numbers
   - LABEL web/test/nodes/pb874_foreign_aid_guard.mjs:45 - pinned in that file: UNVERIFIED: whether the original let a capital city be swayed when it stood outside the payer's - the shipped board marks both capitals kind capital, so the city test refuses them ("That cell holds no city.") before the own-city and home-country rules speak; a Ghidra read of the original's aid target test or a DOSBox leg settles the captured-capital case
@@ -535,7 +535,7 @@ hit that is neither named nor marked reds.
   - LABEL web/test/nodes/pb563_switch_log.mjs:132 - pinned in that file: must(!/UNVERIFIED/UNMEASURED/STAND-IN/\bencode\b/\bstatement\b/.test(String(hits[0].text)),
   - LABEL web/test/nodes/pb676_attrition.mjs:195 - pinned in that file: 'desert/jungle/polar and over an enemy city. The earlier DOSBox UNVERIFIED label is RETIRED.');
   - LABEL web/test/nodes/pb728_ledger_rows.mjs:99 - pinned in that file: if (rel === 'docs/re/UNVERIFIED_LEDGER.md') continue;
-  - LABEL web/test/nodes/pb731_ledger_rows.mjs:132 - pinned in that file: if (rel === 'docs/re/UNVERIFIED_LEDGER.md') continue;
+  - LABEL web/test/nodes/pb731_ledger_rows.mjs:149 - pinned in that file: if (rel === 'docs/re/UNVERIFIED_LEDGER.md') continue;
   - LABEL web/test/nodes/pb733_ledger_rows.mjs:212 - pinned in that file: if (rel === 'docs/re/UNVERIFIED_LEDGER.md') continue;
   - RUNTIME (R-02) web/test/nodes/pb734_sight_memory.mjs:165 - how many original rounds the six tick steps are - R-02's cadence leg answers it
   - RUNTIME (R-02) web/test/nodes/pb734_sight_memory.mjs:167 - the same round figure as the port's one-round-one-pass stand-in - settles with R-02
