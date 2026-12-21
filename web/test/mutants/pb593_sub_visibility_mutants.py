@@ -14,6 +14,10 @@ Rows (the declared red arm is the letter the node's first failing line names):
   M-5-dock-door-closed    the reader's own dock area stops revealing              -> (d)
   M-6-attack-not-a-door   a boat in a fight is hidden again                       -> (e)
 
+PB-879 re-anchored M-1, M-3, M-5 and M-6 to the live text: the hiding clause now sits inline in
+liveSight (view.mjs) where the old `const subHidden` binding used to be, and the aircraft clause
+sits at six spaces inside the ownPieces.some() callback. Row names, intents and arms are unchanged.
+
 "red as required" means rc != 0 AND the output carries the arm's own letter and FAIL line.
 
 Usage:  python3 web/test/mutants/pb593_sub_visibility_mutants.py [--worktree <path>] [--log <path>]
@@ -36,15 +40,15 @@ VIEW = "web/server/view.mjs"
 SAT = "web/server/satellite.mjs"
 
 SUBMASK = (
-    "  const subHidden = unit.kind === \"submarine\" && !movedThisRound(unit, match) && !unit.fighting\n"
-    "    && !inOwnDock(match, side, unit);\n"
+    "  if (unit.kind === \"submarine\" && !movedThisRound(unit, match) && !unit.fighting\n"
+    "    && !inOwnDock(match, side, unit)) return false;\n"
 )
 
 MUTANTS = [
     (
         "M-1-sub-always-visible", VIEW,
         SUBMASK,
-        "  const subHidden = false; // MUTANT M-1: every submarine is on the surface\n",
+        "  // MUTANT M-1: every submarine is on the surface\n",
         ["a"],
     ),
     (
@@ -55,8 +59,8 @@ MUTANTS = [
     ),
     (
         "M-3-air-sees-subs", VIEW,
-        "        if (unit.kind === \"submarine\") return false;\n",
-        "        // MUTANT M-3: an aircraft reveals submarines too\n",
+        "      if (unit.kind === \"submarine\") return false;\n",
+        "      // MUTANT M-3: an aircraft reveals submarines too\n",
         ["c"],
     ),
     (
@@ -67,14 +71,15 @@ MUTANTS = [
     ),
     (
         "M-5-dock-door-closed", VIEW,
-        "    && !inOwnDock(match, side, unit);\n",
-        "    ; // MUTANT M-5: the reader's dock area is not a door\n",
+        "    && !inOwnDock(match, side, unit)) return false;\n",
+        "    ) return false; // MUTANT M-5: the reader's dock area is not a door\n",
         ["d"],
     ),
     (
         "M-6-attack-not-a-door", VIEW,
-        "&& !unit.fighting\n    && !inOwnDock(match, side, unit);",
-        "&& !inOwnDock(match, side, unit); // MUTANT M-6: a fighting boat is hidden",
+        " && !unit.fighting\n    && !inOwnDock(match, side, unit)) return false;",
+        "\n    && !inOwnDock(match, side, unit)) return false;"
+        " // MUTANT M-6: a fighting boat is hidden",
         ["e"],
     ),
 ]
