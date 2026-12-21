@@ -388,8 +388,8 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/test/nodes/pb876_paradrop_air_transport_guard.mjs:284` -> R-101  // UNVERIFIED (manual p.22, PB-876): the page says a paradrop that targets a friendly city becomes an air transport moving both units, but the port's 
 - `web/test/nodes/pb878_show_terrain_view.mjs:17` -> R-53  // drawnPieces filters by scan/own, never by viewMode. PORT DECISION: the port's terrain view
 - `web/test/nodes/pb878_show_terrain_view.mjs:20` -> R-53  // UNVERIFIED (Q57, Q66): whether the ORIGINAL hid the fog over the terrain view, or handled
-- `web/test/nodes/pb880_show_ownership_view.mjs:21` -> R-53  // PORT DECISION: the guard pins the port's side-absolute, always-on outline (arm p880-borders).
-- `web/test/nodes/pb880_show_ownership_view.mjs:22` -> R-53  // UNVERIFIED (Q57, Q66): whether the ORIGINAL limited the outline to the viewer's friendly
+- `web/test/nodes/pb880_show_ownership_view.mjs:23` -> R-53  // PORT DECISION: the guard pins the port's side-absolute, always-on outline (arm p880-borders).
+- `web/test/nodes/pb880_show_ownership_view.mjs:24` -> R-53  // UNVERIFIED (Q57, Q66): whether the ORIGINAL limited the outline to the viewer's friendly
 - `web/test/nodes/prices.mjs:6` -> R-53  // in billions. The sub/cruiser/carrier row order is read from the p.28 icons and is UNVERIFIED.
 - `web/test/nodes/prices.mjs:95` -> R-94  if (!/row order from p\.28 icons: UNVERIFIED/.test(sourceOf("prices." + kind))) {
 - `web/test/nodes/prices.mjs:106` -> R-94  console.log("criterion 8 ok: every price, payEvery, cityIncome and the PB-150 payingCount carry their source; sub/cruiser/carrier carry the p.28 icon-

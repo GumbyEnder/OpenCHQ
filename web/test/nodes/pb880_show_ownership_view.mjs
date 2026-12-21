@@ -11,7 +11,9 @@
 //   ownership_city_ink.mjs (PB-098)             the site tick reads over the fill it sits on
 // This node grades the ground those leave open and gives the ownership view one cohesive pin of
 // its own so the mutant battery has arms to bite: the border outline and its SIDE-ABSOLUTE reading
-// (AC3), and the ownership view's site-control cue - owner fill plus an every-site tick (AC1).
+// (AC3), the mechanical no-seat pin that holds the divergence by construction (frodo 17983
+// condition 1; PM 17985 criterion 2a), and the ownership view's site-control cue - owner fill
+// (cited from pb878) plus the every-site tick, which is the new ground (AC1).
 //
 // DIVERGENCE, RECORDED (AC3): the manual's p.32 row reads "national boundaries of FRIENDLY
 // countries are outlined, to help you ... during peacetime." The port's friendly test is
@@ -86,6 +88,24 @@ export async function run() {
   // ... and the red cell whose land neighbour is blue is traced in RED's edge, same frame: side-absolute
   eq(fail, "(p880-borders) a red border cell takes red's edge - the outline is side-absolute", at(4, 1), palette.edge.red);
 
+  // ---- (p880-no-seat): pin the ABSENCE mechanically, not only behaviourally ------------------
+  // frodo's condition 1 (17983), adopted as PM criterion 2a (17985). The behavioural arm above
+  // stays GREEN if someone later adds a seat parameter whose default reproduces today's output -
+  // a behavioural-only guard cannot see that regression, so the absence is pinned by construction:
+  // the function's own signature text carries no seat and no round token, .length is 3 (the palette
+  // default does not count), and the parameter NAMES are pinned too - the PM's caution: a fifth
+  // parameter cannot arrive hiding behind "palette = OWNERSHIP" unnoticed (17985 2a).
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../../public/render.mjs", import.meta.url), "utf8");
+  const start = src.indexOf("function ownershipRaster(");
+  ok(fail, "(p880-no-seat) ownershipRaster is found in render.mjs", start >= 0);
+  const sig = src.slice(start, src.indexOf(")", start) + 1);
+  ok(fail, "(p880-no-seat) the signature carries no seat and no round token", !/seat|round/i.test(sig));
+  eq(fail, "(p880-no-seat) ownershipRaster takes three parameters", ownershipRaster.length, 3);
+  const names = sig.slice(sig.indexOf("(") + 1, -1).split(",").map((p) => p.split("=")[0].trim());
+  eq(fail, "(p880-no-seat) the signature's parameter names are pinned",
+    names.join(","), "geometry,owners,board,palette");
+
   // ---- (p880-fill) and (p880-ticks): the ownership view's site-control cue, AC1 ----------------
   // pb878's hermetic fixture: all-ocean board, one owned region, the 1986 capitals, four sites.
   // The ownership view's cue for a site is the GROUND FILL under it plus the TICK stamped over it -
@@ -126,13 +146,17 @@ export async function run() {
   }
 
   const ownership = frame(ownedRoom, "political");
-  // (p880-fill): the ownership view fills owned ground. pb878 (p878-terrain-ink) pins the same
-  // count from the terrain side; here it is the ownership view's own cue half.
+  // (p880-fill): the ownership view fills owned ground. CITED HALF, NOT NEW GROUND (frodo
+  // condition 2, 17983; PM criterion 2b, 17985): pb878's p878-terrain-ink already pins
+  // "the ownership view does fill owned ground" from the terrain side. This arm re-reads it from
+  // the ownership view only so the battery has an arm to bite (M-2); a reviewer must be able to
+  // see that the NEW ground in this cue is the every-site tick below, not the fill.
   ok(fail, "(p880-fill) the ownership view fills owned ground", ownership.political > 0);
   ok(fail, "(p880-fill) the ownership view carries the ownership layer",
     ownership.layers.includes("ownership"));
-  // (p880-ticks): the ownership view stamps a mark on every site over the fill (PB-068 wiring:
-  // render.mjs:2667 passes everyVisible only in the political view). The terrain view does not.
+  // (p880-ticks): THE NEW ASSERTION of the site-control cue (frodo condition 2): the ownership
+  // view stamps a mark on every site over the fill (PB-068 wiring: render.mjs:2667 passes
+  // everyVisible only in the political view). The terrain view does not. Nothing else pins this.
   const terrain = frame(room, "terrain");
   ok(fail, "(p880-ticks) the ownership view stamps a site tick over the fill", ownership.siteTicks > 0);
   // The terrain view stamps only the sites a badge covers (PB-029); the ownership view's everyVisible

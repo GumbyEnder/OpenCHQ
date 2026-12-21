@@ -8,80 +8,117 @@ does not exist.
   M-1  (p880-borders) the ownership view stops tracing the border outline (every cell interior fill)
   M-2  (p880-fill)    the ownership view stops filling owned ground (the raster is refused)
   M-3  (p880-ticks)   the ownership view stops stamping every site (everyVisible flattened)
+  M-4  (p880-borders) friendly narrowed to owner === "blue" - the manual's misreading implemented
+                      (frodo 17983, adopted as PM criterion 2d in 17985): the port's side-absolute
+                      reading must be distinguishable from the manual's friendly-only reading.
+
+Condition 3 (frodo 17983; PM 17985 2c): every row reports the failing assertion LABEL, not only
+its RC, and the label is CHECKED against the one the row must fail on - a mutant red for the
+wrong reason does not count. M-1 in particular still paints ownershipInk on every cell, so the
+frame is NOT empty and p880-borders reds on the missing blue edge, not on a missing raster.
+Each row also records the md5 of the edited file before the edit and after the restore and
+requires the restore to be byte-identical.
 
 Usage:  python3 pb880_show_ownership_view_mutants.py [--worktree <path>] [--log <path>]
 The tree must be clean before and after; every mutant is restored byte-for-byte.
 """
+import hashlib
 import os
 import pathlib
 import re
 import subprocess
 import sys
 
-from _harness import battery
+from _harness import battery, refuse_self_mutation
 
 WT, LOG = battery("pb880_show_ownership_view_mutants", env_prefix="PB880")
 RENDER = WT / "web/public/render.mjs"
 PIN = "web/test/nodes/_only.mjs"
+GRADED = "pb880_show_ownership_view.mjs"
 
-# (name, file, old, new, the arm text the red must carry)
+# (name, file, old, new, the arm the red must carry, the assertion LABEL the red must carry)
 MUTANTS = [
     ("M-1-boundary-outline-dropped", RENDER,
      '      ink[index] = border ? (friendly ? palette.edge[owner] : palette.neutral) : ownershipInk(owner, palette);',
      '      ink[index] = ownershipInk(owner, palette); // MUTANT M-1: the border outline is dropped, every cell takes the interior fill',
-     "(p880-borders)"),
+     "(p880-borders)", "a blue border cell takes blue's edge"),
     ("M-2-ownership-fill-dropped", RENDER,
      '  const raster = ownershipRaster(geometry, owners, board, palette);',
      '  const raster = null; // MUTANT M-2: the ownership fill is refused, paintOwnership returns 0',
-     "(p880-fill)"),
+     "(p880-fill)", "the ownership view fills owned ground"),
     ("M-3-ownership-stops-stamping-sites", RENDER,
      '    everyVisible: opts.viewMode === "political",',
      '    everyVisible: false, // MUTANT M-3: the ownership view stops stamping every site',
-     "(p880-ticks)"),
+     "(p880-ticks)", "stamps more sites than the terrain view"),
+    ("M-4-friendly-narrowed-to-blue", RENDER,
+     '      const friendly = owner === "blue" || owner === "red";',
+     '      const friendly = owner === "blue"; // MUTANT M-4: the manual\'s misreading - only blue is friendly, red loses its edge',
+     "(p880-borders)", "a red border cell takes red's edge"),
 ]
 
 
 def run_pin():
     proc = subprocess.run(
-        ["node", PIN, "pb880_show_ownership_view.mjs"], cwd=str(WT),
+        ["node", PIN, GRADED], cwd=str(WT),
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
     )
     return proc.returncode, proc.stdout
 
 
+def md5(path):
+    return hashlib.md5(path.read_bytes()).hexdigest()
+
+
 def main():
+    refuse_self_mutation("pb880_show_ownership_view_mutants", GRADED, MUTANTS)
     rows = []
     rc, out = run_pin()
-    rows.append(("M0-clean-tree", "PASS" if rc == 0 else "FAIL(GREEN REQUIRED)", rc, out))
+    rows.append(("M0-clean-tree", "PASS" if rc == 0 else "FAIL(GREEN REQUIRED)", rc, out, "", "", "", ""))
     if rc != 0:
         print("the clean tree is already red - mutants prove nothing")
-    for name, path, old, new, arm in MUTANTS:
+    for name, path, old, new, arm, label in MUTANTS:
+        before = md5(path)
         original = path.read_bytes()
         text = original.decode("utf-8")
         if text.count(old) != 1:
-            rows.append((name, "FAIL(NOT FOUND x%d)" % text.count(old), None, ""))
+            rows.append((name, "FAIL(NOT FOUND x%d)" % text.count(old), None, "", "", "", "", ""))
             continue
         path.write_bytes(text.replace(old, new).encode("utf-8"))
         try:
             rc, out = run_pin()
         finally:
             path.write_bytes(original)
-        reds = re.search(r"Error: \(([a-z0-9-]+)\)", out)
-        hit = bool(reds) and reds.group(1) == arm.strip("()")
-        verdict = "PASS(red %s)" % arm if (rc != 0 and hit) else "FAIL(%s)" % (
-            "green" if rc == 0 else "red without the %s arm" % arm)
-        rows.append((name, verdict, rc, out))
+        after = md5(path)
+        restored = "byte-identical" if before == after and path.read_bytes() == original else "DIFFERS"
+        arms = re.search(r"Error: \(([a-z0-9-]+)\)", out)
+        arm_ok = bool(arms) and arms.group(1) == arm.strip("()")
+        # Condition 3: the red must carry the expected assertion LABEL, not merely the arm token -
+        # red for the wrong reason (empty raster, missing layer) proves nothing about this arm.
+        label_ok = label in out
+        if rc == 0:
+            verdict = "FAIL(green)"
+        elif not arm_ok:
+            verdict = "FAIL(red without the %s arm)" % arm
+        elif not label_ok:
+            verdict = "FAIL(red on the wrong label, expected %r)" % label
+        else:
+            verdict = "PASS(red %s: %s)" % (arm, label)
+        rows.append((name, verdict, rc, out, before, after, restored, label))
 
     log = LOG or os.environ.get("PB880_LOG", "")
     if log:
         pathlib.Path(log).write_text("\n\n".join(
-            "=== %s rc=%s\n%s" % (name, rc, out) for name, verdict, rc, out in rows))
-    for name, verdict, rc, out in rows:
-        tail = ""
-        if rc not in (0, None):
-            hit = re.search(r"Error: .*", out)
-            tail = "  <- " + hit.group(0)[:160] if hit else ""
-        print("%-38s %s%s" % (name, verdict, tail))
+            "=== %s rc=%s\n%s" % (name, rc, out) for name, verdict, rc, out, *_ in rows))
+
+    # frodo's condition-3 table: mutant - edit - arm - label that failed - md5 before/after - restore
+    print("%-38s %-52s %-14s %-10s %-32s %-32s %s" %
+          ("mutant", "verdict", "arm", "label ok", "md5 before", "md5 after", "restore"))
+    for name, verdict, rc, out, before, after, restored, label in rows:
+        arm = "" if not before else next(
+            (m[4] for m in MUTANTS if m[0] == name), "")
+        print("%-38s %-52s %-14s %-10s %-32s %-32s %s" %
+              (name, verdict[:52], arm, ("yes" if label and label in out else "n/a"),
+               before or "-", after or "-", restored or "-"))
     bad = [row for row in rows if not row[1].startswith("PASS")]
     print("\n%d mutants, %d red as required, %d wrong" % (len(MUTANTS), len(rows) - 1 - len(bad), len(bad)))
     return 1 if bad else 0
