@@ -4,7 +4,7 @@ Every `UNVERIFIED` / `PORT DECISION` hit in `docs/re/**/*.md`, `web/server/**` a
 `web/test/**` is either a row below or listed in the hit map against its row. Generated
 by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigned.
 
-**280 hits -> 100 rows.** The five rules PB-719 names are R-01..R-05.
+**281 hits -> 101 rows.** The five rules PB-719 names are R-01..R-05.
 
 **1 hit is out of bank** - each is its own open question, named and counted and
 never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's start-money VALUE (PB-265), not the width of the 0x148e field).
@@ -113,6 +113,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 | R-98 | 2.2 The site band: the owner's, or the owner `^ 0xc0`? (PB-822, OPEN) | manual not cited | itself is UNVERIFIED until this question is settled by the two reads the card names: the capture | no open value read here (1 hit in docs/re/AI.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-99 | 11c. The post-30 arms: a witnessed refusal, and the DOSBox runbook that would decide them (PB-819) | manual not cited | **Ground for the refusal (UNVERIFIED, ledger R-99).** Four inputs, none of them carried by this port: | no open value read here (2 hits in docs/re/AI.md) | unrecorded | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-99) |
 | R-100 | PB-820 - an enemy route is the first three steps, and a remembered row shows no path at all | p.12 | **UNVERIFIED (DOSBox, manual p.12 l.310): does the original blink a route on a hovered remembered row, and does the 3-step cap apply there too? Port stays view.mjs:697, no path. PB-820** | no open value read here (1 hit in docs/re/MOVEMENT.md) | PB-820 | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-100) |
+| R-101 | PB-876 open question: the original's friendly-city paradrop | p.22 | // UNVERIFIED (manual p.22, PB-876): the page says a paradrop that targets a friendly city becomes an air transport moving both units, but the port's drop order keeps the plane home and pays the drop loss while the both- | no open value read here (1 hit in web/test/nodes/pb876_paradrop_air_transport_guard.mjs) | PB-876 | MANUAL | OPEN |
 
 ## Hit map
 
@@ -384,6 +385,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/test/nodes/pb873_marine_assault.mjs:31` -> R-53  // UNVERIFIED: the size of the manual's "heavy losses" (p.9). The product answers a solo marine
 - `web/test/nodes/pb873_marine_assault.mjs:38` -> R-53  // UNVERIFIED: whether the manual's single tank ever fights alone. A multi-transport assault, or
 - `web/test/nodes/pb874_foreign_aid_guard.mjs:45` -> R-53  // UNVERIFIED: whether the original let a capital city be swayed when it stood outside the payer's
+- `web/test/nodes/pb876_paradrop_air_transport_guard.mjs:284` -> R-101  // UNVERIFIED (manual p.22, PB-876): the page says a paradrop that targets a friendly city becomes an air transport moving both units, but the port's 
 - `web/test/nodes/prices.mjs:6` -> R-53  // in billions. The sub/cruiser/carrier row order is read from the p.28 icons and is UNVERIFIED.
 - `web/test/nodes/prices.mjs:95` -> R-94  if (!/row order from p\.28 icons: UNVERIFIED/.test(sourceOf("prices." + kind))) {
 - `web/test/nodes/prices.mjs:106` -> R-94  console.log("criterion 8 ok: every price, payEvery, cityIncome and the PB-150 payingCount carry their source; sub/cruiser/carrier carry the p.28 icon-
@@ -402,7 +404,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - **DISASSEMBLY**: 84 rows (R-01, R-03, R-04, R-05, R-06, R-07, R-08, R-09, R-11, R-12, R-13, R-14, R-16, R-17, R-19, R-20, R-21, R-22, R-23, R-24, R-25, R-26, R-27, R-28, R-29, R-30, R-31, R-32, R-34, R-35, R-36, R-37, R-38, R-39, R-40, R-41, R-42, R-43, R-45, R-46, R-47, R-48, R-49, R-50, R-51, R-52, R-54, R-55, R-56, R-57, R-58, R-60, R-61, R-62, R-64, R-65, R-66, R-68, R-69, R-70, R-71, R-72, R-74, R-75, R-76, R-77, R-78, R-79, R-81, R-82, R-83, R-84, R-85, R-86, R-87, R-88, R-89, R-90, R-92, R-93, R-95, R-96, R-97, R-98)
 - **DISASSEMBLY + DOSBOX**: 2 rows (R-02, R-10)
 - **DOSBOX**: 12 rows (R-15, R-18, R-33, R-53, R-59, R-63, R-67, R-73, R-91, R-94, R-99, R-100)
-- **MANUAL**: 2 rows (R-44, R-80)
+- **MANUAL**: 3 rows (R-44, R-80, R-101)
 
 ## The five PB-719 rules, ruled (PB-728)
 
