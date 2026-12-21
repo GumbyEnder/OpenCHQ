@@ -187,7 +187,7 @@ hit that is neither named nor marked reds.
   so the expected reading is `0x4AAB` (19115) if the era branch ran and `0x1DDE` (7646) if the
   hardcoded one-player write wins (`web/server/peace.mjs:25-30`). That is a complete experiment for
   one hit of this row; it is named in the split below as `RUNTIME (R-53 sub-experiment)`.
-- **split**: 86 named questions, one per ledger hit (the hit map at this tree): 68 `LABEL` lines are
+- **split**: 88 named questions, one per ledger hit (the hit map at this tree): 70 `LABEL` lines are
   port labels already pinned by the file named on the line, and 18 `RUNTIME` lines are questions only
   a run settles, each with the row or card that owns it. The row's own sentence is the first
   `RUNTIME` line and the sub-experiment above is the third and fourth.
@@ -275,6 +275,8 @@ hit that is neither named nor marked reds.
   - LABEL web/test/nodes/pb874_foreign_aid_guard.mjs:45 - pinned in that file: UNVERIFIED: whether the original let a capital city be swayed when it stood outside the payer's - the shipped board marks both capitals kind capital, so the city test refuses them ("That cell holds no city.") before the own-city and home-country rules speak; a Ghidra read of the original's aid target test or a DOSBox leg settles the captured-capital case
   - LABEL web/test/nodes/pb878_show_terrain_view.mjs:17 - pinned in that file: drawnPieces filters by scan/own, never by viewMode. PORT DECISION: the port's terrain view
   - LABEL web/test/nodes/pb878_show_terrain_view.mjs:20 - pinned in that file: UNVERIFIED (Q57, Q66): whether the ORIGINAL hid the fog over the terrain view, or handled
+  - LABEL web/test/nodes/pb880_show_ownership_view.mjs:21 - pinned in that file: PORT DECISION: the guard pins the port's side-absolute, always-on outline (arm p880-borders).
+  - LABEL web/test/nodes/pb880_show_ownership_view.mjs:22 - pinned in that file: UNVERIFIED (Q57, Q66): whether the ORIGINAL limited the outline to the viewer's friendly
   - LABEL web/test/nodes/prices.mjs:6 - pinned in that file: in billions. The sub/cruiser/carrier row order is read from the p.28 icons and is UNVERIFIED.
   - LABEL web/test/nodes/start_money.mjs:28 - pinned in that file: md5 fb777c52); ???? showed 150 on the dialog and is UNVERIFIED (never reached the war room).
 
