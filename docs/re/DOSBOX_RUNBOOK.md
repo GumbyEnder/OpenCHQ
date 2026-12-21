@@ -187,7 +187,7 @@ hit that is neither named nor marked reds.
   so the expected reading is `0x4AAB` (19115) if the era branch ran and `0x1DDE` (7646) if the
   hardcoded one-player write wins (`web/server/peace.mjs:25-30`). That is a complete experiment for
   one hit of this row; it is named in the split below as `RUNTIME (R-53 sub-experiment)`.
-- **split**: 81 named questions, one per ledger hit (the hit map at this tree): 63 `LABEL` lines are
+- **split**: 84 named questions, one per ledger hit (the hit map at this tree): 66 `LABEL` lines are
   port labels already pinned by the file named on the line, and 18 `RUNTIME` lines are questions only
   a run settles, each with the row or card that owns it. The row's own sentence is the first
   `RUNTIME` line and the sub-experiment above is the third and fourth.
@@ -270,6 +270,9 @@ hit that is neither named nor marked reds.
   - LABEL web/test/nodes/pb739_ledger_rows.mjs:1 - pinned in that file: Node pb739_ledger_rows — PB-739: the fourth bank of UNVERIFIED ledger rows is ruled, and the ruling
   - LABEL web/test/nodes/pb739_ledger_rows.mjs:31 - pinned in that file: const LEDGER = path.join(ROOT, 'docs', 're', 'UNVERIFIED_LEDGER.md');
   - LABEL web/test/nodes/pb743_dosbox_runbook.mjs:36 - pinned in that file: const LEDGER = path.join(ROOT, 'docs', 're', 'UNVERIFIED_LEDGER.md');
+  - LABEL web/test/nodes/pb871_war_status.mjs:70 - pinned in that file: UNVERIFIED against the original, inherited from pb250 and kept marked:
+  - LABEL web/test/nodes/pb871_war_status.mjs:72 - pinned in that file: holds FEWER cities than the proposer) is a PORT DECISION (bot.mjs botCeasefireAnswer);
+  - LABEL web/test/nodes/pb871_war_status.mjs:73 - pinned in that file: the original's trigger is UNVERIFIED (AI.md:441). This node pins the port rule as
   - LABEL web/test/nodes/prices.mjs:6 - pinned in that file: in billions. The sub/cruiser/carrier row order is read from the p.28 icons and is UNVERIFIED.
   - LABEL web/test/nodes/start_money.mjs:28 - pinned in that file: md5 fb777c52); ???? showed 150 on the dialog and is UNVERIFIED (never reached the war room).
 
