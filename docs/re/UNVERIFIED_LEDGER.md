@@ -57,7 +57,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 | R-42 | 6. Units | manual not cited | / `0x62e` + `i*2` / 2 / `uint` / `?` / **UNVERIFIED.** The old `unit_target_x` name is redundant next to `0x96e` (`unit_target_x`); not read in the pass. / | no open value read here (2 hits in docs/re/STRUCTS.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-43 | How the exe does it (one mechanism, not five) | manual not cited | seven values are **UNVERIFIED** — they are data, not code), and writes `1` — or `6` when the target | no open value read here (1 hit in docs/re/SUB_VISIBILITY.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-44 | The rows | p.12 | / 3 / p.12 "enters one of your cities' dock areas" / **UNVERIFIED** — no test pairing a submarine with a dock/site subtype was found in the export / was absent; added at `view.mjs:161-169`, consulted at `view.mjs:182-183 | no open value read here (2 hits in docs/re/SUB_VISIBILITY.md) | unrecorded | MANUAL | OPEN |
-| R-45 | What changed, and what did not | manual not cited | the radius explicitly marked UNVERIFIED there, and it is the exact "radar range vs fire range" | no open value read here (1 hit in docs/re/SUB_VISIBILITY.md) | unrecorded | DISASSEMBLY | OPEN |
+| R-45 | What changed, and what did not | manual not cited | question AC2 told this card not to decide. The radius stays UNVERIFIED against the original | no open value read here (1 hit in docs/re/SUB_VISIBILITY.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-46 | Row 6's timing, read (PB-728), corrected (PB-734, PM 15272) | manual not cited | round plus one more and is hidden in the third - a ROUND figure that stays UNVERIFIED until R-02 | no open value read here (2 hits in docs/re/SUB_VISIBILITY.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-47 | 11. Modem / Serial Multiplayer | manual not cited | - `0x19e` — era index (T-032 Part A corrected the old "player count (up to 4)" label). The player-count address for this section is UNVERIFIED. | no open value read here (1 hit in docs/re/SYSTEMS.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-48 | The original (DOSBox 0.74-3, speed 6, 41.152 s of wall clock) | manual not cited | points. **UNVERIFIED**, not ported. | no open value read here (1 hit in docs/re/T015_DUEL.md) | unrecorded | DISASSEMBLY | OPEN |
@@ -159,9 +159,9 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `docs/re/SUB_VISIBILITY.md:50` -> R-43  seven values are **UNVERIFIED** — they are data, not code), and writes `1` — or `6` when the target
 - `docs/re/SUB_VISIBILITY.md:87` -> R-44  | 3 | p.12 "enters one of your cities' dock areas" | **UNVERIFIED** — no test pairing a submarine with a dock/site subtype was found in the export | w
 - `docs/re/SUB_VISIBILITY.md:92` -> R-44  | 8 | p.29 satellite exposes everything "except submarines" | **UNVERIFIED** — satellites live in their own array (`match.satellites`); no piece-level
-- `docs/re/SUB_VISIBILITY.md:107` -> R-45  the radius explicitly marked UNVERIFIED there, and it is the exact "radar range vs fire range"
-- `docs/re/SUB_VISIBILITY.md:144` -> R-46  round plus one more and is hidden in the third - a ROUND figure that stays UNVERIFIED until R-02
-- `docs/re/SUB_VISIBILITY.md:147` -> R-46  this cadence and is labelled UNVERIFIED in rounds.
+- `docs/re/SUB_VISIBILITY.md:115` -> R-45  question AC2 told this card not to decide. The radius stays UNVERIFIED against the original
+- `docs/re/SUB_VISIBILITY.md:148` -> R-46  round plus one more and is hidden in the third - a ROUND figure that stays UNVERIFIED until R-02
+- `docs/re/SUB_VISIBILITY.md:151` -> R-46  this cadence and is labelled UNVERIFIED in rounds.
 - `docs/re/SYSTEMS.md:417` -> R-47  - `0x19e` — era index (T-032 Part A corrected the old "player count (up to 4)" label). The player-count address for this section is UNVERIFIED.
 - `docs/re/T015_DUEL.md:32` -> R-48  points. **UNVERIFIED**, not ported.
 - `docs/re/T015_DUEL.md:58` -> R-49  close it; the source of the original's extra 2 is marked UNVERIFIED in `docs/re/COMBAT.md` §5 and in

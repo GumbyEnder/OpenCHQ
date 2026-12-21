@@ -86,30 +86,34 @@ finds it inside the contact ring.
 | 2 | p.12-13 "or if one of your units runs into it" | contact writes `6` at 7500-7520; combat is the same pass | `move.mjs:1019` (`completeAsEngage`) and `combat.mjs:529` set `fighting`, which `view.mjs:182` reads | **PASS** |
 | 3 | p.12 "enters one of your cities' dock areas" | **UNVERIFIED** — no test pairing a submarine with a dock/site subtype was found in the export | was absent; added at `view.mjs:161-169`, consulted at `view.mjs:182-183` | **DEVIATION, fixed** |
 | 4 | p.20 "revealed when they attack" | `FUN_194c_000e` 7116-7121 + `FUN_194c_02e6` 7137-7171: a line and `0xd16=10`, no spot write | a boat that fires has `fighting` set (`combat.mjs:529`), so `view.mjs:182` shows it | **PASS** |
-| 5 | p.20 "move into the fire range of an enemy" vs p.12 "radar range" | ONE test: the contact ring `d²<=2` for a land/air viewer; radar only from a sea viewer and only after the boat moves (table above) | `view.mjs:182` shows a moved boat at `config.sightCells` = 8 for every viewer; `view.mjs:72` | **DEVIATION, reported not changed** (see below) |
-| 6 | p.24 "once spotted, they can be seen at normal scan range" | `0xc46 & 7` is a counter: set to 1/6, ticked `+1 & 7` per pass at 7315-7322, back to hidden after ~7 passes | no sighting memory for pieces at all: the view re-derives every payload, so a boat that moved is shown for that round only | **DEVIATION, reported not changed** (see below) |
+| 5 | p.20 "move into the fire range of an enemy" vs p.12 "radar range" | ONE test: the contact ring `d²<=2` for a land/air viewer; radar only from a sea viewer and only after the boat moves (table above) | a moved boat is shown to every non-air viewer at the VIEWER's own per-class radius (PB-762: `rules.mjs` `insideSight`/`sightRadius2`, config `sightRadius` -> `combat.measured.value.rangeMatrix.classes` column 5 - infantry/tank 26, cargo 10, submarine 17, cruiser 26, carrier 37, dist-squared; aircraft keep the `sightCells` = 8 Chebyshev stand-in). Graded by `pb762_perclass_sight` and `pb875_sub_visibility_guard` arm (b) | **DEVIATION, reported not changed** (see below) |
+| 6 | p.24 "once spotted, they can be seen at normal scan range" | `0xc46 & 7` is a counter: set to 1/6, ticked `+1 & 7` per pass at 7315-7322, back to hidden after ~7 passes | sighting memory mirrors the counter (PB-734, PM 15272): per-seat snapshot seeded 1 (6 for a submarine), `+1 & 7` per tick, two tick call sites per port round (`tick.mjs` pass + round); a surface piece is drawn for six values, a submarine for one, a re-sighting re-seeds. Graded by `pb734_sight_memory` and `pb875_sub_visibility_guard` arm (c) | **FIXED (PB-734)** - the deviation is retired; the ROUND figure stays R-02's |
 | 7 | p.24 air recon exposes all enemy units "except submarines" | same sweep: the submarine cap is applied to EVERY viewer, so an aircraft's large `DS:0x195b` radius is capped at 2 against a boat (7500-7520) | `view.mjs:195-198` skips a submarine for an aircraft; a cruiser still sees a moving boat (control arm (b)) | **PASS** |
 | 8 | p.29 satellite exposes everything "except submarines" | **UNVERIFIED** — satellites live in their own array (`match.satellites`); no piece-level reveal routine was found in the export | `satellite.mjs:477` refuses a submarine at the producer, and `view.mjs` never invents a stamp | **PASS** |
 
 ## What changed, and what did not
 
-Changed (one product line, plus its tests):
+Changed (one product line, plus its tests; the memory row followed in PB-734):
 
 - The dock door (row 3). A dock is a water cell carrying its port's owner (`board.mjs:236-252`,
   PB-355), so "one of your cities' dock areas" is a dock site owned by the reader standing under the
   boat. It answers with ORDINARY SIGHT's weight: the concealed era's gate still stands in front of
   it, and the intel bar and satellite reach a boat on their own terms.
+- The memory (row 6). PB-734 mirrored the exe's counter - six tick steps for a surface unit, one for
+  a submarine, per seat, as a snapshot (see the timing below). It moves sight pins, so it is graded
+  by `web/test/nodes/pb734_sight_memory.mjs` and `pb875_sub_visibility_guard.mjs` arm (c) rather
+  than tuned. The table row above still carried the pre-PB-734 "no sighting memory" port
+  column; PB-875 re-marks it FIXED.
 
-Not changed, on purpose — both need a ruling before a product byte moves:
+Not changed, on purpose — it needs a ruling before a product byte moves:
 
-- **Row 5 (the radius).** The exe's ring is `d²<=2`; the port's is 8 cells for every viewer. Changing
-  it would flip PB-283 and PB-302, both accepted with `sightCells` as the measured-in-port number and
-  the radius explicitly marked UNVERIFIED there, and it is the exact "radar range vs fire range"
-  question AC2 told this card not to decide.
-- **Row 6 (the memory).** The exe keeps a decayed sighting per piece; the port now mirrors it
-  (PB-734: six tick steps for a surface unit, one for a submarine - see the timing below). It was
-  the fog model's last knowing deviation, and it moves sight pins, so it is graded by
-  `web/test/nodes/pb734_sight_memory.mjs` rather than tuned.
+- **Row 5 (the radius).** The exe's ring is `d²<=2` for a land/air viewer; the port gives a moved
+  boat to every non-air viewer at that viewer's own class radius (PB-762 re-based this from the old
+  8-cell box, so this section's earlier "8 cells for every viewer" reading is stale). The sea
+  viewers' radii are now the exe's own 0x195b figures (PB-762 measured them), so what stays open is
+  the land viewer's ring - contact or class radius - and it is the exact "radar range vs fire range"
+  question AC2 told this card not to decide. The radius stays UNVERIFIED against the original
+  (R-45); `pb875_sub_visibility_guard.mjs` arm (b) pins what the port does, not what the exe did.
 
 ### Row 6's timing, read (PB-728), corrected (PB-734, PM 15272)
 
