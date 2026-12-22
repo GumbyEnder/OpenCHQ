@@ -187,7 +187,7 @@ hit that is neither named nor marked reds.
   so the expected reading is `0x4AAB` (19115) if the era branch ran and `0x1DDE` (7646) if the
   hardcoded one-player write wins (`web/server/peace.mjs:25-30`). That is a complete experiment for
   one hit of this row; it is named in the split below as `RUNTIME (R-53 sub-experiment)`.
-- **split**: 90 named questions, one per ledger hit (the hit map at this tree): 72 `LABEL` lines are
+- **split**: 96 named questions, one per ledger hit (the hit map at this tree): 78 `LABEL` lines are
   port labels already pinned by the file named on the line, and 18 `RUNTIME` lines are questions only
   a run settles, each with the row or card that owns it. The row's own sentence is the first
   `RUNTIME` line and the sub-experiment above is the third and fourth.
@@ -279,6 +279,12 @@ hit that is neither named nor marked reds.
   - LABEL web/test/nodes/pb880_show_ownership_view.mjs:24 - pinned in that file: UNVERIFIED (Q57, Q66): whether the ORIGINAL limited the outline to the viewer's friendly
   - LABEL web/test/nodes/pb882_show_air_power_view.mjs:55 - pinned in that file: faithfulness of sending an enemy's readiness is UNVERIFIED: the
   - LABEL web/test/nodes/pb884_zoom_guard.mjs:32 - pinned in that file: centres instead - PB-378 PORT DECISION (app.js:170, "the manual fixes neither").
+  - LABEL web/test/nodes/pb889_satellite_view_guard.mjs:49 - pinned in that file: PORT DECISIONS AND UNVERIFIED MARKS (the card's AC4/AC1 differences from the manual):
+  - LABEL web/test/nodes/pb889_satellite_view_guard.mjs:50 - pinned in that file: PORT DECISION: the Satellite command returns to TERRAIN, not to the view you came from
+  - LABEL web/test/nodes/pb889_satellite_view_guard.mjs:55 - pinned in that file: PORT DECISION: destinations are given through the BUY arm's placement door on any screen, and
+  - LABEL web/test/nodes/pb889_satellite_view_guard.mjs:58 - pinned in that file: UNVERIFIED: whether the ORIGINAL kept the prior view on the second press (the archive prints
+  - LABEL web/test/nodes/pb889_satellite_view_guard.mjs:60 - pinned in that file: UNVERIFIED: whether the ORIGINAL drew the killer's kill radius as a circle on the satellite
+  - LABEL web/test/nodes/pb889_satellite_view_guard.mjs:64 - pinned in that file: UNVERIFIED: the original's Satellite command in eras without satellites; the port's era gate
   - LABEL web/test/nodes/prices.mjs:6 - pinned in that file: in billions. The sub/cruiser/carrier row order is read from the p.28 icons and is UNVERIFIED.
   - LABEL web/test/nodes/start_money.mjs:28 - pinned in that file: md5 fb777c52); ???? showed 150 on the dialog and is UNVERIFIED (never reached the war room).
 
