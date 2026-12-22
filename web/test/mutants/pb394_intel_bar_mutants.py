@@ -47,9 +47,11 @@ MUTANTS = [
         "outside the bar and outside blue's sight",
     ),
     (
+        # PB-909 batch-5 re-anchor: PB-404 expanded the reveal loop to also stamp revealedBy;
+        # the anchor follows the loop head + round stamp, the mutation still drops the round.
         "M-2-reveal-dropped", "web/server/late.mjs",
-        "    for (const piece of shown) piece.revealedRound = round;",
-        "    for (const piece of shown) piece.revealedRound = -1;  // MUTANT M-2: the reveal is dropped",
+        "    for (const piece of shown) {\n      piece.revealedRound = round;",
+        "    for (const piece of shown) {\n      piece.revealedRound = -1;  // MUTANT M-2: the reveal is dropped",
         "sits under the bar",
     ),
     (

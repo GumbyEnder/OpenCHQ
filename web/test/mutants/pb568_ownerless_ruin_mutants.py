@@ -54,7 +54,8 @@ _driver_dir = pathlib.Path(tempfile.mkdtemp(prefix="pb568-driver-"))
 DRIVER = _driver_dir / "run-node.mjs"
 DRIVER.write_text(DRIVER_SRC)
 
-OWNER_LINE = "    site.owner = null;\n"
+# PB-909 batch-5 re-anchor: PB-707 routed the strike's owner clear through setOwner().
+OWNER_LINE = "    setOwner(match, site, null);\n"
 REWARD_TEST = "      if (type === 3 || type === 4) {"
 KIND_LINE = "    const kind = site.kind;"
 

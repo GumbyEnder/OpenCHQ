@@ -172,9 +172,12 @@ MUTANTS = [
      '    if (to === enemy) recordSiteProvenance(match, site, SITE_TAKEN_BY_FORCE);',
      '    // MUTANT M-v: the aftermath switch does not mark what it gives the enemy',
      "(r1-aftermath)"),
+    # PB-909 batch-5 re-anchor: PB-707 routed the owner write through setOwner() and PB-483
+    # added the movedOut out-parameter line. The anchor follows the live stepNation body; the
+    # mutation still marks provenance on the allied branch only.
     ("M-w-mark-only-the-allied-branch", LATE,
-     '  for (const site of moves) {\n    site.owner = allied ? side : null;\n    recordSiteProvenance(match, site, SITE_TAKEN_BY_AID);\n  }',
-     '  for (const site of moves) {\n    site.owner = allied ? side : null;\n    if (allied) recordSiteProvenance(match, site, SITE_TAKEN_BY_AID); // MUTANT M-w\n  }',
+     '  for (const site of moves) {\n    setOwner(match, site, allied ? side : null);\n    recordSiteProvenance(match, site, SITE_TAKEN_BY_AID);',
+     '  for (const site of moves) {\n    setOwner(match, site, allied ? side : null);\n    if (allied) recordSiteProvenance(match, site, SITE_TAKEN_BY_AID); // MUTANT M-w',
      "(r1-sway-back)"),
     # PM 10898: the ->null arm is UNMARKED and aid can reach it. This mutant marks it, which is the
     # shape the pin exists to refuse (a mark there reads class 3 and refuses the enemy's gift).

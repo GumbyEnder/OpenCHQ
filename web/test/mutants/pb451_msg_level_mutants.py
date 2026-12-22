@@ -43,9 +43,12 @@ MUTANTS = [
         "(a)",
     ),
     (
+        # PB-909 batch-5 re-anchor: PB-774 inserted the dispatch-pick repaint (drawMatch) between
+        # paintAlarm() and the say() line, so the 3-line anchor no longer exists. The 2-line pair
+        # is unique in app.js; the mutation still removes both repaints the (e) arm grades.
         "M-3-no-repaint", "web/public/app.js",
-        "  paintCrisisStrip();\n  paintAlarm();\n  say(\"Message level \"",
-        "  // MUTANT M-3: a level change repaints nothing but the readout\n  say(\"Message level \"",
+        "  paintCrisisStrip();\n  paintAlarm();\n",
+        "  // MUTANT M-3: a level change repaints nothing but the readout\n",
         "(e)",
     ),
 ]
