@@ -55,6 +55,11 @@ function fixture(options = {}) {
         orderCell: orders, ...(options.pieceExtra || {}) }),
       piece("blue:2", 30, 30),
       piece("blue:3", 32, 32),
+      // PB-891: the fourth marchable piece. M-2 frees the pin's action, and the verbs arm can only
+      // see a freed action if the march has a candidate left to spend it on: with two marchable
+      // pieces the freed third slot has no one to march, and the free pass is byte-identical to
+      // the clean one on this board. blue:4 sits off every site cell and off the buyslot foes.
+      piece("blue:4", 34, 34),
     ],
     capitals: { blue: { x: 20, y: 30 }, red: { x: 60, y: 30 } },
     seats: { blue: { kind: "bot" }, red: { kind: "human" } },

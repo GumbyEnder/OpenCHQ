@@ -39,11 +39,23 @@ BOT = "web/server/bot.mjs"
 PIN_GONE_HEAD = "  let left = Math.floor(Number(allow)) || 0;\n"
 PIN_GONE_MUTANT = "  let left = 0; // MUTANT M-1: no candidate is ever marked\n"
 
-FREE_PIN_HEAD = ("    left -= 1;\n"
-                 "    actions.actions += 1;                                          "
-                 "// 1194: local_c = local_c + 1\n")
-FREE_PIN_MUTANT = ("    left -= 1;\n"
-                   "    // MUTANT M-2: the pin does not spend one of the three actions\n")
+# PB-891 re-anchor: the old M-2 dropped `actions.actions += 1` INSIDE garrisonPin (the port's
+# "iVar4 != 0" return), which also killed the caller's claimed/pinned registration - so the march
+# stopped skipping the pinned piece and PB687-holds fired first ("the pinned piece still filed a
+# bot_order"), aborting before the named arm PB687-verbs ever graded (measured at base 25c90b20:
+# battery 6/7). The exe couples these differently: FUN_107e_1ace sets the 0xcae bit INSIDE itself
+# (1816) and the counter increments at the CALL SITE (1194: `if ((local_c < 3) && (iVar4 =
+# FUN_107e_1ace(), iVar4 != 0)) local_c = local_c + 1;`). The faithful fault model is therefore the
+# call-site increment: the function still returns 1 (bit set, march still skips the pinned piece,
+# holds stays green) and `spent` never grows, so the march is handed the freed slot. The fixture
+# gained a fourth marchable piece (blue:4) so the freed action has a candidate to spend itself on -
+# without it the free pass files the same two orders as the clean pass and nothing grades red.
+FREE_PIN_HEAD = ("    if (!(garrison.actions > 0)) break;\n"
+                 "    spent += garrison.actions;\n")
+FREE_PIN_MUTANT = ("    if (!(garrison.actions > 0)) break;\n"
+                   "    // MUTANT M-2: the pin does not spend one of the three actions - 1194's\n"
+                   "    // local_c increment is dropped; the 0xcae bit is still set, so the march\n"
+                   "    // still skips the pinned piece and only the counter lies.\n")
 
 # PB-887 re-anchor: the live march double-enforces the pin - claimed.has (:2859) and pinned.has
 # (:2867) - so dropping either single line leaves the pinned piece skipped by the other (measured:
