@@ -46,8 +46,8 @@ MUTANTS = [
     ),
     (
         "M-2-ally-line-every-step", "web/server/log.mjs",
-        'if (event.turned === "allied") {',
-        'if (true) {  // MUTANT M-2: every aid step reads as an ally',
+        '          if (event.turned === "allied") {',
+        '          if (true) {  // MUTANT M-2: every aid step reads as an ally',
         "(b)",
     ),
     (

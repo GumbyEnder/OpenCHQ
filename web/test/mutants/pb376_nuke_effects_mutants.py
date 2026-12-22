@@ -3,7 +3,7 @@
 
 Each mutant restores a defect in ONE rule and the pin's own arm must notice it:
 
-  M-1  (a-blast)      nukeStrike stops levelling the cities/bases/oil fields in the square
+  M-1  (seam)         nukeStrike stops levelling the cities/bases/oil fields in the square
   M-2  (b-attrition)  wasteland loses its zero floor and stops holding at the 20% line
   M-3  (c-switch)     the two switch directions are swapped (firer's city goes to the enemy)
   M-4  (a-blast)      the page's ground overlay stops painting the room's burned cells
@@ -31,11 +31,11 @@ PIN = "web/test/nodes/_only.mjs"
 # (name, file, old, new, the arm text the red must carry)
 MUTANTS = [
     ("M-1-blast-levels", STRIKE,
-     '    const caught = DESTROYABLE.has(String(site.kind)) && inSquare(at, site, radius);',
+     '    const caught = DESTROYABLE.has(String(site.kind)) && inDisc(at, site, dist2);',
      '    const caught = false; // MUTANT M-1: the blast levels nothing',
-     "a-blast"),
+     "seam"),
     ("M-2-wasteland-floor", MOVE,
-     '    const floor = name === "wasteland" ? 0 : combat.attritionFloor * max;',
+     '    const floor = floored ? combat.attritionFloor * max : 0;',
      '    const floor = combat.attritionFloor * max; // MUTANT M-2: wasteland keeps the 20% floor',
      "b-attrition"),
     ("M-3-switch-direction", AFTER,
@@ -43,7 +43,7 @@ MUTANTS = [
      '    const to = from === firer ? enemy : null; // MUTANT M-3: the two directions are swapped',
      "c-switch"),
     ("M-4-ground-overlay", RENDER,
-     '      cells[at] = wastelandId;',
+     '      const at = y * width + wrap(x);\n      if (at < 0 || at >= cells.length || cells[at] === wastelandId) continue;\n      cells[at] = wastelandId;\n      scorched += 1;',
      '      // MUTANT M-4: the page does not paint the burned cell',
      "a-blast"),
 ]
