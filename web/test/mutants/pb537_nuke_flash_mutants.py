@@ -10,6 +10,9 @@ Rows:
   M-2-flash-too-wide  the flash threshold gains 4 (d^2 32 comes in)    -> red on the d^2 32 arm
   M-3-page-blind      app.js stops starting the flash from the event   -> red on the page arm
 
+PB-897 re-anchor (batch 2): M-1/M-2 follow the post-PB-546 flash read - the array is `sitesAfterBlast`
+and the filter carries the exe's 12210 `site.type !== 0` test. Mutant semantics and arms unchanged.
+
 Usage:  python3 web/test/mutants/pb537_nuke_flash_mutants.py [--worktree PATH] [--log PATH]
 The tree must be clean before and after; each mutant is restored byte-for-byte.
 """
@@ -32,16 +35,16 @@ STRIKE_FILE = "web/server/nukestrike.mjs"
 APP = "web/public/app.js"
 
 LIST_OLD = """  const fdist2 = flashDist2();
-  const sitesAfterDrop = Array.isArray(match.sites) ? match.sites : [];
-  const flash = fdist2 === null ? [] : sitesAfterDrop
-    .filter((site) => site && inDisc(at, site, fdist2))"""
+  const sitesAfterBlast = Array.isArray(match.sites) ? match.sites : [];
+  const flash = fdist2 === null ? [] : sitesAfterBlast
+    .filter((site) => site && site.type !== 0 && inDisc(at, site, fdist2))"""
 LIST_NEW = """  const fdist2 = flashDist2();
-  const sitesAfterDrop = Array.isArray(match.sites) ? match.sites : [];
+  const sitesAfterBlast = Array.isArray(match.sites) ? match.sites : [];
   const flash = []; // MUTANT M-1: the strike computes no flash list
-  if (false) sitesAfterDrop
-    .filter((site) => site && inDisc(at, site, fdist2))"""
-WIDE_OLD = "    .filter((site) => site && inDisc(at, site, fdist2))"
-WIDE_NEW = "    .filter((site) => site && inDisc(at, site, fdist2 + 4)) // MUTANT M-2: the flash disc is too wide"
+  if (false) sitesAfterBlast
+    .filter((site) => site && site.type !== 0 && inDisc(at, site, fdist2))"""
+WIDE_OLD = "    .filter((site) => site && site.type !== 0 && inDisc(at, site, fdist2))"
+WIDE_NEW = "    .filter((site) => site && site.type !== 0 && inDisc(at, site, fdist2 + 4)) // MUTANT M-2: the flash disc is too wide"
 PAGE_OLD = '        if (event.type === "nuke" && Array.isArray(event.flash)) startBlastFlash(event);'
 PAGE_NEW = '        // MUTANT M-3: the page ignores the flash list'
 

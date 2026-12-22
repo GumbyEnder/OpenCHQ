@@ -15,6 +15,10 @@ one per way to put the old behaviour back:
 M-2 is the load-bearing row: `sitetype.mjs` reads `type` BEFORE `kind`, so a kind-only clear looks
 fixed on every string comparison and still pays, builds and paints as a city.
 
+PB-897 re-anchor (batch 2): M-1/M-2 carry PB-568's `setOwner(match, site, null)` write into the
+doom-loop anchor, and M-5 follows PB-710's loop-shaped levelled re-application in rooms.mjs (the
+spread row it replaced is gone). Mutant semantics and the arms they red are unchanged.
+
 "red as required" means rc != 0, a ONE_CTX_FAIL line, and the arm's own phrase in the output - a
 skip, a throw, or a stray crash does not count.
 
@@ -42,6 +46,7 @@ ROWS = [
         "web/server/nukestrike.mjs",
         "    if (!caught) continue;\n"
         "    site.type = 0;\n"
+        "    setOwner(match, site, null);\n"
         "    site.siteKind = siteKindOf(site);\n"
         "    doomed.push(site);\n"
         "  }\n",
@@ -55,7 +60,9 @@ ROWS = [
         "M-2-kind-only-clear",
         "web/server/nukestrike.mjs",
         "    site.type = 0;\n"
+        "    setOwner(match, site, null);\n"
         "    site.siteKind = siteKindOf(site);\n",
+        "    setOwner(match, site, null);\n"
         "    site.siteKind = siteKindOf(site);\n",
         [("pb546_ruin_row.mjs", "the levelled row's type is the exe's cleared byte")],
     ),
@@ -79,8 +86,13 @@ ROWS = [
     (
         "M-5-unpack-forgets-ruin",
         "web/server/rooms.mjs",
-        '      ...(levelled.has(key) ? { type: 0, siteKind: "" } : {}),\n',
-        "",
+        "  applyCapitalSubtypes(match);\n"
+        "  for (const site of match.sites || []) {\n"
+        "    if (!site || !levelled.has(String(site.id))) continue;\n"
+        "    site.type = 0;\n"
+        '    site.siteKind = "";\n'
+        "  }\n",
+        "  applyCapitalSubtypes(match);\n",
         [("pb546_ruin_row.mjs", "a resumed ruin still carries the cleared type")],
     ),
 ]
