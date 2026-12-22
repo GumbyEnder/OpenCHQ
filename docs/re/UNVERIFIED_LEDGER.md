@@ -4,7 +4,7 @@ Every `UNVERIFIED` / `PORT DECISION` hit in `docs/re/**/*.md`, `web/server/**` a
 `web/test/**` is either a row below or listed in the hit map against its row. Generated
 by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigned.
 
-**289 hits -> 101 rows.** The five rules PB-719 names are R-01..R-05.
+**300 hits -> 102 rows.** The five rules PB-719 names are R-01..R-05.
 
 **1 hit is out of bank** - each is its own open question, named and counted and
 never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's start-money VALUE (PB-265), not the width of the 0x148e field).
@@ -65,7 +65,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 | R-50 | TODO — open RE questions | manual not cited | Date: 2026-11-12. Hand-maintained. Each entry states what is UNVERIFIED, what evidence exists in | no open value read here (1 hit in docs/re/TODO.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-51 | 1. Does the original's walker let a land unit cross a water gap without embarking? — MEASURED for a 1-cell gap; WIDTH UNVERIFIED (Q37) | manual not cited | ## 1. Does the original's walker let a land unit cross a water gap without embarking? — MEASURED for a 1-cell gap; WIDTH UNVERIFIED (Q37) | no open value read here (3 hits in docs/re/TODO.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-52 | The pin, and why this card has none | manual not cited | So this is the card's **UNVERIFIED** outcome: the arithmetic is decoded, the port fix exists as | no open value read here (1 hit in docs/re/WINTER_EDGE.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-53 | document preamble | p.31 | //   * STILL UNVERIFIED: the gate `d7e[i] < local_a` (a draw off the 100-byte walk-order permutation) | no open value read here (90 hits in 65 files) | PB-378 | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-53) |
+| R-53 | document preamble | p.31 | //   * STILL UNVERIFIED: the gate `d7e[i] < local_a` (a draw off the 100-byte walk-order permutation) | no open value read here (96 hits in 66 files) | PB-378 | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-53) |
 | R-54 | function sweepSlot | manual not cited | // the port reuses the last slot this match looked up and marks the read UNVERIFIED. | no open value read here (1 hit in web/server/aftermath.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-55 | function sweepBias | manual not cited | // anything else is UNVERIFIED and logged rather than swept around. | no open value read here (1 hit in web/server/aftermath.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-56 | function shiftAttitude | manual not cited | // (UNVERIFIED) in a string the server can hand a player, and this one rides the nuke_attitude | no open value read here (1 hit in web/server/aftermath.mjs) | unrecorded | DISASSEMBLY | OPEN |
@@ -114,6 +114,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 | R-99 | 11c. The post-30 arms: a witnessed refusal, and the DOSBox runbook that would decide them (PB-819) | manual not cited | **Ground for the refusal (UNVERIFIED, ledger R-99).** Four inputs, none of them carried by this port: | no open value read here (2 hits in docs/re/AI.md) | unrecorded | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-99) |
 | R-100 | PB-820 - an enemy route is the first three steps, and a remembered row shows no path at all | p.12 | **UNVERIFIED (DOSBox, manual p.12 l.310): does the original blink a route on a hovered remembered row, and does the 3-step cap apply there too? Port stays view.mjs:697, no path. PB-820** | no open value read here (1 hit in docs/re/MOVEMENT.md) | PB-820 | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-100) |
 | R-101 | PB-876 open question: the original's friendly-city paradrop | p.22 | // UNVERIFIED (manual p.22, PB-876): the page says a paradrop that targets a friendly city becomes an air transport moving both units, but the port's drop order keeps the plane home and pays the drop loss while the both- | no open value read here (1 hit in web/test/nodes/pb876_paradrop_air_transport_guard.mjs) | PB-876 | MANUAL | OPEN |
+| R-102 | function frame | manual not cited | // PORT DECISION (AC1): the second press returns to TERRAIN whatever view you came from - the | no open value read here (5 hits in web/test/nodes/pb889_satellite_view_guard.mjs) | unrecorded | DISASSEMBLY | OPEN |
 
 ## Hit map
 
@@ -394,6 +395,17 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/test/nodes/pb882_show_air_power_view.mjs:182` -> R-94  fail("(p882-enemy-plane-fog) a visible enemy aircraft carries its readiness on the wire: state \"inactive\" and the rounds left (5), marked UNVERIFIED
 - `web/test/nodes/pb884_zoom_guard.mjs:32` -> R-53  //     centres instead - PB-378 PORT DECISION (app.js:170, "the manual fixes neither").
 - `web/test/nodes/pb884_zoom_guard.mjs:180` -> R-94  fail("(p884-crisis-center-no-zoom) the crisis jump changes the zoom - the port CENTRES at the player's zoom (PB-378 PORT DECISION, app.js:170), the ma
+- `web/test/nodes/pb889_satellite_view_guard.mjs:49` -> R-53  // PORT DECISIONS AND UNVERIFIED MARKS (the card's AC4/AC1 differences from the manual):
+- `web/test/nodes/pb889_satellite_view_guard.mjs:50` -> R-53  //   PORT DECISION: the Satellite command returns to TERRAIN, not to the view you came from
+- `web/test/nodes/pb889_satellite_view_guard.mjs:55` -> R-53  //   PORT DECISION: destinations are given through the BUY arm's placement door on any screen, and
+- `web/test/nodes/pb889_satellite_view_guard.mjs:58` -> R-53  //   UNVERIFIED: whether the ORIGINAL kept the prior view on the second press (the archive prints
+- `web/test/nodes/pb889_satellite_view_guard.mjs:60` -> R-53  //   UNVERIFIED: whether the ORIGINAL drew the killer's kill radius as a circle on the satellite
+- `web/test/nodes/pb889_satellite_view_guard.mjs:64` -> R-53  //   UNVERIFIED: the original's Satellite command in eras without satellites; the port's era gate
+- `web/test/nodes/pb889_satellite_view_guard.mjs:316` -> R-102  // PORT DECISION (AC1): the second press returns to TERRAIN whatever view you came from - the
+- `web/test/nodes/pb889_satellite_view_guard.mjs:318` -> R-102  // the port's, and the original's is UNVERIFIED (header).
+- `web/test/nodes/pb889_satellite_view_guard.mjs:324` -> R-102  // --- (p889-display-only): no destination door on the satellite screen (PORT DECISION) -------
+- `web/test/nodes/pb889_satellite_view_guard.mjs:328` -> R-102  // implemented as a screen-only door. Marked PORT DECISION; the original's behaviour is
+- `web/test/nodes/pb889_satellite_view_guard.mjs:329` -> R-102  // UNVERIFIED (header).
 - `web/test/nodes/prices.mjs:6` -> R-53  // in billions. The sub/cruiser/carrier row order is read from the p.28 icons and is UNVERIFIED.
 - `web/test/nodes/prices.mjs:95` -> R-94  if (!/row order from p\.28 icons: UNVERIFIED/.test(sourceOf("prices." + kind))) {
 - `web/test/nodes/prices.mjs:106` -> R-94  console.log("criterion 8 ok: every price, payEvery, cityIncome and the PB-150 payingCount carry their source; sub/cruiser/carrier carry the p.28 icon-
@@ -409,7 +421,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 
 ## Census by method
 
-- **DISASSEMBLY**: 84 rows (R-01, R-03, R-04, R-05, R-06, R-07, R-08, R-09, R-11, R-12, R-13, R-14, R-16, R-17, R-19, R-20, R-21, R-22, R-23, R-24, R-25, R-26, R-27, R-28, R-29, R-30, R-31, R-32, R-34, R-35, R-36, R-37, R-38, R-39, R-40, R-41, R-42, R-43, R-45, R-46, R-47, R-48, R-49, R-50, R-51, R-52, R-54, R-55, R-56, R-57, R-58, R-60, R-61, R-62, R-64, R-65, R-66, R-68, R-69, R-70, R-71, R-72, R-74, R-75, R-76, R-77, R-78, R-79, R-81, R-82, R-83, R-84, R-85, R-86, R-87, R-88, R-89, R-90, R-92, R-93, R-95, R-96, R-97, R-98)
+- **DISASSEMBLY**: 85 rows (R-01, R-03, R-04, R-05, R-06, R-07, R-08, R-09, R-11, R-12, R-13, R-14, R-16, R-17, R-19, R-20, R-21, R-22, R-23, R-24, R-25, R-26, R-27, R-28, R-29, R-30, R-31, R-32, R-34, R-35, R-36, R-37, R-38, R-39, R-40, R-41, R-42, R-43, R-45, R-46, R-47, R-48, R-49, R-50, R-51, R-52, R-54, R-55, R-56, R-57, R-58, R-60, R-61, R-62, R-64, R-65, R-66, R-68, R-69, R-70, R-71, R-72, R-74, R-75, R-76, R-77, R-78, R-79, R-81, R-82, R-83, R-84, R-85, R-86, R-87, R-88, R-89, R-90, R-92, R-93, R-95, R-96, R-97, R-98, R-102)
 - **DISASSEMBLY + DOSBOX**: 2 rows (R-02, R-10)
 - **DOSBOX**: 12 rows (R-15, R-18, R-33, R-53, R-59, R-63, R-67, R-73, R-91, R-94, R-99, R-100)
 - **MANUAL**: 3 rows (R-44, R-80, R-101)
