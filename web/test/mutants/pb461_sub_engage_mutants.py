@@ -49,16 +49,24 @@ MUTANTS = [
         'text: "Our sub engaged in the ",  // MUTANT M-1',
         "(a)",
     ),
+    # PB-887 re-anchor: the emitter's stamp block was rewritten by PB-777 - the bare
+    # `stampReport(sub, turn)` line became the match-first stamp plus the activity writes, and the
+    # PB-777 comment now closes the push. Intent, named arm and mutation unchanged.
     (
         "M-2-untagged", "web/server/log.mjs",
-        '        tag: "engaged",\n        x: wrapX(first.x),\n        y: Number(first.y),\n      });\n      for (const sub of engagedSubs) stampReport(sub, turn);',
-        '        // MUTANT M-2: no warning tag, so every level paints it\n        x: wrapX(first.x),\n        y: Number(first.y),\n      });\n      for (const sub of engagedSubs) stampReport(sub, turn);',
+        '        tag: "engaged",\n        x: wrapX(first.x),\n        y: Number(first.y),\n      });\n      // PB-777: the emitter\'s own two writes - the report stamp (`:7169`) and the activity class\n',
+        '        // MUTANT M-2: no warning tag, so every level paints it\n        x: wrapX(first.x),\n        y: Number(first.y),\n      });\n      // PB-777: the emitter\'s own two writes - the report stamp (`:7169`) and the activity class\n',
         "(d)",
     ),
+    # PB-887 re-anchor: PB-777 replaced the movedRound term with the activity/settle counter pair.
+    # Dropping reportReady alone no longer flips (b) - activityOf and settleOf co-hold the fixture
+    # (the sight-memory pass re-stamps settleQuiet while the boat is active), so the mutation drops
+    # all three counter gates and keeps firedIn: the exchange alone reports, every round. Intent
+    # ("no settle counter") and named arm unchanged; measured red at round 3.
     (
         "M-3-no-settle-counter", "web/server/log.mjs",
-        "      (sub) => reportReady(sub, turn) && Number(sub.movedRound) !== turn && firedIn(sub.id)",
-        "      (sub) => Number(sub.movedRound) !== turn && firedIn(sub.id)  // MUTANT M-3: no settle counter",
+        "      (sub) => reportReady(sub, turn) && activityOf(sub, turn) === 0 && settleOf(sub) === 0\n        && firedIn(sub.id)",
+        "      (sub) => firedIn(sub.id)  // MUTANT M-3: no settle counter - the exchange alone reports",
         "(b)",
     ),
     (
@@ -67,10 +75,12 @@ MUTANTS = [
         'unit.side === side);  // MUTANT M-4',
         "(c)",
     ),
+    # PB-887 re-anchor: same emitter-block drift as M-2. Intent, named arm and mutation unchanged:
+    # the line's cell comes from the enemy, not the sub.
     (
         "M-5-cell-from-the-enemy", "web/server/log.mjs",
-        '        tag: "engaged",\n        x: wrapX(first.x),\n        y: Number(first.y),\n      });\n      for (const sub of engagedSubs) stampReport(sub, turn);',
-        '        tag: "engaged",\n        x: wrapX((match.pieces.find((u) => u.side !== side) || first).x),  // MUTANT M-5\n        y: Number(first.y),\n      });\n      for (const sub of engagedSubs) stampReport(sub, turn);',
+        '        tag: "engaged",\n        x: wrapX(first.x),\n        y: Number(first.y),\n      });\n      // PB-777: the emitter\'s own two writes - the report stamp (`:7169`) and the activity class\n',
+        '        tag: "engaged",\n        x: wrapX((match.pieces.find((u) => u.side !== side) || first).x),  // MUTANT M-5\n        y: Number(first.y),\n      });\n      // PB-777: the emitter\'s own two writes - the report stamp (`:7169`) and the activity class\n',
         "(a)",
     ),
     (
@@ -85,10 +95,14 @@ MUTANTS = [
         "  if (submarines.length) {  // MUTANT M-7",
         "(f)",
     ),
+    # PB-887 re-anchor: same predicate drift as M-3. Intent ("contact counts as fire") and named
+    # arm unchanged: drop firedIn so the sub's mere presence in the exchange window reports. The
+    # live predicate's counter terms stay - dropping them too would grade (b), not (l). Measured
+    # red at (l): the parked sub reported 2 times in 12 rounds instead of staying silent.
     (
         "M-8-range-counts-as-fire", "web/server/log.mjs",
-        "      (sub) => reportReady(sub, turn) && Number(sub.movedRound) !== turn && firedIn(sub.id)",
-        "      (sub) => reportReady(sub, turn) && Number(sub.movedRound) !== turn  // MUTANT M-8: contact counts as fire",
+        "      (sub) => reportReady(sub, turn) && activityOf(sub, turn) === 0 && settleOf(sub) === 0\n        && firedIn(sub.id)",
+        "      (sub) => reportReady(sub, turn) && activityOf(sub, turn) === 0 && settleOf(sub) === 0  // MUTANT M-8: contact counts as fire",
         "(l)",
     ),
 ]

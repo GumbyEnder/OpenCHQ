@@ -20,7 +20,9 @@ Mutants:
   M-3-no-settle-counter         every exchange reports again                       -> (i) red
   M-4-viewer-still-gate-restored the PB-761 narrowing put back: a moving viewer is
                                 silent again                                        -> (h) red
-  M-5-acquired-still-gate-dropped the acquired piece's own move state dropped      -> (l) red
+  M-5-acquired-still-gate-dropped RETIRED at PB-887: the movedRound gate it dropped was
+                                retired by PB-777 and no live single-site mutation reddens (l)
+                                alone - see the retirement note at the MUTANTS list.
 
 "red as required" means rc != 0 AND the output carries the arm's own sentence. The clean tree is
 graded first; each mutant is restored byte-for-byte.
@@ -47,10 +49,16 @@ MUTANTS = [
         '      (carrier) => reportReady(carrier, turn) && (firedIn(carrier.id) || hitIn(carrier.id, side) || match.pieces.some((u) => u && u.side !== side && u.kind === "submarine"))  // MUTANT M-1',
         "(c)",
     ),
+    # PB-887 re-anchor: PB-777 replaced the movedRound term with the activity/settle counter pair.
+    # The old mutant dropped the state gate and kept reportReady+firedIn; the live equivalent drops
+    # both counter gates and keeps the same two - structurally identical. In arm (e)'s fixture both
+    # counters hold the silence (the fixture plants activity; the sight-memory pass re-stamps
+    # settleQuiet while the boat is active), so dropping one alone flips nothing. Measured red at
+    # (e): "a boat whose activity counter is non-zero announced itself".
     (
         "M-2-sub-moving-allowed", "web/server/log.mjs",
-        "      (sub) => reportReady(sub, turn) && Number(sub.movedRound) !== turn && firedIn(sub.id)",
-        "      (sub) => reportReady(sub, turn) && firedIn(sub.id)  // MUTANT M-2",
+        "      (sub) => reportReady(sub, turn) && activityOf(sub, turn) === 0 && settleOf(sub) === 0\n        && firedIn(sub.id)",
+        "      (sub) => reportReady(sub, turn)\n        && firedIn(sub.id)  // MUTANT M-2: the acted-upon counters no longer gate",
         "(e)",
     ),
     (
@@ -65,12 +73,14 @@ MUTANTS = [
         "  const watchers = (match.pieces || []).filter((unit) => unit && unit.side === side && Number(unit.movedRound) !== turn);  // MUTANT M-4",
         "(h)",
     ),
-    (
-        "M-5-acquired-still-gate-dropped", "web/server/log.mjs",
-        "      if (Number(target.movedRound) === turn) continue;",
-        "      // MUTANT M-5: the acquired piece's own move state dropped",
-        "(l)",
-    ),
+    # PB-887: M-5-acquired-still-gate-dropped is RETIRED, not re-anchored. Its anchor - the acquire
+    # block's `if (Number(target.movedRound) === turn) continue;` - was retired by PB-777 (the exe's
+    # counter is activity, not move state; frodo 15770), and no live single-site mutation reddens
+    # arm (l) alone: the acquire block's activityOf/settleOf/reportReady gates are each redundant
+    # through the round-11 ten-visit clock (dropping any one leaves the re-announcement at round
+    # 11, because each gate holds what the others do not), and dropping all three reddens arm (f)
+    # first - the wrong arm - since fail() aborts at the first failure. Arm (l) itself is unchanged
+    # and still graded by the node; the rule this mutant broke no longer exists in the port.
 ]
 
 

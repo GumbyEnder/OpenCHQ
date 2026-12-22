@@ -62,10 +62,19 @@ MUTANTS = [
     ),
     # 1197: the air dispatch is called only while `local_c < 3`, and its return is added to that same
     # counter. Without the guard it acts after the cap is spent.
+    # PB-887 re-anchor: the live 1197 gate carries PB-805's airAsked trace increment, and arm (a8)
+    # asserts the gate was never ASKED (node :390) BEFORE the spentOrders assert (:395) whose
+    # sentence names the arm - fail() aborts at the first, so a cap-drop that keeps the increment
+    # reddens the arm without its sentence (measured). The mutation drops the cap and the trace
+    # increment together at the loop site (:2697); the rule broken (the air arm acts after the cap
+    # is spent) and the named arm are unchanged. The tail site (:2736) is not a candidate:
+    # airTailDispatch returns 0 in the fixture, so cutting it stays green (measured).
+    # Measured red at (a8): "with the three-action cap already spent the air arm still queued 1
+    # orders: [\"red:plane:0\"]".
     (
         "M-4-cap-gate-removed", BOT,
-        "  if (spent < budget) {\n    const airActions = airDispatch(match, side, events);",
-        "  if (true) { // MUTANT M-4\n    const airActions = airDispatch(match, side, events);",
+        "    if (spent < budget && !airFired) {\n      airAsked += 1;\n      if (airSpend === null) airSpend = spent;\n",
+        "    if (!airFired) { // MUTANT M-4: the cap no longer gates the air arm\n      if (airSpend === null) airSpend = spent;\n",
         "with the three-action cap already spent the air arm still queued",
     ),
     # 1843-1849: the table is 30 slots; a 31st ready plane is not in it.

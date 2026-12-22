@@ -42,10 +42,13 @@ MUTANTS = [
         "    // MUTANT M-1: a submarine reads like any other enemy sighting",
         "(e)",
     ),
+    # PB-887 re-anchor: the emitter's stamp gained the match first argument (log.mjs:1225
+    # `stampReport(match, carrier, turn)`), so the old anchor's tail was stale. Intent, named arm
+    # and mutation unchanged: drop the warning tag so every level paints it.
     (
         "M-2-carrier-untagged", "web/server/log.mjs",
-        '        tag: "engaged",\n        x: wrapX(first.x),\n        y: Number(first.y),\n      });\n      for (const carrier of engaged) stampReport(carrier, turn);',
-        '        // MUTANT M-2: no warning tag, so every level paints it\n        x: wrapX(first.x),\n        y: Number(first.y),\n      });\n      for (const carrier of engaged) stampReport(carrier, turn);',
+        '        tag: "engaged",\n        x: wrapX(first.x),\n        y: Number(first.y),\n      });\n      for (const carrier of engaged) stampReport(match, carrier, turn);',
+        '        // MUTANT M-2: no warning tag, so every level paints it\n        x: wrapX(first.x),\n        y: Number(first.y),\n      });\n      for (const carrier of engaged) stampReport(match, carrier, turn);',
         "(d)",
     ),
     (
@@ -60,10 +63,12 @@ MUTANTS = [
         'unit.kind === "carrier" || unit.kind === "cruiser");  // MUTANT M-4',
         "(c)",
     ),
+    # PB-887 re-anchor: same stampReport signature drift as M-2. Intent, named arm and mutation
+    # unchanged: the line's cell comes from the submarine, not the carrier.
     (
         "M-5-cell-from-the-sub", "web/server/log.mjs",
-        '        tag: "engaged",\n        x: wrapX(first.x),\n        y: Number(first.y),\n      });\n      for (const carrier of engaged) stampReport(carrier, turn);',
-        '        tag: "engaged",\n        x: (match.pieces.find((u) => u.side !== side && u.kind === "submarine") || first).x,  // MUTANT M-5\n        y: Number(first.y),\n      });\n      for (const carrier of engaged) stampReport(carrier, turn);',
+        '        tag: "engaged",\n        x: wrapX(first.x),\n        y: Number(first.y),\n      });\n      for (const carrier of engaged) stampReport(match, carrier, turn);',
+        '        tag: "engaged",\n        x: (match.pieces.find((u) => u.side !== side && u.kind === "submarine") || first).x,  // MUTANT M-5\n        y: Number(first.y),\n      });\n      for (const carrier of engaged) stampReport(match, carrier, turn);',
         "(a)",
     ),
 ]

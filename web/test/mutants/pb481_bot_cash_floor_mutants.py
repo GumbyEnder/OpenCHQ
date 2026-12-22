@@ -71,10 +71,14 @@ MUTANTS = [
         "pb481: (ii)",
     ),
     # PB-797: the floor is a BUY gate. Drop it at the pass's own buy and a floored seat buys again.
+    # PB-887 re-anchor: PB-807 moved the live-round buy into the buyAtVisit closure (:2672); the
+    # old anchor's `spent < budget && !buysFloored()` text now exists only on the setup pass
+    # (:2622, setupOnly-gated), which the (ii) fixture never runs. The floor term drops the same
+    # way at the live site. Measured red at (ii): "29.999b bought nothing: expected 0, got 1".
     (
         "M-6-buy-gate-dropped", BOT,
-        "  if (spent < budget && !buysFloored()",
-        "  if (spent < budget && true  // MUTANT M-6: the floor no longer gates the buy",
+        "    if (boughtAtVisit || spent >= budget || buysFloored()) return;",
+        "    if (boughtAtVisit || spent >= budget) return;  // MUTANT M-6: the floor no longer gates the buy",
         "pb481: (ii) 29.999b bought nothing",
     ),
 ]

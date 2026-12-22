@@ -10,7 +10,7 @@ This battery runs the leg through `tools/pinned-leg.mjs` against a real loopback
 its verdict word:
 
   CLEAN  (not a mutant)          the tree as it stands                       -> PB788_AIR_LIVE_OK
-  M-1-air-tail-cut               bot.mjs: `const airActions = 0;`            -> PB788_AIR_LIVE_RED, by name
+  M-1-air-tail-cut               bot.mjs: both air dispatch sites cut          -> PB788_AIR_LIVE_RED, by name
   M-2-room-id-spoofed            lobby.mjs prints airLine("mutant-other-room")-> PB788_AIR_LIVE_RED, by name
 
 "red by name" means: the run exits non-zero, the output carries the verdict word AND the failed
@@ -19,7 +19,9 @@ is not a red: with no verdict line the arm fails as CRASH. The clean tree is gra
 mutant is restored byte-for-byte (md5 checked).
 
 M-1 is the cut the card asks for: no bot_air, no airLine call, so the leg must say RED rather than
-throw. M-2 is the correlation proof: the same line, for a room that is not this leg's, must NOT be
+throw. PB-887: the live bot has two air dispatch sites (the loop ask and the tail ask), so the cut
+applies to both - either alone leaves the other flying and the witness green (measured).
+M-2 is the correlation proof: the same line, for a room that is not this leg's, must NOT be
 accepted - the room id in the line is the only thing tying a flight to this watch.
 
 Usage:  python3 web/test/mutants/pb798_air_leg_mutants.py [--worktree <path>] [--log <path>]
@@ -51,14 +53,25 @@ WITNESS_ARM = "the RED bot flew — an airLine in the server's own log for this 
 
 MUTANTS = [
     (
+        # PB-887 re-anchor: the live bot has TWO air dispatch sites - the loop ask (:2697,
+        # airDispatch) and the tail ask (:2736, airTailDispatch). Cutting either one alone leaves
+        # the other flying, so the leg's witness stays green (measured: A-loop-cut and B-tail-cut
+        # both PB788_AIR_LIVE_OK). The mutation cuts both - the same intent as the old single-site
+        # "air tail cut" (no bot_air, no airLine call), and the same named arm. Measured red:
+        # PB788_AIR_LIVE_RED with the witness sentence. The entry is a list of (old, new) pairs so
+        # both sites are mutated in one mutant; M-2 is the same shape with one pair.
         "M-1-air-tail-cut", BOT,
-        "  if (spent < budget) {\n    const airActions = airDispatch(match, side, events);",
-        "  if (spent < budget) {\n    const airActions = 0; // MUTANT M-1: the air tail cut",
+        [
+            ("    const airActions = airDispatch(match, side, events);\n",
+             "    const airActions = 0; // MUTANT M-1: the air tail cut\n"),
+            ("    const tailActions = airTailDispatch(match, side, events);\n",
+             "    const tailActions = 0; // MUTANT M-1: the air tail cut\n"),
+        ],
     ),
     (
         "M-2-room-id-spoofed", LOBBY,
-        "              console.log(airLine(room.id, Number(room.match.round) + 1, event));",
-        '              console.log(airLine("mutant-other-room", Number(room.match.round) + 1, event)); // MUTANT M-2',
+        [("              console.log(airLine(room.id, Number(room.match.round) + 1, event));",
+          '              console.log(airLine("mutant-other-room", Number(room.match.round) + 1, event)); // MUTANT M-2')],
     ),
 ]
 
@@ -112,15 +125,21 @@ def main():
         return 1
 
     # ---- mutants: each must be RED BY NAME -------------------------------------------------------
-    for name, rel, old, new in MUTANTS:
+    for name, rel, edits in MUTANTS:
         target = WT / rel
         original = target.read_text(encoding="utf-8")
         before = md5(original)
-        if old not in original:
+        mutated = original
+        anchor_missing = False
+        for old, new in edits:
+            if old not in mutated:
+                anchor_missing = True
+                break
+            mutated = mutated.replace(old, new, 1)
+        if anchor_missing:
             rows.append((name, "FAIL(ANCHOR MISSING)", None, None))
             print("%s: anchor not found in %s" % (name, rel), flush=True)
             continue
-        mutated = original.replace(old, new, 1)
         target.write_text(mutated, encoding="utf-8")
         try:
             rc, out, work = run_leg(name)

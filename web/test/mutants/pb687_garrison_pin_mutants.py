@@ -45,8 +45,26 @@ FREE_PIN_HEAD = ("    left -= 1;\n"
 FREE_PIN_MUTANT = ("    left -= 1;\n"
                    "    // MUTANT M-2: the pin does not spend one of the three actions\n")
 
-MARCH_HEAD = "    if (garrison.pinned.has(piece.id)) continue;\n"
-MARCH_MUTANT = "    // MUTANT M-3: the march ignores the pin\n"
+# PB-887 re-anchor: the live march double-enforces the pin - claimed.has (:2859) and pinned.has
+# (:2867) - so dropping either single line leaves the pinned piece skipped by the other (measured:
+# both single drops stay green). The mutation drops both guards together, keeping the PB-695
+# order-word execution between them. Intent ("the march ignores 3bd0's has-acted gate") and named
+# arm unchanged; measured red at PB687-holds ("the pinned piece still filed a bot_order").
+MARCH_HEAD = (
+    "    if (claimed.has(piece.id)) continue;\n"
+    "    // PB-695: the order word is executed before any new dispatch (ai_command_process, 3683-3868) -\n"
+    "    // moving-arrival collapses it, a dead chase partner clears it, and an answered site is\n"
+    "    // re-targeted. None of those is a new dispatch, so none spends a verb (\u00a76); a collapsed word\n"
+    "    // leaves the piece free for the march below, which is the exe's own fall-through.\n"
+    "    aiCommandProcess(match, side, piece, events);\n"
+    "    // 3bd0's has-acted gate: a pinned piece takes no new destination, no re-path, no combat paths\n"
+    "    // and no site search this pass (3710-3714, 3739-3755, 3757, 3765, 3785-3812).\n"
+    "    if (pinned.has(piece.id)) continue;\n"
+)
+MARCH_MUTANT = (
+    "    // MUTANT M-3: the march ignores the has-acted gate and the pin\n"
+    "    aiCommandProcess(match, side, piece, events);\n"
+)
 
 STRENGTH_HEAD = "    if (!(Number(piece.strength) > GARRISON_STRENGTH)) continue;   // 1808\n"
 STRENGTH_MUTANT = "    // MUTANT M-4: the 0x4f strength test is dropped\n"

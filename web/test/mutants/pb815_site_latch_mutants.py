@@ -35,18 +35,20 @@ NODE_FILE = "pb815_site_latch.mjs"
 RUNNER = "web/test/run-one-node.mjs"
 BOT = "web/server/bot.mjs"
 
+# PB-887 re-anchor: siteThreat was rewritten (siteShortlist/pairSum/SCORE_CLAMP), so the old
+# limit/score head is gone. The dead limb is re-inserted at the top of the live function, before
+# the shortlist - the same position the old mutant used. Intent and named arm unchanged; measured
+# red at PB815-calm-capital ("an own capital with nothing near it scored -1, not 0").
 SCORE_HEAD = """export function siteThreat(match, site, side) {
-  const limit = threatRadius(match, site, side) ** 2 + 1; // uVar5 = local_28*local_28 + 1, decompiled.c 1352
-  let score = 0;
+  const rows = siteShortlist(match, site, side);
 """
 SCORE_WITH_LIMB = """export function siteThreat(match, site, side) {
-  const limit = threatRadius(match, site, side) ** 2 + 1; // uVar5 = local_28*local_28 + 1, decompiled.c 1352
   // MUTANT M-1: the 0fa4 1385 FIRST limb, restored as if 13aa were a byte test
   if (site.owner === side && Number(site.type) < 3 && !(match.pieces || []).some((piece) => piece
     && piece.side === side && Number(piece.x) === Number(site.x) && Number(piece.y) === Number(site.y))) {
     return -1;
   }
-  let score = 0;
+  const rows = siteShortlist(match, site, side);
 """
 
 THREAT_HEAD = """    const threat = siteThreat(match, site, side);

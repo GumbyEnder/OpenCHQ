@@ -507,6 +507,7 @@ def main():
     # and moves nothing else. Document order still decides the order in which brand-new headings are
     # minted, so several new sections in one commit stay predictable.
     pinned = {}
+    card_pinned = {}  # PB-887 AC6: heading -> the card cell the checked-in ledger NAMES for it
     checked_in = root / "docs/re/UNVERIFIED_LEDGER.md"
     if checked_in.exists():
         for line in checked_in.read_text(errors="replace").splitlines():
@@ -516,8 +517,18 @@ def main():
             # PB-822: \d{2,} is the form both instruments use - this pin map and RUNBOOK_ENTRY
             # above - so one vocabulary reads R-01..R-99 and R-100 alike.
             m = re.match(r"\|\s*(R-\d{2,})\s*\|\s*(.*?)\s*\|", line)
-            if m and int(m.group(1)[2:]) > base_id:
-                pinned.setdefault(m.group(2), m.group(1))
+            if not m or int(m.group(1)[2:]) <= base_id:
+                continue
+            pinned.setdefault(m.group(2), m.group(1))
+            # PB-887 AC6: pin the CARD CELL the same way the id is pinned. card_of() below takes the
+            # LAST PB-#### in the row's citation blob, so a citation that merely NAMES a PB number
+            # re-cards the row: PB-884's regen added two PB-378 PORT DECISION citations to R-53 and
+            # silently moved it PB-739 -> PB-378 (commit 896bb343). The checked-in ledger names each
+            # row's card explicitly (cell 5 of the row); an existing row keeps that name no matter
+            # what its blob grows. Only a brand-new heading - no pin - derives one from its blob.
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if len(cells) >= 6 and cells[5]:
+                card_pinned.setdefault(m.group(2), cells[5])
 
     retired_ids = set()
     assigned = []            # (id, heading, group), minted or pinned
@@ -549,7 +560,7 @@ def main():
         rows.append((rid, heading, manual_of(blob), first["text"][:220],
                      "no open value read here (%d hit%s in %s)" % (len(group), "" if len(group) == 1 else "s", where)
                      + (" (settled: the label is RETIRED)" if retired else ""),
-                     card_of(blob), method_of(blob),
+                     card_pinned.get(heading) or card_of(blob), method_of(blob),  # PB-887 AC6: the ledger-named card cell, else derived for a new heading
                      "SETTLED (label RETIRED)" if retired else "OPEN"))
         for hit in group:
             assignment[(hit["file"], hit["line"])] = rid
