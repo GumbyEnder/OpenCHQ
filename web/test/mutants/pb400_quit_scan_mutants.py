@@ -69,7 +69,7 @@ MUTANTS = [
     ),
     (
         "M-4-sentence-dropped", "web/public/app.js",
-        "      if (message.reason) say(message.reason);",
+        "      if (message.reason) say(message.reason, { noRing: true });",
         "      // MUTANT M-4: the quit's own sentence is dropped",
         "the seat is told it left the match",
         "leg",

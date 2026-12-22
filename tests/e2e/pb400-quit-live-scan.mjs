@@ -5,6 +5,8 @@
 // sentence a quitting player reads. This leg does exactly that:
 //
 //   1. a 1986 blue-vs-bot war, Begin Hostilities, the clock running (the Kit refuses a held board);
+//      PB-507 gates the press behind the real-time 2:00 window, so the leg grades the gate, runs the
+//      clock and waits it out to canResume before pressing (the PB-842 re-cut pattern);
 //   2. buy "Intel" from the Kit panel, so `scan` is ARMED -- assert window.__chq.scan() is not null,
 //      because a quit with no live pass never reaches the deref and would pass on the broken build;
 //   3. click Quit and accept the confirm, inside the 15.85 s sweep;
@@ -129,6 +131,29 @@ async function main() {
       JSON.stringify({ era: opened.era, peace: opened.peace, scan: opened.scan }));
 
     // ---- the cold war ends and the clock runs: the Kit refuses a held board -----------------
+    // PB-507 gates Begin Hostilities behind the real-time window (7646 units / 59.17 per s ~= 129 s)
+    // and the lobby only steps the window on a RUNNING clock, so this leg grades the gate at the open
+    // (the button is disabled), runs the clock, waits the window out to canResume, then lets the seat
+    // press - the PB-842 re-cut pattern (pb245b-coldwar). This leg missed the PB-842 table.
+    await page.evaluate(() => {
+      const nav = [...document.querySelectorAll("#nav button")].find((b) => b.getAttribute("data-dialog") === "war");
+      if (nav) nav.click();
+    });
+    await page.waitForSelector("#dialog:not(.hidden)", { timeout: 10000 });
+    const gated = await page.evaluate(() => {
+      const button = [...document.querySelectorAll("#dialog button")].find((b) => /begin hostilities/i.test(b.textContent || ""));
+      if (!button) return { ok: false, seen: [...document.querySelectorAll("#dialog button")].map((b) => (b.textContent || "").trim()) };
+      return { ok: true, disabled: button.disabled === true };
+    });
+    mark("War Status offers Begin Hostilities and gates it while the window holds units",
+      gated.ok && gated.disabled === true, JSON.stringify(gated));
+    await page.keyboard.press("Escape").catch(() => {});
+    const clockUp = await page.evaluate(() => Boolean(window.__chq.room() && window.__chq.room().clock === "running"));
+    if (!clockUp) await page.click("#clockBtn").catch(() => {});
+    await page.waitForFunction(() => {
+      const peace = window.__chq.room() && window.__chq.room().peace;
+      return Boolean(peace && peace.canResume === true);
+    }, null, { timeout: 150000, polling: 500 });
     await page.evaluate(() => {
       const nav = [...document.querySelectorAll("#nav button")].find((b) => b.getAttribute("data-dialog") === "war");
       if (nav) nav.click();
@@ -137,6 +162,7 @@ async function main() {
     const began = await page.evaluate(() => {
       const button = [...document.querySelectorAll("#dialog button")].find((b) => /begin hostilities/i.test(b.textContent || ""));
       if (!button) return { ok: false, seen: [...document.querySelectorAll("#dialog button")].map((b) => (b.textContent || "").trim()) };
+      if (button.disabled) return { ok: false, disabled: true };
       button.click();
       return { ok: true };
     });

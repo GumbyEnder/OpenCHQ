@@ -73,7 +73,7 @@ MUTANTS = [
     ),
     (
         "M-3-own-row-from-the-board", RESULTS,
-        '  const own = you ? ownRecord(handle, you) : null;',
+        '  const own = you ? ownRecord(handle, you, wantsOpponent) : null;',
         '  const own = null; // MUTANT M-3: `you` is looked up in the ranked list again',
         ["(c)", "(d)"],
     ),

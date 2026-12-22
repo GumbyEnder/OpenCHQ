@@ -45,8 +45,8 @@ MUTANTS = [
     # must not be marked. This mutant ignores the row's own flag, which is the unconditional mark the
     # PM asked about, and the pre-seed arm notices.
     ("M-4-preseed-marked", ROOMS,
-     'return seededOnLoad(withCapitalSet(match), packed.ownersSeeded);',
-     'return seededOnLoad(withCapitalSet(match)); // MUTANT M-4: the row\'s own "never seeded" is ignored',
+     '  return dropRetiredResources(seededOnLoad(withCapitalSet(match), packed.ownersSeeded));',
+     '  return dropRetiredResources(seededOnLoad(withCapitalSet(match))); // MUTANT M-4: the row\'s own "never seeded" is ignored',
      "(s4-preseed)"),
 ]
 

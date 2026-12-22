@@ -3,7 +3,7 @@
 
 tests/e2e/pb296b-paradrop.mjs grades, from the page:
   (1) the infantry LANDS on the chosen cell;
-  (2) the drop costs config combat.paradropLoss (manual p.50's 25%);
+  (2) the drop costs S - trunc(S/5) (PB-542's arithmetic; was p.50's 25% before PB-542);
   (3) the aircraft stays home and goes UNREADY for a mission's flight (air.strikeRounds).
 
 The card (PM 12752) asks for one mutant that skips paradropLoss and must red the leg. M-2 is added
@@ -32,14 +32,14 @@ LEG = "tests/e2e/pb296b-paradrop.mjs"
 AIR = "web/server/air.mjs"
 
 ARMS = {
-    "loss": "the drop costs config's paradropLoss",
+    "loss": "the drop costs S - trunc(S/5)",
     "ready": "the aircraft goes unready for a mission's flight",
 }
 
 MUTANTS = [
     (
         "M-1-loss-skipped", AIR,
-        "  piece.strength = Math.max(0, Number((before - loss).toFixed(2)));",
+        "  piece.strength = before - loss;",
         "  piece.strength = before; // MUTANT M-1: the drop costs the infantry nothing",
         ARMS["loss"],
     ),
