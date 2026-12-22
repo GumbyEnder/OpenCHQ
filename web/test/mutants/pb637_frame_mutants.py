@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """PB-637 mutant battery - the arms in _pb637_arms.mjs, each taken away by a product change.
 
-What this grades: the round-0 frame a seat is handed is its settled view (a), a piece that
-enters sight on round 1 rides the delta alone (b), and no red piece outside sight or a paid
-door ever reaches the wire (c). The probe boots a real server from this tree, so a mutation is
-a product change and the verdict is the wire.
+What this grades: the round-0 frame a seat is handed is its settled view (a), a red piece that
+enters view arrives by delta - the round it steps is measured, not pinned, since PB-670 relaxed
+the arm - (b), and no red piece outside sight or a paid door ever reaches the wire (c). The probe
+boots a real server from this tree, so a mutation is a product change and the verdict is the wire.
 
-  M-1-delta-known-only      deltaBetween pushes a piece only when the shadow already knew it, so a
-                            red piece that enters sight is never in the round-1 delta -> arm (b)
+  M-1-red-off-deltas         deltaBetween drops every red piece, so a red piece that enters view is
+                             dropped from every delta and can only arrive by whole frame -> arm (b)
   M-2-fog-leak              forSeat ships an unseen enemy piece with source "sight" instead of
                             leaving it off the wire -> arm (c)
   M-3-frames-not-deltas     frameFor always answers a whole frame -> arm (b)
@@ -18,6 +18,14 @@ a product change and the verdict is the wire.
   PB-883 re-anchored M-2 to the live text: the frame loop's source line now reads through the PB-734
   `live` binding (`live ? "sight" : seenReason(...)`) where the bare seenReason call used to be.
   Row names, mutant intents and named arms are unchanged.
+
+  PB-888 re-purposed M-1: the old row (M-1-delta-known-only) stayed green on the relaxed arm (b).
+  Measured at e4a6c444: the round-1 delta re-sends the 22 known pieces and drops the 2 arrivals;
+  the whole-board delta trips the moved*2 whole-frame fallback on rounds 2-4; on round 5 a fresh
+  arrival lets a delta through and the learned pair rides it - round 5 where the clean tree says
+  round 1, and the arm only grades the PATH, so it stayed green. The row now drops every red from
+  every delta: the path stays alive on blue traffic while no red can arrive by delta. Not M-3 -
+  M-3 kills the delta path (every tell a whole frame); this keeps it and blindfolds it to red.
 
 Usage:  python3 web/test/mutants/pb637_frame_mutants.py [--worktree <path>] [--log <path>]
 """
@@ -33,12 +41,14 @@ WT, LOG = battery("pb637_frame_mutants", env_prefix="PB637")
 LOBBY = WT / "web/server/lobby.mjs"
 VIEW = WT / "web/server/view.mjs"
 
-# M-1 is the card's sentence taken literally: the delta carries a piece only when the shadow
-# already knew it. (The older mechanism, setSeatShadow before frameFor, was measured too and is
-# wire-equivalent to M-3 - the delta comes back empty and frameFor falls back to a whole frame -
-# so the cut is the one that loses the piece instead of the one that loses the path.)
+# M-1 drops every red piece from the delta. The cut loses the PIECE, not the PATH: the walker
+# (blue) still rides the delta every round, so frameFor keeps answering deltas and the moved*2
+# whole-frame fallback does not fire - while a red piece that steps into view can never arrive
+# by delta and only shows up on the next whole frame. (The older mechanism, setSeatShadow before
+# frameFor, was measured too and is wire-equivalent to M-3 - the delta comes back empty and
+# frameFor falls back to a whole frame.)
 DIFF_PIECE = "    if (last.pieces[piece.id] !== sig) pieces.push(piece);"
-DIFF_KNOWN_ONLY = "    if (piece.id in last.pieces) pieces.push(piece); // MUTANT M-1: only what the shadow knew"
+DIFF_NO_RED = "    if (piece.side !== \"red\" && last.pieces[piece.id] !== sig) pieces.push(piece); // MUTANT M-1: red never rides a delta"
 
 FULL = "    const full = !seatShadow(room, side);"
 FULL_ALWAYS = "    const full = true; // MUTANT M-3: every tell answers a whole frame"
@@ -61,7 +71,7 @@ TOUCH = ('  if (match && entry && typeof entry === "object") {\n'
 TOUCH_OLD = '  // MUTANT M-4: old order - reading the seat is what creates the meter\n'
 
 MUTANTS = [
-    ("M-1-delta-known-only", LOBBY, DIFF_PIECE, DIFF_KNOWN_ONLY, "(b)"),
+    ("M-1-red-off-deltas", LOBBY, DIFF_PIECE, DIFF_NO_RED, "(b)"),
     ("M-2-fog-leak", VIEW, SEEN, SEEN_LEAK, "(c)"),
     ("M-3-frames-not-deltas", LOBBY, FULL, FULL_ALWAYS, "(b)"),
     # M-4 is the product hunk taken back out: the old order, where building the payload was the
