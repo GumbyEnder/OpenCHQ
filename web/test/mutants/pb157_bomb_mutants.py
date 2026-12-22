@@ -8,8 +8,10 @@ The two pins this battery grades:
                                  berth, 1000 oil once, 0 for a second strike in the same round.
 
   M-1  oil-branch-removed    air.mjs: a type-5 field takes the CASH path again   -> oil rows red
-  M-2  kit-door-no-bomb      app.js: the Kit guard drops the bomb aim (first of
-                             the two identical guards; the Air door keeps it)    -> the door row reds
+  M-2  kit-door-no-bomb      app.js: the Kit guard drops the bomb aim (PB-892: the
+                             anchor carries the Kit door's own comment line, so it
+                             matches once of the two identical guards; the Air door
+                             keeps it)                                            -> the door row reds
   M-3  oil-loss-skipped      air.mjs: the facility branch runs but queues nothing -> both oil pins red
   M-4  second-strike-charged air.mjs: `alreadyCut` is always false, so a second
                              strike in the same round queues a second 1000       -> pb194's 0 reds
@@ -53,10 +55,16 @@ MUTANTS = [
         },
     ),
     (
+        # PB-892: the aim-arming if-line appears twice in app.js (the Kit door and the Air door),
+        # so the bare line matched count=2 and the anchor sweep flagged it STALE. The anchor now
+        # carries the Kit door's own comment line, which appears once, so the anchor matches
+        # exactly once and still lands on the Kit door; the Air door keeps bomb.
         "M-2-kit-door-no-bomb", "web/public/app.js",
-        'if (mission.mode === "strike" || mission.mode === "transfer" || mission.mode === "bomb" || mission.mode === "drop") {',
-        'if (mission.mode === "strike" || mission.mode === "transfer" || mission.mode === "drop") { // MUTANT M-2: the Kit door forgets bomb',
-        2,
+        "// own cell is the right target for it.\n"
+        '          if (mission.mode === "strike" || mission.mode === "transfer" || mission.mode === "bomb" || mission.mode === "drop") {',
+        "// own cell is the right target for it.\n"
+        '          if (mission.mode === "strike" || mission.mode === "transfer" || mission.mode === "drop") { // MUTANT M-2: the Kit door forgets bomb',
+        1,
         {
             "pb157_bomb.mjs": ([DOOR], [OIL_QUEUED]),
         },
