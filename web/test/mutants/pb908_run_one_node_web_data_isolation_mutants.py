@@ -129,13 +129,27 @@ def clean_p903_rows():
 
 
 def store_counts():
-    """Row counts of the three tables PB-913 guards, read-only (AC3 proof)."""
+    """Row counts AND id-set digests of the three tables PB-913 guards, read-only.
+
+    AC3 proof shape per frodo #18400: before/after delta = 0 on counts AND id sets -
+    counts alone cannot see a delete-and-add swap. rooms/matches key on id,
+    match_rounds keys on (match_id, round); the digests are sha256 over the sorted
+    key lists, so the comparison is exact without shipping 5.5k rows over stdout."""
     if not os.path.exists(REAL_DB):
         return None
     con = sqlite3.connect("file:%s?mode=ro" % REAL_DB, uri=True)
     try:
-        return tuple(con.execute("SELECT COUNT(*) FROM %s" % t).fetchone()[0]
-                     for t in ("rooms", "matches", "match_rounds"))
+        counts = tuple(con.execute("SELECT COUNT(*) FROM %s" % t).fetchone()[0]
+                       for t in ("rooms", "matches", "match_rounds"))
+        def digest(query, params=()):
+            rows = sorted(str(r[0]) for r in con.execute(query, params))
+            return hashlib.sha256("\n".join(rows).encode("utf-8")).hexdigest()[:16]
+        ids = (
+            digest("SELECT id FROM rooms"),
+            digest("SELECT id FROM matches"),
+            digest("SELECT match_id || ':' || round FROM match_rounds"),
+        )
+        return counts, ids
     finally:
         con.close()
 
@@ -186,7 +200,7 @@ def sweep_leaked(seen):
 def main():
     refuse_self_mutation("pb908_run_one_node_web_data_isolation_mutants", GRADED, MUTANTS)
     rows = []
-    counts_before = store_counts()
+    snap_before = store_counts()
     cleaned = clean_p903_rows()
     rc, out = run_pin()
     rows.append(("M0-clean-tree", "PASS" if rc == 0 else "FAIL(GREEN REQUIRED)", rc, out,
@@ -225,15 +239,22 @@ def main():
         rows.append((name, verdict, rc, out, before, after, restored, label, cleaned))
 
     # PB-913: the battery owns the store it wrote into - one final cleanup pass after the
-    # last row, then the AC3 proof: rooms/matches/match_rounds counts identical to the
-    # pre-run snapshot and zero p903-vehicle rows left behind.
+    # last row, then the AC3 proof: rooms/matches/match_rounds counts AND id sets identical
+    # to the pre-run snapshot (frodo #18400: delta=0, not absolute zero) and zero p903 rows
+    # left behind.
     cleaned = clean_p903_rows()
-    counts_after = store_counts()
+    snap_after = store_counts()
     residue = p903_residue()
-    ac3 = ("AC3 store counts rooms/matches/match_rounds before=%s after=%s identical=%s; "
-           "p903 residue=%d; final cleanup: %s"
+    counts_before = snap_before[0] if snap_before else None
+    counts_after = snap_after[0] if snap_after else None
+    ids_before = snap_before[1] if snap_before else None
+    ids_after = snap_after[1] if snap_after else None
+    ac3 = ("AC3 store delta rooms/matches/match_rounds counts before=%s after=%s identical=%s; "
+           "id-set digests before=%s after=%s identical=%s; p903 residue=%d; final cleanup: %s"
            % (counts_before, counts_after,
               "yes" if counts_before == counts_after else "NO",
+              ids_before, ids_after,
+              "yes" if ids_before == ids_after else "NO",
               residue, cleaned))
     print(ac3)
 
@@ -254,7 +275,7 @@ def main():
     print("%d mutants, %d red as required, %d wrong" % (len(MUTANTS), len(rows) - 1 - len(bad), len(bad)))
     if tree_clean != "CLEAN":
         bad.append(("tree", tree_clean, None, "", "", "", "", "", ""))
-    if counts_before != counts_after or residue:
+    if counts_before != counts_after or ids_before != ids_after or residue:
         bad.append(("ac3-store", ac3, None, "", "", "", "", "", ""))
     return 1 if bad else 0
 
