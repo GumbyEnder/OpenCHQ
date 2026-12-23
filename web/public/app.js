@@ -5483,6 +5483,18 @@ function connect() {
         // cursor the way it takes the rest of the match's page state.
         buying = null;
         placement = null;
+        // PB-923: the command doors are match-scoped command state the same way the cursor above
+        // is (PB-919's third open disclosure named these three slots as the follow-up). pendingTool
+        // (the aid/nuke picker), pendingMission (the strike/transfer/bomb/drop door) and pendingLoad
+        // (the armed loader pick) otherwise ride a Quit or a room-switch into the next match, and
+        // the new match's FIRST board click spends the old match's command: an armed tool takes the
+        // click and is spent either way (PB-226, the click path above), and an armed mission door
+        // owns the first air click the same way. clearCommand is the same disarm an Escape or an
+        // accepted order performs in-match; a transition ends the match, so it performs it too.
+        // pendingMission returns to its declared default through the door's own producer (PB-193).
+        pendingTool = null;
+        pendingLoad = null;
+        pendingMission = nextDoorMode(pendingMission, "cleared");
         // PB-152: a different room starts the economy dialogue on your own page.
         economyView = "own";
       }
@@ -6273,6 +6285,12 @@ window.__chq = {
     // PB-296a: the infantry a loaded transfer is carrying, so a leg reads the pick instead of
     // racing a toast that a hover refusal can overwrite.
     armedLoad: pendingLoad,
+    // PB-923: the two command doors the room transition must disarm (PB-919's third open
+    // disclosure), read rather than inferred from a wire frame - the same reason PB-245b and
+    // PB-296a read theirs. armedMission is the door's own mode and is never null: "strike" is
+    // its declared default, the value nextDoorMode(..., "cleared") returns.
+    armedTool: pendingTool,
+    armedMission: pendingMission,
     placement: Boolean(placement),
     placementSnap: placement ? placement.snap : null,
     placementBox: placement ? placement.box : null,

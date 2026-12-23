@@ -60,13 +60,13 @@ MUTANTS = [
         ["pb919-placement-not-reset"],
     ),
     (
+        # PB-923 rebase: PB-923's command-door disarms grew the branch body between the cursor
+        # resets and the PB-152 tail, so this anchor now spans the whole tail - the cursor resets
+        # leave the branch, the PB-923 block and the PB-152 lines stay verbatim, and the cursor
+        # resets are re-added after the closing brace. Same mutation, same two arms.
         "M-3-resets-outside-branch", TARGET,
-        RESETS + "\n        // PB-152: a different room starts the economy dialogue on your own page.\n"
-        '        economyView = "own";\n      }\n      room = message.room;',
-        '        // PB-152: a different room starts the economy dialogue on your own page.\n'
-        '        economyView = "own";\n      }\n'
-        "      // MUTANT M-3: the reset is unconditional - it clears a cursor armed mid-match too\n"
-        "      buying = null;\n      placement = null;\n      room = message.room;",
+        '        buying = null;\n        placement = null;\n        // PB-923: the command doors are match-scoped command state the same way the cursor above\n        // is (PB-919\'s third open disclosure named these three slots as the follow-up). pendingTool\n        // (the aid/nuke picker), pendingMission (the strike/transfer/bomb/drop door) and pendingLoad\n        // (the armed loader pick) otherwise ride a Quit or a room-switch into the next match, and\n        // the new match\'s FIRST board click spends the old match\'s command: an armed tool takes the\n        // click and is spent either way (PB-226, the click path above), and an armed mission door\n        // owns the first air click the same way. clearCommand is the same disarm an Escape or an\n        // accepted order performs in-match; a transition ends the match, so it performs it too.\n        // pendingMission returns to its declared default through the door\'s own producer (PB-193).\n        pendingTool = null;\n        pendingLoad = null;\n        pendingMission = nextDoorMode(pendingMission, "cleared");\n        // PB-152: a different room starts the economy dialogue on your own page.\n        economyView = "own";\n      }\n      room = message.room;',
+        '        // PB-923: the command doors are match-scoped command state the same way the cursor above\n        // is (PB-919\'s third open disclosure named these three slots as the follow-up). pendingTool\n        // (the aid/nuke picker), pendingMission (the strike/transfer/bomb/drop door) and pendingLoad\n        // (the armed loader pick) otherwise ride a Quit or a room-switch into the next match, and\n        // the new match\'s FIRST board click spends the old match\'s command: an armed tool takes the\n        // click and is spent either way (PB-226, the click path above), and an armed mission door\n        // owns the first air click the same way. clearCommand is the same disarm an Escape or an\n        // accepted order performs in-match; a transition ends the match, so it performs it too.\n        // pendingMission returns to its declared default through the door\'s own producer (PB-193).\n        pendingTool = null;\n        pendingLoad = null;\n        pendingMission = nextDoorMode(pendingMission, "cleared");\n        // PB-152: a different room starts the economy dialogue on your own page.\n        economyView = "own";\n      }\n      // MUTANT M-3: the reset is unconditional - it clears a cursor armed mid-match too\n      buying = null;\n      placement = null;\n      room = message.room;',
         ["pb919-buying-reset-outside-branch", "pb919-placement-reset-outside-branch"],
     ),
 ]
