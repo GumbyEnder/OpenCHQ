@@ -20,6 +20,11 @@ stay red), (d) is "the seat was not told". M-2's second red is structural and is
 instead of being left out of the claim: a mutant's verdict is the exact set of arms it reds, so an
 unexpected third red still fails the row.
 
+PB-918 re-anchor: M-2's anchor trailed `site.owner = side;`, which PB-712 replaced with
+`setOwner(match, site, side);` (owners.mjs is the ONE writer of the owner byte). The anchor now
+trailes the setOwner line, count=1 on the capture block. The mutant's meaning is unchanged: setOwner
+IS the owner-byte write in the capture flow, so dropping it still reds (b)+(c) and leaves (d) green.
+
 The clean tree is graded first (must be green). "red as required" means rc != 0 AND the leg's FAIL
 lines are exactly the set the mutant declares, each matched by its own sentence - not a token found
 anywhere in the output, because a battery that credits a substring signs a mutant that reds every arm.
@@ -56,7 +61,7 @@ MUTANTS = [
     ),
     (
         "M-2-capture-does-not-flip", "web/server/economy.mjs",
-        "      recordSiteProvenance(match, site, SITE_TAKEN_BY_FORCE);\n      site.owner = side;",
+        "      recordSiteProvenance(match, site, SITE_TAKEN_BY_FORCE);\n      setOwner(match, site, side);",
         "      recordSiteProvenance(match, site, SITE_TAKEN_BY_FORCE);  // MUTANT M-2: the owner byte is not written",
         ["(b) Sevastopol flipped to blue in room().sites", "(c) the map carries the flip"],
     ),

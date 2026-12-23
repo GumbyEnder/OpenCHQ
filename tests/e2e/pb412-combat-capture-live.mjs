@@ -212,7 +212,7 @@ async function main() {
     const tried = [];
     const orderedRound = new Map();
     let owned = false;
-    const deadline = Date.now() + 150000;
+    const deadline = Date.now() + 240000;
     const combat = new Map();
     const captures = new Map();
     while (!owned && Date.now() < deadline) {
@@ -232,10 +232,21 @@ async function main() {
       // PB-569: Sevastopol now opens with a red infantry ON the city and a tank 3 cells off, so the
       // old one-order-per-piece march fed the garrison one attacker per arrival and each died to the
       // city's militia alone. A player re-presses the assault every round: order every living piece
-      // inside 12 cells onto the city once per ROUND, so the survivors keep hitting as a wave instead
-      // of standing idle after their first exchange.
+      // onto the city once per ROUND, so the survivors keep hitting as a wave instead of standing
+      // idle after their first exchange.
+      //
+      // PB-918: the PB-569 press was tuned at gap<=12 / six-per-round, and the fidelity wave since
+      // (PB-694 cover and dig-in, PM 14727) made the city defence hard enough that the press fed
+      // the garrison killable arrivals one at a time: measured at base c6673fb7 the whole near wave
+      // died (7 pieces, all dead) and Sevastopol never flipped - the control leg went red for the
+      // scenario, not for the product (Red took Kharkov live in the same run, and the headless
+      // capture nodes are green at base). A player commits the whole map: order EVERY living land
+      // piece at the city, twelve orders per round so the re-press stays cheap, and let the far
+      // pieces arrive as fresh waves once the near ones have softened the garrison. Measured fix:
+      // capture at round 28 with 20 pieces committed and 8 lost; the window doubles to 240s so the
+      // far waves can walk in.
       const round = Number(sample.round);
-      const wave = attackers.filter((piece) => piece.gap <= 12).slice(0, 6);
+      const wave = attackers.slice(0, 12);
       for (const lead of wave) {
         if (orderedRound.get(lead.id) === round) continue;
         const sent = await page.evaluate(({ id, x, y }) => {
@@ -367,9 +378,13 @@ async function main() {
     console.log("  evidence " + OUT);
   } finally {
     await browser.close().catch(() => {});
-    if (child) child.kill("SIGTERM");
   }
+  // PB-918: echoEnd must read the build while the own-server child is still alive. The old shape
+  // killed the child in the finally above and then fetched /api/version from a dead port, so every
+  // own-server run - which is what the mutant battery runs - ended E_BUILD_UNREADABLE and the
+  // marker went RED even when every row passed.
   const sameBuild = await echoEnd("PB412_E2E", BASE, START_BUILD);
+  if (child) child.kill("SIGTERM");
   process.exit(legMarker("PB412_E2E", rows, sameBuild));
 }
 
