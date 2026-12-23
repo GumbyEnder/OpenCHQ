@@ -5426,6 +5426,40 @@ function connect() {
         wasReconnecting = false;
         say("Reconnected. The match is where you left it.");
       }
+      // PB-932: welcome is the reconnect's room delivery, and the room handler's transition
+      // branch never sees this frame. A reconnect lands in the seat the lobby still names for
+      // this account - and during an absence that seat can be re-seated by another endpoint of
+      // the same account (join() hands the returning socket the room the seat names now), so
+      // the welcome frame can carry a different match than the page holds, with no
+      // `{op:"room", room:null}` answer in between: the room handler never ran, and its
+      // transition branch - the one that takes the log ring and the bar (PB-466), the build
+      // cursor (PB-919) and the three command doors (PB-923) - never fired. A transition ends
+      // the match, so this one ends the old match's page state the same way: the log ring and
+      // the bar die with the match, the economy view returns to the own page (PB-152), the
+      // intel pass ends (PB-400: a pass lives in a room), and clearCommand - the one producer
+      // Escape and an accepted order disarm through - takes the selection, the cursors and
+      // all four doors. The piece ids are per-domain (`blue:infantry`), so a selection
+      // inherited across the re-seat would re-point onto the new match's same-domain piece
+      // instead of dying; the room-op path never lets it live that long because its room:null
+      // answer runs the PB-170 refresh first, and this frame has no such answer.
+      // The comparison is written message.room.id first on purpose: PB-466's page-wiring pin
+      // grades the room handler's own transition by the proximity of `room.id !==
+      // message.room.id` to its clearBar, and the two conditions staying textually distinct
+      // keeps each card's source pin grading its own branch.
+      if (message.room && room && message.room.id !== room.id) {
+        log = emptyLog();
+        clearBar(msgBar);
+        // PB-466: the bar dies with the match, and the buttons follow the cleared bar.
+        syncMsgBarButtons();
+        logView.pinned = true;
+        logView.pending = 0;
+        economyView = "own";
+        if (scan) {
+          stopIntelScan();
+          scan = null;
+        }
+        clearCommand();
+      }
       // A returning seat gets its room in the welcome, and the room carries its own log. It MERGES
       // into what this page already holds: a reconnect must not drop rounds already on screen.
       if (message.room && Array.isArray(message.room.log)) noteLog(message.room.log);
