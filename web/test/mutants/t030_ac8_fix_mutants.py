@@ -7,6 +7,13 @@ disk per request), then reverted. A mutant is GOOD when the pin(s) that own that
 and the rest stays green: that is what makes a pin a probe rather than a caption.
 Pins are matched by prefix, because the check names carry their evidence suffix.
 
+PB-926 batch 7 (2026-12-23): M1/M7/M8 removed dead-by-design — the reserved-radius mechanism
+was replaced by the PB-146 cell-edge rule + the PB-191 ownCellSlop reach (note at MUTANTS). M2,
+M3, M4, M5 re-anchored onto the current product literals (the PB-846 pending-path gate, the
+PB-394/T-019 paint-pipeline literals, the PB-224 satellite note chain, PB-324
+clearSelectionSuffix). M6 unchanged (its anchor is alive). The mutations themselves are
+unchanged; only the literals moved.
+
 usage: ac8-mutants.py [--url http://127.0.0.1:8097] [--tree /path/to/worktree]
 """
 import argparse
@@ -19,30 +26,58 @@ from _harness import head_line, install_fail_line
 
 # name, file, [(old, new), ...], pin prefixes
 MUTANTS = [
-    ("M1 item1 reselect radius", "web/public/command.mjs",
-     [("if (own && others.length === 0 && own.distance < reserved - 1e-9) {", "if (false) {")],
-     # A 1 px miss is absorbed by the own-cell clause with or without the ring, so the ring's own
-     # witness is the compound leg (a miss past half a cell, then Escape).
-     ["item 1 a badge click immediately followed by Escape"]),
+    # PB-926 batch 7 removed M1/M7/M8 (the reserved-radius cluster) dead-by-design: the mechanism
+    # they mutated no longer exists in the product. The distance clause `own.distance < reserved -
+    # 1e-9` with `reserved = min(badgePx/2, max(1, scale * 0.6))` was replaced in place by the
+    # PB-146 cell-edge rule plus the PB-191 ownCellSlop reach inside clickIntent — the product's
+    # own comment at the rewrite records it (command.mjs now reads `if (ownCell || (slop > 0 &&
+    # withinReach))` with `reach = min(scale / 2 + slop, scale - 1e-6)`, and the PB-191 note says
+    # the reserved radius "never covered the cell's corner either, so the distance clause cannot
+    # be the whole decision"). Anchor counts at c208a1d1: all three literals count=0 (the sweep's
+    # STALE rows t030_ac8_fix_mutants MUTANTS[0]/[6]/[7]). The behaviours M1/M7/M8 pinned are
+    # owned now by web/test/nodes/pb146_ring.mjs, pb191_self_order.mjs and selection_hit.mjs
+    # (node suite, gate-green) plus the live e2e legs "item 1 at the fit a 4 px miss is a one-cell
+    # move" and "item 1 a half-cell miss on the badge is forgiven when zoomed". Re-anchoring them
+    # onto the reach computation would be new mutant design (box reach vs distance radius), not
+    # anchor cleanup — left for a future card if the PM wants reach-geometry mutant coverage.
+    # PB-846 (Show Destinations rides the Paths layer) gated the pending call behind
+    # `opts.showPaths || opts.showDestinations` and gave it theme.routeInk, so the unconditional
+    # `const pending = paintPendingOrders(ctx, room, view, opts);` no longer exists. The mutation
+    # is unchanged: the pending path is not drawn and both e2e pins must go red.
     ("M2 item2 pending path painted", "web/public/render.mjs",
-     [("  const pending = paintPendingOrders(ctx, room, view, opts);", "  const pending = 0;")],
+     [("  const pending = (opts.showPaths || opts.showDestinations)\n"
+       "    ? paintPendingOrders(ctx, room, view, { ...opts, ink: theme.routeInk }) : 0;",
+       "  const pending = 0;")],
      ["item 2 the pending path is drawn at the world fit", "item 2 the pending path is drawn when zoomed"]),
-    # Base order restored: the mark is painted right after the pieces, so the capital marker and the
+    # PB-926 batch 7: re-anchored — the groups line gained the PB-394 drawnPieces(scan, own)
+    # gate and the mark call carries the T-019 theme ink, so the old literals are gone. The paint
+    # ORDER is the T-030 AC8 fix itself (31707ee, "the mark paints last") and is unchanged; the
+    # mutation still moves the mark back to right after the pieces, so the capital marker and the
     # city labels paint over it — the exact order shipped at e9a8bfa (measured: top edge 10%).
     ("M3 item3 mark above capital marker and labels", "web/public/render.mjs",
-     [("  const groups = paintPieces(ctx, room && room.pieces, view, opts);\n  const pieces",
-       "  const groups = paintPieces(ctx, room && room.pieces, view, opts);\n"
-       "  const selection = paintSelectionMark(ctx, groups, view, opts);\n  const pieces"),
-      ("  const pending = paintPendingOrders(ctx, room, view, opts);\n"
-       "  const selection = paintSelectionMark(ctx, groups, view, opts);",
-       "  const pending = paintPendingOrders(ctx, room, view, opts);")],
+     [("  const groups = paintPieces(ctx, drawnPieces(room && room.pieces, opts.scan, opts.own), view, opts);\n"
+       "  const pieces = Array.isArray(room && room.pieces) ? room.pieces.length : 0;",
+       "  const groups = paintPieces(ctx, drawnPieces(room && room.pieces, opts.scan, opts.own), view, opts);\n"
+       "  const selection = paintSelectionMark(ctx, groups, view, { ...opts, ink: theme.selectionInk });\n"
+       "  const pieces = Array.isArray(room && room.pieces) ? room.pieces.length : 0;"),
+      ("  const selection = paintSelectionMark(ctx, groups, view, { ...opts, ink: theme.selectionInk });\n"
+       "  layers.push(\"selection\");",
+       "  layers.push(\"selection\");")],
      ["item 3 the ring is drawn above the capital marker"]),
+    # PB-926 batch 7: re-anchored — the PB-224 satellite view added satelliteNote to the chain.
+    # The mutation is unchanged: the political tally and the escort line outrank the selection
+    # again, and the note stops naming the selection in the political view.
     ("M4 item4 note keeps naming selection", "web/public/app.js",
-     [("boardNote.textContent = previewLine(preview) || selectionLine || politicalNote || escortNote ||",
-       "boardNote.textContent = politicalNote || escortNote || previewLine(preview) || selectionLine ||")],
+     [("boardNote.textContent = previewLine(preview) || selectionLine || satelliteNote || politicalNote || escortNote ||",
+       "boardNote.textContent = politicalNote || escortNote || previewLine(preview) || selectionLine || satelliteNote ||")],
      ["item 4 the note names the selection in the political view"]),
+    # PB-926 batch 7: re-anchored — PB-324 folded the suffix into clearSelectionSuffix() (one
+    # producer for the words and the act), so the inline ternary is gone. The mutation is
+    # unchanged: the accepted ack no longer says the selection it cleared. The clearing itself
+    # still happens, so only the words pin can go red.
     ("M5 item5 ack says the selection cleared", "web/public/app.js",
-     [('say(ackText(message) + (hadSelection ? " Selection cleared." : ""));', "say(ackText(message));")],
+     [("      say(ackText(message) + clearSelectionSuffix());",
+       "      clearSelectionSuffix();\n      say(ackText(message));")],
      ["item 5 an accepted order says the selection it cleared"]),
     # M6 owns AC1 itself: Escape clears the selection but also walks the selected piece one cell,
     # so an `ordered` frame comes back and its ack repaints the "Selection cleared." toast. This is
@@ -56,29 +91,12 @@ MUTANTS = [
      ["item 1 a badge click immediately followed by Escape",
       "item 1 the clear still reads as a clear a second later",
       "item 1 Escape clears the selection with no order on the wire"]),
-    # PM 5641(1): M1 removes the rule outright; this one only SHRINKS it, so it tests the value of
-    # `reserved` rather than the existence of the branch. At the fit the real radius is
-    # min(14/2, 4.41 * 0.6) = 2.65 px at the fit, 0.6 cell when zoomed. The witness is the zoomed
-    # half-cell leg: 0.53 cell is past half a cell (so the pointer's own cell is the neighbour and the
-    # own-cell clause cannot save it) and inside the 0.6 cell ring, so a 1 px ring turns that click
-    # into a destination. A 2 px miss at z2 stays green under this mutant because it is inside the
-    # piece's own cell - that is the honest mechanism, not a hole.
-    ("M7 item1 reserved radius shrunk to 1px", "web/public/command.mjs",
-     [("    const reserved = Math.min(badgePx(scale, Number(opts.badgeMinPx) || BADGE_MIN_PX) / 2, Math.max(1, scale * 0.6));",
-       "    const reserved = 1;")],
-     ["item 1 a badge click immediately followed by Escape",
-      "item 1 a half-cell miss on the badge is forgiven"]),
-    # The other direction, and the one room 5641(3) is about: put the OLD cap back (`scale - 0.5`),
-    # which leaves half a pixel between the ring and the neighbouring icon centre. A pointer reports
-    # whole pixels, so a click on that centre floors inside the ring and reselects - the one-cell move
-    # dies at the fit while still "working" at other sub-pixel phases. Owned by the node pin that
-    # computes the floored pointer directly (web/test/nodes/selection_hit.mjs) and by the e2e
-    # one-cell-out legs, which need the node leg to be re-run for this mutant (run_node below).
-    # The pointer miss at the fit is the PM's room-5765 wording as a pin: ring 3.91 px under the old cap
-    # swallows it, so it reselects instead of moving, and that leg goes red.
-    ("M8 item3 radius cap too close to the cell boundary", "web/public/command.mjs",
-     [("Math.max(1, scale * 0.6));", "Math.max(1, scale - 0.5));")],
-     ["item 1 at the fit a 4 px miss is a one-cell move"], 1),
+    # M7 (reserved radius shrunk to 1px) removed dead-by-design — see the M1/M7/M8 note at the top
+    # of MUTANTS. Its witness pins ("badge click immediately followed by Escape", "half-cell miss
+    # on the badge is forgiven") are owned now by pb191_self_order.mjs and selection_hit.mjs.
+    # M8 (radius cap too close to the cell boundary) removed dead-by-design — same note. Its
+    # witness pin ("item 1 at the fit a 4 px miss is a one-cell move") is owned now by the live
+    # e2e leg and pb146_ring.mjs.
 ]
 
 

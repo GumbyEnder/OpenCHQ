@@ -42,7 +42,10 @@ HIT_FILTER = (
     "    hits = hits.filter((hit) => String(hit.piece.id) !== String(selectedId)\n"
     "      || (wrapX(Number(hit.piece.x), boardW) === cell.x && Number(hit.piece.y) === cell.y));"
 )
-CASING = "  ctx.strokeStyle = mark.casing;\n  ctx.lineWidth = 4;"
+# PB-926 batch 7: re-anchored 4 -> 5. PB-060 widened the selection casing (render.mjs
+# paintSelectionMark); the literal width-4 casing no longer exists, so the sweep counts the
+# anchor as STALE. The mutation is unchanged: the casing stroke turns into the accent ink.
+CASING = "  ctx.strokeStyle = mark.casing;\n  ctx.lineWidth = 5;"
 MARK_HEAD = "export function selectionMarkFor(groups, view, opts = {}) {\n  const selectedId = opts.selectedId;"
 UNWRAP = "    else x += wrapDelta(raw, cell.x, boardW);"
 
@@ -67,7 +70,7 @@ MUTANTS = [
      "selection_hit",
      "the selected-piece hit filter is gone, so a one-cell move is a re-selection (%s)" % at(COMMAND, HIT_FILTER)),
     ("M3-no-casing", RENDER, CASING,
-     "  ctx.strokeStyle = mark.ink;\n  ctx.lineWidth = 4;",
+     "  ctx.strokeStyle = mark.ink;\n  ctx.lineWidth = 5;",
      "selection_feedback",
      "the dark casing under the accent ring is dropped (%s)" % at(RENDER, CASING)),
     ("M4-no-mark", RENDER, MARK_HEAD,
