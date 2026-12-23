@@ -26,10 +26,16 @@ count. Each row records the md5 of the edited file before the edit and after the
 requires the restore to be byte-identical, and the tree must be clean at the end (AC3/AC4).
 
 Store state: M-1's run legitimately writes pb903-vehicle rooms to the real dev store - that
-write IS the pinned defect, and it is why every row first deletes rooms whose state carries a
-"p903_ username, so each row starts from the same store state and M-1's red always lands on the
-consecutive-run arm instead of an earlier leftover. Only pb903-vehicle rooms are ever deleted;
-the battery never touches other rows.
+write IS the pinned defect, and it is why every row first deletes the pb903-vehicle rows, and
+why the battery ends with one more cleanup pass: each row starts from the same store state,
+M-1's red always lands on the consecutive-run arm instead of an earlier leftover, and the run
+leaves no residue behind. PB-913: the reset is rooms-AND-children. matches.id and
+match_rounds.match_id are the room id (web/server/history.mjs startFilm/appendFrame), so a
+rooms-only reset orphans the film rows the vehicle's rooms carry (frodo #18353/#18356:
+matches 92->95, match_rounds 5555->5557 after one battery run). The reset therefore deletes
+match_rounds and matches keyed by the p903 room ids BEFORE deleting the rooms. Only pb903-
+vehicle rows are ever deleted; the battery never touches other rows - pre-existing orphan rows
+belonging to other vehicles are left exactly as they are.
 
 Usage:  python3 pb908_run_one_node_web_data_isolation_mutants.py [--worktree <path>] [--log <path>]
 """
@@ -76,17 +82,81 @@ def md5(p):
     return hashlib.md5(pathlib.Path(p).read_bytes()).hexdigest()
 
 
-def clean_p903_rooms():
-    """Delete only the rooms the pb903 vehicle creates (state carries a \"p903_ username), so
-    every row starts from the same store state. M-1's red must land on the consecutive-run arm,
-    not on a stale leftover from an earlier row."""
+def clean_p903_rows():
+    """Delete only the rows the pb903 vehicle creates, and nothing else.
+
+    PB-913 (frodo #18353/#18356): the old reset deleted `rooms` only. The vehicle's
+    rooms carry film children - matches.id and match_rounds.match_id ARE the room id
+    (web/server/history.mjs startFilm/appendFrame) - so every M-1/M-2 run left orphan
+    match/round rows in the real dev store (measured: matches 92->95, match_rounds
+    5555->5557 after one battery run). The reset now collects the vehicle's room ids
+    FIRST, deletes their match_rounds and matches, then the rooms; a username sweep
+    catches film rows whose room an older rooms-only reset already deleted. Rows of
+    other vehicles (soakmxb, pb788air, perfmx, ...) are never touched, so a battery
+    run leaves the store's row counts exactly as it found them (AC3)."""
     if not os.path.exists(REAL_DB):
         return "no-store"
     con = sqlite3.connect(REAL_DB)
     try:
-        cur = con.execute("DELETE FROM rooms WHERE state LIKE ? ESCAPE '\\'", ('%"p903\\_%',))
+        room_ids = [r[0] for r in con.execute(
+            "SELECT id FROM rooms WHERE state LIKE ? ESCAPE '\\'", ('%"p903\\_%',))]
+        deleted_rooms = deleted_matches = deleted_rounds = 0
+        if room_ids:
+            marks = ",".join("?" * len(room_ids))
+            deleted_rounds = con.execute(
+                "DELETE FROM match_rounds WHERE match_id IN (%s)" % marks, room_ids).rowcount
+            deleted_matches = con.execute(
+                "DELETE FROM matches WHERE id IN (%s)" % marks, room_ids).rowcount
+        deleted_rooms = con.execute(
+            "DELETE FROM rooms WHERE state LIKE ? ESCAPE '\\'", ('%"p903\\_%',)).rowcount
+        # Historical-residue sweep: film rows whose room an older rooms-only reset
+        # already deleted can no longer be found by room id; find them by the
+        # vehicle's usernames instead.
+        cur = con.execute(
+            "DELETE FROM match_rounds WHERE match_id IN ("
+            "SELECT id FROM matches WHERE blue_user LIKE ? ESCAPE '\\' "
+            "OR red_user LIKE ? ESCAPE '\\')", ("p903\\_%", "p903\\_%"))
+        deleted_rounds += cur.rowcount
+        cur = con.execute(
+            "DELETE FROM matches WHERE blue_user LIKE ? ESCAPE '\\' "
+            "OR red_user LIKE ? ESCAPE '\\'", ("p903\\_%", "p903\\_%"))
+        deleted_matches += cur.rowcount
         con.commit()
-        return "deleted=%d" % cur.rowcount
+        return "del rooms=%d matches=%d rounds=%d" % (
+            deleted_rooms, deleted_matches, deleted_rounds)
+    finally:
+        con.close()
+
+
+def store_counts():
+    """Row counts of the three tables PB-913 guards, read-only (AC3 proof)."""
+    if not os.path.exists(REAL_DB):
+        return None
+    con = sqlite3.connect("file:%s?mode=ro" % REAL_DB, uri=True)
+    try:
+        return tuple(con.execute("SELECT COUNT(*) FROM %s" % t).fetchone()[0]
+                     for t in ("rooms", "matches", "match_rounds"))
+    finally:
+        con.close()
+
+
+def p903_residue():
+    """Rows the pb903 vehicle could still own after a cleanup pass - must be zero,
+    otherwise the battery itself is leaving the residue PB-913 exists to remove."""
+    if not os.path.exists(REAL_DB):
+        return 0
+    con = sqlite3.connect("file:%s?mode=ro" % REAL_DB, uri=True)
+    try:
+        n = con.execute("SELECT COUNT(*) FROM rooms WHERE state LIKE ? ESCAPE '\\'",
+                        ('%"p903\\_%',)).fetchone()[0]
+        n += con.execute("SELECT COUNT(*) FROM matches WHERE blue_user LIKE ? ESCAPE '\\' "
+                         "OR red_user LIKE ? ESCAPE '\\'",
+                         ("p903\\_%", "p903\\_%")).fetchone()[0]
+        n += con.execute("SELECT COUNT(*) FROM match_rounds WHERE match_id IN ("
+                         "SELECT id FROM matches WHERE blue_user LIKE ? ESCAPE '\\' "
+                         "OR red_user LIKE ? ESCAPE '\\')",
+                         ("p903\\_%", "p903\\_%")).fetchone()[0]
+        return n
     finally:
         con.close()
 
@@ -116,14 +186,15 @@ def sweep_leaked(seen):
 def main():
     refuse_self_mutation("pb908_run_one_node_web_data_isolation_mutants", GRADED, MUTANTS)
     rows = []
-    cleaned = clean_p903_rooms()
+    counts_before = store_counts()
+    cleaned = clean_p903_rows()
     rc, out = run_pin()
     rows.append(("M0-clean-tree", "PASS" if rc == 0 else "FAIL(GREEN REQUIRED)", rc, out,
                  "", "", "", "", cleaned))
     if rc != 0:
         print("the clean tree is already red - mutants prove nothing (%s)" % cleaned)
     for name, path, old, new, arm, label in MUTANTS:
-        cleaned = clean_p903_rooms()
+        cleaned = clean_p903_rows()
         seen = tmp_dirs()
         before = md5(path)
         original = path.read_bytes()
@@ -153,6 +224,19 @@ def main():
             verdict = "PASS(red %s: %s)" % (arm, label)
         rows.append((name, verdict, rc, out, before, after, restored, label, cleaned))
 
+    # PB-913: the battery owns the store it wrote into - one final cleanup pass after the
+    # last row, then the AC3 proof: rooms/matches/match_rounds counts identical to the
+    # pre-run snapshot and zero p903-vehicle rows left behind.
+    cleaned = clean_p903_rows()
+    counts_after = store_counts()
+    residue = p903_residue()
+    ac3 = ("AC3 store counts rooms/matches/match_rounds before=%s after=%s identical=%s; "
+           "p903 residue=%d; final cleanup: %s"
+           % (counts_before, counts_after,
+              "yes" if counts_before == counts_after else "NO",
+              residue, cleaned))
+    print(ac3)
+
     proc = subprocess.run(["git", "-C", str(WT), "status", "--porcelain"],
                           stdout=subprocess.PIPE, text=True)
     tree_clean = "CLEAN" if proc.stdout.strip() == "" else "DIRTY: " + proc.stdout.strip()[:200]
@@ -170,6 +254,8 @@ def main():
     print("%d mutants, %d red as required, %d wrong" % (len(MUTANTS), len(rows) - 1 - len(bad), len(bad)))
     if tree_clean != "CLEAN":
         bad.append(("tree", tree_clean, None, "", "", "", "", "", ""))
+    if counts_before != counts_after or residue:
+        bad.append(("ac3-store", ac3, None, "", "", "", "", "", ""))
     return 1 if bad else 0
 
 
