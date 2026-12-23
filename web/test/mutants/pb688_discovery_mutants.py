@@ -31,7 +31,11 @@ NODE_FILE = "pb688_discovery_leg.mjs"
 RUNNER = "web/test/run-one-node.mjs"
 DISCOVERIES = "web/server/discoveries.mjs"
 
-SIGHT_HEAD = "  return Math.max(dx, dy) <= sightCells();\n"
+# PB-914 batch-6 re-anchor: PB-762 replaced the sweep's inline 8-cell Chebyshev box
+# (Math.max(dx, dy) <= sightCells()) with the shared seat-view predicate insideSight()
+# (the viewer's own class radius in dist2, rules.insideSight). The anchor follows the
+# live withinSight body; the mutation still makes the sweep's range test never match.
+SIGHT_HEAD = "  return insideSight(from, site);\n"
 SIGHT_MUTANT = "  return false; // MUTANT M-1: the sweep finds nothing\n"
 
 MARK_HEAD = "    if ((known & bit) !== 0) continue;\n"

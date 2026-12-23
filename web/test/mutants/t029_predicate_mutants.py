@@ -66,11 +66,14 @@ NODE = (
 REACH = "  if (onAirLayer(piece)) return 0;"
 REACH_IN_RANGE = "export function rangeOf(piece, combat = null) {\n  if (!piece) return 0;\n" + REACH
 CANDIDATES = "    if (onAirLayer(other)) continue;"
+# PB-914 batch-6: PB-204 added `const block = combatRules();` to the candidatesFor head;
+# the citation block follows the live shape so at() reports the real line, not ??.
 CANDIDATES_IN_SCAN = (
     "export function candidatesFor(piece, pieces) {\n"
     "  if (!piece) return [];\n"
     "  const range = rangeOf(piece);\n"
     "  if (range <= 0) return [];\n"
+    "  const block = combatRules();\n"
     "  const out = [];\n"
     "  for (const other of pieces || []) {\n"
     "    if (!other || other.id === piece.id) continue;\n"
@@ -103,11 +106,17 @@ MUTANTS = [
         "behavioural",
         "rangeOf's air check re-narrowed to the kind alone (%s)" % at(COMBAT, REACH_IN_RANGE),
     ),
+    # PB-914 batch-6 re-anchor: PB-204 squared the candidatesFor distance compare
+    # (engageRange2/squaredDistance + combatRules()), so the old air-check+push pair no
+    # longer exists, and the chooseTarget scan grew its own PB-204 comment - the bare
+    # air-check line occurs twice. The anchor is the air-check line plus the unique
+    # candidatesFor comment line; the mutation still swaps only the air check for the
+    # kind-alone test, and the node's domain-air tank arm still reds it.
     (
         "combat-target-arm",
         COMBAT,
-        CANDIDATES + "\n    if (distance(piece, other) <= range) out.push(other);",
-        '    if (other.kind === "aircraft") continue;\n    if (distance(piece, other) <= range) out.push(other);',
+        CANDIDATES + "\n    // PB-204: the matrix column is a squared threshold, so the compare is squared. Chebyshev here",
+        '    if (other.kind === "aircraft") continue;\n    // PB-204: the matrix column is a squared threshold, so the compare is squared. Chebyshev here',
         "RED",
         "-",
         "behavioural",
