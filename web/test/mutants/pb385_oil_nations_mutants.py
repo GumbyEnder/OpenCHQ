@@ -11,6 +11,16 @@ back and the pin notices it. A mutant that stays green means the arm it targets 
   M-5  (p1-region-map)   an extension row is renamed away from the oil list's own word (UK/Norway -> UK)
   M-6  (p1-region-map)   countries() ignores the extension, so ids 38-47 have no name
 
+PB-921 (2026-12-23) removed a seventh mutant, M-7-ownership-arm-still-lives, added after this list
+was written. Its anchor - the direct `site.owner = side;` write - died in PB-712, which moved owner
+writes into owners.mjs's setOwner, and the anchor sweep reported it STALE ever since. Re-anchoring
+onto the surviving write site (economy.mjs's `setOwner(match, site, side); // null when the country
+is not one of the two sides`) does not save the mutant: the pin's city-country arm is unreachable in
+every era it runs - the fromFile years skip typed table sites in both the seeding loop and the pin,
+and 2023 is dealt (PB-656), so the pin skips the country check entirely. Measured at 0ca3f998: the
+re-anchored mutant left ownership.mjs at ONE_CTX_OK and the file restored byte-identical. The arm
+M-7 graded is now structurally guarded, so the mutant is redundant rather than stale.
+
 Usage:  python3 pb385_oil_nations_mutants.py [--worktree <path>] [--log <path>]
 The tree must be clean before and after; every mutant is restored byte-for-byte.
 """
@@ -58,13 +68,6 @@ MUTANTS = [
      "  for (const name of extension.names || []) {\n    if (typeof name === \"string\" && name) list.push(name);\n  }",
      "  // MUTANT M-6: the extension rows are never appended",
      ("arm", "(p1-region-map)"), "pb385_oil_nations.mjs"),
-    # The ownership exemption must be ALIVE, not a swallow: a city (not a well) that lands in
-    # country 40 while blue holds it still reds the arm the exemption lifted (frodo 10960 §4).
-    # Seattle is blue in 2023, the one era that seeds owners by country.
-    ("M-7-ownership-arm-still-lives", ECONOMY,
-     "    site.owner = side; // null when the country is not one of the two sides",
-     "    site.owner = site.name === \"Seattle\" ? \"blue\" : side; site.country_id = site.name === \"Seattle\" ? 40 : site.country_id; // MUTANT M-7 city -> 40",
-     ("text", "owns Seattle in country 40"), "ownership.mjs"),
 ]
 
 

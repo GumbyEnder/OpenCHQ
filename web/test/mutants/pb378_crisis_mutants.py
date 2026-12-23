@@ -15,6 +15,12 @@ time", and M-6 (the militia arm, in web/server/tick.mjs rather than log.mjs) rem
 guard so an id carrying a pieceId is stamped whether or not it is a board piece. M-6 must red the
 pin's militia assertion by name - a militia id never raises a first-engagement crisis.
 
+PB-921 (2026-12-23) moved M-6's target file (web/server/tick.mjs) ahead of the anchor inside the
+tuple. The anchor sweep resolves flat entries as (name?, rel, old, ...), so with the target at index
+5 it read M-6's trailing want string as the anchor and reported a false STALE. The mutant itself was
+never broken - the anchor `if (!onBoard.has(key)) continue;` is alive in tick.mjs and M-6 reds the
+militia assertion - only the entry's shape defeated the resolver.
+
 Usage:  python3 web/test/mutants/pb378_crisis_mutants.py <worktree>
 (Both aliases used by earlier harnesses - path as the only positional argument - work the same way.)
 The tree must be clean before and after; any mutant that leaves it dirty aborts the run.
@@ -49,6 +55,7 @@ PAY_LINE = 'push("paid " + billionsText(paid) + (from ? " from " + from + (from 
 PAY_WITH_CELL = 'push("paid " + billionsText(paid) + (from ? " from " + from + (from === 1 ? " city" : " cities") : ""), null, null, { x: 3, y: 4 });'
 
 # name, old, new, expect, why
+# (M-6 carries its target file at index 1 - PB-921 - so the sweep's flat shape reads rel before old)
 MUTANTS = [
     ("first-engagement-cell", ENGAGE_CELL, ENGAGE_NO_CELL, "RED",
      "the first engagement loses its cell - AC (e)'s first class"),
@@ -69,10 +76,11 @@ MUTANTS = [
     # so it gets an in-tree mutant. Removing the on-board guard stamps ANY id carrying a pieceId,
     # militia ids included; the pin must red on the militia assertion while the per-piece A/B arms
     # stay green (measured at 64121f0 by militia-arms-probe.mjs, frodo 11045/11047).
-    ("M-6-militia-gets-a-stamp",
+    # PB-921: the target file moved to index 1 so the anchor sweep resolves (rel, old) in that order.
+    ("M-6-militia-gets-a-stamp", TICK,
      "    if (!onBoard.has(key)) continue;",
      "    // M-6 MUTANT: any event carrying a pieceId stamps, board piece or not (PD-4 f broken)",
-     "RED", "a militia id must never be stamped (PD-4 f)", TICK,
+     "RED", "a militia id must never be stamped (PD-4 f)",
      "a militia id is never stamped"),
 ]
 
@@ -94,9 +102,16 @@ def main():
     print("worktree %s at %s" % (WT, head))
     rows = []
     for entry in MUTANTS:
-        name, old, new, expect, why = entry[:5]
-        target = entry[5] if len(entry) > 5 else LOG_SRC
-        want = entry[6] if len(entry) > 6 else ""
+        name = entry[0]
+        # PB-921: M-6 carries its target file at index 1 (the sweep's flat shape reads rel before
+        # old); the log.mjs mutants carry no target and default to LOG_SRC.
+        if isinstance(entry[1], pathlib.Path):
+            target, old, new, expect, why = entry[1], entry[2], entry[3], entry[4], entry[5]
+            want = entry[6] if len(entry) > 6 else ""
+        else:
+            target = LOG_SRC
+            old, new, expect, why = entry[1], entry[2], entry[3], entry[4]
+            want = ""
         src = target.read_text()
         if src.count(old) != 1:
             print("ABORT: %s: anchor occurs %d times in %s" % (name, src.count(old), target.name))
