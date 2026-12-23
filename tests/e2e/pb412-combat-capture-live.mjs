@@ -15,9 +15,9 @@
 //   (e) zero page errors.
 //
 // The order is sent through the page's own channel (window.__chq.send({op:"order"})), which is what
-// a click sends. The leg picks the nearest blue land piece, orders it onto the city, and falls back
-// to the next nearest if that piece dies on the way - a refusal or a lost piece is reported, never
-// smoothed over.
+// a click sends. The leg commits a twelve-slot wave of the nearest blue land pieces onto the city,
+// each piece ordered exactly once, and a piece that dies frees its slot for the next nearest
+// (PB-918 wave, PB-922 order-once); a refusal or a lost piece is reported, never smoothed over.
 import { mkdirSync, writeFileSync, mkdtempSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
 import { spawn } from "node:child_process";
@@ -150,6 +150,18 @@ async function main() {
     await page.waitForSelector("#play:not(.hidden)", { timeout: 25000 });
     await page.selectOption('#launch select[name="era"]', "1942");
     await page.selectOption('#launch select[name="side"]', "blue");
+    // PB-922: the practice opponent (level 1, SGT. STAN STIL - config/game.json "Stands still:
+    // practice"). A level-1 seat never enters the AI pass (bot.mjs: "no orders, no buys, one note"),
+    // so the red garrison ON Sevastopol is the whole graded fight and the match carries no per-run
+    // bot variance: combat arithmetic names no number (combat.mjs), the order-once wave below is a
+    // fixed order set, and the engine has no combat RNG (3/3 identical headless runs at 1e05ee4).
+    // The select is filled from /api/setup by applyOpponents(), and the HTML's hardcoded option is
+    // level 3, so wait for the level-1 option to exist before choosing it.
+    await page.waitForFunction(() => {
+      const sel = document.querySelector('#launch select[name="level"]');
+      return Boolean(sel) && [...sel.options].some((o) => o.value === "1");
+    }, null, { timeout: 25000, polling: 100 });
+    await page.selectOption('#launch select[name="level"]', "1");
     await page.click("#launch button[type=submit]");
     await page.waitForFunction(() => window.__chq && window.__chq.room() && window.__chq.room().round !== undefined,
       null, { timeout: 25000, polling: 100 });
@@ -210,8 +222,22 @@ async function main() {
 
     // ---- order the nearest blue land piece onto the city, fall back if it dies ---------------
     const tried = [];
-    const orderedRound = new Map();
+    // PB-922: ORDER ONCE, never re-press. The PB-569/PB-918 press re-issued every order every
+    // round; issueOrder REPLACES the stored path on every order (PB-492, catalog 0x00a "Previous
+    // command discarded") and resets credit, detours, holdRounds, pace and the still/fight
+    // counters with it (move.mjs issueOrder), so a re-pressed piece mid-crossing re-plans its
+    // sea leg from the current cell every round - and the re-aimed lane route does not converge.
+    // Measured on the real 1942 board at 1e05ee4 (30-round discriminator, headless): a tank
+    // re-pressed every round closed gap 99->87 and then froze at 91; the same tank ordered ONCE
+    // closed 99->51. Aircraft re-pressed at gap 30 oscillated at 26-28 and took "This piece
+    // cannot move." refusals from mid-water re-plans; ordered once they flew their lane route in
+    // (30->23, detour included). The PB-918 control runs' "far pieces alive 200+ rounds with
+    // zero net approach" was this: the wave re-pressed sea-crossing pieces into non-converging
+    // re-plans. An arrived piece keeps hitting through its stored orderCell (PB-097b/PB-687), so
+    // the wave still hits as a wave - PB-569's concern was one-piece-at-a-time, not order-once.
+    const orderedOnce = new Set();
     let owned = false;
+    const wallStart = Date.now();
     const deadline = Date.now() + 240000;
     const combat = new Map();
     const captures = new Map();
@@ -245,14 +271,22 @@ async function main() {
       // pieces arrive as fresh waves once the near ones have softened the garrison. Measured fix:
       // capture at round 28 with 20 pieces committed and 8 lost; the window doubles to 240s so the
       // far waves can walk in.
+      //
+      // PB-922 supersedes the PER-ROUND re-press (see the orderedOnce note above): the twelve-slot
+      // wave and the 240s window stay, each piece is ordered exactly once, and a dead piece's slot
+      // is freed for the next nearest - the far pieces still arrive as fresh waves, but on a
+      // coherent route planned from their departure cell instead of a re-plan from mid-crossing.
+      // Headless at 1e05ee4 the order-once wave takes Sevastopol at round 18 with zero losses,
+      // 3/3 identical runs (no combat RNG in the engine), against the re-press wave's round 22
+      // with one loss; twelve slots also keep the oil bill under the wallet drain 24+ slots show.
       const round = Number(sample.round);
       const wave = attackers.slice(0, 12);
       for (const lead of wave) {
-        if (orderedRound.get(lead.id) === round) continue;
+        if (orderedOnce.has(lead.id)) continue;
+        orderedOnce.add(lead.id);
         const sent = await page.evaluate(({ id, x, y }) => {
           try { window.__chq.send({ op: "order", piece: id, to: { x, y } }); return true; } catch (err) { return String(err); }
         }, { id: lead.id, x: city.x, y: city.y });
-        orderedRound.set(lead.id, round);
         const row = tried.find((t) => t.id === lead.id);
         if (row) { row.rounds = (row.rounds || 1) + 1; row.sent = sent; }
         else tried.push({ id: lead.id, ordered: true, gap: lead.gap, sent, round });
@@ -265,6 +299,9 @@ async function main() {
       }
       await sleep(200);
     }
+    // PB-922: the window is a ceiling, not a budget - a clean run ends here well inside it.
+    console.log("[pb922] capture loop ended: owned=" + owned + " after "
+      + Math.round((Date.now() - wallStart) / 1000) + "s of the 240s window");
 
     // The capture line rides the frame AFTER the flip, so the loop above stops one frame early:
     // read on for a few seconds before grading the log arms.
