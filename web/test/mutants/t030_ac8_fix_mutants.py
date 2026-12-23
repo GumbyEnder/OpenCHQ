@@ -36,10 +36,13 @@ MUTANTS = [
     # be the whole decision"). Anchor counts at c208a1d1: all three literals count=0 (the sweep's
     # STALE rows t030_ac8_fix_mutants MUTANTS[0]/[6]/[7]). The behaviours M1/M7/M8 pinned are
     # owned now by web/test/nodes/pb146_ring.mjs, pb191_self_order.mjs and selection_hit.mjs
-    # (node suite, gate-green) plus the live e2e legs "item 1 at the fit a 4 px miss is a one-cell
-    # move" and "item 1 a half-cell miss on the badge is forgiven when zoomed". Re-anchoring them
-    # onto the reach computation would be new mutant design (box reach vs distance radius), not
-    # anchor cleanup — left for a future card if the PM wants reach-geometry mutant coverage.
+    # (node suite, gate-green) plus the live e2e leg "item 1 at the fit a 4 px miss is a one-cell
+    # move". PB-930 re-anchored the second witness leg: the half-cell forgiveness it carried died
+    # with the ring (PB-191 made a miss past half a cell a destination), so "item 1 a miss inside
+    # the own cell is forgiven when zoomed" now witnesses the own-cell clause at a deep zoom, and
+    # the reach geometry itself stays with pb191_self_order.mjs. Re-anchoring M1/M7/M8 onto the
+    # reach computation would be new mutant design (box reach vs distance radius), not anchor
+    # cleanup — left for a future card if the PM wants reach-geometry mutant coverage.
     # PB-846 (Show Destinations rides the Paths layer) gated the pending call behind
     # `opts.showPaths || opts.showDestinations` and gave it theme.routeInk, so the unconditional
     # `const pending = paintPendingOrders(ctx, room, view, opts);` no longer exists. The mutation

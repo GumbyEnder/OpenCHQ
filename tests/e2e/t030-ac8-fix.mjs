@@ -14,6 +14,22 @@
 // Item 4  AC4 note: while a selection exists the board note keeps naming it, whatever the cursor did
 //         last (route hover and leave, political view, an unscreened transport).
 // Item 5  PB-052 residue: a refused destination says why and keeps the selection.
+//
+// PB-930 (2026-12-23): the control legs re-anchored onto the current product after nine of these
+// checks drifted RED (16/25 at /mnt/nas/host-ops/openchq/pb926/e2e-diag.log):
+//   * the 1942 opening parks an own aircraft (blue:open:aircraft:31) one cell right of
+//     Washington's tank, and the fit's badge box is BADGE_MIN_PX (14 px) wide - every rightward
+//     miss leg selected that neighbour instead of ordering. The move/miss direction is now the
+//     first neighbour that holds no own piece (item 1, item 5's plain cell).
+//   * PB-191 replaced the 0.6-cell reserved radius with the own-cell rule plus a one-CSS-pixel
+//     reach, so a half-cell miss is now a destination: the deep-zoom forgiveness leg witnesses
+//     the own-cell clause instead of the dead ring (item 1).
+//   * PB-846 gates the pending layer behind Show Paths / Show Destinations (both default off):
+//     the ink legs turn the gate on the way a player does (item 2).
+//   * the first order after the room starts runs the seat's sight report for the first time
+//     (the held clock never ran a round), so a round-0 acquisition - the 1942 red at Bonn -
+//     flushes as a log frame whose sentence replaces the "Order sent." toast. Acceptance is
+//     graded off the wire's `ordered` frame, not the toast (item 2).
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -274,6 +290,17 @@ try {
   mark("a Washington piece is on the board", Boolean(piece), piece ? { id: piece.id, kind: piece.kind, at: { x: piece.x, y: piece.y }, capital: wash } : null);
   if (!piece) throw new Error("no own piece to test with");
   const cell = { x: Number(piece.x), y: Number(piece.y) };
+  // PB-930: the move/miss direction is the first neighbour that holds NO own piece. The 1942
+  // opening parks blue:open:aircraft:31 one cell right of Washington's tank, and a drawn badge is
+  // BADGE_MIN_PX (14 px, half 7) wide at the fit - so the rightward legs this file shipped with
+  // selected that neighbour instead of ordering. The product rule is the one the node pins carry:
+  // a click on an empty neighbouring cell is a destination, a click on a friend's badge selects
+  // the friend (T-030 AC2, PB-052), nearest icon centre wins.
+  const occupied = new Set(mine.map((p) => Number(p.x) + ":" + Number(p.y)));
+  const dirEntry = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+    .find(([dx, dy]) => !occupied.has(((cell.x + dx) % 320 + 320) % 320 + ":" + (cell.y + dy)));
+  const [ddx, ddy] = dirEntry || [-1, 0];
+  const target = { x: ((cell.x + ddx) % 320 + 320) % 320, y: cell.y + ddy };
 
   // ==== Item 1: Escape, and the click that must not be an order ==============================
   {
@@ -288,11 +315,12 @@ try {
 
     // The gesture the PM's hand-check made and called "re-click keeps the selection": a second
     // click a whole pixel off the centre is still ON the badge and must not order. One pixel, not
-    // three: the ring is capped at 0.6 cell (2.3-2.65 px at the fit, where a cell is ~4 px), which is
-    // exactly the two-sided constraint - it must absorb a pointer miss on the badge AND leave the
-    // neighbouring cell's icon centre a destination (room 5641 item 3; the whole-pixel flooring case
-    // is pinned in web/test/nodes/selection_hit.mjs). A 2-3 px miss at the fit is a destination, and
-    // the hover note ("Route: N rounds. Click to send the order.") names that before the click.
+    // three: at the fit a cell is ~4.4 px, so a 1 px miss is inside the piece's OWN cell (half a
+    // cell, 2.2 px) and the own-cell clause keeps the selection (PB-146/PB-191; the whole-pixel
+    // flooring case is pinned in web/test/nodes/selection_hit.mjs, the reach in
+    // web/test/nodes/pb191_self_order.mjs). A miss past half a cell at the fit is past the
+    // one-CSS-pixel reach too, and the hover note ("Route: N rounds. Click to send the order.")
+    // names the destination before the click.
     const offsets = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1]];
     const stray = [];
     for (const [dx, dy] of offsets) {
@@ -310,39 +338,53 @@ try {
       stray.length === 0, { offsets, stray });
 
     // The other half of the PM's ruling (room 5765): at the fit the one-cell move wins. A cell is
-    // 4.41 px there and the ring is 2.65 px, so a miss past the ring is in the neighbouring cell and
-    // must send the order, not reselect. The offset is 4 px, not 3, because the pointer is reported
-    // in whole CSS pixels and this fit phase truncates 364.79 + 3 to clientX 367, i.e. 2.0 canvas px
-    // - still inside the ring. 4 px floors to 2.7-3.6 canvas px, always outside it and always in the
-    // neighbouring cell. Under the old `scale - 0.5` cap (ring 3.91 px) this click reselected and
-    // nothing reached the wire.
+    // 4.41 px there, so a miss past half a cell (2.2 px) is in the neighbouring cell, past the
+    // one-CSS-pixel reach (3 canvas px), and must send the order, not reselect. The offset is 4 px,
+    // not 3, because the pointer is reported in whole CSS pixels and this fit phase truncates:
+    // 4 px floors to 3.0-4.0 canvas px past the centre, always outside the reach and always in the
+    // neighbouring cell. PB-930: the direction is the EMPTY neighbour - at the fit a badge box is
+    // BADGE_MIN_PX (14 px, half 7) wide, so the miss point must also clear the neighbour's box:
+    // in the empty direction it sits 8.4-9.4 px from blue:open:aircraft:31's centre, clear by
+    // >= 1.4 px, and the selected piece's own hit is filtered out once the floored cell is not its
+    // own cell (clickIntent), leaving nothing under the pointer but the destination.
     await page.keyboard.press("Escape");
     await sleep(140);
     await clickCell(cell);
     before = await wireLen();
-    await clickCell(cell, 4, 0);
+    await clickCell(cell, 4 * ddx, 4 * ddy);
     const fitMissWire = await wireFrom(before);
     const fitMissState = await state();
+    // PB-930: acceptance is the wire's `ordered` frame, not the toast. This is the FIRST order the
+    // held-clock room sends, and the first order runs the seat's sight report for the first time
+    // (match.sightSeen is empty until a round or an order flushes it): the round-0 acquisition -
+    // the 1942 red at Bonn - rides the log frame whose sentence replaces "Order sent." before the
+    // leg reads it. A refusal never produces an `ordered` frame, so the wire stays the proof.
+    const fitMissToast = await toast();
     mark("item 1 at the fit a 4 px miss is a one-cell move, not a reselect",
-      orders(fitMissWire).length > 0 && /^Order sent/.test(await toast()),
-      { missPx: 4, wire: fitMissWire, toast: await toast(), selected: fitMissState.selected });
+      orders(fitMissWire).length > 0 && !/cannot|refus|No route|holds that cell/i.test(fitMissToast),
+      { missPx: 4, wire: fitMissWire, toast: fitMissToast, selected: fitMissState.selected });
     await page.keyboard.press("Escape");
     await sleep(140);
 
     // A one-cell move must still be possible (the regression T-028 shipped had no one-cell move at
-    // all): clicking the neighbouring cell's own centre, one cell out, is a destination.
+    // all): clicking the neighbouring cell's own centre, one cell out, is a destination. PB-930:
+    // the neighbour is the EMPTY one - the right neighbour's cell holds blue:open:aircraft:31, and
+    // a click on a friend's cell selects the friend (the leg this file shipped with read the
+    // selection toast, not an order).
     await page.keyboard.press("Escape");
     await sleep(140);
     await clickCell(cell);
     before = await wireLen();
-    await clickCell({ x: (cell.x + 1) % 320, y: cell.y });
+    await clickCell(target);
     const oneCellWire = await wireFrom(before);
     mark("item 1 a one-cell move is still a destination, not a reselect",
       orders(oneCellWire).length > 0, { wire: oneCellWire, toast: await toast() });
 
-    // The reserved radius is capped below one cell, so the neighbouring cell's centre is a
-    // destination at every zoom a player uses, not only at the fit (PM 5641(3), ruled in 5677:
-    // a pin or numbers, their hand-check repeats it after deploy). Measured at ~x2 and ~x4.
+    // The one-cell move is a destination at every zoom a player uses, not only at the fit
+    // (PM 5641(3), ruled in 5677: a pin or numbers, their hand-check repeats it after deploy).
+    // PB-930: the cell-edge rule (PB-146) caps forgiveness strictly below one whole cell, so the
+    // EMPTY neighbour's centre orders at every zoom - the shipped leg aimed at the right
+    // neighbour, which holds blue:open:aircraft:31 and selects it. Measured at ~x6 and ~x8.
     for (const presses of [2, 4]) {
       await fit();
       await clickCell(cell);
@@ -352,7 +394,6 @@ try {
       }
       await centreOn(cell);
       const zoomScale = (await state()).camera.scale;
-      const target = { x: (cell.x + 1) % 320, y: cell.y };
       const tp = await pointOf(target.x, target.y);
       before = await wireLen();
       await page.mouse.move(tp.x, tp.y);
@@ -369,7 +410,7 @@ try {
     // 1-2 px miss on the badge is forgiven - the click stays a selection and sends nothing. This leg
     // is green under the 1 px ring mutant too, and that is honest rather than a hole: a 2 px miss at
     // a 8.8 px cell is inside the piece's OWN cell, so the own-cell clause keeps the selection
-    // whatever the ring does. The ring's own share of the forgiveness is the half-cell leg below.
+    // whatever the ring does. The deep-zoom own-cell leg below is the same clause at a 26 px cell.
     {
       await fit();
       await clickCell(cell);
@@ -394,10 +435,16 @@ try {
       await sleep(140);
     }
 
-    // The ring's own forgiveness when zoomed: a miss past HALF a cell means the pointer's cell is the
-    // neighbour, so the own-cell clause no longer saves it - the 0.6 cell reserved radius does. At a
-    // 32 px cell that window is 16-19.2 px; 0.53 cell is inside it. Shrinking the ring to 1 px (M7)
-    // turns this click into a destination, which is what makes this leg the ring's witness.
+    // PB-930: the deep-zoom forgiveness witness. PB-191 replaced the 0.6-cell reserved radius with
+    // the own-cell rule plus a one-CSS-pixel reach capped strictly below one cell, so a miss past
+    // HALF a cell is now a destination (pb146_ring.mjs owns that pin) and the ring witness this
+    // leg shipped as (M7) is dead by design. What the product still forgives at a deep zoom is a
+    // miss inside the piece's OWN cell: 0.4 of a cell at a 26 px cell is ~10.6 px against a 13.2 px
+    // half-cell, the own-cell clause keeps the selection, and nothing reaches the wire. The reach
+    // geometry itself - the lost CSS pixel at the cell edge - is pinned in pb191_self_order.mjs,
+    // where the browser's integer coordinates can be simulated exactly. The miss aims at the EMPTY
+    // neighbour's side so the neighbour's badge box (3 cells across at this zoom) stays out of the
+    // hit test; the nearest-centre rule would resolve it anyway.
     {
       await fit();
       await clickCell(cell);
@@ -409,13 +456,13 @@ try {
       }
       await centreOn(cell);
       dx = await cellWidth(cell);
-      const off = Math.round(dx * 0.53);
+      const off = Math.round(dx * 0.4);
       const hcScale = (await state()).camera.scale;
       before = await wireLen();
-      await clickCell(cell, off, 0);
+      await clickCell(cell, off * ddx, off * ddy);
       const hcWire = await wireFrom(before);
       const hcState = await state();
-      mark("item 1 a half-cell miss on the badge is forgiven when zoomed (z" + hcScale + ")",
+      mark("item 1 a miss inside the own cell is forgiven when zoomed (z" + hcScale + ")",
         orders(hcWire).length === 0 && String(hcState.selected) === String(piece.id),
         { cellPx: Number(dx.toFixed(3)), missPx: off, scale: hcScale, wire: hcWire,
           toast: await toast(), selected: hcState.selected });
@@ -426,13 +473,15 @@ try {
     // The PM's own repro (shot 05-escape): a click the player read as a selection, then Escape
     // before the ack lands. The order must never be on the wire, so nothing can overwrite the clear.
     //
-    // Two zooms, because the two-sided constraint has no room at the fit: the ring must absorb a
-    // pointer miss on the badge AND leave the neighbouring cell's icon centre a destination, and at
-    // the fit those are 2.2 px and 4.4 px apart. So the fit leg uses a 1 px miss (the largest miss
-    // that is unambiguously on the badge at a 4 px cell) and the x4 leg uses a half-cell miss -
-    // 17 px inside a badge whose half is 22.5 px. That x4 leg is also the one that is RED at
-    // e9a8bfa: base had no ring, so anything past half a cell (16 px at x4) fell through to a
-    // destination and its ack repainted the clear with "Order sent. N rounds to walk.".
+    // Two zooms, one clause: leg 0 uses a 1 px miss at the fit (a cell is ~4.4 px, so 1 px is
+    // inside the piece's own cell) and leg 1 a 0.4-cell miss at a 26 px cell - both misses are
+    // inside the own-cell rectangle, so the click forgives as a reselect and the wire stays clean.
+    // PB-930: the shipped leg 1 used a half-cell miss (0.54 cell, 14 px) - the dead ring's window;
+    // under PB-191 that click is a destination, its ack repainted the clear, and the leg read the
+    // order as the failure shape of e9a8bfa. This pin is M6's witness: M6 makes Escape itself order
+    // the selected piece one cell right - onto blue:open:aircraft:31's cell - and the refusal's
+    // sentence ("Another piece holds that cell") replaces "Selection cleared." within the leg's
+    // wait, so all three M6 pins go red on the toast.
     await fit();
     const cellDx = async () => {
       const a = await pointOf(cell.x, cell.y);
@@ -444,10 +493,8 @@ try {
       await fit();
       await clickCell(cell);
       let dx = await cellDx();
-      // Leg 2: zoom until a cell is at least 26 px. That is the smallest cell where the two sides of
-      // the constraint are more than a pixel apart ON SCREEN: the ring is 0.6 cell (15.6 px), base's
-      // own-cell clause is 0.5 cell (13 px), and a pointer click floors by up to 1 px, so a 14 px
-      // miss reselects at the head and still fell through to a destination at e9a8bfa.
+      // Leg 2: zoom until a cell is at least 26 px, so the own-cell rectangle (13 px) is wide
+      // enough to hold the 0.4-cell miss (10.6 px) with the browser's whole-pixel flooring.
       if (leg === 1) {
         for (let i = 0; i < 20 && dx < 26; i++) {
           await page.keyboard.press("+");
@@ -457,13 +504,13 @@ try {
         await centreOn(cell);
         dx = await cellDx();
       }
-      const off = leg === 0 ? 1 : Math.round(dx * 0.54);
+      const off = leg === 0 ? 1 : Math.round(dx * 0.4);
       const scale = (await state()).camera.scale;
       before = await wireLen();
       const p = await pointOf(cell.x, cell.y);
-      await page.mouse.move(p.x - off, p.y);
+      await page.mouse.move(p.x + off * ddx, p.y + off * ddy);
       await sleep(60);
-      await page.mouse.click(p.x - off, p.y);
+      await page.mouse.click(p.x + off * ddx, p.y + off * ddy);
       await page.keyboard.press("Escape");
       await sleep(1200);
       const legWire = await wireFrom(before);
@@ -517,12 +564,35 @@ try {
     const lines = await wireFrom(before);
     const pendingNow = await pending();
     orderPath = pendingNow && pendingNow.length ? pendingNow[pendingNow.length - 1] : null;
+    // PB-930: the wire's `ordered` frame is the record. This order REPLACES the path the item 1
+    // legs left on the piece, and a replacement toasts "Previous command discarded" (PB-492) after
+    // the ack, so the "Order sent." sentence never survives to the read; the pending path on the
+    // room frame (the check below) is the order taking effect. A refusal never produces an
+    // `ordered` frame, so the wire stays the proof and the toast is evidence against refusal
+    // wording only.
+    const acceptedToast = await toast();
     mark("item 2 the order was accepted by the server",
-      orders(lines).length > 0 && /^Order sent/.test(await toast()),
-      { toast: await toast(), wire: lines });
+      orders(lines).length > 0 && !/cannot|refus|No route|holds that cell/i.test(acceptedToast),
+      { toast: acceptedToast, wire: lines });
     mark("item 2 the room frame carries the pending path",
       Boolean(orderPath && Array.isArray(orderPath.path) && orderPath.path.length > 1),
       { pending: orderPath, previewHas: span.has, hoverNote });
+
+    // PB-930: the pending layer is GATED - render.mjs paints the pending orders only while Show
+    // Paths or Show Destinations is on, and both default off (PB-846, a port choice). The ink legs
+    // below predate the gate, so they turn it on the way a player does - the strip's Paths button -
+    // and read the page's own toggle state back. M2 kills the paint BEHIND the gate, so the pins
+    // still bite with the gate open.
+    await page.click("#showPathsBtn");
+    await sleep(250);
+    let gate = (await state()).showPaths;
+    if (!gate) {
+      // The key is the other door to the same toggle (the strip's title says so); a focus quirk
+      // must not turn a green leg into a false negative.
+      await page.keyboard.press("d");
+      await sleep(250);
+      gate = (await state()).showPaths;
+    }
 
     const colour = [255, 209, 102];
     const samples = orderPath ? orderPath.path : [];
@@ -541,7 +611,7 @@ try {
     const controlGold = await goldNear(controls);
     mark("item 2 the pending path is drawn at the world fit",
       (inks.length > 0 && inks.every((row) => row.ink > 0)) || pathGold > controlGold + 5,
-      { inks, pathGold, controlGold, controls });
+      { inks, pathGold, controlGold, controls, gate });
     await shot("marker-fit");
 
     await page.keyboard.press("+");
@@ -553,9 +623,23 @@ try {
     await centreOn(picks[0] || cell);
     const zoomInks = [];
     for (const step of picks) zoomInks.push({ at: step, ink: await inkNear(step, colour, 4) });
-    mark("item 2 the pending path is drawn when zoomed", zoomInks.length > 0 && zoomInks.every((row) => row.ink > 0),
-      { inks: zoomInks, camera: (await state()).camera });
+    // PB-930: the zoom leg gets the fit leg's gold-vs-control fallback. The line is a ~1.6 px
+    // antialiased stroke: at a ~7.7 px cell the exact-colour count misses the mid cells (the
+    // destination marker is opaque and counts), so the line is proven the same way the fit leg
+    // proves it - gold ink against three control cells in the same terrain band. Under M2 neither
+    // the line nor the marker paints and both halves read zero.
+    const zoomControls = picks.map((step) => ({ x: step.x, y: step.y + 4 }));
+    const zoomPathGold = await goldNear(picks);
+    const zoomControlGold = await goldNear(zoomControls);
+    mark("item 2 the pending path is drawn when zoomed",
+      (zoomInks.length > 0 && zoomInks.every((row) => row.ink > 0)) || zoomPathGold > zoomControlGold + 5,
+      { inks: zoomInks, pathGold: zoomPathGold, controlGold: zoomControlGold,
+        camera: (await state()).camera, gate });
     await shot("marker-zoom");
+    // PB-930: the gate goes back off - items 3-5 ran under the shipped state (gate off) in the
+    // diagnostic run, and the pending layer is display-only, so nothing else changes.
+    await page.click("#showPathsBtn");
+    await sleep(150);
     await fit();
   }
 
@@ -686,18 +770,50 @@ try {
     // "Select one of your pieces." to a player who had been told nothing.
     await fit();
     await clickCell(cell);
-    const plain = { x: cell.x + 2, y: cell.y + 1 };
+    // PB-930: the plain cell must be one the click actually ORDERS. The shipped cell
+    // (cell.x+2, cell.y+1) sits one diagonal step off blue:open:aircraft:31's cell - inside its
+    // drawn badge box at the fit (BADGE_MIN_PX 14 px, half 7) - so the click selected the friend
+    // and no order was ever sent, which left the M5 pin vacuous: the orders===0 half of its
+    // disjunction carried it. The candidate is now required to sit clear of every own badge box
+    // (Chebyshev >= 2 cells from every own piece, so at least one axis is past the 7 px half-box),
+    // to be empty, and the hover note - the product's own route answer - must name a route before
+    // the click.
+    const taken = new Set((current.pieces || []).map((p) => Number(p.x) + ":" + Number(p.y)));
+    let plain = null;
+    let plainNote = "";
+    for (const [dx, dy] of [[2, 1], [2, -1], [-2, 1], [-2, -1], [3, 0], [0, 3], [3, 2], [-3, 2]]) {
+      const cand = { x: ((cell.x + dx) % 320 + 320) % 320, y: cell.y + dy };
+      if (cand.y < 0 || cand.y >= 136 || taken.has(cand.x + ":" + cand.y)) continue;
+      const clear = mine.every((p) => Math.max(Math.abs(Number(p.x) - cand.x), Math.abs(Number(p.y) - cand.y)) >= 2);
+      if (!clear) continue;
+      await hoverCell(cand);
+      // PB-930: the gate is the preview itself, not the note that renders it - previewSpan reads
+      // the page's route state, so a note-chain mutant (M4 puts the escort/political lines ahead
+      // of the route line) cannot starve the scan. The note rides along as evidence only.
+      const span = await ev(() => window.__chq.previewSpan());
+      const hn = await note();
+      if ((span.has && Number(span.rounds) >= 1) || /Route: \d+ rounds/i.test(hn)) { plain = cand; plainNote = hn; break; }
+    }
+    if (!plain) throw new Error("no plain routable cell clear of every own badge box");
     const before = await wireLen();
     await clickCell(plain);
     await sleep(500);
-    const plainOut = { toast: await toast(), wire: await wireFrom(before) };
+    const plainOut = { toast: await toast(), wire: await wireFrom(before), plain, plainNote };
     const dropped = /Select one of your pieces/i.test(plainOut.toast)
       && orders(plainOut.wire).length === 0 && !/refus|cannot|No route/i.test(plainOut.toast);
     mark("item 5 a plain land cell near Washington never drops the selection with the hint",
       !dropped, plainOut);
+    // PB-930: the suffix pin reads the Message Bar ring, not the ephemeral toast. This order
+    // REPLACES item 2's path, and a replacement toasts "Previous command discarded" (PB-492)
+    // after the ack - the "Order sent." sentence never survives to the read. The ring (PB-458's
+    // Previous Message review) keeps every line the page said, oldest-first, from the same say()
+    // producer M5 mutates: the newest "Order sent" row is this order's ack, with the PB-324
+    // suffix on it under the control and without it under M5.
+    const bar = await ev(() => window.__chq.msgbar());
+    const said = (bar.lines || []).slice().reverse().find((l) => /^Order sent/.test(l.text || ""));
     mark("item 5 an accepted order says the selection it cleared",
-      orders(plainOut.wire).length === 0 || /Selection cleared\./.test(plainOut.toast),
-      { toast: plainOut.toast, orders: orders(plainOut.wire) });
+      orders(plainOut.wire).length === 0 || Boolean(said && /Selection cleared\./.test(said.text)),
+      { toast: plainOut.toast, ring: said, orders: orders(plainOut.wire) });
   }
 
   mark("no page errors", pageErrors.length === 0, { pageErrors });
