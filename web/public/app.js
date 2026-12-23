@@ -5475,6 +5475,14 @@ function connect() {
         syncMsgBarButtons();
         logView.pinned = true;
         logView.pending = 0;
+        // PB-919: the build cursor is match-scoped command state, like the selection the PB-170
+        // refresh below re-points by id and the scan the PB-400 block clears. A quit that lands
+        // mid-arm (live 2026-12-22 23:35 ET: Buy cursor armed in 1942, Quit, new 1986 match) left
+        // `buying`/`placement` armed, and the new match's first frame painted the OLD match's
+        // legal-cell highlights before any unit was selected. The room:null answer takes the
+        // cursor the way it takes the rest of the match's page state.
+        buying = null;
+        placement = null;
         // PB-152: a different room starts the economy dialogue on your own page.
         economyView = "own";
       }
