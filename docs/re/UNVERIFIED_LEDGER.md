@@ -4,7 +4,7 @@ Every `UNVERIFIED` / `PORT DECISION` hit in `docs/re/**/*.md`, `web/server/**` a
 `web/test/**` is either a row below or listed in the hit map against its row. Generated
 by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigned.
 
-**302 hits -> 102 rows.** The five rules PB-719 names are R-01..R-05.
+**304 hits -> 104 rows.** The five rules PB-719 names are R-01..R-05.
 
 **1 hit is out of bank** - each is its own open question, named and counted and
 never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's start-money VALUE (PB-265), not the width of the 0x148e field).
@@ -115,6 +115,8 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 | R-100 | PB-820 - an enemy route is the first three steps, and a remembered row shows no path at all | p.12 | **UNVERIFIED (DOSBox, manual p.12 l.310): does the original blink a route on a hovered remembered row, and does the 3-step cap apply there too? Port stays view.mjs:697, no path. PB-820** | no open value read here (1 hit in docs/re/MOVEMENT.md) | PB-820 | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-100) |
 | R-101 | PB-876 open question: the original's friendly-city paradrop | p.22 | // UNVERIFIED (manual p.22, PB-876): the page says a paradrop that targets a friendly city becomes an air transport moving both units, but the port's drop order keeps the plane home and pays the drop loss while the both- | no open value read here (1 hit in web/test/nodes/pb876_paradrop_air_transport_guard.mjs) | PB-876 | MANUAL | OPEN |
 | R-102 | function frame | manual not cited | // PORT DECISION (AC1): the second press returns to TERRAIN whatever view you came from - the | no open value read here (5 hits in web/test/nodes/pb889_satellite_view_guard.mjs) | unrecorded | DISASSEMBLY | OPEN |
+| R-103 | PB-938 open question: does the original's satellite killer scan in flight | p.29 | // PORT DECISION (manual p.29 L1137-1148, PB-938): the manual gives the killer exactly one job - | no open value read here (1 hit in web/test/nodes/pb938_satellite_reveal_scope.mjs) | PB-938 | MANUAL | OPEN |
+| R-104 | PB-938 open question: the satellite reveal crossing the peace gate | p.29 | // PORT DECISION (manual p.29 L1145-1148 read against p.31, PB-938): the manual's peace sentence | no open value read here (1 hit in web/test/nodes/pb938_satellite_reveal_scope.mjs) | PB-938 | MANUAL | OPEN |
 
 ## Hit map
 
@@ -408,6 +410,8 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/test/nodes/pb889_satellite_view_guard.mjs:329` -> R-102  // UNVERIFIED (header).
 - `web/test/nodes/pb890_crisis_ring_guard.mjs:40` -> R-53  // PORT DECISION: the crisis ring on the named cell for CRISIS_MARK_MS stands in for the original's Monitor Two crisis animation.
 - `web/test/nodes/pb935_measured_speed_order.mjs:46` -> R-53  // PORT DECISION, stated so no arm overclaims: the ABSOLUTE round numbers (9 vs 16 on this extract)
+- `web/test/nodes/pb938_satellite_reveal_scope.mjs:161` -> R-103  // PORT DECISION (manual p.29 L1137-1148, PB-938): the manual gives the killer exactly one job -
+- `web/test/nodes/pb938_satellite_reveal_scope.mjs:217` -> R-104  // PORT DECISION (manual p.29 L1145-1148 read against p.31, PB-938): the manual's peace sentence
 - `web/test/nodes/prices.mjs:6` -> R-53  // in billions. The sub/cruiser/carrier row order is read from the p.28 icons and is UNVERIFIED.
 - `web/test/nodes/prices.mjs:95` -> R-94  if (!/row order from p\.28 icons: UNVERIFIED/.test(sourceOf("prices." + kind))) {
 - `web/test/nodes/prices.mjs:106` -> R-94  console.log("criterion 8 ok: every price, payEvery, cityIncome and the PB-150 payingCount carry their source; sub/cruiser/carrier carry the p.28 icon-
@@ -426,7 +430,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - **DISASSEMBLY**: 85 rows (R-01, R-03, R-04, R-05, R-06, R-07, R-08, R-09, R-11, R-12, R-13, R-14, R-16, R-17, R-19, R-20, R-21, R-22, R-23, R-24, R-25, R-26, R-27, R-28, R-29, R-30, R-31, R-32, R-34, R-35, R-36, R-37, R-38, R-39, R-40, R-41, R-42, R-43, R-45, R-46, R-47, R-48, R-49, R-50, R-51, R-52, R-54, R-55, R-56, R-57, R-58, R-60, R-61, R-62, R-64, R-65, R-66, R-68, R-69, R-70, R-71, R-72, R-74, R-75, R-76, R-77, R-78, R-79, R-81, R-82, R-83, R-84, R-85, R-86, R-87, R-88, R-89, R-90, R-92, R-93, R-95, R-96, R-97, R-98, R-102)
 - **DISASSEMBLY + DOSBOX**: 2 rows (R-02, R-10)
 - **DOSBOX**: 12 rows (R-15, R-18, R-33, R-53, R-59, R-63, R-67, R-73, R-91, R-94, R-99, R-100)
-- **MANUAL**: 3 rows (R-44, R-80, R-101)
+- **MANUAL**: 5 rows (R-44, R-80, R-101, R-103, R-104)
 
 ## The five PB-719 rules, ruled (PB-728)
 
