@@ -270,8 +270,8 @@ export async function run() {
     const raw = calls.filter((call) => call.text.includes("stepCostFor(terrainAt(") ||
       call.text.includes("stepCostFor(here)"));
     eq(raw.length, 5, "PB696-readers: every site hands stepCostFor the raw painted id (the fold lives inside)");
-    eq(calls.map((c) => c.line), [340, 346, 407, 1241, 1422],
-      "PB696-readers: the five sites are 340, 346, 407, 1241, 1422");
+    eq(calls.map((c) => c.line), [340, 346, 407, 1242, 1423],
+      "PB696-readers: the five sites are 340, 346, 407, 1242, 1423");
     must(!moveSource.includes("stepCostFor(terrainRowId("),
       "PB696-readers: no reader folds by hand — one lookup, inside stepCostFor");
   }

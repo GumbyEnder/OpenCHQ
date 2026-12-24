@@ -914,6 +914,7 @@ export function entrench(match, side, pieceId) {
 // `repairStep` puts `combat.repairPerRound` back each round.
 export function repair(match, side, pieceId) {
   if (!match || !Array.isArray(match.pieces)) return { error: "There is no match." };
+  if (match.over) return { error: "The match is over." };
   const piece = match.pieces.find((unit) => unit && unit.id === String(pieceId));
   if (!piece) return { error: "No such piece" + pieceEcho(pieceId) + "." };
   if (piece.side !== side) return { error: "That piece belongs to " + piece.side + "." };
