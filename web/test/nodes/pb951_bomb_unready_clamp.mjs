@@ -20,8 +20,8 @@
 // decompiled.c 8768-8782, as pb157 decodes it) + p.27 (readiness). The unready config value
 // itself carries ledger row R-59 (bombRules, OPEN pending DOSBox) - cited, not re-graded here.
 //
-// Port ruling (standing, pin header - no product mark, pb743 split not owed): the archive's
-// recovered setter principle is ledger row R-05 (SETTLED/VERIFIED): FUN_1c0d_0cb4
+// PORT DECISION (standing, pin header - no product mark; split carried as two R-53 LABEL lines): the archive's
+// recovered setter principle is R-05 (UNVERIFIED_LEDGER, SETTLED/VERIFIED): FUN_1c0d_0cb4
 // :9555-9559 ADDS to the existing value and clamps - "a plane already unready keeps the longer
 // wait instead of having it shortened, which is the rule the port's config value has to mean."
 // R-05 was read on the TRANSFER path; the site-side repeat-bomb read (base = the LATER of the
