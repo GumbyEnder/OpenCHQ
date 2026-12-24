@@ -229,10 +229,21 @@ export async function run() {
         fails.push("(pb942-list-skips-unreadable-row) listSlots must answer, got " + shape(listed));
       } else {
         const ids = new Set(listed.map((x) => x.id));
-        const expected = new Set([REAL_SLOT, ...["matchless", "legacy-cash", "legacy-ship", "marked",
-          "match-str", "match-arr", "match-obj", "w1-alice", "w2-alice"].map((tag) => planted[tag])]);
+        const expected = new Set([REAL_SLOT, ...["legacy-cash", "legacy-ship", "marked",
+          "w1-alice", "w2-alice"].map((tag) => planted[tag])]);
         if (ids.has(planted["corrupt"])) {
           fails.push("(pb942-list-skips-unreadable-row) the menu listed the unreadable row");
+        }
+        // PB-946 (amended here, test-visible only): this pin was written while listSlots skipped only
+        // the rows whose JSON would not parse, so a row the RESUME door already refused still reached
+        // the menu - the matchless row and the three malformed-match rows below. PB-946 closed the
+        // resume door on those shapes and made the menu use the same gate, so all four leave the
+        // expected set and join the never-listed list: a row the player cannot resume is not offered.
+        for (const tag of ["matchless", "match-str", "match-arr", "match-obj"]) {
+          if (ids.has(planted[tag])) {
+            fails.push("(pb942-list-skips-unreadable-row) the menu listed the " + tag + " row, which the " +
+              "resume door refuses (PB-946)");
+          }
         }
         if (ids.size !== expected.size || [...expected].some((id) => !ids.has(id))) {
           fails.push("(pb942-list-skips-unreadable-row) the menu's slot set moved: expected " +

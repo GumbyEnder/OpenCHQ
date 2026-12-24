@@ -282,11 +282,39 @@ export function listSlots(username) {
   ).all(String(username));
   const out = [];
   for (const row of rows) {
+    // PB-946: the menu drops every row the resume door would refuse, not only the rows whose JSON is
+    // broken - a slot the player cannot resume must not be offered as one (this file's own header:
+    // an unreadable row never reaches the menu).
     const state = parseState(row.state);
-    if (!state) continue;
+    if (!readableSaveState(state)) continue;
     out.push(summaryOf(row, state, username));
   }
   return out;
+}
+
+// PB-946: a row's payload has to be a packed match this build can actually restore. The door below
+// refused a row whose state would not parse or carried no match at all, but `match` was only tested
+// for TRUTHINESS, so two malformed shapes walked past it (measured at 98694f2):
+//   - a truthy non-object (`"garbage"`, 7, true): unpackMatch answers null, roomFromSlot returns a
+//     room whose .match is null, and openSlotRoom dies on `room.match.over` - a resume that throws
+//     instead of being refused;
+//   - `[]` or `{}`: unpackMatch builds the era roster (84 sites, no pieces, no sides) and the resume
+//     SUCCEEDS into a hollow room, which the player then writes back over the slot - the worse of the
+//     two, because nothing reads as broken.
+// The saved war is a body packMatch wrote (manual p.16 l.416, p.36-37 l.1142-1150), so the honest
+// test is the round trip's own shape: an object (not a string, not an array), and after unpackMatch a
+// match with a board on it. Anything else lands on the same corruption door a row that will not parse
+// lands on, before any room is built. Nothing here invents a rule: it is the sentence this module
+// already prints for a row it cannot read, applied to the payload shapes the truthiness test missed.
+export function readableSaveState(state) {
+  if (!state || typeof state !== "object") return false;
+  const packed = state.match;
+  if (!packed || typeof packed !== "object" || Array.isArray(packed)) return false;
+  if (!Array.isArray(packed.pieces) || packed.pieces.length === 0) return false;
+  const sides = packed.sides;
+  if (!sides || typeof sides !== "object" || Array.isArray(sides)) return false;
+  if (!sides.blue || !sides.red) return false;
+  return true;
 }
 
 // A slot the caller saved, with its parsed state and the side that account held when it saved.
@@ -298,7 +326,7 @@ export function slotFor(username, id) {
   if (!row) return { error: "That saved war is gone." };
   if (String(row.username) !== String(username)) return { error: "That saved war belongs to another player." };
   const state = parseState(row.state);
-  if (!state || !state.match) return { error: "That saved war cannot be read." };
+  if (!readableSaveState(state)) return { error: "That saved war cannot be read." };
   // The binding written at save time. A row without one (a store written before save_seats) falls
   // back to the seat table itself, which carries the same username.
   const member = db.prepare("SELECT side FROM save_seats WHERE slot_id = ? AND username = ?").get(row.id, String(username));

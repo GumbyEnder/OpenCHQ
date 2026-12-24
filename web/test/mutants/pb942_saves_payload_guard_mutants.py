@@ -77,9 +77,12 @@ MIGRATE = "web/server/migrate.mjs"
 
 # M-1 - slotFor's payload guard (unique: the "cannot be read" line exists once; listSlots'
 # parseState line differs in indentation and in its `continue` body).
+# PB-946 (re-anchored, test-visible only): the truthiness guard this mutant pulled out of slotFor was
+# replaced by readableSaveState(state). The mutant's INTENT is unchanged - slotFor stops refusing a row
+# it cannot read - so it now pulls the new call out instead of the old sentence.
 SLOTFOR_ANCHOR = (
     "  const state = parseState(row.state);\n"
-    "  if (!state || !state.match) return { error: \"That saved war cannot be read.\" };\n"
+    "  if (!readableSaveState(state)) return { error: \"That saved war cannot be read.\" };\n"
 )
 SLOTFOR_MUTANT = (
     "  const state = parseState(row.state);\n"
@@ -88,9 +91,11 @@ SLOTFOR_MUTANT = (
 
 # M-2 - listSlots' unreadable-row skip (unique: 4-space indent, `continue` body; slotFor's
 # parseState line is 2-space and carries the cannot-be-read guard).
+# PB-946 (re-anchored, test-visible only): listSlots' skip is now the same readableSaveState gate the
+# resume door uses, so the mutant pulls THAT skip (its intent: the menu stops dropping unreadable rows).
 LIST_ANCHOR = (
     "    const state = parseState(row.state);\n"
-    "    if (!state) continue;\n"
+    "    if (!readableSaveState(state)) continue;\n"
 )
 LIST_MUTANT = (
     "    const state = parseState(row.state);\n"
