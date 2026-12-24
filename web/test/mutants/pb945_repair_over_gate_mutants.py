@@ -53,7 +53,7 @@ if not (ROOT_DIR / "web").is_dir():
 PIN = "web/test/nodes/pb945_repair_over_gate.mjs"
 
 # M-1 - the repair door's over-gate (unique: the repair signature is contiguous with it; the
-# identical "The match is over." line in entrench and answerCeasefire is NOT matched because this
+# identical "The match is over." line in the other over-gated doors is NOT matched because this
 # anchor starts at repair's export line, and the no-match line that follows it names repair's own
 # "There is no match." guard).
 REPAIR_ANCHOR = (

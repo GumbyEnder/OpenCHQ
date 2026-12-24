@@ -7,7 +7,7 @@ p.34: a resignation ends the war and the ended match takes no further orders; th
 "once ended, subsequent buy/move/combat orders are refused and the match state stays frozen"),
 measured unguarded at 5ccdc67: the three doors that refuse a finished war - transferPiece's
 over-gate (move.mjs:665), entrench's (move.mjs:885) and answerCeasefire's (late.mjs:618) - had no
-pin and no mutant. No node in web/test/ asserts "This match is over." / "The match is over." from
+pin and no mutant. No node in web/test/ asserted the match-over sentence from
 transferPiece or entrench (the only node citing either string is pb928, and it grades the buy and
 aid doors), and no battery mutates any of the three lines - pb928's own battery records that it
 deliberately does NOT match answerCeasefire's over-line. Two doors the survey found but did not
@@ -61,17 +61,17 @@ if not (ROOT_DIR / "web").is_dir():
 PIN = "web/test/nodes/pb941_postgame_order_refusal.mjs"
 
 # M-1 - the transfer door's over-gate (unique: the transferPiece signature is contiguous with it;
-# the identical "This match is over." line in planOrder and setStartingDestination is NOT matched
+# the identical "The match is over." line in the other four doors is NOT matched
 # because this anchor starts at transferPiece's export line).
 TRANSFER_ANCHOR = (
     "export function transferPiece(match, side, pieceId, toX, toY) {\n"
     "  if (!match || !Array.isArray(match.pieces)) return { error: \"No match is running.\" };\n"
-    "  if (match.over) return { error: \"This match is over.\" };\n"
+    "  if (match.over) return { error: \"The match is over.\" };\n"
 )
 TRANSFER_MUTANT = (
     "export function transferPiece(match, side, pieceId, toX, toY) {\n"
     "  if (!match || !Array.isArray(match.pieces)) return { error: \"No match is running.\" };\n"
-    "  if (false) return { error: \"This match is over.\" }; // PB-941 M-1\n"
+    "  if (false) return { error: \"The match is over.\" }; // PB-941 M-1\n"
 )
 
 # M-2 - the entrench door's over-gate (unique: the entrench signature is contiguous with it; the

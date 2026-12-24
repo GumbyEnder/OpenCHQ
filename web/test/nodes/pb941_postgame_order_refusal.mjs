@@ -16,8 +16,9 @@
 //   the resign door's own chain + terminal fields            -> pb903 (6 arms + battery), pb199, pb465.
 // What had ZERO pins and ZERO mutants - the three doors this node grades:
 //   transferPiece's `if (match.over)` (move.mjs:665) and entrench's (move.mjs:885): the two
-//     move.mjs peacetime-order doors that refuse a finished war. No node in web/test/ asserts
-//     "This match is over." / "The match is over." from either - the only node citing either string
+//     move.mjs peacetime-order doors that refuse a finished war. No node in web/test/ asserted
+//     the match-over sentence from either at pin time (PB-948 later unified the wording on
+//     "The match is over." across all five doors) - the only node citing either string
 //     is pb928, and it grades the buy and aid doors - and no battery mutates either line. The ops
 //     (op:"transfer" / "entrench") are driven by other nodes only in LIVE/peace contexts.
 //   answerCeasefire's `if (match.over)` (late.mjs:618): the ceasefire-answer door (op:
@@ -126,7 +127,7 @@ export async function run() {
       // (the same-cell refusal) surfaces, which is exactly what the arm grades.
       const before = { x: piece.x, y: piece.y };
       const moved = transferPiece(match, "blue", piece.id, piece.x, piece.y);
-      if (!moved || moved.error !== "This match is over.") {
+      if (!moved || moved.error !== "The match is over.") {
         fails.push("(pb941-transfer-over-door) a transfer on the resigned match must be refused " +
           "with the match-over line, got " + JSON.stringify(moved));
       }

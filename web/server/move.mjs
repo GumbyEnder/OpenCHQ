@@ -452,7 +452,7 @@ function stopAtDestination(path, to) {
 // line drawn by the client. `rounds` is the round the order lands on, from walkRounds().
 export function planOrder(match, side, pieceId, toX, toY) {
   if (!match || !Array.isArray(match.pieces)) return { error: "No match is running." };
-  if (match.over) return { error: "This match is over." };
+  if (match.over) return { error: "The match is over." };
   const piece = match.pieces.find((unit) => unit.id === pieceId);
   if (!piece) return { error: "No such piece" + pieceEcho(pieceId) + "." };
   if (piece.side !== side) return { error: "That piece belongs to " + piece.side + "." };
@@ -662,7 +662,7 @@ export const TRANSFER_NEUTRAL = "Units may not be transferred into neutral or en
 
 export function transferPiece(match, side, pieceId, toX, toY) {
   if (!match || !Array.isArray(match.pieces)) return { error: "No match is running." };
-  if (match.over) return { error: "This match is over." };
+  if (match.over) return { error: "The match is over." };
   if (!peaceActive(match)) return { error: TRANSFER_AT_WAR };
   const piece = match.pieces.find((unit) => unit && unit.id === pieceId);
   if (!piece) return { error: "No such piece" + pieceEcho(pieceId) + "." };
@@ -779,7 +779,7 @@ export const DESTINATION_NOTE = "Destination set. The unit starts to move the mo
 
 export function setStartingDestination(match, side, pieceId, toX, toY) {
   if (!match || !Array.isArray(match.pieces)) return { error: "No match is running." };
-  if (match.over) return { error: "This match is over." };
+  if (match.over) return { error: "The match is over." };
   if (!peaceActive(match)) return { error: DESTINATION_AT_WAR };
   const piece = match.pieces.find((unit) => unit && unit.id === pieceId);
   if (!piece) return { error: "No such piece" + pieceEcho(pieceId) + "." };

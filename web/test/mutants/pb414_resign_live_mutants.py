@@ -60,7 +60,7 @@ MUTANTS = [
         "web/server/move.mjs",
         "export function planOrder(match, side, pieceId, toX, toY) {\n"
         "  if (!match || !Array.isArray(match.pieces)) return { error: \"No match is running.\" };\n"
-        "  if (match.over) return { error: \"This match is over.\" };",
+        "  if (match.over) return { error: \"The match is over.\" };",
         "export function planOrder(match, side, pieceId, toX, toY) {\n"
         "  if (!match || !Array.isArray(match.pieces)) return { error: \"No match is running.\" };\n"
         "  // MUTANT M-2: the over guard is gone, so a finished war takes orders again",
