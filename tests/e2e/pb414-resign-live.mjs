@@ -28,7 +28,7 @@
 //   b4 the resigning seat's Log carries that sentence exactly once;
 //   c1 a real board click after the end is not accepted as an order (no ordered frame, no move);
 //   c2 the same order frame through the page's own send path is refused with the server's
-//      "This match is over." and the piece does not move;
+//      "The match is over." and the piece does not move;
 //   c3 a buy frame through the same path is refused and the purse is unchanged;
 //   c4 the purse and the round counter hold across a forced ▶ and 3 rounds' worth of the room's
 //      own roundSeconds;
@@ -405,8 +405,8 @@ async function eraRun(browser, era) {
   const moved = probe
     ? await page.evaluate((piece) => (window.__chq.room().pieces || []).find((p) => String(p.id) === String(piece)) || null, probe.piece)
     : null;
-  mark(era + "-c2", "the same order frame after the end is refused with \"This match is over.\" and the piece does not move",
-    Boolean(orderReply) && orderReply.op === "error" && /This match is over\./.test(String(orderReply.error || "")),
+  mark(era + "-c2", "the same order frame after the end is refused with \"The match is over.\" and the piece does not move",
+    Boolean(orderReply) && orderReply.op === "error" && /The match is over\./.test(String(orderReply.error || "")),
     { probe, reply: orderReply, piece: moved && { id: moved.id, x: moved.x, y: moved.y, path: (moved.path || []).length } });
 
   // ---- c3: a buy frame, refused, purse unchanged --------------------------------------------
