@@ -484,7 +484,7 @@ hit that is neither named nor marked reds.
     cite has to attach to something the bytes compute, and there is nothing of that kind here - the
     row needs a ruling that says so (the sweep's grouping minted it from a footer), not a seg:off.
     That is PM business, and the split is what makes the case for it.
-- **split**: 75 named questions, one per ledger hit (the hit map at this tree): 69 `LABEL` lines and
+- **split**: 76 named questions, one per ledger hit (the hit map at this tree): 70 `LABEL` lines and
   6 `RUNTIME` lines, each with the row or card that owns it.
   - LABEL web/test/nodes/combat_vs_doc.mjs:511 - pinned in that file: - what this node leaves UNVERIFIED, by the doc's own marks -
   - LABEL web/test/nodes/combat_vs_doc.mjs:523 - pinned in that file: ' items UNVERIFIED; PB-347 fixed the s2.3 clause order and range unit, PB-348 the s6 per-kind sea amount and t
@@ -551,6 +551,7 @@ hit that is neither named nor marked reds.
   - LABEL web/test/nodes/pb743_dosbox_runbook.mjs:153 - pinned in that file: must(existsSync(LEDGER), 'pb743: docs/re/UNVERIFIED_LEDGER.md is missing');
   - LABEL web/test/nodes/pb882_show_air_power_view.mjs:182 - pinned in that file: fail("(p882-enemy-plane-fog) a visible enemy aircraft carries its readiness on the wire: state \"inactive\" and the rounds left (5), marked UNVERIFIED against the original
   - LABEL web/test/nodes/pb884_zoom_guard.mjs:180 - pinned in that file: fail("(p884-crisis-center-no-zoom) the crisis jump changes the zoom - the port CENTRES at the player's zoom (PB-378 PORT DECISION, app.js:170), the manual's Monitor Three focus is not the port's behaviour");
+  - LABEL web/test/nodes/pb944_view_toggle_copy.mjs:104 - pinned in that file: // PORT DECISION: the tooltip wording, the macro-page on/off row and the first-paint title are
   - LABEL web/test/nodes/prices.mjs:95 - pinned in that file: if (!/row order from p\.28 icons: UNVERIFIED/.test(sourceOf('prices.' + kind))) {
   - LABEL web/test/nodes/prices.mjs:106 - pinned in that file: console.log('criterion 8 ok: every price, payEvery, cityIncome and the PB-150 payingCount carry their source;
   - LABEL web/test/nodes/resources.mjs:122 - pinned in that file: must(!/recovered/archive/STAND-IN/UNVERIFIED/UNMEASURED/i.test(paid.error),
