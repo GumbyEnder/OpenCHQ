@@ -127,6 +127,7 @@ export async function run(ctx) {
     const rel = path.relative(root, file);
     if (rel.endsWith(path.join("server", "migrate.mjs"))) continue; // the migration itself
     if (rel === path.join("web", "test", "nodes", "prices.mjs")) continue; // this guard, which must name it
+    if (rel === path.join("web", "test", "nodes", "pb942_saves_payload_guard.mjs")) continue; // PB-942 plants a legacy save row: the old kind is named here to pin its save-door migration (T-001), same reason this guard excludes itself
     const lines = readFileSync(file, "utf8").split(/\r?\n/);
     lines.forEach((line, index) => {
       const text = line.trim();
