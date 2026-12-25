@@ -140,6 +140,7 @@ async function main() {
   }
 
   const START_BUILD = await echoStart("PB590_E2E", BASE);
+  let sameBuild = false;
   const browser = await chromium.launch({ args: ["--no-sandbox"] });
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const pageErrors = [];
@@ -253,11 +254,17 @@ async function main() {
     console.log("PB590_E2E CHECKS " + rows.filter((row) => row.ok).length + " pass / " + rows.filter((row) => !row.ok).length + " fail");
     console.log("BOARD 0 -> 0 (open defects before -> after; this leg files none)");
     console.log("  evidence " + OUT);
+    // PB-958: echoEnd must read the build while the own-server child is still alive. This leg
+    // carried the old shape PB-918 fixed in pb412 and PB-953 fixed in pb414: the child was killed
+    // in the finally below, the end echo then fetched /api/version from a dead port, and every
+    // own-server run - which is what the mutant battery runs - ended E_BUILD_UNREADABLE and the
+    // marker went RED even when every row passed. The read now happens inside the try; the
+    // finally keeps the kill, so a throwing run still does not orphan the server.
+    sameBuild = await echoEnd("PB590_E2E", BASE, START_BUILD);
   } finally {
     await browser.close().catch(() => {});
     if (child) child.kill("SIGTERM");
   }
-  const sameBuild = await echoEnd("PB590_E2E", BASE, START_BUILD);
   const verdict = legVerdict({ results: rows, pageErrors, expected: EXPECTED });
   // PB-388's contract first; the build-change marker can only make it worse, never greener.
   const rc = reportLegVerdict("pb590-combat-log", verdict);
