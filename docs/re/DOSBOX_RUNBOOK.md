@@ -187,7 +187,7 @@ hit that is neither named nor marked reds.
   so the expected reading is `0x4AAB` (19115) if the era branch ran and `0x1DDE` (7646) if the
   hardcoded one-player write wins (`web/server/peace.mjs:25-30`). That is a complete experiment for
   one hit of this row; it is named in the split below as `RUNTIME (R-53 sub-experiment)`.
-- **split**: 99 named questions, one per ledger hit (the hit map at this tree): 81 `LABEL` lines are
+- **split**: 100 named questions, one per ledger hit (the hit map at this tree): 82 `LABEL` lines are
   port labels already pinned by the file named on the line, and 18 `RUNTIME` lines are questions only
   a run settles, each with the row or card that owns it. The row's own sentence is the first
   `RUNTIME` line and the sub-experiment above is the third and fourth.
@@ -288,6 +288,7 @@ hit that is neither named nor marked reds.
   - LABEL web/test/nodes/pb890_crisis_ring_guard.mjs:40 - pinned in that file: PORT DECISION: the crisis ring on the named cell for CRISIS_MARK_MS stands in for the original's Monitor Two crisis animation.
   - LABEL web/test/nodes/pb935_measured_speed_order.mjs:46 - pinned in that file: PORT DECISION, stated so no arm overclaims: the ABSOLUTE round numbers (9 vs 16 on this extract)
   - LABEL web/test/nodes/pb959_repair_order_door.mjs:30 - pinned in that file: PORT DECISION on the configured repairPerRound stands). The match.over rung is pb945's; these
+  - LABEL web/test/nodes/pb968_nuclear_winter_end.mjs:25 - pinned in that file: section 2), but the sentence `Neither side goes on.` is a PORT DECISION - the original names the
   - LABEL web/test/nodes/prices.mjs:6 - pinned in that file: in billions. The sub/cruiser/carrier row order is read from the p.28 icons and is UNVERIFIED.
   - LABEL web/test/nodes/start_money.mjs:28 - pinned in that file: md5 fb777c52); ???? showed 150 on the dialog and is UNVERIFIED (never reached the war room).
 
