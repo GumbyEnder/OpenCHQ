@@ -136,6 +136,7 @@ async function main() {
   }
 
   START_BUILD = await echoStart("PB421_LB", BASE);
+  let sameBuild = false;
   const browser = await chromium.launch({ args: ["--no-sandbox"] });
   try {
     const context = await browser.newContext({ viewport: VIEWPORT });
@@ -299,6 +300,13 @@ async function main() {
 
     mark("(d) no page errors", errors.length === 0, errors);
     await context.close();
+    // PB-958: echoEnd must read the build while the own-server child is still alive. This leg
+    // carried the old shape PB-918 fixed in pb412 and PB-953 fixed in pb414: the child was killed
+    // in the finally below, the end echo then fetched /api/version from a dead port, and every
+    // own-server run - which is what the mutant battery runs - ended E_BUILD_UNREADABLE and the
+    // marker went RED even when every row passed. The read now happens inside the try; the
+    // finally keeps the kill, so a throwing run still does not orphan the server.
+    sameBuild = await echoEnd("PB421_LB", BASE, START_BUILD);
   } finally {
     await browser.close();
     if (child) child.kill("SIGTERM");
@@ -314,7 +322,6 @@ async function main() {
   };
   writeFileSync(path.join(OUT, "pb421-opponent-split-live.json"), JSON.stringify({ ...verdict, rows }, null, 2));
   console.log("evidence " + OUT);
-  const sameBuild = await echoEnd("PB421_LB", BASE, START_BUILD);
   process.exit(legMarker("PB421_LB", rows, sameBuild));
 }
 
