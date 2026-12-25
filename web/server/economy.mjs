@@ -9,7 +9,7 @@
 // starts with (USA, USSR), and the stand-in "unready" flag, which carries no duration
 // because no duration was recovered.
 
-import { payEvery, priceOf, cityIncome, maxCash, captureReward, combatRules, missionedSurvivesCapture } from "./rules.mjs";
+import { payEvery, priceOf, cityIncome, maxCash, captureReward, combatRules, missionedSurvivesCapture, rosterFor } from "./rules.mjs";
 import { upkeepResources, oilIncome, settleMetersOnly } from "./resources.mjs";
 import { peaceActive } from "./peace.mjs";
 import { peaceRules } from "./rules.mjs";
@@ -331,6 +331,15 @@ export function buy(match, side, kind, x, y, board = null, level = null, options
   if (REFUSED_KINDS.has(unitKind)) return { error: REFUSED_NUKE };
   const domain = Object.hasOwn(DOMAIN_BY_KIND, unitKind) ? DOMAIN_BY_KIND[unitKind] : null;
   if (!domain) return { error: `No such unit: ${unitKind || "(none)"}.` };
+  // PB-960: the era-roster wire door. The shop builds the bar from config `rosters` (Manual p.16;
+  // era-restricted unit availability, Manual p.27-32), but buy() never read the roster: a hand-made
+  // 1918 tank buy POST landed for -20000 while the UI hid the row (#18979). The tool door (late.mjs
+  // useTool, PB-523) and the satellite doors (satellite.mjs eraHasSatellites and the killer's roster
+  // check) already refuse out-of-era requests at the module edge; this is the unit door's same gate,
+  // set above the placement, money and record-table tests, so a refused buy spends nothing and
+  // spawns no piece. The sentence follows the tool door's ("X is not in this era."); the roster
+  // contents are graded by web/test/nodes/era_roster.mjs, this door by pb960_economy_buy_era_door.
+  if (!rosterFor(match.era).includes(unitKind)) return { error: `${unitKind} is not in this era.` };
   const price = priceOf(unitKind);
   if (!Number.isFinite(price)) return { error: `No price for a ${unitKind}.` };
 

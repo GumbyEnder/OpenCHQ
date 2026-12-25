@@ -4,7 +4,7 @@ Every `UNVERIFIED` / `PORT DECISION` hit in `docs/re/**/*.md`, `web/server/**` a
 `web/test/**` is either a row below or listed in the hit map against its row. Generated
 by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigned.
 
-**305 hits -> 104 rows.** The five rules PB-719 names are R-01..R-05.
+**306 hits -> 104 rows.** The five rules PB-719 names are R-01..R-05.
 
 **1 hit is out of bank** - each is its own open question, named and counted and
 never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's start-money VALUE (PB-265), not the width of the 0x148e field).
@@ -65,7 +65,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 | R-50 | TODO — open RE questions | manual not cited | Date: 2026-11-12. Hand-maintained. Each entry states what is UNVERIFIED, what evidence exists in | no open value read here (1 hit in docs/re/TODO.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-51 | 1. Does the original's walker let a land unit cross a water gap without embarking? — MEASURED for a 1-cell gap; WIDTH UNVERIFIED (Q37) | manual not cited | ## 1. Does the original's walker let a land unit cross a water gap without embarking? — MEASURED for a 1-cell gap; WIDTH UNVERIFIED (Q37) | no open value read here (3 hits in docs/re/TODO.md) | unrecorded | DISASSEMBLY | OPEN |
 | R-52 | The pin, and why this card has none | manual not cited | So this is the card's **UNVERIFIED** outcome: the arithmetic is decoded, the port fix exists as | no open value read here (1 hit in docs/re/WINTER_EDGE.md) | unrecorded | DISASSEMBLY | OPEN |
-| R-53 | document preamble | p.31 | //   * STILL UNVERIFIED: the gate `d7e[i] < local_a` (a draw off the 100-byte walk-order permutation) | no open value read here (99 hits in 69 files) | PB-378 | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-53) |
+| R-53 | document preamble | p.31 | //   * STILL UNVERIFIED: the gate `d7e[i] < local_a` (a draw off the 100-byte walk-order permutation) | no open value read here (100 hits in 70 files) | PB-378 | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-53) |
 | R-54 | function sweepSlot | manual not cited | // the port reuses the last slot this match looked up and marks the read UNVERIFIED. | no open value read here (1 hit in web/server/aftermath.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-55 | function sweepBias | manual not cited | // anything else is UNVERIFIED and logged rather than swept around. | no open value read here (1 hit in web/server/aftermath.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-56 | function shiftAttitude | manual not cited | // (UNVERIFIED) in a string the server can hand a player, and this one rides the nuke_attitude | no open value read here (1 hit in web/server/aftermath.mjs) | unrecorded | DISASSEMBLY | OPEN |
@@ -204,10 +204,10 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/server/bot.mjs:2455` -> R-71  // row (docs/re/UNVERIFIED_LEDGER.md, regenerated with tools/pb719-ledger.py), not a silent delta:
 - `web/server/capitals.mjs:152` -> R-72  // (FUN_23aa_0e1c, FUN_23aa_054c) actually do is still UNVERIFIED. This rule is recorded here and in
 - `web/server/discoveries.mjs:60` -> R-53  // PORT DECISION, UNVERIFIED (PM 12033): the exe's 84-row subtype table has no ???? row to copy from,
-- `web/server/economy.mjs:577` -> R-73  // states that this is UNVERIFIED and needs a DOSBox experiment before anyone flips it.
-- `web/server/economy.mjs:610` -> R-73  // config (`loyalty.swayGifts`, UNVERIFIED - the manual prints no count).
-- `web/server/economy.mjs:616` -> R-73  // nation"; PORT DECISION, UNVERIFIED). This re-marks the class on every change of hands, so a
-- `web/server/economy.mjs:968` -> R-74  // barrel figure. UNVERIFIED: which word carries the count at render time (the `local_14 + 0xf` slot
+- `web/server/economy.mjs:586` -> R-73  // states that this is UNVERIFIED and needs a DOSBox experiment before anyone flips it.
+- `web/server/economy.mjs:619` -> R-73  // config (`loyalty.swayGifts`, UNVERIFIED - the manual prints no count).
+- `web/server/economy.mjs:625` -> R-73  // nation"; PORT DECISION, UNVERIFIED). This re-marks the class on every change of hands, so a
+- `web/server/economy.mjs:977` -> R-74  // barrel figure. UNVERIFIED: which word carries the count at render time (the `local_14 + 0xf` slot
 - `web/server/forfeit.mjs:3` -> R-53  // The three ends are PORT DECISIONS, not recovered rules (Shane, room 7660; PM rulings 1-3 in room
 - `web/server/late.mjs:191` -> R-75  // (9999) shows the 1986 set too, labelled UNVERIFIED in config.
 - `web/server/late.mjs:362` -> R-76  // number of gifts per city is UNVERIFIED (Open RE Q52), so it is config (`loyalty.giftsPerCity`)
@@ -413,6 +413,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/test/nodes/pb938_satellite_reveal_scope.mjs:161` -> R-103  // PORT DECISION (manual p.29 L1137-1148, PB-938): the manual gives the killer exactly one job -
 - `web/test/nodes/pb938_satellite_reveal_scope.mjs:217` -> R-104  // PORT DECISION (manual p.29 L1145-1148 read against p.31, PB-938): the manual's peace sentence
 - `web/test/nodes/pb959_repair_order_door.mjs:30` -> R-53  // PORT DECISION on the configured repairPerRound stands). The match.over rung is pb945's; these
+- `web/test/nodes/pb960_economy_buy_era_door.mjs:10` -> R-53  // PORT DECISION: the refusal sentence ("tank is not in this era.") is the port's own - the
 - `web/test/nodes/prices.mjs:6` -> R-53  // in billions. The sub/cruiser/carrier row order is read from the p.28 icons and is UNVERIFIED.
 - `web/test/nodes/prices.mjs:95` -> R-94  if (!/row order from p\.28 icons: UNVERIFIED/.test(sourceOf("prices." + kind))) {
 - `web/test/nodes/prices.mjs:106` -> R-94  console.log("criterion 8 ok: every price, payEvery, cityIncome and the PB-150 payingCount carry their source; sub/cruiser/carrier carry the p.28 icon-
