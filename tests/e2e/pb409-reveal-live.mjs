@@ -108,9 +108,13 @@ const SAMPLE = (page) => page.evaluate(() => {
     round: room.round,
     clock: room.clock,
     scan: scan ? { lead: scan.lead, trail: scan.trail, done: scan.done } : null,
-    own: (room.pieces || []).filter((p) => p.side === room.you).map((p) => ({ id: p.id, x: p.x, y: p.y })),
+    // PB-962: `sightR2` is the server's own per-piece sight radius in squared cells, shipped on the
+    // owner's wire (view.mjs:463, PB-762) - the plain-sight gate below reads it instead of assuming
+    // one Chebyshev reach for every viewer. `kind` on enemies feeds the submarine exclusion.
+    own: (room.pieces || []).filter((p) => p.side === room.you)
+      .map((p) => ({ id: p.id, x: p.x, y: p.y, sightR2: p.sightR2 === undefined ? null : p.sightR2 })),
     enemies: (room.pieces || []).filter((p) => p.side !== room.you)
-      .map((p) => ({ id: p.id, x: p.x, y: p.y, source: p.source || null })),
+      .map((p) => ({ id: p.id, x: p.x, y: p.y, kind: p.kind ?? null, source: p.source || null })),
     // PB-566: spotted rows come from the seat's own buffer; room().log is the last full frame only
     // and delta rounds carry no log array, so it cannot feed a multi-round sweep.
     spotted: (window.__chq.log() || []).filter((e) => e.tag === "spotted")
@@ -372,6 +376,18 @@ async function main() {
     await page.keyboard.press("Escape").catch(() => {});
 
     // ---- precedence: a piece in plain sight under the bar must read source=sight ------------
+    // PB-962: "plain sight" is the product's per-viewer rule, not one Chebyshev box. Since PB-762
+    // the radius is the viewer's own class measured in SQUARED distance (rules.mjs insideSight:
+    // distance2 <= sightRadius2(viewer); config rangeMatrix column 5 = [26,10,17,26,37,20], so a
+    // ground viewer reaches ~Chebyshev 5, not 8), and the server ships every own piece its own
+    // radius on the owner's wire as `sightR2` (view.mjs:463). The gate reads the server's own
+    // number per viewer instead of re-deriving the table or assuming one reach for everyone.
+    // An enemy counts as plain sight only when a ground viewer's wire radius covers it
+    // (sightR2 !== null and distance2 <= sightR2) and the enemy is not a submarine: a still
+    // submarine sits under the surface door (PB-593, view.mjs:296) and reads intel even inside
+    // the radius, and an aircraft viewer carries the active / never-a-submarine doors (PB-295,
+    // view.mjs:306) this gate deliberately does not mirror - excluding a viewer can only lose a
+    // hit, never mint a false one. Zero hits is UNPROBED, never green.
     const coveredSight = [];
     const coveredOne = [];
     const nearestSeen = [];
@@ -385,8 +401,15 @@ async function main() {
         nearestSeen.push(nearest);
         const under = enemy.x >= low - 1 && enemy.x <= high + 1;
         if (!under) continue;
-        const hit = { id: enemy.id, x: enemy.x, source: enemy.source, nearest, lead: low, high, round: sample.round, pass: sample.pass };
-        if (nearest <= sight) coveredSight.push(hit);
+        const hit = { id: enemy.id, x: enemy.x, kind: enemy.kind, source: enemy.source, nearest, lead: low, high, round: sample.round, pass: sample.pass };
+        const plain = enemy.kind !== "submarine" && sample.own.some((own) => {
+          if (own.sightR2 === null || own.sightR2 === undefined) return false;
+          const rx = Math.abs(Number(own.x) - Number(enemy.x));
+          const dx = Math.min(rx, boardW - rx);
+          const dy = Math.abs(Number(own.y) - Number(enemy.y));
+          return dx * dx + dy * dy <= Number(own.sightR2);
+        });
+        if (plain) coveredSight.push(hit);
         if (nearest <= 1) coveredOne.push(hit);
       }
     }
@@ -394,7 +417,7 @@ async function main() {
     const wrongOne = coveredOne.filter((hit) => hit.source !== "sight");
     if (coveredSight.length === 0) {
       uncovered("a red in plain sight under the bar reads source=sight",
-        "no enemy inside blue's " + sight + "-cell sight was under the bar in " + samples.length + " samples");
+        "no non-submarine enemy inside a blue ground viewer's wire sight radius (sightR2) was under the bar in " + samples.length + " samples");
     } else {
       mark(wrongSight.length === 0,
         "a red in plain sight under the bar reads source=sight",

@@ -4,8 +4,10 @@
 The guard (web/test/nodes/pb566_log_source.mjs) is a comment, not a guard, unless a leg that reads
 room().log past round 1 actually fails it. This plants the exact PB-226 shape - a
 `(window.__chq.room() || {}).log` read inside a live leg's main() - runs the one-node driver, and
-requires the guard's "(log source)" arm at the planted file:line. The dirty set is snapshotted before
-the plant and must be identical after the restore; no MUTANT marker may survive.
+requires the guard's "(log source)" arm at the planted file:line. PB-962 AC2: the line is derived
+from the anchor (plant = anchor line + 1), never hardcoded, so moving main() cannot stale it. The
+dirty set is snapshotted before the plant and must be identical after the restore; no MUTANT
+marker may survive.
 
 Usage: python3 web/test/mutants/pb566_logaudit_mutants.py [--worktree <path>] [--log <path>]
 """
@@ -59,6 +61,13 @@ def main():
         print("the plant anchor was found %d times in %s - refusing to guess"
               % (text.count(ANCHOR), LEG))
         return 1
+    # PB-962 AC2: the planted line is DERIVED, not hardcoded. The guard reports file:line itself
+    # (pb566_log_source.mjs prints v.file + ":" + v.line, file = basename), so the battery only has
+    # to know that the plant lands one line below the anchor. The old literal ":123" went stale the
+    # moment any line above main() moved - deriving keeps the check exact at any anchor position.
+    anchor_line = text[:text.index(ANCHOR)].count("\n") + 1
+    plant_line = anchor_line + 1
+    expected_cite = "%s:%d" % (LEG.rsplit("/", 1)[-1], plant_line)
     target.write_bytes(text.replace(ANCHOR, ANCHOR + PLANT).encode("utf-8"))
     try:
         rc, out = run_guard()
@@ -66,13 +75,13 @@ def main():
         target.write_bytes(original)
     restored = target.read_bytes() == original
     drift = dirty_set() != baseline
-    red_ok = rc != 0 and EXPECTED in out and ("pb409-reveal-live.mjs:123") in out
+    red_ok = rc != 0 and EXPECTED in out and expected_cite in out
     rows.append(("M-1-late-room-log", red_ok and restored and not drift, rc, out))
     print("%-36s %s" % ("M-1-late-room-log",
-                        "PASS(red: %s)" % EXPECTED if red_ok and restored and not drift
+                        "PASS(red: %s @ %s)" % (EXPECTED, expected_cite) if red_ok and restored and not drift
                         else "FAIL(rc=%s restored=%s drift=%s)" % (rc, restored, drift)))
     if not (red_ok and restored):
-        print("    expected: " + EXPECTED)
+        print("    expected: " + EXPECTED + " @ " + expected_cite)
         for line in out.splitlines():
             if "Error:" in line:
                 print("    saw: " + line[:240])
