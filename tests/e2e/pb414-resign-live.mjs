@@ -17,14 +17,20 @@
 //
 // Arms, per era (1942 and 1986), 1280x800:
 //   a1 the era's war is open, blue holds the seat, round 0, not over;
-//   a2 1942 opens AT WAR (no peace gate) / 1986 opens in the COLD WAR (peace.active, coldWar);
-//   a3 1986 only: the counter says the mandatory peace has elapsed, Begin Hostilities is offered
-//      (canResume came from the server), the click resumes the war and peace.active goes false;
+//   a2 1942 opens AT WAR (no peace gate) / 1986 opens in the COLD WAR with the counter running
+//      (peace.active, coldWar, units > 0, canResume false - PB-507: the press is offered only
+//      after the exe's real-time window has emptied, not at the deal);
+//   a3 1986 only: run the clock through the counter's own window (7646 units at 59.17/s, about
+//      129 s of wall time, PB-507), then the War panel says the mandatory peace has elapsed,
+//      Begin Hostilities is offered (canResume came from the server), the click resumes the war
+//      and peace.active goes false; the clock is held again so the arms below grade a still board;
 //   c0 the control: a real order frame for a blue land unit is ACCEPTED before the end, so the
 //      frame the (c) arms send after it is a legal order and not a lucky refusal;
 //   b1 room().over;
 //   b2 room() carries winner=red and a result naming the resignation (reason/by);
-//   b3 the end screen's own line names the resignation in plain words;
+//   b3 the end screen's own line names the resignation in plain words (PB-465: the exe's end
+//      sentences as the banner over the shared fact sentence - PB-832 re-baselined the same
+//      drift in pb199-endgame.mjs);
 //   b4 the resigning seat's Log carries that sentence exactly once;
 //   c1 a real board click after the end is not accepted as an order (no ordered frame, no move);
 //   c2 the same order frame through the page's own send path is refused with the server's
@@ -142,8 +148,9 @@ const snapshot = (page) => page.evaluate(() => {
     result: room && room.result
       ? { reason: room.result.reason, by: room.result.by ?? null, winner: room.result.winner ?? null }
       : null,
+    // PB-507: the frame ships peaceOf()'s shape - units/label/seconds, not a pre-PB-507 `remaining`.
     peace: room && room.peace
-      ? { active: room.peace.active === true, coldWar: room.peace.coldWar === true, remaining: room.peace.remaining, canResume: room.peace.canResume === true, brokenBy: room.peace.brokenBy ?? null }
+      ? { active: room.peace.active === true, coldWar: room.peace.coldWar === true, units: room.peace.units, label: room.peace.label, canResume: room.peace.canResume === true, brokenBy: room.peace.brokenBy ?? null }
       : null,
     line: window.__chq.result(),
     logTexts: window.__chq.log().map((line) => String((line && line.text) || "")),
@@ -182,7 +189,8 @@ async function openMatch(page, era) {
 }
 
 // The War panel is the page's own door to the counter: the Begin Hostilities button is disabled
-// from the server's `canResume`, and the panel prints the counter's sentence from `remaining`.
+// from the server's `canResume`, and the panel prints the counter's own sentence (PB-507: the
+// units/label readout - "2:00.0 of mandatory peace left" until the window is spent).
 async function openWarPanel(page) {
   await page.click('#nav .navbtn[data-dialog="war"]');
   await page.waitForSelector("#dialog:not(.hidden)", { timeout: 10000 });
@@ -308,9 +316,32 @@ async function eraRun(browser, era) {
     mark("1942-a2", "1942 opens at war: no peace state to leave",
       fresh.peace === null || fresh.peace.active === false, { peace: fresh.peace });
   } else {
-    mark("1986-a2", "1986 opens in the cold war, the counter's own state",
-      Boolean(fresh.peace) && fresh.peace.active === true && fresh.peace.coldWar === true && fresh.peace.canResume === true,
+    // PB-507: the counter is the exe's real-time window, not a round count - 1986 opens with it
+    // FULL (7646 units) and `canResume` stays false until the running clock has spent it (59.17
+    // units/s, about 129 s of wall time), so the deal-time state this arm grades is active +
+    // coldWar + NOT resumable. The pre-PB-507 leg expected the press at the deal; that was the
+    // round-window product, and this is the timing drift the re-baseline lives on.
+    mark("1986-a2", "1986 opens in the cold war: the counter runs, the press is not yet offered",
+      Boolean(fresh.peace) && fresh.peace.active === true && fresh.peace.coldWar === true
+        && fresh.peace.canResume === false && Number(fresh.peace.units) > 0,
       { peace: fresh.peace });
+    // a3 waits the window out the honest way - the pb507-peaceclock leg does the same: run the
+    // clock, poll until the server says the window is spent, THEN grade the panel's offer and the
+    // click. Nothing is mutated; the only legal press is the one `canResume` opens. Afterwards the
+    // clock is held again so the arms below grade the end from a still board, as this leg always did.
+    const toggleClock = () => page.evaluate(() => {
+      const button = document.getElementById("clockBtn");
+      button.disabled = false;
+      button.click();
+      button.disabled = true;
+    });
+    await toggleClock();
+    const running = await waitFor(async () => (await page.evaluate(() => window.__chq.room()))?.clock === "running", 8000);
+    const windowStarted = Date.now();
+    const spent = await waitFor(async () => {
+      const room = await page.evaluate(() => window.__chq.room());
+      return Boolean(room && room.peace && room.peace.active === true && Number(room.peace.units) <= 0);
+    }, 200000, 1000);
     const panel = await openWarPanel(page);
     const counted = /the mandatory peace has elapsed/.test(panel.text);
     const offered = Boolean(panel.begin) && panel.begin.disabled === false;
@@ -319,11 +350,14 @@ async function eraRun(browser, era) {
       const room = await page.evaluate(() => window.__chq.room());
       return room && room.peace && room.peace.active === false;
     }, 12000);
-    const afterResume = await snapshot(page);
-    mark("1986-a3", "the War panel's counter offers the war's resumption and the click resumes it",
-      counted && offered && clicked && resumed && afterResume.peace && afterResume.peace.active === false,
-      { counted, offered, begin: panel.begin, clicked, resumed, peace: afterResume.peace });
     await closeDialog(page);
+    await toggleClock();
+    const held = await waitFor(async () => (await page.evaluate(() => window.__chq.room()))?.clock === "held", 8000);
+    const afterResume = await snapshot(page);
+    mark("1986-a3", "the counter's window empties, the War panel offers the war's resumption and the click resumes it",
+      running && spent && counted && offered && clicked && resumed && held
+        && afterResume.peace && afterResume.peace.active === false,
+      { running, spent, windowMs: Date.now() - windowStarted, counted, offered, begin: panel.begin, clicked, resumed, held, clock: afterResume.clock, peace: afterResume.peace });
   }
 
   // ---- c0: the control order, before the end ------------------------------------------------
@@ -347,8 +381,16 @@ async function eraRun(browser, era) {
     after.winner === "red" && Boolean(after.result) && after.result.reason === "resignation"
       && after.result.by === "blue" && after.result.winner === "red",
     { winner: after.winner, result: after.result });
+  // PB-465: the banner is the exe's own end sentences ("We resigned", "Our noble quest was lost!",
+  // data/exe_strings.txt :631/:632, pinned by web/test/nodes/pb465_end_sentences.mjs), printed
+  // first, with the shared fact sentence underneath - the pre-PB-465 "You resigned. Red wins."
+  // fallback no longer fires for a seat, which is the copy drift this re-baseline lives on.
+  // PB-832 re-baselined the same drift in pb199-endgame.mjs; grade the same components here.
+  const banner = ["We resigned", "Our noble quest was lost!"];
   mark(era + "-b3", "the end screen's line names the resignation in plain words",
-    /You resigned\. Red wins\./.test(String(after.line)), { line: after.line, note: after.note });
+    banner.every((text) => String(after.line).split("\n").includes(text))
+      && /Blue resigned\. Red wins\./.test(String(after.line)),
+    { line: after.line, note: after.note });
   mark(era + "-b4", "the resigning seat's Log carries the resignation sentence exactly once",
     after.logTexts.filter((text) => /^Blue resigned\. Red wins\.$/.test(text)).length === 1,
     { log: after.logTexts.slice(-4) });
@@ -491,24 +533,28 @@ async function main() {
 
   START_BUILD = await echoStart("PB414_RESIGN", BASE);
   const browser = await chromium.launch({ args: ["--no-sandbox"] });
+  let sameBuild = false;
   try {
     for (const era of ERAS) await eraRun(browser, era);
+    const verdict = {
+      base: BASE,
+      expected: EXPECTED,
+      ran: rows.length,
+      failed,
+      red: rows.filter((row) => !row.ok).map((row) => row.id),
+    };
+    writeFileSync(path.join(OUT, "pb414-resign-live.json"), JSON.stringify({ ...verdict, rows }, null, 2));
+    console.log("PB414_RESIGN EXPECTED " + EXPECTED + " ran=" + rows.length);
+    console.log("evidence " + OUT);
+    // PB-953: echoEnd must read the build while the own-server child is still alive. PB-918 fixed
+    // this exact race in pb412: the old shape killed the child in the finally below and then
+    // fetched /api/version from a dead port, so every own-server run - which is what the mutant
+    // battery runs - ended E_BUILD_UNREADABLE and the marker went RED even when every row passed.
+    sameBuild = await echoEnd("PB414_RESIGN", BASE, START_BUILD);
   } finally {
     await browser.close();
     if (child) child.kill("SIGTERM");
   }
-
-  const verdict = {
-    base: BASE,
-    expected: EXPECTED,
-    ran: rows.length,
-    failed,
-    red: rows.filter((row) => !row.ok).map((row) => row.id),
-  };
-  writeFileSync(path.join(OUT, "pb414-resign-live.json"), JSON.stringify({ ...verdict, rows }, null, 2));
-  console.log("PB414_RESIGN EXPECTED " + EXPECTED + " ran=" + rows.length);
-  console.log("evidence " + OUT);
-  const sameBuild = await echoEnd("PB414_RESIGN", BASE, START_BUILD);
   const countOk = rows.length === EXPECTED;
   process.exit(legMarker("PB414_RESIGN", rows, sameBuild && countOk,
     countOk ? "" : "E_SHORT_RUN expected=" + EXPECTED + " ran=" + rows.length));

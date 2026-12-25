@@ -17,12 +17,15 @@ declares the EXACT set of arm ids it must red, and every other arm must stay gre
                                    the buy guard is a different door, so c3 stays green)
 
 "Red as required" means rc != 0 AND the red id set EQUALS the declared set - no missing arm, no
-extra arm. The clean tree is graded first and must be green.
+extra arm. The clean tree is graded first and must be green. Each mutant is restored byte-for-byte
+and the restored file's md5 must equal the original's, with no tree drift - the proof the PB-951
+battery carries, applied here (PB-953 AC2).
 
 Usage:  python3 web/test/mutants/pb414_resign_live_mutants.py [--worktree <path>] [--log <path>] [--out <dir>]
 The tree must be clean before and after; each mutant is restored byte-for-byte.
 OPENCHQ_DATA (the extracted board) is inherited - the leg starts its own server.
 """
+import hashlib
 import json
 import os
 import pathlib
@@ -93,9 +96,16 @@ def run_leg(name):
     return proc.returncode, proc.stdout, red, data, evidence
 
 
+def dirty_set():
+    proc = subprocess.run(["git", "status", "--porcelain"], cwd=str(WT), stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True)
+    return sorted(line for line in proc.stdout.splitlines() if line.strip())
+
+
 def main():
     rows = []
     logs = []
+    baseline = dirty_set()
 
     rc, out, red, data, _ = run_leg("clean")
     rows.append(("clean tree", "PASS" if rc == 0 and not red else "FAIL(GREEN REQUIRED)", rc, red))
@@ -104,6 +114,7 @@ def main():
     for name, rel, old, new, declared in MUTANTS:
         target = WT / rel
         original = target.read_bytes()
+        original_md5 = hashlib.md5(original).hexdigest()
         text = original.decode("utf-8")
         if text.count(old) != 1:
             print("the mutant anchor was found %d times in %s - refusing to guess" % (text.count(old), rel))
@@ -113,15 +124,33 @@ def main():
             rc, out, red, data, _ = run_leg(name)
         finally:
             target.write_bytes(original)
+            restored = target.read_bytes() == original
+            restored_md5 = hashlib.md5(target.read_bytes()).hexdigest() == original_md5
+            drift = dirty_set() != baseline
         want = sorted(declared)
-        if rc != 0 and red == want:
-            verdict = "PASS(red exactly %s)" % ",".join(want)
-        elif rc == 0:
-            verdict = "FAIL(green)"
+        reasons = []
+        if rc == 0:
+            reasons.append("green")
+        elif red != want:
+            missing = sorted(set(want) - set(red))
+            extra = sorted(set(red) - set(want))
+            if missing:
+                reasons.append("no arm for: " + ", ".join(missing))
+            if extra:
+                reasons.append("also red: " + ", ".join(extra))
+        if not restored:
+            reasons.append("restore mismatch")
+        if not restored_md5:
+            reasons.append("md5 mismatch after restore")
+        if drift:
+            reasons.append("tree drift")
+        if reasons:
+            verdict = "FAIL(%s)" % "; ".join(reasons)
         else:
-            verdict = "FAIL(red=%s want=%s)" % (",".join(red) or "-", ",".join(want))
+            verdict = "PASS(red exactly %s, md5 restored)" % ",".join(want)
         rows.append((name, verdict, rc, red))
-        logs.append("===== " + name + " (rc=" + str(rc) + ") red=" + repr(red) + "\n" + out)
+        logs.append("===== " + name + " (rc=" + str(rc) + ") red=" + repr(red)
+                    + " md5=" + original_md5 + " restored=" + str(restored) + "\n" + out)
 
     print()
     width = max(len(row[0]) for row in rows)
