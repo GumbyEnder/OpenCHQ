@@ -32,10 +32,72 @@ from _harness import battery
 WT, LOG = battery("pb743_runbook_mutants", env_prefix="PB743")
 
 NODE = "pb743_dosbox_runbook.mjs"
-RUNNER = "web/test/run-one-node.mjs"
+PIN = "web/test/nodes/_only.mjs"
 LEDGER = "docs/re/UNVERIFIED_LEDGER.md"
 BOOK = "docs/re/DOSBOX_RUNBOOK.md"
 NOTE = "docs/re/DOSBOX_DERIVATIONS.md"
+
+# ---- PB-972: the M-5 arm, derived from the tree instead of frozen ----------------------------
+# The guard's split-count red is a pure function of two counts it reads at run time: the named
+# RUNTIME/LABEL lines in the row's `split` field (bookEntries + SPLIT_LINE), and the row's ledger
+# hit-map count (hitCounts). M-5 replaces one named LABEL split line with a line the guard no
+# longer counts, so the red it must produce names (named - 1) question(s) against the hit map's
+# (hits). Freezing those numbers in the tuple is what reds M-5 the moment a hit lands: PB-959's
+# R-53 split moved R-94's hit map 73 -> 75 and the frozen 72/73 arm went stale at base 25b6e1f9
+# (guard red read 74 vs 75; frodo's merge-tip run at c0d204c9 read the same). Both parsers below
+# mirror the guard's, so the arm tracks the tree: exact on this base, and exact through the merge
+# queue (PB-966..PB-971) without a second repair when the next hit lands.
+#
+# The imports sit below the constants on purpose: the ledger's hit map carries a hit for this
+# file's line 36 (the LEDGER constant), so no line above it may shift - a new import at the top
+# would move it and stale the ledger. The derivation and the md5 helpers are appended below the
+# pinned line, the way PB-885's anchor tooth keeps cited lines stable.
+import hashlib  # noqa: E402 - below the ledger's pinned line 36, see above
+import re  # noqa: E402 - the M-5 arm mirrors the guard's parsers
+
+HIT_LINE = re.compile(r"^- `[^`]+:\d+` -> (R-\d{2,})\s")  # the guard's hitCounts(), per row
+SPLIT_LINE = re.compile(r"^\s*-\s+(RUNTIME|LABEL)\b")  # the guard's SPLIT_LINE
+ENTRY_HEAD = re.compile(r"^### (R-\d{2,}) - ")  # the guard's bookEntries() entry head
+FIELD_LINE = re.compile(r"^- \*\*([^*]+)\*\*:")  # the guard's bookEntries() field
+HEADING = re.compile(r"^#{1,3} ")  # the guard's bookEntries() field reset
+
+
+def ledger_hit_count(text, row_id):
+    """The guard's hitCounts() for one row: hit-map lines naming row_id."""
+    count = 0
+    for line in text.split("\n"):
+        m = HIT_LINE.match(line)
+        if m and m.group(1) == row_id:
+            count += 1
+    return count
+
+
+def book_split_named(text, row_id):
+    """The guard's named-line count for one row: RUNTIME/LABEL lines inside its `split` field."""
+    named = 0
+    current_id = None
+    current_field = None
+    for line in text.split("\n"):
+        head = ENTRY_HEAD.match(line)
+        if head:
+            current_id, current_field = head.group(1), None
+            continue
+        if HEADING.match(line):
+            current_field = None
+            continue
+        field = FIELD_LINE.match(line)
+        if field:
+            current_field = field.group(1).strip().lower()
+            continue
+        if current_id == row_id and current_field == "split" and SPLIT_LINE.match(line):
+            named += 1
+    return named
+
+
+R94_NAMED = book_split_named((WT / BOOK).read_text(encoding="utf-8"), "R-94")
+R94_HITS = ledger_hit_count((WT / LEDGER).read_text(encoding="utf-8"), "R-94")
+# The off-by-one the guard states, derived: after the drop the split names R94_NAMED - 1.
+M5_ARM = "R-94's split names %d question(s), the ledger's hit map has %d" % (R94_NAMED - 1, R94_HITS)
 
 MUTANTS = [
     (
@@ -69,7 +131,7 @@ MUTANTS = [
         "M-5-split-line-dropped", BOOK,
         "  - LABEL web/test/nodes/territory.mjs:334 - pinned in that file:",
         "  - dropped web/test/nodes/territory.mjs:334 -",
-        ("R-94's split names 72 question(s), the ledger's hit map has 73",),
+        (M5_ARM,),
     ),
     (
         "M-6-derivation-md5-dropped", NOTE,
@@ -81,12 +143,28 @@ MUTANTS = [
 
 
 def run_node():
-    proc = subprocess.run(["node", RUNNER, str(WT), NODE], cwd=str(WT), env=dict(os.environ),
+    # Nit #19249(1), carried: the guard is invoked strictly through _only.mjs - never bare node,
+    # never a wrapper. ONE_OK on the clean tree; a thrown guard arms the red with its stack.
+    proc = subprocess.run(["node", PIN, NODE], cwd=str(WT), env=dict(os.environ),
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=900)
     return proc.returncode, proc.stdout
 
 
+def dirty_set():
+    proc = subprocess.run(["git", "status", "--porcelain"], cwd=str(WT), stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True)
+    return sorted(line for line in proc.stdout.splitlines() if line.strip())
+
+
+# Every arm in the battery, so a mutant that reds an arm it does not declare fails 1:1: the guard
+# throws one Error per run, so the output can name only one arm, and it must be the named one.
+ALL_ARMS = [(name, arm) for name, _rel, _old, _new, armset in MUTANTS for arm in armset]
+
+
 def main():
+    print("M-5 arm derived from the tree: R-94 split names %d named line(s), ledger hit map has %d hit(s)"
+          % (R94_NAMED, R94_HITS))
+    baseline = dirty_set()
     rows = []
     logs = []
     rc, out = run_node()
@@ -98,6 +176,7 @@ def main():
     for name, rel, old, new, arms in MUTANTS:
         target = WT / rel
         original = target.read_bytes()
+        original_md5 = hashlib.md5(original).hexdigest()
         text = original.decode("utf-8")
         if text.count(old) != 1:
             print("the mutant anchor was found %d times in %s - refusing to guess" % (text.count(old), rel))
@@ -107,11 +186,33 @@ def main():
             rc, out = run_node()
         finally:
             target.write_bytes(original)
+            restored = target.read_bytes()
+            restored_md5 = hashlib.md5(restored).hexdigest()
+            # The restored literal on its own line BEFORE the comparison (#19018 nit shape):
+            # a match backed by a visible value, not a bare token.
+            print("md5 %s pre=%s restored=%s" % (rel, original_md5, restored_md5))
         missing = [arm for arm in arms if arm not in out]
-        verdict = "PASS(red %s)" % "+".join(arms) if (rc != 0 and not missing) else "FAIL(%s)" % (
-            "green" if rc == 0 else "red without " + ", ".join(missing))
+        extra = [arm for _who, arm in ALL_ARMS if arm in out and arm not in arms]
+        byte_ok = restored == original and restored_md5 == original_md5
+        drift = dirty_set() != baseline
+        if rc != 0 and not missing and not extra and byte_ok and not drift:
+            verdict = "PASS(red %s)" % "+".join(arms)
+        else:
+            reasons = []
+            if rc == 0:
+                reasons.append("green")
+            if missing:
+                reasons.append("red without " + ", ".join(missing))
+            if extra:
+                reasons.append("also red: " + ", ".join(extra))
+            if not byte_ok:
+                reasons.append("not restored byte-identically")
+            if drift:
+                reasons.append("the worktree's dirty set moved")
+            verdict = "FAIL(" + "; ".join(reasons) + ")"
         rows.append((name + " -> node", verdict, rc))
-        logs.append("===== " + name + " (node, rc=" + str(rc) + ")\n" + out)
+        logs.append("===== " + name + " (node, rc=" + str(rc) + ")\nmd5 " + rel
+                    + " pre=" + original_md5 + " restored=" + restored_md5 + "\n" + out)
 
     print()
     width = max(len(row[0]) for row in rows)
