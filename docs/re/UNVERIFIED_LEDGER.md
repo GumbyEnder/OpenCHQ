@@ -4,7 +4,7 @@ Every `UNVERIFIED` / `PORT DECISION` hit in `docs/re/**/*.md`, `web/server/**` a
 `web/test/**` is either a row below or listed in the hit map against its row. Generated
 by `tools/pb719-ledger.py`; the script refuses to write while a hit is unassigned.
 
-**305 hits -> 104 rows.** The five rules PB-719 names are R-01..R-05.
+**308 hits -> 104 rows.** The five rules PB-719 names are R-01..R-05.
 
 **1 hit is out of bank** - each is its own open question, named and counted and
 never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's start-money VALUE (PB-265), not the width of the 0x148e field).
@@ -104,7 +104,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 | R-89 | function satelliteRules | manual not cited | // the archive never printed a rate and Q53 is still open, so this is a PORT DECISION in config | no open value read here (1 hit in web/server/satellite.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-90 | function regionLabel | manual not cited | // choice: whether the 1990 original plays the hidden year on the 2023 map is UNVERIFIED. | no open value read here (1 hit in web/server/territory.mjs) | unrecorded | DISASSEMBLY | OPEN |
 | R-91 | function tickMatch | manual not cited | // of the manual's undefined word (PORT DECISION, UNVERIFIED: docs/re/SYSTEMS.md §21 recovers the | no open value read here (2 hits in web/server/tick.mjs) | unrecorded | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-91) |
-| R-92 | !/usr/bin/env python3 | manual not cited | (source still carries "UNVERIFIED", so an entry-wide match stays green) | no open value read here (10 hits in 5 files) | unrecorded | DISASSEMBLY | OPEN |
+| R-92 | !/usr/bin/env python3 | manual not cited | hides them) are named in the row comments below. No new PORT DECISION or | no open value read here (13 hits in 7 files) | unrecorded | DISASSEMBLY | OPEN |
 | R-93 | (label, anchor, replacement, marker the RED must name, must this one be red?) | manual not cited | '"PB-609 / PB-733", "DISASSEMBLY", "UNVERIFIED",', | no open value read here (1 hit in web/test/mutants/pb733_ledger_mutants.py) | PB-733 | DISASSEMBLY | OPEN |
 | R-94 | function run | p.31 | // ---- what this node leaves UNVERIFIED, by the doc's own marks -------------------------------- | no open value read here (75 hits in 34 files) | PB-150 | DOSBOX | OPEN [runbook](DOSBOX_RUNBOOK.md#r-94) |
 | R-95 | function eq | manual not cited | const TAG = /\b(UNVERIFIED/UNMEASURED/STAND-IN)\b/archive's (own )?note/i; | no open value read here (1 hit in web/test/nodes/pb240_shop_text.mjs) | unrecorded | DISASSEMBLY | OPEN |
@@ -242,6 +242,8 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/server/tick.mjs:258` -> R-91  // of the manual's undefined word (PORT DECISION, UNVERIFIED: docs/re/SYSTEMS.md §21 recovers the
 - `web/server/tick.mjs:358` -> R-91  // docs/re/SUB_VISIBILITY.md and its round figure is UNVERIFIED until R-02's DOSBox cadence leg
 - `web/server/worldgen.mjs:82` -> R-53  // no table for, so it is not applied (PB-502 report, UNVERIFIED mapping).
+- `web/test/mutants/pb373_repair_cue_mutants.py:35` -> R-92  hides them) are named in the row comments below. No new PORT DECISION or
+- `web/test/mutants/pb373_repair_cue_mutants.py:36` -> R-92  UNVERIFIED marks - the ledger stays at its base count, pb743 split not owed.
 - `web/test/mutants/pb530_deviation_pin_mutants.py:15` -> R-92  (source still carries "UNVERIFIED", so an entry-wide match stays green)
 - `web/test/mutants/pb530_deviation_pin_mutants.py:37` -> R-92  EXPECT = "config.combat.deviations no longer records the UNVERIFIED head-on outcome"
 - `web/test/mutants/pb540_paradrop_site_mutants.py:22` -> R-92  M-3 and M-5 are the pair the card's UNVERIFIED asked for: the exe's compare is `dist^2 < 9`, so a
@@ -249,6 +251,7 @@ never swallowed into a ruled row: `docs/re/START_MONEY.md:23` (the ????' era's s
 - `web/test/mutants/pb562_seam_mutants.py:19` -> R-92  -> "public/app.js line ~N shows a developer tag to a player: UNVERIFIED"
 - `web/test/mutants/pb562_seam_mutants.py:60` -> R-92  PUSH + "        say(\"UNVERIFIED\"); // MUTANT M-3\n",
 - `web/test/mutants/pb562_seam_mutants.py:61` -> R-92  "shows a developer tag to a player: UNVERIFIED"),
+- `web/test/mutants/pb677_repair_sites_mutants.py:15` -> R-92  not a new PORT DECISION mark, and this battery adds no marks (ledger stays
 - `web/test/mutants/pb733_ledger_mutants.py:12` -> R-92  M-1-strip-r11-ruling      R-11's verdict VERIFIED -> UNVERIFIED, i.e. the row reopens
 - `web/test/mutants/pb733_ledger_mutants.py:41` -> R-92  LEDGER = "docs/re/UNVERIFIED_LEDGER.md"
 - `web/test/mutants/pb733_ledger_mutants.py:58` -> R-93  '"PB-609 / PB-733", "DISASSEMBLY", "UNVERIFIED",',
