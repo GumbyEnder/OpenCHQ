@@ -36,33 +36,35 @@ from _harness import battery
 
 WT, LOG = battery("pb969_concentration_aim_mutants", env_prefix="PB969")
 BOT = WT / "web/server/bot.mjs"
+REL = "web/server/bot.mjs"
 PIN = "web/test/nodes/_only.mjs"
 NODE = "pb969_concentration_aim_guard.mjs"
 
 COST_LINE = "const cost = friends(enemy) * 1000 + (mine.length ? sum / mine.length : 0);"
 
-# (name, old, new, the arm text the red must carry)
+# (name, rel, old, new, the arm text the red must carry) - flat shape, pb904 convention,
+# so the pb883 sweep counts every mutant's (rel, old) against the live file.
 MUTANTS = [
-    ("M-1-support-inverted", COST_LINE,
+    ("M-1-support-inverted", REL, COST_LINE,
      "const cost = -friends(enemy) * 1000 + (mine.length ? sum / mine.length : 0); // MUTANT M-1: support is REWARDED, the army converges on the strongest point",
      "p969-support-dominates"),
-    ("M-2-weight-dropped", COST_LINE,
+    ("M-2-weight-dropped", REL, COST_LINE,
      "const cost = friends(enemy) + (mine.length ? sum / mine.length : 0); // MUTANT M-2: the *1000 weight is gone, distance outranks support",
      "p969-support-dominates"),
-    ("M-3-distance-raw",
+    ("M-3-distance-raw", REL,
      "sum += Math.max(Math.abs(wrapDelta(piece.x, enemy.x)), Math.abs(Number(piece.y) - Number(enemy.y)));",
      "sum += Math.max(Math.abs(piece.x - enemy.x), Math.abs(Number(piece.y) - Number(enemy.y))); // MUTANT M-3: raw |dx|, the seam stops wrapping",
      "p969-wrap-seam"),
-    ("M-4-tie-last-minimum", "if (cost < bestCost) {",
+    ("M-4-tie-last-minimum", REL, "if (cost < bestCost) {",
      "if (cost <= bestCost) { // MUTANT M-4: a later equal cost re-aims the army",
      "p969-tie-first-minimum"),
-    ("M-5-empty-army-div", "(mine.length ? sum / mine.length : 0)",
+    ("M-5-empty-army-div", REL, "(mine.length ? sum / mine.length : 0)",
      "(sum / mine.length) // MUTANT M-5: the empty-roster guard is gone, 0/0 = NaN",
      "p969-empty-army"),
-    ("M-6-distance-ignored", COST_LINE,
+    ("M-6-distance-ignored", REL, COST_LINE,
      "const cost = friends(enemy) * 1000; // MUTANT M-6: the distance term is gone, equal-support enemies tie at scan order",
      "p969-centroid-mean"),
-    ("M-7-friend-radius-raw",
+    ("M-7-friend-radius-raw", REL,
      "Math.max(Math.abs(wrapDelta(other.x, cell.x)), Math.abs(Number(other.y) - Number(cell.y))) <= 1).length",
      "Math.max(Math.abs(other.x - cell.x), Math.abs(Number(other.y) - Number(cell.y))) <= 1).length // MUTANT M-7: raw |dx| in the friend radius",
      "p969-friend-radius-wrap"),
@@ -91,7 +93,8 @@ def main():
     rows.append(("M0-clean-tree", "PASS" if rc == 0 else "FAIL(GREEN REQUIRED)", rc, out))
     if rc != 0:
         print("the clean tree is already red - mutants prove nothing")
-    for name, old, new, arm in MUTANTS:
+    for name, rel, old, new, arm in MUTANTS:
+        assert rel == "web/server/bot.mjs" and pathlib.Path(str(WT / rel)) == BOT
         original = BOT.read_bytes()
         text = original.decode("utf-8")
         if text.count(old) != 1:
