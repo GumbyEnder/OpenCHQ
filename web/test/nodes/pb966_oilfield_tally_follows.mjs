@@ -27,7 +27,7 @@
 // take that flipped the field and left the cached counts stale would hand pay() a pre-capture
 // tally (the loser still counted for a well it no longer holds, the winner for one it does) and
 // the suite stayed green. This pin closes that seam; the battery beside it proves each rung is
-// load-bearing. Zero PORT DECISION / UNVERIFIED literals — the guard mints no new marks.
+// load-bearing. The guard mints no new open-value marks; the pb743 split is not owed.
 //
 // Arms (all through the production writers — occupy, upkeep, pay — on a fixture room, no tick,
 // no board extract, no server):
