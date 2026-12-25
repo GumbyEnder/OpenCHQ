@@ -187,7 +187,7 @@ hit that is neither named nor marked reds.
   so the expected reading is `0x4AAB` (19115) if the era branch ran and `0x1DDE` (7646) if the
   hardcoded one-player write wins (`web/server/peace.mjs:25-30`). That is a complete experiment for
   one hit of this row; it is named in the split below as `RUNTIME (R-53 sub-experiment)`.
-- **split**: 98 named questions, one per ledger hit (the hit map at this tree): 80 `LABEL` lines are
+- **split**: 99 named questions, one per ledger hit (the hit map at this tree): 81 `LABEL` lines are
   port labels already pinned by the file named on the line, and 18 `RUNTIME` lines are questions only
   a run settles, each with the row or card that owns it. The row's own sentence is the first
   `RUNTIME` line and the sub-experiment above is the third and fourth.
@@ -287,6 +287,7 @@ hit that is neither named nor marked reds.
   - LABEL web/test/nodes/pb889_satellite_view_guard.mjs:64 - pinned in that file: UNVERIFIED: the original's Satellite command in eras without satellites; the port's era gate
   - LABEL web/test/nodes/pb890_crisis_ring_guard.mjs:40 - pinned in that file: PORT DECISION: the crisis ring on the named cell for CRISIS_MARK_MS stands in for the original's Monitor Two crisis animation.
   - LABEL web/test/nodes/pb935_measured_speed_order.mjs:46 - pinned in that file: PORT DECISION, stated so no arm overclaims: the ABSOLUTE round numbers (9 vs 16 on this extract)
+  - LABEL web/test/nodes/pb955_oil_tool_era_gate.mjs:5 - pinned in that file: PORT DECISION: the command bar's "oil" tool is a port surface. The archive prints an oil status
   - LABEL web/test/nodes/prices.mjs:6 - pinned in that file: in billions. The sub/cruiser/carrier row order is read from the p.28 icons and is UNVERIFIED.
   - LABEL web/test/nodes/start_money.mjs:28 - pinned in that file: md5 fb777c52); ???? showed 150 on the dialog and is UNVERIFIED (never reached the war room).
 
@@ -484,7 +485,7 @@ hit that is neither named nor marked reds.
     cite has to attach to something the bytes compute, and there is nothing of that kind here - the
     row needs a ruling that says so (the sweep's grouping minted it from a footer), not a seg:off.
     That is PM business, and the split is what makes the case for it.
-- **split**: 75 named questions, one per ledger hit (the hit map at this tree): 69 `LABEL` lines and
+- **split**: 76 named questions, one per ledger hit (the hit map at this tree): 70 `LABEL` lines and
   6 `RUNTIME` lines, each with the row or card that owns it.
   - LABEL web/test/nodes/combat_vs_doc.mjs:511 - pinned in that file: - what this node leaves UNVERIFIED, by the doc's own marks -
   - LABEL web/test/nodes/combat_vs_doc.mjs:523 - pinned in that file: ' items UNVERIFIED; PB-347 fixed the s2.3 clause order and range unit, PB-348 the s6 per-kind sea amount and t
@@ -551,6 +552,7 @@ hit that is neither named nor marked reds.
   - LABEL web/test/nodes/pb743_dosbox_runbook.mjs:153 - pinned in that file: must(existsSync(LEDGER), 'pb743: docs/re/UNVERIFIED_LEDGER.md is missing');
   - LABEL web/test/nodes/pb882_show_air_power_view.mjs:182 - pinned in that file: fail("(p882-enemy-plane-fog) a visible enemy aircraft carries its readiness on the wire: state \"inactive\" and the rounds left (5), marked UNVERIFIED against the original
   - LABEL web/test/nodes/pb884_zoom_guard.mjs:180 - pinned in that file: fail("(p884-crisis-center-no-zoom) the crisis jump changes the zoom - the port CENTRES at the player's zoom (PB-378 PORT DECISION, app.js:170), the manual's Monitor Three focus is not the port's behaviour");
+  - LABEL web/test/nodes/pb955_oil_tool_era_gate.mjs:102 - pinned in that file: 1986 + 2023: the era gate ADMITS the tool. The body then falls through (PORT DECISION: the oil
   - LABEL web/test/nodes/prices.mjs:95 - pinned in that file: if (!/row order from p\.28 icons: UNVERIFIED/.test(sourceOf('prices.' + kind))) {
   - LABEL web/test/nodes/prices.mjs:106 - pinned in that file: console.log('criterion 8 ok: every price, payEvery, cityIncome and the PB-150 payingCount carry their source;
   - LABEL web/test/nodes/resources.mjs:122 - pinned in that file: must(!/recovered/archive/STAND-IN/UNVERIFIED/UNMEASURED/i.test(paid.error),
