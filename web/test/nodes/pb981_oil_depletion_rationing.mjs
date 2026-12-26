@@ -1,6 +1,8 @@
 // pb981_oil_depletion_rationing — PB-981: when a side's oil cannot cover all of its ordered
-// pieces, the bill rations piece by piece against the live wallet, and the first piece it cannot
-// cover is the one that flags (bit 0) and gets no fill.
+// pieces, the bill rations piece by piece against the live wallet, and the piece it cannot cover
+// is the one that flags (bit 0) and gets no fill. What this pin grades is the ORDER-FREE OUTCOME
+// of that rationing — exactly one piece fills, exactly one flags, the side goes short — and NOT
+// which piece it is, because which piece the bill reaches first is a port-side choice, not a rule.
 //
 // Rule source: docs/re/ECONOMY.md, "Per-round order of events (the shortage order)", step 4 -
 // "5 per moving piece per pass (4798), plus the per-kind allowance DS:0x19a6[kind] for kinds < 5
@@ -8,13 +10,24 @@
 // piece gets no movement budget: units stop moving, and planes cannot fly." The charge is charged
 // ONE ORDERED PIECE AT A TIME against what is left of the wallet after the standing terms (the
 // settleOil header: "PB-670 then charges the ordered pieces one at a time against what is left,
-// which is what the original's 15f4:0d7e does"). The walk is the pass loop's unit-table order
-// (FUN_15f4_0664 4798/4803); the port mirrors it with match.pieces array order, so the FIRST
-// ordered piece in the list drinks the wallet first. NOTE on the citation: the manual and ECONOMY.md
-// name the per-piece charge and the flag, but not a rationing ORDER - the list order is the decoded
-// pass-loop walk and the port's array order, so it is cited as decoded product behaviour, not as a
-// manual page. This node grades the port's billPieceMeters (web/server/resources.mjs:736) through
-// the production door upkeepResources -> settleOil, the same door pb670_meter drives.
+// which is what the original's 15f4:0d7e does"). This node grades the port's billPieceMeters
+// (web/server/resources.mjs:736) through the production door upkeepResources -> settleOil, the
+// same door pb670_meter drives.
+//
+// ORDER, and why this pin does not grade it: the original's visit order is NOT record order. The
+// pass indexes DS:0x0de2, a 100-byte visit-order table built as a shuffled copy of 0xd7e by 0x1e4
+// random transpositions (FUN_15f4_0608, decompiled.c:4637-4663; a live dump is a permutation of
+// 0..99), so the exe's visit order is a per-pass PRNG permutation the port does not share
+// (docs/re/MOVEMENT.md:129-150, which also records that the port walks path length instead, PB-686).
+// The port's bill walks match.pieces array order, and the port has no record slots at all: the
+// original's free-slot finder bills a replacement at a LOW record index (FUN_1ac5_0008,
+// docs/re/AI.md:442) while the port appends it last (economy.mjs:418 match.pieces.push;
+// layouts.mjs:198 ... .concat(built)), so the two orders part company at the first loss + re-buy -
+// the normal course of a 1986 game. Which piece the bill reaches first is therefore a port-side
+// decision in the PB-686 / R-29 lineage (R-29 is cited as an EXISTING ledger row; this tests-only
+// card mints no mark and adds no docs byte, so the ledger stays at the checked-in count). The
+// depletion OUTCOME is order-free and is what this pin grades; only WHICH piece moves is
+// order-dependent, and the reverse-order arm below proves the outcome holds in both orders.
 //
 // AC1 census at cut time (base 25b6e1f9) - why this seam is dark:
 //   - The depletion boundary census: `meterDry` is asserted in exactly four node files on the tree
@@ -36,12 +49,13 @@
 //     two ordered pieces depleting one wallet inside ONE settlement.
 //   - Unmerged siblings at cut time: pb864-oil-shortage-effects arm (b)/(c) puts a land piece and a
 //     hull on a dry side, but that grades the code<5 vs code>=5 split (the hull never flags), not
-//     the list-order rationing between two same-kind pieces; pb861-oil-reserve grades the held
-//     LEDGER movement, not the per-piece fill. Neither pins the depletion order. git grep over the
+//     the depletion outcome between two same-kind pieces; pb861-oil-reserve grades the held
+//     LEDGER movement, not the per-piece fill. Neither pins the depletion outcome. git grep over the
 //     economy/oil/buy/meter sibling tips (pb850/pb851/pb854/pb858/pb861/pb864/pb960/pb965) carries
 //     no two-ordered-pieces wallet-depletion arm.
-//   So no pin on the tree or on any unmerged sibling reads which piece flags when one wallet
-//   depletes across two ordered pieces. The rung is dark.
+//   So no pin on the tree or on any unmerged sibling reads the depletion OUTCOME when one wallet
+//   depletes across two ordered pieces - that exactly one fills, exactly one flags, and the side
+//   goes short. The rung is dark.
 //
 // Arms (each failing by its own token, the pb980 shape; the fixture is the match state the
 // production door writes - two ordered infantry on a blue side with a sized fuel reserve - so the
@@ -51,13 +65,16 @@
 //                             side's reserve lands at available - Out (162), not short. The dark
 //                             arms cannot pass vacuously because this arm proves a funded side's
 //                             pieces fill.
-//   (p981-deplete-second-flags)        the dark rung: a reserve that covers the FIRST ordered
-//                             piece's 5 + allowance and not the SECOND's fills the first (meter 12,
-//                             meterDry false) and flags the second (meter 0, meterDry true).
-//   (p981-deplete-list-order-rations)  the order fact: the SAME reserve with the two pieces listed
-//                             in the opposite order rations the OTHER way - the piece listed first
-//                             fills and the piece listed second flags. The rationing follows the
-//                             list order (the pass loop's walk), not the kind and not the id.
+//   (p981-deplete-second-flags)        the dark rung, ORDER-FREE: a reserve that covers one ordered
+//                             piece's 5 + allowance and not the second -> sorted meters [0, 12],
+//                             sorted meterDry [false, true], held 0, fuel dry true. Exactly one
+//                             fills, exactly one flags, the side goes short. Sorted, not per-id:
+//                             the outcome is order-free and this arm does not name which piece.
+//   (p981-deplete-reverse-order-same)  the order-free control: the SAME held-24 reserve with the
+//                             two pieces listed in the OPPOSITE order must land the SAME sorted
+//                             meters, the SAME sorted meterDry flags, and the SAME short wallet.
+//                             This is the arm that proves the pin no longer grades the port's
+//                             array order - the outcome does not move when the list order moves.
 //   (p981-deplete-both-flag)           the floor boundary: a reserve that covers neither ordered
 //                             piece flags both (meter 0, meterDry true) - the "could pay exactly
 //                             nothing" case of ECONOMY.md step 6.
@@ -68,16 +85,17 @@
 // graded green. 12 = DS:0x19a6[1] (config moveCostByKind.infantry 17 = 5 base + 12 allowance);
 // 162 = available(400) - Out(238) for the control; 0 = the forced reserve of a short side.
 //
-// No new ledger marks of either kind: every arm asserts a behaviour the shipped code already
-// produces, measured live at cut time (the census probe ran the production door and read these
-// exact figures).
+// No new ledger marks of either kind: this tests-only card writes no ledger token and no docs byte,
+// so the checked-in ledger is unchanged (305 hits / 104 rows); R-29 is cited as an existing row,
+// not minted. Every arm asserts a behaviour the shipped code already produces, measured live at
+// cut time (the census probe ran the production door and read these exact figures).
 //
-// What breaks if this node is removed: a refactor that bills the ordered pieces in a different
-// order, charges the allowance before the 5, drops the dry gate, or lets a depleted side's second
-// piece fill anyway makes the rationing arbitrary - a player's later-bought unit could move while
-// an earlier-bought one is rooted with no explanation - and every existing pin stays green: pb670
-// grades the single-piece charge, t033 §3 grades the movement outcome at held=0, and pb939 grades
-// the cross-round crossing. None of them reads which piece flags when one wallet depletes.
+// What breaks if this node is removed: a refactor that charges the allowance before the 5, drops
+// the dry gate, or lets a depleted side's uncovered piece fill anyway makes the rationing
+// arbitrary - a side could send its whole oil-starved force moving on empty - and every existing
+// pin stays green: pb670 grades the single-piece charge, t033 §3 grades the movement outcome at
+// held=0, and pb939 grades the cross-round crossing. None of them reads the two-ordered-pieces
+// depletion outcome.
 
 import { upkeepResources } from "../../server/resources.mjs";
 import { warMatch } from "../wartime.mjs";
@@ -123,6 +141,12 @@ function settle(held, ordered) {
   };
 }
 
+// Order-free readers: the depletion outcome is graded on the SORTED meters / sorted flags, so no
+// arm depends on which list position a piece landed in. Meters sort numerically; the single false
+// and single true sort to [false, true] under the default (string) comparison.
+const sortedMeters = (meters) => [...meters].sort((a, b) => a - b);
+const sortedDrys = (drys) => [...drys].sort();
+
 export async function run() {
   const fails = [];
   const want = (cond, arm, msg) => { if (!cond) fails.push("(" + arm + ") " + msg); };
@@ -144,31 +168,46 @@ export async function run() {
     eq(r.dry, false, arm, "a funded side must not go dry");
   }
 
-  // ---- (b) the dark rung: the wallet covers the first piece and not the second ------------------
+  // ---- (b) the dark rung, ORDER-FREE: the wallet covers one piece and not the second ------------
   {
     const arm = "p981-deplete-second-flags";
-    // held 24: wallet after the standing terms is 20. b1 pays 5 + 12 (wallet 3) and fills; b2's 5
-    // drives the wallet below zero, so b2 flags (bit 0) and gets no fill. The side goes dry.
+    // held 24: wallet after the standing terms is 20. One ordered piece pays 5 + 12 (wallet 3) and
+    // fills; the other's 5 drives the wallet below zero, so it flags (bit 0) and gets no fill. The
+    // side goes dry. Graded SORTED, not per-id: exactly one fills, exactly one flags, in any order.
     const r = settle(24, [
       piece("b1", "blue", "infantry", "land", 10, 10, 1),
       piece("b2", "blue", "infantry", "land", 20, 20, 1),
     ]);
-    eq(r.meters, [12, 0], arm, "the first ordered piece fills and the second, uncovered, gets no fill");
-    eq(r.drys, [false, true], arm, "the uncovered piece sets bit 0 and the covered one does not");
+    eq(sortedMeters(r.meters), [0, 12], arm,
+      "exactly one ordered piece fills to the allowance and exactly one, uncovered, gets no fill");
+    eq(sortedDrys(r.drys), [false, true], arm,
+      "exactly one ordered piece sets bit 0 and exactly one does not");
     eq(r.held, 0, arm, "a side that cannot cover an ordered piece is short and its reserve is forced to 0");
+    eq(r.dry, true, arm, "the side goes dry");
   }
 
-  // ---- (c) the order fact: the SAME reserve, the OPPOSITE list order, rations the other way -----
+  // ---- (c) the order-free control: SAME reserve, REVERSED list order, SAME sorted outcome -------
   {
-    const arm = "p981-deplete-list-order-rations";
-    // The two pieces swapped in the list: b2 is now billed first and fills, b1 second and flags.
-    // The rationing follows the list order (the pass loop's walk), not the kind and not the id.
-    const r = settle(24, [
+    const arm = "p981-deplete-reverse-order-same";
+    // The depletion OUTCOME is order-free: exactly one piece fills, exactly one flags, the side
+    // goes short - in EITHER list order. Only WHICH piece moves is order-dependent (the port's bill
+    // walks match.pieces array order; the exe walks the shuffled 0x0de2 visit table, R-29/PB-686
+    // lineage), and this pin does not grade that. Reversing the list must not move the sorted
+    // outcome, so this arm is the proof the pin no longer freezes the port's array order.
+    const fwd = settle(24, [
+      piece("b1", "blue", "infantry", "land", 10, 10, 1),
+      piece("b2", "blue", "infantry", "land", 20, 20, 1),
+    ]);
+    const rev = settle(24, [
       piece("b2", "blue", "infantry", "land", 20, 20, 1),
       piece("b1", "blue", "infantry", "land", 10, 10, 1),
     ]);
-    eq(r.meters, [12, 0], arm, "the piece listed first fills and the piece listed second flags");
-    eq(r.drys, [false, true], arm, "bit 0 lands on the piece listed second, not on a kind or an id");
+    eq(sortedMeters(rev.meters), sortedMeters(fwd.meters), arm,
+      "reversing the list order must not move the sorted meters");
+    eq(sortedDrys(rev.drys), sortedDrys(fwd.drys), arm,
+      "reversing the list order must not move the sorted meterDry flags");
+    eq(rev.held, 0, arm, "the reversed side is short too");
+    eq(rev.dry, true, arm, "the reversed side goes dry too");
   }
 
   // ---- (d) the floor boundary: a reserve that covers neither piece flags both -------------------
