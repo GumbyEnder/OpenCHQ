@@ -12,6 +12,13 @@
 //   filming, or the film stops at the deploy and `finishFilm` never runs, so the war never appears
 //   in the player's films. This re-arms the recorder ONLY when its header row already exists -
 //   see armRestoredFilm: re-opening would rewrite round 0's paint."
+//   INVARIANT (frodo #19445 NIT, stated so a future reorder reads the header, not the mutant
+//   row): armRestoredFilm must touch the store through filmExists FIRST. That ordering is the
+//   only thing between "fails closed" - a store that cannot answer is refused before anything
+//   can repair it - and "silently repairs and arms": skip the door and startFilm's
+//   ensureHistorySchema rebuilds the schema on a store that should have refused and opens the
+//   film anyway. The battery's M-1 row measures exactly that cost. Do not reorder the door
+//   behind the first store touch.
 // So the decision tree is: an OVER match CLOSES its stranded header (PB-248 §4 iv) and is never
 // re-armed; a LIVE match with a header keeps the row byte-for-byte and only sets the flag; a LIVE
 // match with no header opens one AT THIS ROUND ("the stored start state says which round the film
