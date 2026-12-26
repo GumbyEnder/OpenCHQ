@@ -1,5 +1,8 @@
-// PB-941 - the post-game ORDER-REFUSAL doors, pinned on the resigned match itself. Manual p.34: a
-// resignation ends the war and the ended match takes no further orders; the card's seam (c) -
+// PB-941 - the post-game ORDER-REFUSAL doors, pinned on the resigned match itself. Manual p.32
+// (Options Menu -> War Status: "ask for a cease-fire, or to resign... or the war continues"; PB-987
+// erratum, was p.34 = Game Functions/Macros/I-O, Frodo #19436): a resignation ends the war; that
+// the ended match takes no further orders is the PORT's contract, not a manual sentence - the
+// manual carries no per-command refusal table; the card's seam (c) -
 // "once ended, subsequent buy/move/combat orders are refused and the match state stays frozen."
 // docs/re/ENDGAME.md: the original ends a war three ways and the end shuts the command surface
 // (0xe296 = 1, 12452-12470; 0x1550 = 5/4 for the resigning side).

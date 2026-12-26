@@ -3,7 +3,10 @@
 out of the repair door's contract, and the pin must red.
 
 PB-945's subject is the mutation side of the end-of-game contract on the RESIGNED match (Manual
-p.34: a resignation ends the war and the ended match takes no further orders; docs/re/ENDGAME.md:
+p.32, Options Menu -> War Status: "ask for a cease-fire, or to resign... or the war continues" -
+PB-987 erratum, was p.34 = Game Functions/Macros/I-O, Frodo #19436): a resignation ends the war;
+that the ended match takes no further orders is the PORT's contract, not a manual sentence (the
+manual carries no per-command refusal table); docs/re/ENDGAME.md:
 the end shuts the command surface, 0xe296 = 1, 12452-12470). repair() (move.mjs:915) is the sibling
 of entrench() (move.mjs:885), which has always carried `if (match.over)`. Until PB-945 repair() had
 NO over-gate at all, so a finished war still accepted a repair: the unit's `repairing` state was set

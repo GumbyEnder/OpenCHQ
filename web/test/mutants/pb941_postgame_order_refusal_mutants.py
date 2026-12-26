@@ -3,7 +3,10 @@
 out of the post-game order-refusal contract, and the pin must red.
 
 PB-941's subject is the mutation side of the end-of-game contract on the RESIGNED match (Manual
-p.34: a resignation ends the war and the ended match takes no further orders; the card's seam (c) -
+p.32, Options Menu -> War Status: "ask for a cease-fire, or to resign... or the war continues" -
+PB-987 erratum, was p.34 = Game Functions/Macros/I-O, Frodo #19436): a resignation ends the war;
+that the ended match takes no further orders is the PORT's contract, not a manual sentence (the
+manual carries no per-command refusal table); the card's seam (c) -
 "once ended, subsequent buy/move/combat orders are refused and the match state stays frozen"),
 measured unguarded at 5ccdc67: the three doors that refuse a finished war - transferPiece's
 over-gate (move.mjs:665), entrench's (move.mjs:885) and answerCeasefire's (late.mjs:618) - had no

@@ -1,6 +1,9 @@
-// PB-945 - the post-game REPAIR door, pinned on the resigned match itself. Manual p.34: a
-// resignation ends the war and the ended match takes no further orders. docs/re/ENDGAME.md: the
-// end shuts the command surface (0xe296 = 1, 12452-12470; 0x1550 = 5/4 for the resigning side).
+// PB-945 - the post-game REPAIR door, pinned on the resigned match itself. Manual p.32 (Options
+// Menu -> War Status: "ask for a cease-fire, or to resign... or the war continues"; PB-987 erratum,
+// was p.34 = Game Functions/Macros/I-O, Frodo #19436): a resignation ends the war; that the ended
+// match takes no further orders is the PORT's contract, not a manual sentence - the manual carries
+// no per-command refusal table. docs/re/ENDGAME.md: the end shuts the command surface (0xe296 = 1,
+// 12452-12470; 0x1550 = 5/4 for the resigning side).
 //
 // repair() (move.mjs:915) is the sibling of entrench() (move.mjs:885, which carries
 // `if (match.over) return { error: "The match is over." };`). Until PB-945 repair() had NO
