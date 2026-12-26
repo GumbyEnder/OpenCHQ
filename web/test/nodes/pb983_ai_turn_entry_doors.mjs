@@ -5,12 +5,13 @@
 // capitals still refuses").
 //
 // THE RULE: a computer pass acts only on a match it can read and that is not yet over. Manual
-// p.19: "The object of any scenario of Command HQ is to capture all of the capitals on the map."
+// p.18: "The object of any scenario of Command HQ is to capture all of the capitals on the map."
 // The port's march system aims every path at the enemy capital (focusTarget falls back to it,
 // marchOne/approachCells ring it), so a pass that cannot name one has no object to act for; and
-// Manual p.33 (resign/cease-fire command, the war-ending surface) + docs/re/ENDGAME.md via pb982:
-// the end shuts the command surface. docs/re/AI.md §1: the turn hook drives ai_command_process
-// once per AI turn - this chain is the first thing every one of those turns crosses.
+// Manual p.32 (the War Status command - "allows you to ask for a cease-fire, or to resign" -
+// the war-ending surface) + docs/re/ENDGAME.md via pb982: the end shuts the command surface.
+// docs/re/AI.md §1: the turn hook drives ai_command_process once per AI turn - this chain is the
+// first thing every one of those turns crosses.
 //
 // MANUAL MISMATCH, FLAGGED PER AC1: the card cites Manual pp.14-15 and pp.35-36 for postures and
 // difficulty. Measured against this 70-page edition: p.14 is the nuke/city-allegiance tutorial,
@@ -19,6 +20,14 @@
 // hints), and no "strategic postures" system exists in the port at all. The difficulty analogue
 // is the opponentLevel 0-5 tier (config/game.json's bot table; docs/re/AI.md's T-015 decode),
 // whose ENTRY is already pinned by pb904 and t032_bot_level B2 - this node does not re-arm it.
+//
+// RE-CUT DISCLOSURE: this file first shipped at 7b18eeb citing p.19 for the object-of-the-war
+// sentence and p.33 for the resign/cease-fire sentence. Per-page extraction (pdftotext -f N -l N
+// - the only reliable page read here, because the printed page number also appears inside p.32's
+// menu column and fooled a marker-scan page ID) puts the object sentence on p.18 and the War
+// Status command on p.32; PM erratum 19437 confirmed p.32. Citation-only fix, zero behaviour
+// change; the battery, sweep and suite re-ran at the re-cut sha and the 7b18eeb verdicts are
+// superseded by the re-cut close-out.
 //
 // The three doors armed here, each with its own line in web/server/bot.mjs (ordersFor :2522):
 //   :2526   if (!Array.isArray(match.pieces)) return events;
