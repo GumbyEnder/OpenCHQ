@@ -164,10 +164,11 @@ export async function run() {
     ins.run(id, "two", "1986", clock, note, JSON.stringify(state), nowIso(), nowIso());
   const roomOf = (id) => loadRooms().find((r) => r.id === id);
   // The drain's own write shape, through the real writer: a running room the drain marked.
+  // (saveRoom reads the ROOM object's `holdRoom`; the row's state field is `roomHold`.)
   const drainRoom = (id) => ({
     id, mode: "two", era: "1986", clock: "running", note: "left at the dock",
     seats, match: baseMatch, resume: true, speed: 3,
-    holds: { blue: false, red: false }, roomHold: false, grace: {},
+    holds: { blue: false, red: false }, holdRoom: false, grace: {},
   });
 
   try {
@@ -269,10 +270,11 @@ export async function run() {
 
     // 7. The holdRoom leg: a drained room comes back UNHELD even when its row says roomHold -
     //    the stop was the server's, and the room's own hold must not survive the deploy.
+    //    (The room object's field is `holdRoom`; saveRoom writes it to the row's `roomHold`.)
     arm("s986-resume-unheld", () => {
       try {
         const room = drainRoom("a7");
-        room.roomHold = true; // the row says the room was held when the drain marked it
+        room.holdRoom = true; // the row will say the room was held when the drain marked it
         saveRoom(room);
         const back = roomOf("a7");
         want(back && back.clock === "running", "clock=" + (back && back.clock));
