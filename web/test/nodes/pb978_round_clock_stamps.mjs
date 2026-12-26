@@ -64,9 +64,12 @@
 //
 // Time discipline (pb809's): the lobby store is pinned at import time, so OPENCHQ_WEB_DATA is
 // set before lobby.mjs is imported and user ids sit far above the low numbers the other nodes
-// mint. The two timing arms sleep real milliseconds (700 ms each, above the 600 ms speed-6 round
-// with margin): a stamp the product takes itself cannot be placed on a synthetic timeline, and
-// the discrimination IS the real span between the run stamp and the change.
+// mint. The two timing arms sleep real milliseconds: a stamp the product takes itself cannot be
+// placed on a synthetic timeline, and the discrimination IS the real span between the run stamp
+// and the change. The rephase arm sleeps 700 ms, above the 600 ms speed-6 round with margin;
+// the fresh-beat arm sleeps 1600 ms, because the span that discriminates a resume must exceed
+// one round length PLUS the pre-hold grid the held stamp leaves behind — 700 ms (exactly one
+// speed-6 round) lets a stale grid hide behind the resume, and 1600 ms (2.7x a round) does not.
 
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -165,7 +168,7 @@ export async function run() {
       want(roundOf(room.id) === 1, "p978-play-fresh-beat",
         "speed 6 threw " + roundOf(room.id) + " round(s) 650 ms after Play; it owes 1");
       gate.handle(B, { op: "hold" });
-      await sleep(SLEEP_MS);
+      await sleep(1600);
       const p = Date.now();
       const resumed = gate.handle(B, { op: "run" });
       want(resumed && !resumed.error, "p978-play-fresh-beat", "the second Play was refused: " + JSON.stringify(resumed));
