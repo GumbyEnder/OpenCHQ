@@ -26,6 +26,7 @@ Four mutants, and the arm sets they must red, as measured on this pin:
   M-1-filmex-door-gone      the live re-arm falls through to startFilm, whose ON CONFLICT
                             rewrites start_state + stored_bytes  -> (s984-restore-live-keeps-row)
                                                                     + (s984-restore-control)
+                                                                    + (s984-restore-error-fails-closed)
   M-2-over-branch-gone      a finished war falls through to the filmExists branch and is
                             re-armed instead of closed          -> (s984-restore-over-closes-not-rearms)
   M-3-error-fails-open      the catch sets the film flag on a store that cannot answer
@@ -34,12 +35,17 @@ Four mutants, and the arm sets they must red, as measured on this pin:
                             -> (s984-restore-no-header-opens-at-round)
 
 M-1 is the hazard mutant: it reds both arms that compare start_state/stored_bytes bytes before and
-after the restore, because a repaint with the mid-match pack is never byte-identical. M-2 and M-3
-narrow the same decision tree's other ends; M-4 kills the no-row branch's two lines. Each anchor
-is verified count==1 in web/server/history.mjs at run time. The clean tree is graded first (must
-be green). "red as required" means rc != 0 AND the pin's arms are exactly the set the mutant
-declares - not a token found anywhere in the output, because a battery that credits a substring
-signs a mutant that reds every arm.
+after the restore, because a repaint with the mid-match pack is never byte-identical. It also reds
+the error arm, and that third red is the same hazard's second face, measured on the first run of
+this battery at 7901dda: filmExists is the live path's FIRST touch of the store, so with the door
+gone a store that cannot answer (no schema) is no longer asked - startFilm's ensureHistorySchema
+silently repairs it and arms the film, where the contract says fail closed. The declared set is the
+measured set; the overlap is real, not a fixture accident (pb983's M-1/M-4 shared an arm the same
+way). M-2 and M-3 narrow the same decision tree's other ends; M-4 kills the no-row branch's two
+lines. Each anchor is verified count==1 in web/server/history.mjs at run time. The clean tree is
+graded first (must be green). "red as required" means rc != 0 AND the pin's arms are exactly the set
+the mutant declares - not a token found anywhere in the output, because a battery that credits a
+substring signs a mutant that reds every arm.
 
 Usage:  python3 web/test/mutants/pb984_film_restore_doors_mutants.py [--worktree <path>] [--log <path>]
 The tree must be clean before and after the mutated file is concerned; each mutant is restored
@@ -75,7 +81,7 @@ NOROW_BRANCH = "    room.film = Boolean(startFilm(room, handle));\n    return ro
 MUTANTS = [
     ("M-1-filmex-door-gone", TARGET, FILMEX_DOOR,
      "    if (false && filmExists(room.id, handle)) { // PB-984 M-1: the filmExists door is gone",
-     ["s984-restore-live-keeps-row", "s984-restore-control"]),
+     ["s984-restore-live-keeps-row", "s984-restore-control", "s984-restore-error-fails-closed"]),
     ("M-2-over-branch-gone", TARGET, OVER_BRANCH,
      "  if (false && room.match.over) { // PB-984 M-2: the over branch is gone",
      ["s984-restore-over-closes-not-rearms"]),
