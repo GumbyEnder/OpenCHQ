@@ -20,8 +20,13 @@ re-pinning them.
   M-5  (p881-browser-wide)  the book never rebuilds against a new site list
   M-6  (p881-empty-slot)    an empty slot is no longer announced - the divergence record's tooth:
                             the manual's "pressing that number alone would send you to the
-                            pre-set window" (p.34) assumes every number has a view; the port marks
-                            the empty case, and this mutant removes the marking.
+                            pre-set window" (p.33) assumes every number has a view; the port marks
+                            the empty case, and this mutant removes the marking. (PB-987 erratum:
+                            this line cited p.34; the sentence ENDS on printed p.33 - layout
+                            l.1332-1336, the page footered 33 under "3. SPECIAL FUNCTIONS / GAME
+                            AIDS / Screen Macros"; frodo #19489/#19491 revised census. The node's
+                            own L3-5 already cite this sentence as p.33 - only the battery
+                            inherited the wrong page.)
 
 Six rows against the card's floor of three. Each row reports the failing assertion LABEL, not
 only its RC (the PB-880 condition-3 discipline): a mutant red for the wrong reason does not count.
