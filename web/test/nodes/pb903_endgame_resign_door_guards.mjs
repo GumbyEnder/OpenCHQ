@@ -32,6 +32,12 @@
 // (the no-room gate, the layout gate, the winner write, the author write, the already-over gate,
 // the holds reset) and each of the six arms must red BY NAME on its own restored defect.
 //
+// Store (PB-1013): this pin imports the lobby dynamically under a throwaway OPENCHQ_WEB_DATA
+// (the clock_gate precedent), so a standalone run never resolves the operator's real room
+// store and inherits its ended wars; the negative control is
+// web/test/mutants/pb1013_pb903_store_isolation_mutants.py - remove the isolation and the pin
+// reds on the carryover, which is the proof the isolation matters.
+//
 // What breaks if this node is removed: a stranger's resign could reach seat code with a null
 // room, a layout could be "resigned" and written over (a pregame board turned into a finished
 // war), a finished war could be resigned twice (the recorded result rewritten by the second
@@ -40,7 +46,9 @@
 // saying "clock held by <seat>" over a finished match, the exact seam the PB-134 comment warns
 // about.
 
-import { createLobby } from "../../server/lobby.mjs";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 export const name = "pb903_endgame_resign_door_guards";
 
@@ -62,7 +70,32 @@ function lastOverFrame(sent) {
   return null;
 }
 
+// PB-1013: the lobby writes rooms to SQLite, so this pin points OPENCHQ_WEB_DATA at a
+// throwaway directory BEFORE importing lobby.mjs - the clock_gate precedent, verbatim: a
+// dynamic import so db.mjs resolves the isolated dir, not the operator's store. The census
+// driver (_only.mjs) hands a pure pin no data dir, and a static import of the server chain
+// resolved db.mjs against ~/.local/share/openchq at import time: the pin then inherited the
+// rooms a previous standalone run had left there - the ended p903_blue war - and died on its
+// own leftovers ("The match is already over."). A caller-set OPENCHQ_WEB_DATA (run-one-node's
+// PB-908 guard, a battery's throwaway dir) is used as-is and never torn down; only this
+// pin's own dir is removed. In the full suite the first lobby importer of the process has
+// already pinned db.mjs's root, so this decides the standalone verdict, not the suite's.
 export async function run() {
+  const owned = !process.env.OPENCHQ_WEB_DATA;
+  const webDataDir = owned ? mkdtempSync(path.join(tmpdir(), "openchq-pb903-")) : process.env.OPENCHQ_WEB_DATA;
+  if (owned) process.env.OPENCHQ_WEB_DATA = webDataDir;
+  try {
+    const { createLobby } = await import("../../server/lobby.mjs");
+    await arms(createLobby);
+  } finally {
+    if (owned) {
+      delete process.env.OPENCHQ_WEB_DATA;
+      rmSync(webDataDir, { recursive: true, force: true });
+    }
+  }
+}
+
+async function arms(createLobby) {
   const lobby = createLobby();
 
   // (p903-no-match) A username that is in no room at all. The door must answer before any seat
