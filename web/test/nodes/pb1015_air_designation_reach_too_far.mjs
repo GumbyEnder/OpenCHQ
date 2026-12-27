@@ -2,8 +2,10 @@
 // the move-order side of the same question, characterized as the code does it TODAY (PM #19843
 // queue order, card queued #19809-class, source Open RE Questions Q85 / PB-500).
 //
-// REMAKE CHARACTERIZATION, NOT APPROVAL. Every arm below is labelled:
-//   "remake characterization; exe uses 10/15 Euclidean per Q85"
+// REMAKE CHARACTERIZATION, NOT APPROVAL. Every arm below is labelled (PM ruling #19867 item 1
+// replaces the card's original label; the stale Q85 premise stays recorded below):
+//   "remake characterization; post-PB-540 port matches exe 0xe3e4 10/15
+//    squared-Euclidean (FUN_188b_0216) per Q85"
 // Manual p.21: there is no distance limit on movement, and an illegal destination gets a
 // status-bar message. The exe's "Too far" message 0x00b is emitted only in the mission-designation
 // handler FUN_1ac5_0390 (mov ax,0x0b at 1ac5:04f4); the land/sea move order FUN_194c_0bfa carries
@@ -106,8 +108,9 @@ function inf(id, side, x, y) {
 }
 
 export async function run() {
-  // ---- A: move orders carry no distance cap. Label: remake characterization; exe uses 10/15
-  // Euclidean per Q85. The exe's move order FUN_194c_0bfa carries no distance word (Q85); Manual
+  // ---- A: move orders carry no distance cap. Label: remake characterization; post-PB-540 port
+  // matches exe 0xe3e4 10/15 squared-Euclidean (FUN_188b_0216) per Q85. The exe's move order
+  // FUN_194c_0bfa carries no distance word (Q85); Manual
   // p.21: "there is no distance limit on movement". Measured: a 120-cell land order is ACCEPTED
   // (crossing via the sea leg, 95 rounds), and the only long-line refusal the walker produces is
   // the terrain path-COST budget's own sentence — never a distance word.
@@ -136,8 +139,8 @@ export async function run() {
       long && long.error, "No route: the ground on that line costs more than a march (Manual p.21, path cost 100).");
   }
 
-  // ---- B: a strike exactly at the 1942 restricted edge (10 cells) is ACCEPTED. Label: remake
-  // characterization; exe uses 10/15 Euclidean per Q85. paces = 100, the gate compares
+  // ---- B: a strike exactly at the 1942 restricted edge (10 cells) is ACCEPTED. Label: remake characterization; post-PB-540 port
+  // matches exe 0xe3e4 10/15 squared-Euclidean (FUN_188b_0216) per Q85. paces = 100, the gate compares
   // away > restricted*restricted, so the edge itself is inside.
   {
     const m = baseMatch("1942");
@@ -149,8 +152,8 @@ export async function run() {
   }
 
   // ---- C: one cell beyond the edge is refused with the code's own sentence, and the refusal
-  // costs the plane nothing (the gate sits before the oil and the launch). Label: remake
-  // characterization; exe uses 10/15 Euclidean per Q85. The port's analogue of the exe's 0x00b
+  // costs the plane nothing (the gate sits before the oil and the launch). Label: remake characterization; post-PB-540 port
+  // matches exe 0xe3e4 10/15 squared-Euclidean (FUN_188b_0216) per Q85. The port's analogue of the exe's 0x00b
   // "Too far" (FUN_1ac5_0390, 1ac5:04f4) is this sentence, not a bare message id.
   {
     const m = baseMatch("1942");
@@ -163,8 +166,9 @@ export async function run() {
     eq("C", "the refusal costs the plane nothing", m.pieces.find((p) => p.id === "blue:air:1015").inactiveUntil, 0);
   }
 
-  // ---- D: the diagonal that tells the coded metric from Chebyshev. Label: remake characterization;
-  // exe uses 10/15 Euclidean per Q85. Offset (8,8): chebyshev 8 would ride inside the 10-circle;
+  // ---- D: the diagonal that tells the coded metric from Chebyshev. Label: remake
+  // characterization; post-PB-540 port matches exe 0xe3e4 10/15 squared-Euclidean
+  // (FUN_188b_0216) per Q85. Offset (8,8): chebyshev 8 would ride inside the 10-circle;
   // the coded paces is 128, which does not (128 > 100). PB-540 commit 2's note: "the old chebyshev
   // reading let a diagonal click round a corner into the circle" — this arm pins that it cannot.
   {

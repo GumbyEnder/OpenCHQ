@@ -5,8 +5,9 @@ PB-1015's subject is the lane pb540b/pb178 do NOT grade: the MOVE-ORDER side (no
 land/sea orders; the only long-line refusal is the terrain path-COST budget, never a distance word)
 and the STRIKE-side edge with its exact refusal sentence (pb540b grades the bomb side).
 pb1015_air_designation_reach_too_far.mjs characterizes the post-PB-540 tree - per-era circles
-measured in `paces` (wrap-aware squared Euclidean) - labelled "remake characterization; exe uses
-10/15 Euclidean per Q85" on every arm. The card's pre-PB-540 premise (restrictedReach 6 Chebyshev)
+measured in `paces` (wrap-aware squared Euclidean) - labelled "remake characterization;
+post-PB-540 port matches exe 0xe3e4 10/15 squared-Euclidean (FUN_188b_0216) per Q85" on every
+arm (PM ruling #19867 item 1 replaces the card's original label). The card's pre-PB-540 premise (restrictedReach 6 Chebyshev)
 is recorded as stale in the pin header; the product fix stays parked under the web freeze.
 
 Arms (the pin collects failures, so the red set is exact):
