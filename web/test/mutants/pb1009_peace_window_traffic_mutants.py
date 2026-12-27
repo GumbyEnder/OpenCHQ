@@ -9,24 +9,27 @@ and the decline leave behind, or what spends the window. pb1009_peace_window_tra
 that in three arms:
 
   A  a proposal during an armed window leaves the window byte-identical (board, match and the
-     counter's readout unmoved with it)
+     counter's readout unmoved with it - the byte-identity covers units AND the stamp)
   B  a decline during an armed window leaves the window byte-identical to what the proposal left
-  C  the clock is the ONLY spender: traffic spends nothing (not even the stamp), each running
-     beat spends exactly rate*gap, canResume flips only at zero, the spent window releases the
-     press
+  C  the clock is the spender: each running beat spends exactly rate*gap, canResume flips only
+     at zero, the spent window releases the press. C runs NO traffic (the AC3 fix below).
 
 Three mutants, each restoring a plausible defect in the seam, and the EXACT arm set each one
 must red through BOTH legs (standalone _only.mjs and the in-suite OPENCHQ_NODES_ONLY ctx) -
 pb416's arm-set equality: rc != 0 AND the leg's red arms are exactly the declared set, matched
 by the arm's own sentence, not a token found anywhere in the output.
 
+The AC3 fix (#19795/#19799): each mutant must red EXACTLY its named arm - the 1:1 term. C
+carries no traffic, so a traffic mutant reds only its own door's arm: M-1 -> A, M-2 -> B,
+M-3 -> C. The split costs no coverage: A/B's window byte-identity covers the stamp too.
+
   M-1 proposal-spends-window   the proposal door zeroes the window (the MEASURED deviation class
-                               at the propose side - see the pin's header): A red (the window is
-                               no longer byte-identical) + C red (traffic spent the window).
-                               B stays green: its snapshot is taken AFTER the proposal.
-  M-2 decline-enters-peace     the decline runs the acceptance path: B red (the decline moved
-                               the window and announced an agreement) + C red (the traffic
-                               decline spent the window). A stays green: no decline in A.
+                               at the propose side - see the pin's header): A red only (the
+                               window is no longer byte-identical). B stays green: its snapshot
+                               is taken AFTER the proposal. C stays green: C runs no traffic.
+  M-2 decline-enters-peace     the decline runs the acceptance path: B red only (the decline
+                               moved the window and announced an agreement). A stays green: no
+                               decline in A. C stays green: no traffic in C.
   M-3 beat-rate-display        the beat spends at the display divisor instead of the clock rate:
                                C red only (the second beat spends 63.717, not 100). A and B run
                                no beats.
@@ -72,10 +75,11 @@ DECLINE_NEW = '  if (false) { // MUTANT M-2: a decline runs the acceptance path'
 RATE_OLD = '  const rate = peaceRules().unitsPerSecond;'
 RATE_NEW = '  const rate = peaceRules().displayUnitsPerSecond; // MUTANT M-3: the beat spends at the display rate'
 
-# (name, product file, old anchor, new text, expected red arm set)
+# (name, product file, old anchor, new text, expected red arm set - EXACTLY one arm each,
+#  the 1:1 term of the AC3 fix #19795/#19799)
 MUTANTS = [
-    ("M-1-proposal-spends-window", LATE_REL, PROPOSE_OLD, PROPOSE_NEW, ["A", "C"]),
-    ("M-2-decline-enters-peace", LATE_REL, DECLINE_OLD, DECLINE_NEW, ["B", "C"]),
+    ("M-1-proposal-spends-window", LATE_REL, PROPOSE_OLD, PROPOSE_NEW, ["A"]),
+    ("M-2-decline-enters-peace", LATE_REL, DECLINE_OLD, DECLINE_NEW, ["B"]),
     ("M-3-beat-rate-display", PEACE_REL, RATE_OLD, RATE_NEW, ["C"]),
 ]
 

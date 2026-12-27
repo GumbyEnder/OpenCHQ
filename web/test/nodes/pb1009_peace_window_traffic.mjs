@@ -19,12 +19,13 @@
 // transition, with zero duplication:
 //   A  a proposal during an armed window leaves the window byte-identical, and the board, the
 //      match and the counter's readout unmoved (the one-sided traffic announces itself, ends
-//      nothing, and spends nothing)
+//      nothing, and spends nothing - the byte-identity covers the units AND the stamp)
 //   B  a decline during an armed window leaves the window byte-identical to what the proposal
 //      left (p.32: the war - here the cold war - continues)
-//   C  the clock is the ONLY spender: traffic spends nothing, not even the stamp; each running
-//      beat spends exactly rate*gap; canResume flips only at zero; the spent window releases
-//      the press
+//   C  the clock is the spender: each running beat spends exactly rate*gap; canResume flips
+//      only at zero; the spent window releases the press. C runs NO traffic on purpose (the
+//      AC3 fix, #19795/#19799): each mutant reds exactly its named arm, so traffic inertness
+//      lives in A and B, where each door's own cost is graded
 //
 // MEASURED DEVIATION, reported and deliberately NOT pinned (verify-first; product unchanged):
 // p.32 ties the cease-fire ask to wartime, but the tool carries no peace gate (pb871 B3, marked):
@@ -147,12 +148,9 @@ export async function run() {
     m.round = 1;
     eq("C", "the window opens at the config's seed", m.peace.units, 1000);
 
-    // Traffic: a proposal and a decline spend nothing — not a unit, not even the stamp.
-    const prop = useTool(m, "blue", "ceasefire");
-    must("C", prop && !prop.error, "C the traffic proposal was refused: " + JSON.stringify(prop && prop.error));
-    const decl = answerCeasefire(m, "red", false);
-    must("C", decl && !decl.error, "C the traffic decline was refused: " + JSON.stringify(decl && decl.error));
-    eq("C", "traffic spent no window and not the stamp", [m.peace.units, m.peace.tickedAt], [1000, 0]);
+    // No traffic here on purpose (the AC3 fix, #19795/#19799): A and B own their door's
+    // inertness - the byte-identity there covers the units AND the stamp - and C grades the
+    // clock alone, so a traffic mutant reds exactly its own door's arm and never C.
 
     // The first beat stamps the clock and spends nothing: a window must not lose time to the
     // process that loaded it.
