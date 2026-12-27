@@ -163,3 +163,7 @@ export async function run(ctx) {
     "fuel's old seat field");
   eq(fuelMatch.sides.blue.resources.fuel.held, fuelMatch.sides.blue.fuel, "the fuel meter and the old field disagree");
 }
+
+// PB-1020: requiresCtx is declared at end-of-file on purpose - a line inserted above the RE
+// anchor inside run() would shift that anchor's line number and stale the checked-in ledger.
+export const requiresCtx = true;

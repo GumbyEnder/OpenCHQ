@@ -1,15 +1,22 @@
 // Census driver: run ONE node file without the full suite (used by pb245 mutant census).
-// A pure pin gets the bare {} census ctx. A pin whose arms are ALL wire-level declares
+// PB-1020: a pure pin is handed run.mjs's makeHelperCtx - the suite's own fail - not the bare
+// {} this driver used to hand. A pure pin that binds `const { fail } = ctx` and refuses now
+// prints the node's own assertion message instead of crashing "fail is not a function", so the
+// 192-node fail census is fixed here at the harness and not node-by-node. skip is deliberately
+// not handed: the conditional-skip guards probe `typeof ctx.skip` and would flip their standalone
+// verdict (see makeHelperCtx in run.mjs). A pin whose arms are ALL wire-level declares
 // `requiresWire` (pb205_save_slots, PB-1007) and is handed the suite's own server-backed
 // ctx through run.mjs's lifecycle, so its standalone verdict matches the in-suite one
 // instead of crashing on ctx.register at first contact.
-// PB-1008: a pin that reads ctx.config / ctx.fail in-process declares `requiresCtx`
-// (pb593_sub_visibility, pb452a_carrier, sight) and is handed run.mjs's makeContext with an
-// empty base/port - the PB-417 ctx shape run-one-node.mjs uses, no server. Their missing
-// member is fail/config, not the URL: "give them ctx.base" would leave them red. The PB-908
+// PB-1008: a pin that reads ctx.config / ctx.dataDir in-process declares `requiresCtx`
+// (pb593_sub_visibility, pb452a_carrier, sight, resources) and is handed run.mjs's makeContext
+// with an empty base/port - the PB-417 ctx shape run-one-node.mjs uses, no server. Their missing
+// member is config/dataDir, not the URL: "give them ctx.base" would leave them red. The PB-908
 // guard (pid-scoped OPENCHQ_WEB_DATA) is set before the import for these pins, because a ctx
 // pin may import the server chain and db.mjs resolves the store root at import time.
-// Wire and pure pins keep their exact PB-1007/base behavior; the census is unchanged for them.
+// Wire and requiresCtx pins keep their exact PB-1007/PB-1008 behavior; pure pins move from the
+// bare {} to the helper ctx (PB-1020) - the census's fail class is fixed, its wire and ctx
+// classes are unchanged.
 import { readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,7 +40,10 @@ try {
     const { makeContext } = await import("../run.mjs");
     await mod.run(makeContext("", 0, { dataDir: webDataDir }));
   } else {
-    await mod.run({});
+    // PB-1020: the suite's own fail, not the bare {} this driver used to hand - a pure pin
+    // that refuses prints its own assertion message instead of "fail is not a function".
+    const { makeHelperCtx } = await import("../run.mjs");
+    await mod.run(makeHelperCtx());
   }
 } finally {
   if (ownsWebData) rmSync(webDataDir, { recursive: true, force: true });
