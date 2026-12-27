@@ -488,6 +488,26 @@ export function makeContext(base, port, options = {}) {
   };
 }
 
+// PB-1020: the census ctx for PURE pins. _only.mjs used to hand every pure pin the bare {}
+// census ctx, so a node that binds `const { fail } = ctx` crashed "TypeError: fail is not a
+// function" on its first refusal instead of printing the node's own assertion message (frodo
+// #19877 item 3 / #19903; the t033_oil reporter, game #19879). This hands the suite's OWN fail -
+// the module-level function makeContext passes every pin verbatim - so the 192-node fail census
+// is fixed at the harness and not node-by-node, and a pure pin that refuses prints its own
+// message standalone. It deliberately stops at fail: skip is NOT handed, because the census's
+// conditional-skip guards (pb555_loyalty_sweep:295, pb792_starting_air:257,
+// pb799_layout_coverage:142) probe `typeof ctx.skip === "function"` to decide whether to skip
+// honestly when their board / licensed-tree precondition is absent; handing skip would flip
+// those pins' standalone verdict from continue to skip and redden the batteries that grade them
+// (pb555_sweep, pb792_starting_air, pb799_layout_coverage), and the no-edit-nodes rule forbids
+// touching the guards. A pin that needs the data dir (resources) or the wire (pb153) still opts
+// in per-pin with requiresCtx/requiresWire: the harness cannot reach those without standing up a
+// server, and the census stays serverless. run-one-node.mjs already hands the full makeContext
+// (PB-417), so it never had this gap.
+export function makeHelperCtx() {
+  return { fail };
+}
+
 // PB-507: the shipped config now ARMS the mandatory peace window - 1986 opens with 7646 units
 // that spend over 129.6 s of wall time, 2023 with 19115 over five minutes - and the cold war runs
 // no round. The suite's socket legs are about WARTIME rounds and cannot wait two minutes for a
