@@ -136,8 +136,11 @@ export async function run() {
 
     const mine = ceasefireOf(m, "blue");
     const theirs = ceasefireOf(m, "red");
-    eq("B", "the proposer waits", [mine.status, mine.yours, mine.canAnswer], ["pending", true, false]);
-    eq("B", "the other side answers", [theirs.status, theirs.yours, theirs.canAnswer], ["pending", false, true]);
+    // Null-safe reads: if the proposal door is gated (a mutant, or a future product fix), the
+    // must above already collected B and these must collect, not crash - a crash carries no arm
+    // prefix, so the battery's exact arm set would come back empty (measured: M-1 on first cut).
+    eq("B", "the proposer waits", [mine && mine.status, mine && mine.yours, mine && mine.canAnswer], ["pending", true, false]);
+    eq("B", "the other side answers", [theirs && theirs.status, theirs && theirs.yours, theirs && theirs.canAnswer], ["pending", false, true]);
   }, WINDOW);
 
   // ---- C: the accept result and the remaining window afterwards. The acceptance ENTERS PEACE
