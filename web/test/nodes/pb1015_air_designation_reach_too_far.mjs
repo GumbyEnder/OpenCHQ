@@ -44,14 +44,16 @@
 // NON-DUPLICATION (AC1 census): pb178_bomb_radius grades the BOMB boundary and the PB-193 door
 // modes; pb540b_reach_eras grades the per-era config maps and provenance, the BOMB-side boundary
 // per era (15/16, 10/11), the BOMB-side diagonal (91,51 in 1986: 242 > 225), the transfer edges
-// (80/101, 14/16, 70/71), loader-strict and no-six; air_missions grades mission pricing; pb297 the
-// strike arithmetic; pb325 the berth ring. The unmerged PB-998 lane (62b14fb on both remotes) adds
-// pb998_mission_target_kind — target KIND, not reach. PB-500 carries no pin in the tree (its Q85
-// scope note binds air.mjs's lane only). What NO existing pin grades is (1) the MOVE-ORDER side:
-// no distance cap on land/sea orders, and the terrain-cost refusal as the only long-line refusal —
-// that lane is dark, a mutant that caps move distance reddens nothing today; (2) the STRIKE-side
-// edge and its exact refusal sentence (pb540b grades the bomb side); (3) the diagonal on the
-// strike side in the 10-circle era. Those are arms A-D here.
+// (80/101, 14/16, 70/71), loader-strict and no-six; air_missions grades mission pricing AND the
+// strike-side +1 door (:141-147); pb297 the strike arithmetic; pb325 the berth ring. The unmerged
+// PB-998 lane (62b14fb on both remotes) adds pb998_mission_target_kind — target KIND, not reach.
+// PB-500 carries no pin in the tree (its Q85 scope note binds air.mjs's lane only). Census
+// corrected per frodo re-gate #19877 (record-only; the arms are unchanged): C overlaps
+// air_missions.mjs:141-147 (+ air.mjs:119-124) — both pre-existing nodes grade the strike-side +1
+// door and its sentence (measured red under gate-off and text-drift mutations, #19877), so what C
+// adds is exact-string equality and the printed numbers, not a new lane. A/B/D are the dark arms:
+// (A) move orders carry no distance cap — a distance-cap mutant reddens nothing today; (B) the
+// inclusive edge itself ACCEPTED; (D) the strike-side diagonal, the metric discriminator.
 //
 // Darkness measured with the mutant probe before this pin was written: a naive distance cap added
 // to planOrder reddens zero existing nodes (the move lane is dark); the designation gate is lit on
