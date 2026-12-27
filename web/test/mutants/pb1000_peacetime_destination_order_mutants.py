@@ -29,23 +29,36 @@ the comparison (the restored-value nit from #19018: a match backed by a visible 
 token). The binding header block (#19283/#19284) is line one (worktree=... HEAD=...) plus
 dirty(before)= and the md5 lines below.
 
-Five mutants, and the arm sets they must red - PREDICTED here, MEASURED by the run (a set that
+PB-1006 hardened the pin first (frodo's nits a/b, #19693): arm A now carries the door's own
+refusal wording as frozen literals next to the delegation equality, and arm B orders a red aircraft
+READ OFF THE SEEDED BOARD instead of a hand-built fixture. The battery adds M-6 for the wording
+oracle and re-runs M-5 against the board-derived arm.
+
+Six mutants, and the arm sets they must red - PREDICTED here, MEASURED by the run (a set that
 comes back different is a battery bug to fix before the row quotes it):
 
   M-1-preview-gone      the door's preview-refusal check is dropped, so an own-cell / off-map /
                         over-march cell is STORED instead of refused with the walk's answer
-                        -> (pb1000-preview-refusal); B/C/D/E stay green (B's air gate and C/D/E's
-                        valid destination never reach the dropped check).
+                        -> (pb1000-preview-refusal) on the delegation equality, the PB-1006
+                        literal oracle and the stores-nothing limb at once; B/C/D/E stay green
+                        (B's air gate and C/D/E's valid destination never reach the dropped check).
   M-2-note-changed      DESTINATION_NOTE is reworded
                         -> (pb1000-note); D stays green (it never reads the note), E green.
   M-3-event-type-corrupt  the event's type "destination_set" -> "destination-set"
                         -> (pb1000-event); C stays green (the event still exists, note intact).
   M-4-rounds-zero       the accepted order quotes rounds: 0 instead of the walk's own number
                         -> (pb1000-rounds); C/D stay green (note/event untouched).
-  M-5-side-gate-gone    the door's ownership gate is dropped, so a FOREIGN AIRCRAFT falls through
-                        to the air gate and is answered "Air missions cannot be predetermined."
+  M-5-side-gate-gone    the door's ownership gate is dropped, so the FOREIGN AIRCRAFT - the red
+                        one read off the seeded board (PB-1006) - falls through to the air gate
+                        (layerOf answers "air" on kind alone) and is answered "Air missions
+                        cannot be predetermined."
                         -> (pb1000-foreign-piece-first); A/C/D/E stay green (own-side pieces pass
                         the dropped gate anyway, and the valid destination is unaffected).
+  M-6-wording-changed   PB-1006: the over-march refusal sentence planLandPath quotes is reworded,
+                        so the door's answer no longer matches the pin's frozen literal while the
+                        delegation equality still holds (both sides move together)
+                        -> (pb1000-preview-refusal) on the literal oracle alone; the other two
+                        candidates' sentences are untouched and B/C/D/E never read this string.
 
 The clean tree is graded first (must be green). "red as required" means rc != 0 AND the pin's arms
 are exactly the set the mutant declares - not a token found anywhere in the output, because a
@@ -73,12 +86,17 @@ if not (ROOT_DIR / "web").is_dir():
 PIN = "web/test/nodes/pb1000_peacetime_destination_order_guard.mjs"
 MOVE = "web/server/move.mjs"
 
-# Anchors, each verified count==1 in web/server/move.mjs at cut time (25b6e1f9):
+# Anchors, each verified count==1 in web/server/move.mjs at cut time (25b6e1f9, and unchanged at
+# 81a0e775 - neither PB-1000 nor PB-1006 touches the product):
 # - M-1's preview-refusal line is unique (the fallback string occurs nowhere else).
 # - M-2's export line is unique. M-3's event type and M-4's rounds line are each unique.
 # - M-5's side gate alone occurs 5 times in the file, so the anchor carries the door's FOLLOWING
 #   aircraft line, which no other occurrence has (the planOrder/entrench/issueOrder side gates are
 #   followed by different lines).
+# - M-6 (PB-1006) anchors on the over-march cost sentence, which occurs exactly ONCE (:297). The
+#   own-cell and off-map sentences each occur TWICE (:477/:677, :467/:674 - planOrder and the
+#   issueOrder/entrench rung), so a wording mutant there would need a wider anchor; M-6 covers the
+#   literal-oracle class on the unique sentence and this comment discloses the rest.
 PREVIEW_LINE = '  if (!plan || plan.error) return { error: (plan && plan.error) || "That destination was refused." };'
 PREVIEW_MUTANT = '  // PB-1000 M-1: the walk\'s preview refusal is gone - the door stores blind'
 NOTE_LINE = 'export const DESTINATION_NOTE = "Destination set. The unit starts to move the moment war begins.";'
@@ -89,6 +107,8 @@ ROUNDS_LINE = 'rounds: plan.rounds || 0,'
 ROUNDS_MUTANT = 'rounds: 0,'
 SIDE_PAIR = '  if (piece.side !== side) return { error: "That piece belongs to " + piece.side + "." };\n  if (isAircraft(piece)) return { error: DESTINATION_AIR };'
 SIDE_MUTANT = '  // PB-1000 M-5: the ownership door is gone\n  if (isAircraft(piece)) return { error: DESTINATION_AIR };'
+OVERMARCH_LINE = '"No route: the ground on that line costs more than a march (Manual p.21, path cost 100)."'
+OVERMARCH_MUTANT = '"No route: that ground line costs more than a single march (Manual p.21, path cost 100)." // PB-1006 M-6: the over-march wording is changed'
 
 A = "pb1000-preview-refusal"
 B = "pb1000-foreign-piece-first"
@@ -102,6 +122,7 @@ MUTANTS = [
     ("M-3-event-type-corrupt", MOVE, EVENT_TYPE, EVENT_MUTANT, [D]),
     ("M-4-rounds-zero", MOVE, ROUNDS_LINE, ROUNDS_MUTANT, [E]),
     ("M-5-side-gate-gone", MOVE, SIDE_PAIR, SIDE_MUTANT, [B]),
+    ("M-6-wording-changed", MOVE, OVERMARCH_LINE, OVERMARCH_MUTANT, [A]),
 ]
 
 

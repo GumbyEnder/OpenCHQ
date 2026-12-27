@@ -35,15 +35,27 @@
 // The header carries no ledger mark: every rung below is port copy grounded in the manual's p.31
 // sentence or in the door's own wire contract, and the door's code follows them.
 //
+// PB-1006 hardening (frodo's nits a/b on the PB-1000 re-gate #19693; card PB-1006, cut on this
+// card's base 81a0e775 because the guard is edited in place): arm A keeps the delegation equality
+// (M-1's seam) AND adds the door's own refusal wording as frozen literals - the equality moves with
+// the product, the literals are the independent oracle; arm B's foreign aircraft is READ OFF THE
+// SEEDED BOARD (a real red piece the era deals), never a hand-built fixture, and the board read is
+// printed. Battery adds M-6-wording-changed -> {A}; M-5-side-gate-gone -> {B} re-runs against the
+// board-derived arm.
+//
 // Arms:
 //   (pb1000-preview-refusal)
 //       A. the walk's own refusals reach the door verbatim - an own cell, an off-map cell and an
 //          over-march cell are each refused with planOrder's own answer, and nothing is stored.
+//          PB-1006: each refusal is additionally graded against the product's exact sentence,
+//          frozen verbatim (the equality alone grades the seam, not the wording).
 //          p.31's "Destinations do not have to be within friendly territory" is a boundary, not an
 //          "any cell": pb245b grades the hostile-acceptance half, this grades the rest.
 //   (pb1000-foreign-piece-first)
 //       B. ownership is answered before kind - a FOREIGN AIRCRAFT gets "That piece belongs to
 //          red.", not "Air missions cannot be predetermined." (the more informative refusal wins).
+//          PB-1006: the aircraft is the first red one the seeded 1986 board deals (board read
+//          printed), not a fixture piece pushed onto match.pieces.
 //   (pb1000-note)
 //       C. the accepted order carries the page's sentence: "Destination set. The unit starts to
 //          move the moment war begins." (p.31: "will start to move the moment war begins").
@@ -64,6 +76,19 @@ export const name = "pb1000_peacetime_destination_order_guard";
 // deleted (t016's lesson). The literal is the manual's p.31 sentence as the port renders it.
 const NOTE = "Destination set. The unit starts to move the moment war begins.";
 const BELONGS_TO_RED = "That piece belongs to red.";
+
+// PB-1006 (nit b): the door's own refusal wording for arm A's three candidates, frozen verbatim
+// from the product at cut time (same t016 house shape as NOTE: a pin that reads the code's own
+// strings stays green when the wording changes; these are the literals the product prints).
+// Line cites at base 81a0e775 (move.mjs is untouched by either PB-1000 or PB-1006):
+//   own cell   move.mjs:477 - planOrder's PB-191 rung
+//   off map    move.mjs:467 - planOrder's map bounds
+//   over march move.mjs:297 - planLandPath's path-cost rung. The cost sentence is the UNIQUE
+//   occurrence in move.mjs (the own-cell and off-map sentences each occur twice, :477/:677 and
+//   :467/:674), which is why battery M-6 anchors on it.
+const OWN_CELL_WORDING = "That piece is already on that cell.";
+const OFF_MAP_WORDING = "The destination is off the map.";
+const OVER_MARCH_WORDING = "No route: the ground on that line costs more than a march (Manual p.21, path cost 100).";
 
 // The pb245b peacetime fixture, replicated: the 1986 board DEALS at peace (p.31: "At the start of
 // the 1986 and 2023 scenarios ... peacetime conditions prevail"), so openMatch needs no truce.
@@ -123,11 +148,11 @@ export async function run() {
       want(Boolean(over), arm,
         "the fixture has an over-march red city (the walk's path-cost ceiling)");
       const candidates = [
-        ["own cell", Number(soldier.x), Number(soldier.y)],
-        ["off map", Number(soldier.x), 200],
+        ["own cell", Number(soldier.x), Number(soldier.y), OWN_CELL_WORDING],
+        ["off map", Number(soldier.x), 200, OFF_MAP_WORDING],
       ];
-      if (over) candidates.push(["over march", Number(over.site.x), Number(over.site.y)]);
-      for (const [label, cx, cy] of candidates) {
+      if (over) candidates.push(["over march", Number(over.site.x), Number(over.site.y), OVER_MARCH_WORDING]);
+      for (const [label, cx, cy, wording] of candidates) {
         const plan = planOrder(match, "blue", soldier.id, cx, cy);
         want(Boolean(plan && plan.error), arm,
           label + ": the walk itself must refuse this cell, got: "
@@ -135,6 +160,12 @@ export async function run() {
         const done = setStartingDestination(match, "blue", soldier.id, cx, cy);
         want(Boolean(done && done.error === (plan && plan.error)), arm,
           label + ": the door must return the walk's own refusal verbatim, got: "
+          + JSON.stringify(done && done.error));
+        // PB-1006 nit b: the equality above grades the SEAM and moves with the product - a wording
+        // change on both sides at once leaves it green. The frozen literal is the independent
+        // oracle: the door's own refusal wording, exact match (M-6 reds exactly this).
+        want(Boolean(done && done.error === wording), arm,
+          label + ": the door's own refusal wording must be the product's exact sentence, got: "
           + JSON.stringify(done && done.error));
         want(!soldier.startingDestination, arm,
           label + ": a refused destination must store nothing, got: "
@@ -148,17 +179,27 @@ export async function run() {
     const arm = "pb1000-foreign-piece-first";
     const match = fresh();
     want(peaceActive(match), arm, "the 1986 board must open at peace");
-    const plane = {
-      id: "red:air:1000", side: "red", kind: "aircraft", domain: "air",
-      x: 10, y: 10, path: [], pace: 1, strength: 100, maxStrength: 100,
-    };
-    match.pieces.push(plane);
-    const done = setStartingDestination(match, "blue", plane.id, 268, 30);
-    want(Boolean(done && done.error === BELONGS_TO_RED), arm,
-      "the door must answer ownership before kind - a foreign aircraft gets the belongs-to line, "
-      + "not the air-missions line, got: " + JSON.stringify(done && done.error));
-    want(!plane.startingDestination, arm,
-      "a refused order must store nothing, got: " + JSON.stringify(plane.startingDestination));
+    // PB-1006 nit a: the foreign aircraft is READ OFF THE SEEDED BOARD - the first red aircraft the
+    // era deals, deterministic in match.pieces order - never a hand-built fixture pushed onto
+    // match.pieces. The board read is printed so the gate log shows which real piece graded the
+    // rung. Measured at cut time: the seeded 1986 board deals 6 red aircraft, the first being
+    // red:open:aircraft:35 @ (76,60); the comment records the measurement, the arm reads the board.
+    // layerOf (placement.mjs) answers "air" on kind === "aircraft" ALONE, so these dealt
+    // domain-land airframes still reach the door's air gate under M-5.
+    const plane = (match.pieces || []).find((p) => p && p.side === "red" && p.kind === "aircraft");
+    want(Boolean(plane), arm, "the seeded 1986 board must deal a red aircraft to order");
+    if (plane) {
+      console.log("pb1000 arm B board read: " + JSON.stringify({
+        id: plane.id, side: plane.side, kind: plane.kind, domain: plane.domain,
+        x: plane.x, y: plane.y,
+      }));
+      const done = setStartingDestination(match, "blue", plane.id, 268, 30);
+      want(Boolean(done && done.error === BELONGS_TO_RED), arm,
+        "the door must answer ownership before kind - a board-dealt foreign aircraft gets the "
+        + "belongs-to line, not the air-missions line, got: " + JSON.stringify(done && done.error));
+      want(!plane.startingDestination, arm,
+        "a refused order must store nothing, got: " + JSON.stringify(plane.startingDestination));
+    }
   }
 
   // ---- C/D/E. one accepted order, three facts about its answer ----------------------------------
@@ -207,7 +248,8 @@ export async function run() {
 
   if (fails.length) throw new Error(fails.join("\n"));
   console.log("pb1000 ok: the peacetime starting-destination door (manual p.31) refuses an own-cell, "
-    + "off-map and over-march cell with the walk's own answers and stores nothing, answers ownership "
-    + "before kind for a foreign aircraft, and on acceptance carries p.31's sentence, emits one "
+    + "off-map and over-march cell with the walk's own answers AND the product's exact sentences "
+    + "(PB-1006), stores nothing, answers ownership before kind for a red aircraft read off the "
+    + "seeded board (PB-1006), and on acceptance carries p.31's sentence, emits one "
     + "destination_set event naming side/piece/kind/cell/round, and quotes the walk's own rounds");
 }
