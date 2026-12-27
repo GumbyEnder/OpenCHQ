@@ -33,6 +33,11 @@ import { emptyLog, appendLog, newestCrisis, paintedLines } from "../../public/lo
 import { MESSAGE_LEVELS } from "../../public/messagelevel.mjs";
 
 export const name = "pb452a_carrier";
+// PB-1008: the carrier arms read ctx.config (sightCells) and report through ctx.fail in-process;
+// the bare {} census ctx cannot grade it - the first failed expect calls the undefined fail.
+// Declaring requiresCtx makes _only.mjs hand the pin run.mjs's makeContext: the suite's own
+// ctx shape (fail/config), no server, because nothing here touches the wire.
+export const requiresCtx = true;
 
 function seaPiece(id, side, kind, x, y, extra = {}) {
   return {

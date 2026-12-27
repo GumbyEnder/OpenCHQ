@@ -18,6 +18,12 @@ import { forSeat } from "../../server/view.mjs";
 import { economyModel } from "../../public/dialogs.mjs";
 
 export const name = "pb152_opponent_view";
+// PB-1008: one arm fetches ctx.base + "/app.js" against the suite's live server, so the bare {}
+// census ctx cannot grade it - it parses the literal "undefined/app.js". Declaring requiresWire
+// makes _only.mjs hand the pin the suite's own server-backed ctx through run.mjs's lifecycle
+// (the PB-1007 seam, no second server path). The remaining arms are in-process and carry their
+// own local fail, so the wire ctx changes nothing for them.
+export const requiresWire = true;
 
 function fail(message) {
   throw new Error(message);

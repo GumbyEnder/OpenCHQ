@@ -3,12 +3,39 @@
 // `requiresWire` (pb205_save_slots, PB-1007) and is handed the suite's own server-backed
 // ctx through run.mjs's lifecycle, so its standalone verdict matches the in-suite one
 // instead of crashing on ctx.register at first contact.
+// PB-1008: a pin that reads ctx.config / ctx.fail in-process declares `requiresCtx`
+// (pb593_sub_visibility, pb452a_carrier, sight) and is handed run.mjs's makeContext with an
+// empty base/port - the PB-417 ctx shape run-one-node.mjs uses, no server. Their missing
+// member is fail/config, not the URL: "give them ctx.base" would leave them red. The PB-908
+// guard (pid-scoped OPENCHQ_WEB_DATA) is set before the import for these pins, because a ctx
+// pin may import the server chain and db.mjs resolves the store root at import time.
+// Wire and pure pins keep their exact PB-1007/base behavior; the census is unchanged for them.
+import { readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 const file = process.argv[2];
+const src = readFileSync(new URL("./" + file, import.meta.url), "utf8");
+const isCtxPin = /export const requiresCtx\b/.test(src);
+let webDataDir = null;
+let ownsWebData = false;
+if (isCtxPin) {
+  webDataDir = join(tmpdir(), "openchq-only-node-" + process.pid);
+  ownsWebData = !process.env.OPENCHQ_WEB_DATA;
+  if (ownsWebData) process.env.OPENCHQ_WEB_DATA = webDataDir;
+}
 const mod = await import("./" + file);
-if (mod && mod.requiresWire) {
-  const { runWireNodeStandalone } = await import("../run.mjs");
-  await runWireNodeStandalone(file);
-} else {
-  await mod.run({});
+try {
+  if (mod && mod.requiresWire) {
+    const { runWireNodeStandalone } = await import("../run.mjs");
+    await runWireNodeStandalone(file);
+  } else if (mod && mod.requiresCtx) {
+    const { makeContext } = await import("../run.mjs");
+    await mod.run(makeContext("", 0, { dataDir: webDataDir }));
+  } else {
+    await mod.run({});
+  }
+} finally {
+  if (ownsWebData) rmSync(webDataDir, { recursive: true, force: true });
 }
 console.log("ONE_OK " + file);

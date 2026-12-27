@@ -31,6 +31,11 @@ import { sightRadius2 } from "../../server/rules.mjs";
 import { tickSatellites, satelliteRules } from "../../server/satellite.mjs";
 
 export const name = "pb593_sub_visibility";
+// PB-1008: the radius arms read ctx.config and report through ctx.fail in-process; the bare {}
+// census ctx cannot grade it - the pin's own missing-config guard calls the undefined fail.
+// Declaring requiresCtx makes _only.mjs hand the pin run.mjs's makeContext: the suite's own
+// ctx shape (fail/config), no server, because nothing here touches the wire.
+export const requiresCtx = true;
 
 function piece(id, side, kind, x, y, extra = {}) {
   const sea = kind === "submarine" || kind === "cruiser" || kind === "carrier";

@@ -8,6 +8,11 @@ import { openMatch } from "../../server/match.mjs";
 import { forSeat } from "../../server/view.mjs";
 
 export const name = "sight";
+// PB-1008: the sight arms read ctx.config.enemyRouteSteps and report through ctx.fail; the bare
+// {} census ctx cannot grade it - config is undefined before fail is ever needed. Declaring
+// requiresCtx makes _only.mjs hand the pin run.mjs's makeContext: the suite's own ctx shape
+// (fail/config), no server, because nothing here touches the wire.
+export const requiresCtx = true;
 
 function unit(id, side, x, y, extra = {}) {
   return {
