@@ -2633,7 +2633,7 @@ export function paintMatch(ctx, board, room, opts = {}) {
   const preview = paintPreview(ctx, opts.preview, view, { ...opts, ink: theme.routeInk, casing: theme.routeCasing });
   layers.push("preview");
   // PB-272: the hovered unit's route, both sides, read from `room.routes`. An enemy's entry is
-  // already the server's `enemyRouteSteps` slice (view.mjs:80, config/game.json:379 = 3), so the page
+  // already the server's `enemyRouteSteps` slice (web/server/view.mjs:105, config/game.json:436 = 3), so the page
   // draws what it is given and holds no cap of its own.
   // PB-443: the hovered unit's own "Unit Path". `hoverPathStatus` is the page's blink phase for the
   // caption and the line (unitpath.mjs); when the phase is dark neither is drawn, so the route reads

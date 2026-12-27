@@ -794,9 +794,9 @@ export function hoverOffersOrder(key, refusedKey) {
 }
 
 // PB-272: the route a hover draws, from the room's own `routes` map. Own units carry their full path
-// there and a visible enemy carries the server's slice (`view.mjs:80`, `config/game.json:379` = 3), so
+// there and a visible enemy carries the server's slice (`web/server/view.mjs:105`, `config/game.json:436` = 3), so
 // this helper never caps anything — there is no cap in the client to remove, and that is the property
-// the card preserves. An empty array is the tombstone `lobby.mjs:150` writes for a vanished piece, so
+// the card preserves. An empty array is the tombstone `web/server/lobby.mjs:270` writes for a vanished piece, so
 // `[]` draws nothing, exactly like a key that was never there.
 export function hoverRoute(piece, routes) {
   if (!piece || !routes || typeof routes !== "object") return null;
