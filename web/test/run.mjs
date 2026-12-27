@@ -398,6 +398,14 @@ async function runNodeTests(ctx) {
     recordFail("node modules", err);
     return;
   }
+  // PB-1007: OPENCHQ_NODES_ONLY=<file.mjs> scopes the node leg to one pin. The mutant battery uses
+  // it to red ONE wire pin in-suite — through this same runNodeTests ctx the full suite passes —
+  // without paying for all 558. Unset, the filter is a no-op and every pin runs as before.
+  const onlyNode = process.env.OPENCHQ_NODES_ONLY;
+  if (onlyNode) {
+    const want = onlyNode.endsWith(".mjs") ? onlyNode : onlyNode + ".mjs";
+    files = files.filter((file) => file === want);
+  }
   // PB-635: OPENCHQ_SUITE_KILL_SERVER_AT=<n> is the probe's fixture - it kills the suite server
   // between node tests n and n+1, exactly like a lost child, so the diagnostic can be graded.
   const killAfter = Number(process.env.OPENCHQ_SUITE_KILL_SERVER_AT || 0);
@@ -480,17 +488,15 @@ export function makeContext(base, port, options = {}) {
   };
 }
 
-async function main() {
-  const port = await choosePort();
-  if (port === 8787) fail("refusing port 8787");
-  if (dataDir().includes(".local/share/openchq")) fail("test data dir is the real account database");
-  // PB-507: the shipped config now ARMS the mandatory peace window - 1986 opens with 7646 units
-  // that spend over 129.6 s of wall time, 2023 with 19115 over five minutes - and the cold war runs
-  // no round. The suite's socket legs are about WARTIME rounds and cannot wait two minutes for a
-  // war to open, so this suite config clears the window: a room deals at war, exactly as the
-  // pre-PB-507 shipped config did. The window itself is graded against the SHIPPED config by
-  // web/test/nodes/pb507_peaceclock.mjs and by tests/e2e/pb507-peaceclock-live.mjs on a served
-  // build; a caller that sets OPENCHQ_CONFIG (a gate's fixture) keeps its own file.
+// PB-507: the shipped config now ARMS the mandatory peace window - 1986 opens with 7646 units
+// that spend over 129.6 s of wall time, 2023 with 19115 over five minutes - and the cold war runs
+// no round. The suite's socket legs are about WARTIME rounds and cannot wait two minutes for a
+// war to open, so this suite config clears the window: a room deals at war, exactly as the
+// pre-PB-507 shipped config did. The window itself is graded against the SHIPPED config by
+// web/test/nodes/pb507_peaceclock.mjs and by tests/e2e/pb507-peaceclock-live.mjs on a served
+// build; a caller that sets OPENCHQ_CONFIG (a gate's fixture) keeps its own file.
+// PB-1007: extracted from main() verbatim so the standalone wire-pin runner sets the same config.
+function ensureSuiteConfig() {
   if (!process.env.OPENCHQ_CONFIG) {
     const shipped = JSON.parse(readFileSync(path.join(root, "config", "game.json"), "utf8"));
     shipped.peace = { ...(shipped.peace || {}), mandatoryUnits: {} };
@@ -498,6 +504,39 @@ async function main() {
     writeFileSync(suiteConfig, JSON.stringify(shipped, null, 2));
     process.env.OPENCHQ_CONFIG = suiteConfig;
   }
+}
+
+// PB-1007: run ONE wire-level node pin on a real server with the same ctx the suite passes.
+// _only.mjs's bare {} census ctx cannot grade a pin whose arms are all HTTP/WS (pb205's save
+// slots), so a pin that declares `requiresWire` gets the suite's own server lifecycle here
+// instead of crashing on ctx.register or silently skipping. Pure pins never reach this path.
+export async function runWireNodeStandalone(file) {
+  const port = await choosePort();
+  if (port === 8787) fail("refusing port 8787");
+  if (dataDir().includes(".local/share/openchq")) fail("test data dir is the real account database");
+  ensureSuiteConfig();
+  // PB-486 determinism: the same three the suite sets on the test process before runNodeTests.
+  process.env.OPENCHQ_WEB_HOST = "127.0.0.1";
+  process.env.OPENCHQ_TEST_TOKEN = LOCAL_TEST_TOKEN;
+  process.env.OPENCHQ_AIR_SEED = "10359";
+  await startServer(port);
+  const base = "http://127.0.0.1:" + port;
+  try {
+    const ctx = makeContext(base, port);
+    const mod = await import(pathToFileURL(path.join(root, "web", "test", "nodes", file)).href);
+    if (typeof mod.run !== "function") throw new Error(file + " has no run(ctx)");
+    await mod.run(ctx);
+  } finally {
+    await stopServer();
+    cleanSuiteDir();
+  }
+}
+
+async function main() {
+  const port = await choosePort();
+  if (port === 8787) fail("refusing port 8787");
+  if (dataDir().includes(".local/share/openchq")) fail("test data dir is the real account database");
+  ensureSuiteConfig();
   await startServer(port);
   const base = "http://127.0.0.1:" + port;
 

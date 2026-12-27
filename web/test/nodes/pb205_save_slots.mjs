@@ -32,6 +32,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 export const name = "pb205_save_slots";
+// PB-1007: every arm below is HTTP/WS against a live server (plus two isolated child processes),
+// so the bare {} census ctx cannot grade it. Declaring this makes _only.mjs hand the pin the
+// suite's own server-backed ctx instead of crashing on ctx.register at first contact.
+export const requiresWire = true;
 
 // Order-independent comparison: a JSON object's key order is not a fact about a save.
 function canonical(value) {
