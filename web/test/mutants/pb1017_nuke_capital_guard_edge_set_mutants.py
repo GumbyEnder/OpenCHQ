@@ -29,8 +29,11 @@ Rows (the declared red set is the arm label the node's first failing line names)
   M-5-city-widening        the shield walk widens from the resolved capital set
                            to every kind-"city" site                            -> b
                            (Smolensk is 16 from the capital-only cell, so the cell
-                           shields and arm b reds; capitals carry kind "capital" on this
-                           board, so the widening adds exactly the non-capitals)
+                           shields and arm b reds; the widening adds every kind-"city"
+                           site - the non-capital cities become shield sources, while
+                           London (10) and Tokyo (35), kind "city" yet already in the
+                           capital set, re-enter as no-op duplicates. M-5's teeth and
+                           its {b} red set stand.)
 
 The dominance note the card asks for lives in the pin header and the census: any
 single-comparison mutation of the guard that accepts (4,1) = 17 or (2,0) = 4 must

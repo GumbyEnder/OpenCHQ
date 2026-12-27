@@ -24,26 +24,35 @@
 //     this port's board gives them. The port pins its own board, honestly.
 //
 // WHAT THIS PIN ADDS (the census gaps, all at 2641689)
-//   * (4,1) = d^2 17 and (2,0) = d^2 4 had NO literal refusal pin anywhere in the tree
-//     (pb514/pb230 grade (4,2) = 20 and the d^2 = 25 edge). Arms (a)/(d) pin them, both
-//     owners, with the aim-level sentence each reads.
+//   * (2,0) = d^2 4 had NO literal refusal pin anywhere in the tree, and that seam is dark:
+//     the skip-4 mutation reds 0 of 12 nuke-touching nodes at base
+//     (frodo-darkness-b16c42a.stdout). (4,1) = d^2 17 also had no literal pin, but it is
+//     NOT dark behaviourally - pb242_sea_aim already reds when the shield stops covering
+//     d2 17. This pin adds the literal offset pin at 17 on top of that shipped count;
+//     arms (a)/(d) pin both offsets, both owners, with the aim-level sentence each reads.
 //   * the own-capital aim texts are measured, not assumed: around Washington, (4,2) and
 //     (4,1) read the shield sentence (those cells are outside blue's home ground) while
 //     (2,0) reads the home sentence first - the PB-516 ordering (home 0xDB before shield
 //     0xDC, FUN_2dfc_0d6e) showing through the edge set. The helper-level arms prove the
 //     shield covers all three regardless: there is no owner test.
-//   * the capitals-only keying was dark: no in-tree pin aimed near a NON-capital city.
-//     Arm (b) does: Smolensk (site 8, kind "city" - capitals carry kind "capital" on this
-//     board) sits d^2 = 18 from Moscow, so its own cell is shielded like any cell in the
-//     band, but the cell four tiles north of it has no capital within d^2 = 58 and is a
-//     legal aim. A city is not a shield source; only the resolved capital set is.
+//   * the capitals-only keying, stated directly: the seam is NOT dark - pb230 and pb514
+//     both assert Moscow+(5,0) = d^2 25 is fully legal, and the cell (188,25) sits d^2 = 1
+//     from Gorkiy (site 5 at (189,25), kind "city" - measured), so a city-widening shield
+//     reds both there (frodo-darkness-b16c42a.stdout). Arm (b) is the NAMED statement of
+//     the keying, a characterization gain, not new coverage: Smolensk (site 8, kind "city")
+//     sits d^2 = 18 from Moscow, so its own cell is shielded like any cell in the band,
+//     but the cell four tiles north of it has no capital within d^2 = 58 and is a legal
+//     aim. A city is not a shield source; only the resolved capital set is - and the set
+//     is not the kind-"capital" set: only Washington (62) and Moscow (63) carry kind
+//     "capital", while London (10) and Tokyo (35) are kind "city" and still sit in
+//     resolvedCapitals(). The keying is by the era capital set, not by kind.
 //   * all three accepted offsets are FULLY legal aims on this fixture (measured: null
 //     error), not merely "not shield-refused" - arm (c) says so with the eq.
 //
 // WHAT THIS PIN DELIBERATELY DOES NOT RE-PIN
 //   * the 0x19 constant literal: pb514 (b) and pb230 b(i) own that eq, so threshold
 //     mutants red the OFFSET arms here instead of a duplicate constant line. The battery
-//     (pb1017_nuke_capital_guard_edge_set_mutants.py) grades arms a/b/c/d against five
+//     (pb1017_nuke_capital_guard_edge_set_mutants.py) grades arms a/b/c/d against six
 //     mutants: no-shield, inclusive-25, threshold-16, threshold-4, Chebyshev, city-widen.
 //   * the wrap seam and the resolved-set-read arms: pb514 (c)/(c2) own those.
 //
@@ -145,7 +154,9 @@ export async function run() {
     const smolensk = (match.sites || []).find((s) => s && s.id === 8);
     must("b", Boolean(smolensk), "the 1986 board lost Smolensk (site 8)");
     eq("b", smolensk.name, "Smolensk");
-    // The keying fact: Smolensk is a city, not a capital - capitals carry kind "capital".
+    // The keying fact: Smolensk is a city, not in the era capital set - and the capital set
+    // is not the kind-"capital" set: London (10) and Tokyo (35) are kind "city" and still
+    // sit in resolvedCapitals().
     eq("b", smolensk.kind, "city");
 
     // Smolensk itself sits d^2 = 18 from Moscow (measured), so its own cell is shielded
