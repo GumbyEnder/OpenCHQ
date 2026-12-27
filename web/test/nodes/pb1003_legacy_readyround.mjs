@@ -21,8 +21,8 @@
 //
 // What fails if this node is removed:
 //   - the legacy rung is deleted            -> a pre-T-011 save comes back with its unready cities
-//     unready forever (readiness.mjs: an absent readyRound is READY, a carried one that never
-//     expires still blocks) - the loaded room can never produce in that city again (A-1/A-4 red)
+//     READY at the saved round: the list is destructured OUT of the row (rooms.mjs:237), no
+//     readyRound rides it, readyRoundOf reads 0 -> isSiteReady TRUE: ERASED, early (p.16, A-1/A-4 red)
 //   - the map check is dropped              -> a CURRENT row's recorded round is overwritten with
 //     round+1, so a city saved unready-until-15 comes back ready next round (A-2 red; pb872 D2
 //     corroborates the same fact on the in-process door)
@@ -60,9 +60,9 @@
 //   - rooms.mjs:166-172 (packMatch): the map and the list are written as a pair - the current
 //     shape; the legacy shape is the list WITHOUT the map, which only an older build wrote.
 //   - rooms.mjs:284-292 (unpackMatch): the rung itself, quoted above.
-//   - readiness.mjs readyRoundOf: an absent readyRound is READY - which is why a lost conversion
-//     (city stuck unready forever) and a dropped map (city ready too early) are both real
-//     regressions, in opposite directions.
+//   - readiness.mjs readyRoundOf: an absent readyRound is READY (it reads 0) - which is why a
+//     lost conversion (city READY at the saved round, the unready state erased) and a dropped
+//     map (recorded round overwritten with round+1) are both real produces-early regressions.
 //   - migrate.mjs: the money marker (moneyUnit "millions") rides rows of T-001+ vintage; a legacy
 //     row is marker-OR-marked per its own vintage, and the door must not re-scale a marked row.
 //
@@ -122,8 +122,8 @@
 // Arms:
 //   (pb1003-legacy-unready-returns-next-round)
 //       A. a [T-001, T-011) row (unready list, no recorded round) comes the city back on the next
-//          round: round 3 -> readyRound 4. Without the rung the city is stuck (absent) - the
-//          permanent-unready regression.
+//          round: round 3 -> readyRound 4. Without the rung the field is absent: readyRoundOf reads
+//          0 and the city is READY at the saved round - ERASED, produces early, not stuck-unready.
 //   (pb1003-current-vintage-keeps-its-recorded-round)
 //       B. a current row's recorded round (15) survives the rebuild untouched - the map path wins
 //          and the legacy rung does NOT fire on a row that recorded its round.

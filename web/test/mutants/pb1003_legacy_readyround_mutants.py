@@ -8,7 +8,7 @@ LIST and the recorded-round MAP as a pair (:166-172), so the only rows that exer
 leg - a [T-001, T-011) row with the boolean list and no map - are hand-edited or foreign rows, and
 every pin at base plants the current shape (pb872 D1/D2, pb855's parity arms, pb124's legacy arm C
 with an EMPTY unready list). Manual p.28 (70-page edition, verified): readiness resolves BY ROUND
-("telling you in what round the city will be ready"); p.36-37: resume "restarts at the moment it
+("telling you in what round the city will be ready"); p.37: resume "restarts at the moment it
 was saved". A legacy row has no round to restore, so the loader synthesizes the next round.
 
 The census (this card; full notes in the pin header) measured the rung dark at base 25b6e1f9:
@@ -30,11 +30,14 @@ Four mutants, and the arm sets they must red - PREDICTED here, MEASURED by the r
 comes back different is a battery bug to fix before the row quotes it):
 
   M-1-legacy-door-gone        the rung never fires (legacy = false), so the boolean list is
-                              ignored: -> (pb1003-legacy-unready-returns-next-round) the legacy
-                              city comes back with NO round (stuck unready forever, readiness.mjs
-                              reads the carried state) AND (pb1003-legacy-row-survives-the-whole-door)
-                              the same absence through the full door. B stays green (the map path
-                              is untouched) and C stays green (the unmarked site stays unmarked).
+                              ignored and destructured OUT of the row (rooms.mjs:237): ->
+                              (pb1003-legacy-unready-returns-next-round) the legacy city comes
+                              back with NO round field: readyRoundOf reads 0 (readiness.mjs:51-56),
+                              so the city is READY at the saved round and produces early - the
+                              unready state is ERASED, not stuck (readiness.mjs:24-26) AND
+                              (pb1003-legacy-row-survives-the-whole-door) the same absence through
+                              the full door. B stays green (the map path is untouched) and C stays
+                              green (the unmarked site stays unmarked).
   M-2-map-check-dropped       legacy = unready.has(key) - the finiteness guard is gone, so a
                               CURRENT row's recorded round is overwritten with round+1:
                               -> (pb1003-current-vintage-keeps-its-recorded-round) the recorded 15
