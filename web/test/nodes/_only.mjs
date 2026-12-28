@@ -32,10 +32,22 @@ if (isCtxPin) {
   if (ownsWebData) process.env.OPENCHQ_WEB_DATA = webDataDir;
 }
 const mod = await import("./" + file);
+// PB-1025: the wire route's skip class. A wire pin whose precondition is suite-internal state
+// (the board extract that render/site_assets/pb804/pb163 grade against) skips honestly through
+// ctx.skip when the extract is absent; before this seam the SkipError escaped the census driver
+// as an uncaught dump. The driver now reports that verdict the way the suite's own runner does -
+// a named line, not a crash - and no pin's arms are touched. Pure pins cannot reach this: the
+// helper ctx carries no skip (PB-1020), and the requiresCtx route is unchanged.
+let skipLine = null;
 try {
   if (mod && mod.requiresWire) {
     const { runWireNodeStandalone } = await import("../run.mjs");
-    await runWireNodeStandalone(file);
+    try {
+      await runWireNodeStandalone(file);
+    } catch (err) {
+      if (!err || !err.skip) throw err;
+      skipLine = "SKIP " + file + ": " + (err.message || String(err));
+    }
   } else if (mod && mod.requiresCtx) {
     const { makeContext } = await import("../run.mjs");
     await mod.run(makeContext("", 0, { dataDir: webDataDir }));
@@ -48,4 +60,5 @@ try {
 } finally {
   if (ownsWebData) rmSync(webDataDir, { recursive: true, force: true });
 }
-console.log("ONE_OK " + file);
+if (skipLine) console.log(skipLine);
+else console.log("ONE_OK " + file);
