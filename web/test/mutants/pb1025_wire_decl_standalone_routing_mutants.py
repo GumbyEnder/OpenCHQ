@@ -71,13 +71,19 @@ CTRL_EXPECT = {
 # extract-creating leg does not run, so they skip there too - mode-specific, identical at base.
 SKIP_NODES = ["pb163_inspect.mjs", "pb804_order_stamps.mjs", "render.mjs", "site_assets.mjs"]
 
-# (name, file, old anchor, new text, required raw wire error - the BASE-measured string)
+NODES_REL = "web/test/nodes/"
+
+# (name, root-relative target file, old anchor, new text, required raw wire error - the BASE-measured string)
+# The target is ROOT-RELATIVE on purpose (house shape): the PB-887 sweeper's rel_of() resolves only
+# existing root-relative paths, so bare basenames left these rows dynamic/unclear - 3 unchecked
+# anchors at 3d66c21e, sweep UNCHECKED 73->76. The _only.mjs driver takes the basename; derived
+# at the use site below, so the graded behaviour is unchanged and the sweep can now COUNT the rows.
 MUTANTS = [
-    ("M-1-strip-serverwire-decl", "pb153_facility.mjs", DECL, "",
+    ("M-1-strip-serverwire-decl", NODES_REL + "pb153_facility.mjs", DECL, "",
      "TypeError: Failed to parse URL from undefined/api/board"),
-    ("M-2-strip-registry-decl", "account_ops.mjs", DECL, "",
+    ("M-2-strip-registry-decl", NODES_REL + "account_ops.mjs", DECL, "",
      "TypeError: ctx.register is not a function"),
-    ("M-3-false-flip-registry-decl", "ws_single_socket.mjs",
+    ("M-3-false-flip-registry-decl", NODES_REL + "ws_single_socket.mjs",
      "export const requiresWire = true;", "export const requiresWire = false; // MUTANT M-3",
      "TypeError: ctx.register is not a function"),
 ]
@@ -144,7 +150,8 @@ def main():
         print("the clean tree is already red - mutants prove nothing")
 
     for name, rel, old, new, want_err in MUTANTS:
-        target = WT / "web" / "test" / "nodes" / rel
+        target = WT / rel
+        base = pathlib.PurePath(rel).name
         original = target.read_bytes()
         before = hashlib.md5(original).hexdigest()
         text = original.decode("utf-8")
@@ -154,7 +161,7 @@ def main():
         target.write_bytes(text.replace(old, new).encode("utf-8"))
         mutated_md5 = hashlib.md5(target.read_bytes()).hexdigest()
         try:
-            s_rc, s_out = run_standalone(rel)
+            s_rc, s_out = run_standalone(base)
         finally:
             target.write_bytes(original)
             restored = target.read_bytes() == original
