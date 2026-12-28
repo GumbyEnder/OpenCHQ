@@ -46,11 +46,6 @@ export function isPayingCity(site) {
   return siteTypeOf(site) === 4;
 }
 
-export function isCapitalSite(site) {
-  const type = siteTypeOf(site);
-  return type === 1 || type === 2;
-}
-
 // What one subtype contributes to the PB-150 paying count. THE ONLY place the subtype-to-purse
 // mapping is written: the purse chip's incomeCounts and the oil summary's per-side cities both
 // read this, so a subtype cannot pay in one readout and not in the other (PB-363).
