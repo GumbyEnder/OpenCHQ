@@ -8,8 +8,12 @@
 // row. A cease fire has no winner, so it carries no outcome sentence at all.
 //
 // Arms:
-//   (a) a resignation in a TWO-HUMAN room, resigned by blue and then by red in a second room: the
-//       `over` frame hands each seat only its own two lines, in order;
+//   (a) a resignation in a TWO-HUMAN room - in BOTH rooms the resigner is the seat that invited,
+//       which is blue: the invite's `side` is the inviter's side (lobby.mjs:1925, seats written
+//       :1940-1941) and both invites below carry side:"blue" (:96). The second room varies the
+//       usernames, not the direction. The `over` frame hands each seat only its own two lines,
+//       in order. The red-resign direction is pb1044_red_resign_end_lines.mjs (the end lines)
+//       and pb335's room 2 (the fact line);
 //   (b) the stored seat log carries the same order - resign line, outcome line, note row - on BOTH
 //       seats, read back through a sync so it comes from room.log[side];
 //   (c) a capital win: the winner reads "We triumphed over villainy!", the loser "Our noble quest was
@@ -78,9 +82,11 @@ export async function run() {
   try {
     const { createLobby } = await import("../../server/lobby.mjs");
 
-    // ---- (a) + (b) a resignation, in both directions ------------------------------------------
-    // Two rooms, so an implementation that favours one side cannot pass: blue resigns in the first,
-    // red in the second.
+    // ---- (a) + (b) a resignation, in two rooms ------------------------------------------------
+    // Two rooms with different usernames - NOT two directions: the invite's side is the inviter's
+    // side (lobby.mjs:1925, seats :1940-1941) and both invites below carry side:"blue", so the
+    // resigner is blue in both rooms. The red-resign direction is pb1044_red_resign_end_lines.mjs's
+    // arm (the end lines) and pb335's room 2 (the fact line).
     const cases = [
       { resigner: "alice", observer: "bob", era: "1986" },
       { resigner: "carol", observer: "dave", era: "1986" },
