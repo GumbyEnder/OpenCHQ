@@ -451,3 +451,12 @@ export async function run(ctx) {
   if (/say\(message\.id \? "Order "/.test(app)) fail("the page still prints an order id in a refusal");
   if (!app.includes('pendingMission === "transfer"')) fail("the page has no transfer order to send");
 }
+
+// PB-1025: wire-class node (census #19953, re-measured at base 3368367). First wire reach
+// t021_layers.mjs:447 (base); standalone under _only.mjs at base: TypeError [ERR_INVALID_ARG_TYPE]: The "path" argument must be of type string. Received undefined. Class: server-wire.
+// Declared at END-OF-FILE on purpose: a line inserted above any checked-in ledger anchor in
+// this file would shift the anchor and stale the ledger (the PB-1020 EOF rule). The export is
+// inert in-suite - runNodeTests never reads it - so in-suite counts cannot move; standalone,
+// _only.mjs routes the pin through run.mjs's runWireNodeStandalone (the PB-1007 seam) instead
+// of the raw wire error.
+export const requiresWire = true;

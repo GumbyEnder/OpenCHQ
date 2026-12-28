@@ -75,3 +75,12 @@ export async function run(ctx) {
   // The band's own geometry is the original's and must not be re-cut by this ticket.
   if (!/height:\s*56px/.test(css)) fail("the band lost its 56 px height");
 }
+
+// PB-1025: wire-class node (census #19953, re-measured at base 3368367). First wire reach
+// pb136_stage_box.mjs:45 (base); standalone under _only.mjs at base: TypeError: Failed to parse URL from undefined/. Class: server-wire.
+// Declared at END-OF-FILE on purpose: a line inserted above any checked-in ledger anchor in
+// this file would shift the anchor and stale the ledger (the PB-1020 EOF rule). The export is
+// inert in-suite - runNodeTests never reads it - so in-suite counts cannot move; standalone,
+// _only.mjs routes the pin through run.mjs's runWireNodeStandalone (the PB-1007 seam) instead
+// of the raw wire error.
+export const requiresWire = true;

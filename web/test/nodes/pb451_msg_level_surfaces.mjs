@@ -180,3 +180,12 @@ export async function run(ctx) {
       "first fight \"" + firstFight.text + "\" survives every level"
   );
 }
+
+// PB-1025: wire-class node (census #19953, re-measured at base 3368367). First wire reach
+// pb451_msg_level_surfaces.mjs:62 (base); standalone under _only.mjs at base: ONE_OK at base only because the wire arm is conditional; the declaration pins the standalone verdict to the in-suite one. Class: server-wire.
+// Declared at END-OF-FILE on purpose: a line inserted above any checked-in ledger anchor in
+// this file would shift the anchor and stale the ledger (the PB-1020 EOF rule). The export is
+// inert in-suite - runNodeTests never reads it - so in-suite counts cannot move; standalone,
+// _only.mjs routes the pin through run.mjs's runWireNodeStandalone (the PB-1007 seam) instead
+// of the raw wire error.
+export const requiresWire = true;

@@ -56,3 +56,12 @@ export async function run(ctx) {
   reloaded.close();
   console.log("session_reload: cookie flags present, /api/me after reload returned the same user, match and seat kept, logout ended it");
 }
+
+// PB-1025: wire-class node (census #19953, re-measured at base 3368367). First wire reach
+// session_reload.mjs:14 (register); standalone under _only.mjs at base: TypeError: ctx.register is not a function. Class: registry.
+// Declared at END-OF-FILE on purpose: a line inserted above any checked-in ledger anchor in
+// this file would shift the anchor and stale the ledger (the PB-1020 EOF rule). The export is
+// inert in-suite - runNodeTests never reads it - so in-suite counts cannot move; standalone,
+// _only.mjs routes the pin through run.mjs's runWireNodeStandalone (the PB-1007 seam) instead
+// of the raw wire error.
+export const requiresWire = true;
