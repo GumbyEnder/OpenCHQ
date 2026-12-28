@@ -31,6 +31,12 @@ import { MESSAGE_LEVELS } from "../../public/messagelevel.mjs";
 
 export const name = "pb460_carrier_spotted";
 
+// PB-1043: this pin reads ctx.config.sightCells in-process, so standalone under _only.mjs it
+// declares the PB-1008 requiresCtx class and is handed run.mjs's makeContext (config + fail),
+// not the bare helper ctx that has neither. The export is inert in-suite: run.mjs hands every
+// pin the full makeContext already.
+export const requiresCtx = true;
+
 function seaPiece(id, side, kind, x, y, extra = {}) {
   return {
     id, side, domain: "sea", kind, x, y, path: [], pace: 1, facing: null, fighting: null,

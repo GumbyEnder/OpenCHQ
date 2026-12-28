@@ -65,7 +65,14 @@ function ids(view) {
 export async function run(ctx) {
   const dataRoot = resolveDataRoot();
   if (!dataRoot) {
-    return ctx.skip("pb302_sub_radar: no reference extract is mounted (set OPENCHQ_DATA / OPENCHQ_EXTRACT), so the lane graph cannot be read");
+    // PB-1043: a named skip, never a crash. The census ctx (_only.mjs's makeHelperCtx, PB-1020)
+    // deliberately carries NO skip, so this guard probes before calling - the
+    // pb799_layout_coverage:139-143 pattern. In-suite the gate mounts the extract and this
+    // branch never fires; standalone without an extract it prints the reason and returns, rc 0.
+    const reason = "pb302_sub_radar: no reference extract is mounted (set OPENCHQ_DATA / OPENCHQ_EXTRACT), so the lane graph cannot be read";
+    console.log("pb302 SKIPPED (" + reason + ")");
+    if (ctx && typeof ctx.skip === "function") ctx.skip(reason);
+    return reason;
   }
 
   // A lane waypoint is water by construction (joinLane's default accept test), so a boat standing

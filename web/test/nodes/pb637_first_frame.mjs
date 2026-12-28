@@ -26,6 +26,13 @@ import { runArms } from "./_pb637_arms.mjs";
 
 export const name = "pb637 first frame: the seat's first frame is its settled view, and a piece that enters view rides the delta";
 
+// PB-1043: the arms open real rooms - _pb637_arms.mjs calls ctx.register and ctx.socket - so
+// this is a wire pin: standalone under _only.mjs it declares the PB-1007 requiresWire class and
+// gets run.mjs's own server lifecycle plus the full makeContext (config, register, socket).
+// Without the declaration _only.mjs hands the bare helper ctx and sightRing throws on the
+// missing ctx.config before a single arm runs. The export is inert in-suite.
+export const requiresWire = true;
+
 export async function run(ctx) {
   await runArms(ctx);
 }
