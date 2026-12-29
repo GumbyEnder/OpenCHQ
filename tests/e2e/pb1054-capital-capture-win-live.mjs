@@ -46,8 +46,13 @@
 //   node tests/e2e/pb1054-capital-capture-win-live.mjs --out=<dir>      # where shots and the JSON land
 //
 // This leg stages a saved room, so it starts and restarts its own server: it takes no --url.
+// PB-1063 (PM #20351): the leg removes its own mkdtemp data dir in the finally, after the server
+// close, on every path that reaches the finally (pass, fail exit, in-try throw, the arm wall-bound
+// timeouts). The wrapper's 900 s SIGKILL backstop kills the whole process group and cannot run any
+// finally - that path is recorded in the ship row, not papered over. Tests-only: no verdict line,
+// no mark, no staged byte changes.
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -603,6 +608,10 @@ async function main() {
     for (const ctx of [blueCtx, redCtx]) await ctx.close().catch(() => {});
     await browser.close().catch(() => {});
     await stopServer(child);
+    // PB-1063: the leg's own mkdtemp data dir is removed here, after the server has exited, on
+    // every path that reaches the finally. stopServer resolves on the child's exit event, so no
+    // handle is open in the dir at this point.
+    rmSync(dataDir, { recursive: true, force: true });
   }
   console.log("PB1054 CAPITAL-WIN ARM " + (failed ? "FAILED " + failed : "PASSED"));
   process.exit(failed ? 1 : 0);
