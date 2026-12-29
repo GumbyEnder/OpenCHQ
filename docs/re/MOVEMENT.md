@@ -505,10 +505,10 @@ obtainable in 1918, 1942 or 1986, and the driver is not being built. Kind 1's ha
 rows are accepted for the movement rule (PM 3481 item 2), so AC1 has no open row in the three
 checked eras.
 
-Era 4 did not reach a war room in this pass (zero piece records), so that row is UNCHECKED, not
-empty, and it is now its own open item (Q36 in Open RE Questions) rather than an AC1 gap. Read
-against Q35: the kind field's stability is itself open, so treat the board-kinds column as the
-byte as it read at setup, not as a verified order of battle.
+Era 4 did not reach a war room in this pass (zero piece records), so that row is UNCHECKED, not empty: Q36 (Open RE Questions) is its own open item rather than an AC1 gap. The original side is open, not confirmed from the exe; DOSBox owed. Nothing below settles Q36.
+The remake side is recorded (PB-1055), as coded: a live 2023 room opens seeded, both capitals held by their drawn side — web/server/lobby.mjs:3366-3370 (opened() = openMatch + seedOwners, the seeding call at :3368); the rolled set is re-drawn on the seeded board and subtypes 1 (blue) / 2 (red) written (web/server/economy.mjs:212-220 -> web/server/capitals.mjs:191), divisor 2 (web/server/readiness.mjs:99-108); the rule itself is docs/re/ERA_PHASE_B_SPEC.md:225-230 (B-3b; the B-2 bullets at :243-248 are the superseded pre-B-3b snapshot) — recorded before this row. This row adds the pin and the 2023 board's specifics.
+Pinned by web/test/nodes/pb1051_2023_opening_capital_ownership.mjs — arm A (:76-80, the card's arm (a): round-0 owners, divisor 2/2, subtypes, the seeding moment) and arm D (:89-94, capture leg with the 1942 contrast; the card's arm (d) control cited from capital_open/pb656, not re-graded) — mutants web/test/mutants/pb1051_2023_opening_capital_ownership_mutants.py (M-A {A, D}, M-D {D}).
+Read against Q35: the kind field's stability is itself open, so treat the board-kinds column as the byte as it read at setup, not as a verified order of battle. ERA_SETUP.md:152-153 and :211-218 hold the original side's 2023/???? capital-overlay runs — a different measurement from this row's kinds field and shop literal — so Q36 stays open on the original side.
 
 ## Q33: does the walker let a land unit cross one water cell (disassembly, 2026-11-13)
 
