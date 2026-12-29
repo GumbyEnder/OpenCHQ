@@ -32,6 +32,20 @@
 //        pb312_no_opponent.mjs:151-161; this arm grades the page's side of the same launch.
 //        Label: "remake characterization; opponent money defaults not confirmed from the exe".
 //
+// PB-1064 era rows (same leg, same file): the switch-back re-apply above is graded for 1942 only
+// (arm (b)). The lobby serves five eras - index.html:211-217 and main.mjs:375 both list
+// 1918/1942/1986/2023/9999 - and applyHandicap reads the served default per era (app.js:5991).
+// One row per served era other than 1942 (1918/1986/2023/9999), arm token "e<era>": NO OPPONENT
+// leaves the field EMPTY and DISABLED, switching back RE-ENABLES it at that era's served default
+// (10/30/50/600/150), and the launch carries the same number. The 9999 row grades the engine's
+// current served value for the Concealed era and claims nothing about the original: the config's
+// sources row for 9999 labels its default a stand-in read off the setup dialog, never reached the
+// war room. Mutants that red these rows: web/test/mutants/pb1064_switchback_era_defaults_mutants.py
+// (M-1 an early return in applyHandicap, M-2 the per-era lookup forced to 1942's value, M-3 the
+// switch-back call removed). The e<era> tokens are disjoint from the a/b/c tokens above, so the
+// pb1060 battery's declared sets are unchanged; pb1060's M-b door (app.js:5984) also reds the era
+// rows - shared door, measured and flagged per #20081, not re-graded here.
+//
 // Nothing is stubbed: the leg runs the product's own server, the product's own page and the
 // product's own wire. The only staging is the sign-in every leg does. The WebSocket capture wraps
 // the page's own send and changes no byte of the product.
@@ -253,6 +267,112 @@ try {
       }
       await shot("03-c-launched");
     }
+
+    mark("setup", arm + ": no page error", pageErrors.length === 0, pageErrors.slice(0, 2).join(" | "));
+    await context.close();
+  }
+
+  // ---- PB-1064 era rows: the switch-back re-apply, graded per served era -----------------------
+  // One fresh context per era (the rows submit and leave the lobby, so they never share a page).
+  // Arm tokens "e<era>" are disjoint from the a/b/c tokens the pb1060 battery grades.
+  for (const era of ["1918", "1986", "2023", "9999"]) {
+    const arm = "e" + era;
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    const pageErrors = [];
+    page.on("pageerror", (err) => pageErrors.push(String(err)));
+    page.on("dialog", (dialog) => { dialog.accept().catch(() => {}); });
+
+    const room = () => page.evaluate(() => window.__chq.room());
+    const readSpinner = () => page.evaluate(() => {
+      const input = document.querySelector('#launch input[name="handicap"]');
+      return { disabled: Boolean(input && input.disabled), value: input ? input.value : null };
+    });
+    const shot = (name) => page.screenshot({ path: path.join(OUT, name + "-" + arm + "-" + run + ".png") }).catch(() => {});
+    async function waitRoom(pred, deadline = 20000) {
+      const start = Date.now();
+      while (Date.now() - start < deadline) {
+        const cur = await room();
+        if (cur && pred(cur)) return cur;
+        await sleep(100);
+      }
+      return null;
+    }
+
+    await signIn(page, "pb1060_leg_" + arm + "_" + run, "pw-" + run + "-" + arm);
+
+    // The served spec, read by the leg itself - independent of the page's own copy of it.
+    const setup = await page.evaluate(() => fetch("/api/setup", { cache: "no-store" }).then((r) => r.json()));
+    const defaults = (setup.handicap || {}).defaults || {};
+    const expected = String(defaults[era]);
+    mark("setup", arm + ": the served default for era " + era + " is a number",
+      defaults[era] !== undefined && defaults[era] !== null && Number.isFinite(Number(defaults[era])),
+      "served " + JSON.stringify(defaults[era]) + " | " + LABEL);
+
+    const options = await page.evaluate(() => [...document.querySelectorAll('#launch select[name="level"] option')]
+      .map((option) => ({ value: option.value, text: String(option.textContent || "").trim() })));
+    const noneOption = options.find((option) => /no opponent/i.test(option.text));
+    mark("setup", arm + ": the Opponent select offers NO OPPONENT", Boolean(noneOption),
+      options.map((option) => option.value + ":" + option.text).join(" | "));
+    if (!noneOption) {
+      mark("setup", arm + ": no page error", pageErrors.length === 0, pageErrors.slice(0, 2).join(" | "));
+      await context.close();
+      continue;
+    }
+    const noneValue = String(noneOption.value);
+    // A computer level to switch back to (the re-apply is era-driven, so any level will do).
+    const levelOption = options.find((option) => option.value !== noneValue && option.value !== "");
+    if (!levelOption) {
+      mark("setup", arm + ": the Opponent select offers a computer level", false, "none found");
+      mark("setup", arm + ": no page error", pageErrors.length === 0, pageErrors.slice(0, 2).join(" | "));
+      await context.close();
+      continue;
+    }
+
+    // (i) the row's era first, then NO OPPONENT: the field goes EMPTY and DISABLED.
+    await page.selectOption('#launch select[name="era"]', era);
+    await sleep(150);
+    await page.selectOption('#launch select[name="level"]', noneValue);
+    await sleep(200);
+    const emptyFirst = await readSpinner();
+    mark(arm, "era " + era + ": NO OPPONENT leaves the opponent's starting money EMPTY and DISABLED",
+      emptyFirst.value === "" && emptyFirst.disabled === true,
+      JSON.stringify(emptyFirst) + " | " + LABEL);
+    await shot("04-" + arm + "-empty");
+
+    // (ii) switch back to a level: the field is RE-ENABLED and shows THIS era's served default.
+    await page.selectOption('#launch select[name="level"]', levelOption.value);
+    await sleep(200);
+    const spinner = await readSpinner();
+    mark(arm, "era " + era + ": switching back from NO OPPONENT RE-ENABLES the opponent's starting money",
+      spinner.disabled === false, JSON.stringify(spinner) + " | " + LABEL);
+    const clause = spinner.value === ""
+      ? "the field is EMPTY after switch-back (the empty-field clause)"
+      : "the field shows " + JSON.stringify(spinner.value) + ", expected " + JSON.stringify(expected);
+    mark(arm, "era " + era + ": switching back shows the era's served default (" + era + " -> " + expected + ")",
+      spinner.value === expected,
+      clause + " | emptyFirst=" + JSON.stringify(emptyFirst) + " | " + LABEL);
+    await shot("05-" + arm + "-reapplied");
+
+    // (iii) the launch carries the same number the field shows.
+    await page.selectOption('#launch select[name="side"]', "blue");
+    await page.evaluate(() => {
+      window.__pb1064Captured = [];
+      const orig = WebSocket.prototype.send;
+      WebSocket.prototype.send = function (data) {
+        try { window.__pb1064Captured.push(JSON.parse(data)); } catch (e) { /* not JSON */ }
+        return orig.apply(this, arguments);
+      };
+    });
+    await page.click('#launch button[type=submit]');
+    const opened = await waitRoom((r) => Boolean(r && r.id));
+    const captured = await page.evaluate(() => window.__pb1064Captured || []);
+    const botMsg = captured.find((m) => m && m.op === "bot");
+    mark(arm, "era " + era + ": the launch carries the field's number as its handicap",
+      Boolean(botMsg) && botMsg.handicap === Number(expected),
+      JSON.stringify({ botMsg: botMsg || null, expected: Number(expected),
+        room: opened ? String(opened.id).slice(0, 8) : null }) + " | " + LABEL);
+    await shot("06-" + arm + "-launched");
 
     mark("setup", arm + ": no page error", pageErrors.length === 0, pageErrors.slice(0, 2).join(" | "));
     await context.close();
