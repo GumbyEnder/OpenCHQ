@@ -13,10 +13,17 @@ Four mutants, each on its own door into the regression:
   M-4 ocean-transport-dropped  config.crawlPace.transport = []                 -> (c) red
 
 "red as required" means rc != 0 AND the output carries the arm's own label. The clean tree is
-graded first; each mutant is restored byte-for-byte.
+graded first on BOTH node legs (standalone run-one-node.mjs and in-suite OPENCHQ_NODES_ONLY
+run.mjs); each mutant is restored byte-for-byte with the product file's md5 before==after on its
+own row line, and the tree is graded dirty 0 before and after.
+
+PB-1057: M-3's declared arm is (b), and the pin now delivers that label - pb480's parked-tank
+flag check runs ahead of the crossing block, because ctx.fail throws on the first failure and M-3
+also changes the crossing's round count (arm (a) reddened first at base; measured, #20176).
 
 Usage:  python3 web/test/mutants/pb480_lake_pace_mutants.py [--worktree <path>] [--log <path>]
 """
+import hashlib
 import os
 import pathlib
 import subprocess
@@ -61,51 +68,104 @@ MUTANTS = [
 ]
 
 
-def run_node():
-    proc = subprocess.run(["node", RUNNER, str(WT), NODE], cwd=str(WT), env=dict(os.environ),
-                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300)
+def run_leg(cmd, env_extra, timeout=600):
+    """One leg in a fresh process. OPENCHQ_DATA and OPENCHQ_NODES_ONLY are cleared so a leg
+    cannot inherit the caller's extract or node filter (pb1056's run_leg pattern); the caller
+    sets OPENCHQ_NODES_ONLY for an in-suite leg."""
+    env = dict(os.environ)
+    env.pop("OPENCHQ_DATA", None)
+    env.pop("OPENCHQ_NODES_ONLY", None)
+    env.update(env_extra)
+    proc = subprocess.run(cmd, cwd=str(WT), env=env,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout)
     return proc.returncode, proc.stdout
+
+
+def run_node():
+    return run_leg(["node", RUNNER, str(WT), NODE], {}, timeout=300)
+
+
+def run_node_in_suite():
+    return run_leg(["node", "web/test/run.mjs"], {"OPENCHQ_NODES_ONLY": NODE})
+
+
+def dirty_set():
+    proc = subprocess.run(["git", "status", "--porcelain"], cwd=str(WT),
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    return sorted(line for line in proc.stdout.splitlines() if line.strip())
 
 
 def main():
     rows = []
     logs = []
 
-    rc, out = run_node()
-    rows.append((NODE + "-clean", "PASS" if rc == 0 else "FAIL(GREEN REQUIRED)", rc))
-    if rc != 0:
-        print("the clean tree is already red for %s - the mutant proves nothing" % NODE)
-    logs.append("===== " + NODE + " clean (rc=" + str(rc) + ")\n" + out)
+    baseline = dirty_set()
+    print("dirty(before)=%d %s" % (len(baseline), " ".join(baseline) if baseline else "(clean)"),
+          flush=True)
+
+    # PB-1057: the control is graded on BOTH node legs before any mutant runs - standalone
+    # (run-one-node.mjs) and in-suite (OPENCHQ_NODES_ONLY run.mjs). A control that is red on
+    # either leg makes every mutant row meaningless.
+    rc_s, out_s = run_node()
+    rc_i, out_i = run_node_in_suite()
+    both_green = rc_s == 0 and rc_i == 0
+    rows.append((NODE + "-clean",
+                 "PASS" if both_green else
+                 "FAIL(GREEN REQUIRED: standalone rc=%d, in-suite rc=%d)" % (rc_s, rc_i),
+                 rc_s))
+    if not both_green:
+        print("the clean tree is not green on both legs for %s - the mutant proves nothing" % NODE)
+    logs.append("===== " + NODE + " clean standalone (rc=" + str(rc_s) + ")\n" + out_s)
+    logs.append("===== " + NODE + " clean in-suite (rc=" + str(rc_i) + ")\n" + out_i)
 
     for name, rel, old, new, arm in MUTANTS:
         target = WT / rel
         original = target.read_bytes()
+        before_md5 = hashlib.md5(original).hexdigest()
         text = original.decode("utf-8")
         if text.count(old) != 1:
             print("the mutant anchor was found %d times in %s - refusing to guess" % (text.count(old), rel))
             return 1
         target.write_bytes(text.replace(old, new).encode("utf-8"))
+        mutated_md5 = hashlib.md5(target.read_bytes()).hexdigest()
         try:
             rc, out = run_node()
         finally:
             target.write_bytes(original)
-        found = arm in out
-        verdict = "PASS(red %s)" % arm if (rc != 0 and found) else "FAIL(%s)" % (
-            "green" if rc == 0 else "red without the arm: " + arm)
-        rows.append((name + " -> node", verdict, rc))
-        logs.append("===== " + name + " (node, rc=" + str(rc) + ")\n" + out)
+        restored = target.read_bytes() == original
+        after_md5 = hashlib.md5(target.read_bytes()).hexdigest()
+        md5_line = "%s md5 before=%s mutated=%s after=%s restored=%s" % (
+            rel, before_md5, mutated_md5, after_md5, restored)
+        reasons = []
+        if rc == 0:
+            reasons.append("green")
+        elif arm not in out:
+            reasons.append("red without the arm: " + arm)
+        if not restored or before_md5 != after_md5:
+            reasons.append("the file was not restored")
+        if dirty_set() != baseline:
+            reasons.append("the tree was dirty before or after")
+        verdict = ("PASS(red %s)" % arm) if not reasons else ("FAIL(" + "; ".join(reasons) + ")")
+        rows.append((name + " -> node", verdict + " | " + md5_line, rc))
+        logs.append("===== " + name + " (node, rc=" + str(rc) + ")\n" + out + "\n" + md5_line)
 
+    after_dirty = dirty_set()
+    print("dirty(after)=%d %s" % (len(after_dirty), " ".join(after_dirty) if after_dirty else "(clean)"),
+          flush=True)
     print()
     width = max(len(row[0]) for row in rows)
     for name, verdict, rc in rows:
-        print(("%-" + str(width) + "s  %-52s rc=%d") % (name, verdict, rc))
+        print(("%-" + str(width) + "s  %-52s rc=%d") % (name, verdict.split(" | ")[0], rc))
+        if " | " in verdict:
+            print("    " + verdict.split(" | ", 1)[1])
     bad = [row for row in rows if not row[1].startswith("PASS")]
     if LOG:
         pathlib.Path(LOG).write_text("\n\n".join(logs), encoding="utf-8")
         print("\nlog " + LOG)
-    print("\nPB480_MUTANTS " + ("OK" if not bad else "FAIL") + " - " + str(len(rows) - len(bad)) +
+    ok = not bad and after_dirty == baseline
+    print("\nPB480_MUTANTS " + ("OK" if ok else "FAIL") + " - " + str(len(rows) - len(bad)) +
           "/" + str(len(rows)) + " rows as required")
-    return 0 if not bad else 1
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

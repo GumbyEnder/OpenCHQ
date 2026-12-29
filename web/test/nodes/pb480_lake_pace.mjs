@@ -59,6 +59,28 @@ export async function run(ctx) {
   if (landPace(3) !== 1) fail(`pb480: (a) landPace(3) is ${landPace(3)}, not the plain 1 beat`);
   if (landPace(8) !== 1) fail(`pb480: (a) plain pace moved to ${landPace(8)}`);
 
+  // ---- (b) the lake never made the tank cargo - the parked half runs first (PB-1057) ----------
+  // ORDER IS LOAD-BEARING: ctx.fail throws on the first failure, and the battery's M-3 (widened
+  // isWater in syncTransport) stamps a cargo tank mid-crossing, which also changes the crossing's
+  // round count - arm (a)'s rounds check below would fire first and (b)'s own label would never
+  // render (measured at base: the row scored "red without the arm", #20176 / PM #20242). The
+  // parked-tank flag check is (b)'s teeth for M-3, so it runs before the crossing block. What the
+  // pin grades is unchanged: same assertions, same messages; the clean tree runs all of them.
+  // A tank that STOPS on the lake is still not cargo - the flag follows the cell, so this is the
+  // arm that a widened isWater would break even if the pace were right.
+  const stopMatch = openMatch("1986", []);
+  stopMatch.clock = "running";
+  const stopper = piece("blue:stopper", "blue", LAKE.x - 1, LAKE.y);
+  stopMatch.pieces = [stopper];
+  const stopOrder = issueOrder(stopMatch, "blue", stopper.id, LAKE.x, LAKE.y);
+  if (stopOrder.error) fail("pb480: (b) a one-cell order onto the lake was refused: " + stopOrder.error);
+  const stopRounds = roundsUntil(stopMatch, stopper);
+  if (stopRounds !== 1) fail(`pb480: (b) a one-cell lake step took ${stopRounds} rounds, not 1`);
+  if (stopper.x !== LAKE.x || stopper.y !== LAKE.y) {
+    fail(`pb480: (b) the stopper is at (${stopper.x},${stopper.y}), not on the lake`);
+  }
+  if (stopper.transport === true) fail("pb480: (b) a tank standing on the lake is flagged as a transport");
+
   // ---- (a) a tank crosses (78,41) at plain pace, one round for two cells ---------------------
   // A tank carries 2 credit a round (manual p.9/p.21). Plain lake ground costs 1 a cell, so the
   // three-cell order (77,41) -> (80,41) finishes in 2 rounds; the shipped 2-beat lake made it 3.
@@ -85,23 +107,8 @@ export async function run(ctx) {
   if (tank.x !== LAKE.x + 2 || tank.y !== LAKE.y) {
     fail(`pb480: (a) the tank stopped at (${tank.x},${tank.y}), not (${LAKE.x + 2},${LAKE.y})`);
   }
-  // ---- (b) the lake never made the tank cargo ------------------------------------------------
+  // ---- (b) the crossed half: the tank ends on plain ground, so the flag is clear ---------------
   if (tank.transport === true) fail("pb480: (b) a tank that crossed the lake is carrying the transport flag");
-
-  // A tank that STOPS on the lake is still not cargo - the flag follows the cell, so this is the
-  // arm that a widened isWater would break even if the pace were right.
-  const stopMatch = openMatch("1986", []);
-  stopMatch.clock = "running";
-  const stopper = piece("blue:stopper", "blue", LAKE.x - 1, LAKE.y);
-  stopMatch.pieces = [stopper];
-  const stopOrder = issueOrder(stopMatch, "blue", stopper.id, LAKE.x, LAKE.y);
-  if (stopOrder.error) fail("pb480: (b) a one-cell order onto the lake was refused: " + stopOrder.error);
-  const stopRounds = roundsUntil(stopMatch, stopper);
-  if (stopRounds !== 1) fail(`pb480: (b) a one-cell lake step took ${stopRounds} rounds, not 1`);
-  if (stopper.x !== LAKE.x || stopper.y !== LAKE.y) {
-    fail(`pb480: (b) the stopper is at (${stopper.x},${stopper.y}), not on the lake`);
-  }
-  if (stopper.transport === true) fail("pb480: (b) a tank standing on the lake is flagged as a transport");
 
   // ---- (c) the ocean transport legs are unchanged -------------------------------------------
   if (landPace(0) !== 2) fail(`pb480: (c) ocean pace is ${landPace(0)}, not the measured 2 beats`);

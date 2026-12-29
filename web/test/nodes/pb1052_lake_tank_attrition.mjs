@@ -1,8 +1,11 @@
 // pb1052_lake_tank_attrition — PB-1052: the STRENGTH CHANGE of a TANK on the one-cell inland lake
 // at (78,41), characterized as the code does it at base 3368367. The card's arm (b) — "its strength
 // change and transport flag while on the lake" — has two halves. The transport-flag half (a tank on
-// a lake is never cargo) is owned in-tree by pb480_lake_pace.mjs arm (b) (teeth: its battery M-3),
-// cited not re-owned. The STRENGTH-CHANGE half is the dark seam this pin closes: pb813_arrival_moving
+// a lake is never cargo) is owned in-tree by pb480_lake_pace.mjs arm (b) (teeth: its battery M-3 —
+// at PB-1052 ship time that mutant reddened arm (a)'s rounds check first and the battery row scored
+// "red without the arm" (#20176, PM #20242); PB-1057 moved pb480's parked-tank flag check ahead of
+// the crossing block, and M-3 now reddens (b) with (b)'s own label — battery 5/5 at the PB-1057
+// tip), cited not re-owned. The STRENGTH-CHANGE half is the dark seam this pin closes: pb813_arrival_moving
 // arm (b) and pb676_attrition grade the lake drain with the probe kind defaulting to INFANTRY,
 // pb230_nuke_strike grades a tank on WASTELAND (rate 1, no floor, the destroy branch — a nuke pin
 // whose tank pieces are incidental), and NO pin at base seats a tank on a LAKE cell and reads its
