@@ -42,7 +42,9 @@
 // sources row for 9999 labels its default a stand-in read off the setup dialog, never reached the
 // war room. Mutants that red these rows: web/test/mutants/pb1064_switchback_era_defaults_mutants.py
 // (M-1 an early return in applyHandicap, M-2 the per-era lookup forced to 1942's value, M-3 the
-// switch-back call removed). The e<era> tokens are disjoint from the a/b/c tokens above, so the
+// switch-back call removed; M-4..M-7 the same lookup gated to ONE era each - 1918/1986/2023/9999
+// - reding exactly that era's row: the card's 1:1 per-arm doors per PM #20351). The e<era> tokens
+// are disjoint from the a/b/c tokens above, so the
 // pb1060 battery's declared sets are unchanged; pb1060's M-b door (app.js:5984) also reds the era
 // rows - shared door, measured and flagged per #20081, not re-graded here.
 //

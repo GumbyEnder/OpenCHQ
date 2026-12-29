@@ -24,8 +24,9 @@ leg's own FAIL lines):
   b      1942's control row is pb1060's arm (b), NOT re-graded here - it is measured as a shared
          door (see below).
 
-Three mutants (the card's M-1/M-2/M-3), control green on the tip leg first, and the EXACT arm set
-each one must red (measured, not assumed):
+Seven mutants - M-1/M-2/M-3 the card's shared doors (kept unchanged, flags as measured),
+M-4..M-7 the per-era 1:1 doors PM #20351 required - control green on the tip leg first, and
+the EXACT arm set each one must red (measured, not assumed):
   M-1 apply-handicap-early-return   app.js applyHandicap gains a return before any write
                                     -> every era row reds (the field stays EMPTY and DISABLED
                                     after switch-back), each row naming its own era. pb1060 arm
@@ -41,6 +42,20 @@ each one must red (measured, not assumed):
                                     -> the field stays EMPTY after switch-back; every era row reds
                                     on the empty-field clause (the leg's detail names it). Set:
                                     all four.
+  M-4 era-1918-lookup-forced      app.js:5991 the per-era lookup gated to era 1918 ONLY and
+                                    forced to 1942's value -> EXACTLY the e1918 row reds (the
+                                    field shows 30, expected 10; the launch carries 30, expected
+                                    10); e1986/e2023/e9999 and the 1942 control stay green.
+                                    Set: e1918.
+  M-5 era-1986-lookup-forced      the same lookup gated to era 1986 ONLY -> EXACTLY e1986 reds
+                                    (field shows 30, expected 50). Set: e1986.
+  M-6 era-2023-lookup-forced      the same lookup gated to era 2023 ONLY -> EXACTLY e2023 reds
+                                    (field shows 30, expected 600). Set: e2023.
+  M-7 era-9999-lookup-forced      the same lookup gated to era 9999 ONLY -> EXACTLY e9999 reds
+                                    (field shows 30, expected 150). Set: e9999.
+  M-4..M-7 leave the pb1060 a/b/c arms green (measured): each gates on an era other than 1942,
+  so the control row's own lookup is untouched. One mutant per era arm, 1:1, per the card and
+  PM #20351 - M-1..M-3 remain the shared-door set, unchanged.
 
 Shared doors, measured and flagged per PB-1037 / PM ruling #20081 (the probes print the
 measurement; they do not gate the battery - the battery grades PB-1064's own rows):
@@ -57,7 +72,7 @@ values - config sources carry the PB-265 captures for 1918/1986/2023 and a label
 9999). No ledger marker literal is written in this file or in the leg: the ledger census is
 untouched (the sweep pair must read STALE=0 and reconciles True at base and tip).
 
-Pins:   (none graded - the three mutants are page-side app.js mutations; the node pins grade
+Pins:   (none graded - the seven mutants are page-side app.js mutations; the node pins grade
          server-side doors these mutants do not touch)
   page:       tests/e2e/pb1060-no-opponent-handicap-empty-value-live.mjs (the extended leg)
   probe:      tests/e2e/pb312-no-opponent.mjs (shared-door measurement only)
@@ -102,6 +117,19 @@ M3_NEW = """    return;
   /* MUTANT M-3: the switch-back re-apply call is removed */
 }"""
 
+# M-4..M-7 (PM #20351, the card's 1:1 per-arm doors): the SAME per-era lookup line as M-2
+# (unique at base and tip - counted before writing), gated so ONLY the named era's lookup is
+# forced to 1942's value; the other three era rows and the 1942 control keep the served
+# defaults, so each mutant reds exactly its own era row.
+M4_NEW = """  const value = String(eraSelect.value) === "1918"
+    ? defaults["1942"] : defaults[String(eraSelect.value)]; // MUTANT M-4: 1942's value for 1918 only"""
+M5_NEW = """  const value = String(eraSelect.value) === "1986"
+    ? defaults["1942"] : defaults[String(eraSelect.value)]; // MUTANT M-5: 1942's value for 1986 only"""
+M6_NEW = """  const value = String(eraSelect.value) === "2023"
+    ? defaults["1942"] : defaults[String(eraSelect.value)]; // MUTANT M-6: 1942's value for 2023 only"""
+M7_NEW = """  const value = String(eraSelect.value) === "9999"
+    ? defaults["1942"] : defaults[String(eraSelect.value)]; // MUTANT M-7: 1942's value for 9999 only"""
+
 # (name, product file, old anchor, new text, era arms wanted)
 MUTANTS = [
     ("M-1-apply-handicap-early-return", APP_REL, M1_OLD, M1_NEW,
@@ -110,6 +138,10 @@ MUTANTS = [
      ["e1918", "e1986", "e2023", "e9999"]),
     ("M-3-switch-back-reapply-call-removed", APP_REL, M3_OLD, M3_NEW,
      ["e1918", "e1986", "e2023", "e9999"]),
+    ("M-4-era-1918-lookup-forced", APP_REL, M2_OLD, M4_NEW, ["e1918"]),
+    ("M-5-era-1986-lookup-forced", APP_REL, M2_OLD, M5_NEW, ["e1986"]),
+    ("M-6-era-2023-lookup-forced", APP_REL, M2_OLD, M6_NEW, ["e2023"]),
+    ("M-7-era-9999-lookup-forced", APP_REL, M2_OLD, M7_NEW, ["e9999"]),
 ]
 
 
