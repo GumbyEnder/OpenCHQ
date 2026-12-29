@@ -12,7 +12,7 @@ of the correction frodo measured (rooms 13552/13554/13561, PM 13562):
                       (before the re-draw), so the drawn capitals keep subtype 4 and two sites
                       nobody drew become capitals. Same symptom as M-1, different cause:
                       the write happened, on the wrong pair
-                                                                       -> "blue's drawn site is subtype 1"
+                                                                       -> 'A seed 1 source: expected "rolled", got "board"'
   M-4-no-pool-filter  holdable() goes back to the asset list's `kind`, which admits subtype-3
                       bases; pinned TRIGGER SEED 1, where the unfiltered draw hands red site 0
                       (182,13, subtype 3)                              -> "red drew a subtype-4 site"
@@ -96,7 +96,7 @@ def main():
         assert economy_src.count(CALL_LINE) == 1 and economy_src.count(DRAW_LINE) == 1
         economy.write_text(economy_src.replace(CALL_LINE, "").replace(DRAW_LINE, CALL_LINE + DRAW_LINE))
         rc, out = run_node()
-        rows.append(("M-3-stale-draw", "blue's drawn site is subtype 1", rc, out))
+        rows.append(("M-3-stale-draw", 'A seed 1 source: expected "rolled", got "board"', rc, out))
     finally:
         economy.write_text(economy_src)
 

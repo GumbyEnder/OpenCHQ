@@ -46,7 +46,7 @@ MUTANTS = [
      "  // PB-144: ordinary city squares are reserved too. Before this the capital name pass knew nothing\n"
      "  // about city markers, so a plate sat on a city's square and read as a renamed city.\n"
      "  occupied.push(...citySquareBoxes(opts.sites, view, list)); // MUTANT M-1: the text box is reserved, not the plate\n",
-     "covers an ordinary city square"),
+     "covers a capital ring"),
     ("M-2-city-square-reservation-dropped", RENDER,
      CITIES,
      "  // MUTANT M-2: ordinary city squares are not reserved at all (the pre-PB-144 placer)\n",
