@@ -6,11 +6,12 @@ web/test/nodes/pb480_lake_pace.mjs grades three arms:
   (b) the lake never makes a tank cargo, even when it stops on it;
   (c) the ocean transport legs are unchanged (pace 2, land piece becomes a transport).
 
-Four mutants, each on its own door into the regression:
+Five mutants, each on its own door into the regression:
   M-1 lake-back-in-transport   config.crawlPace.transport = ["ocean","lake"]   -> (a) red
   M-2 lake-beat-row            config.crawlPace.beats.lake = 2                 -> (a) red
-  M-3 lake-stamped-cargo       move.mjs stamps terrain 3 as water too          -> (b) red
+  M-3 lake-stamped-cargo       move.mjs stamps terrain 3 as water too          -> (b) red (parked half)
   M-4 ocean-transport-dropped  config.crawlPace.transport = []                 -> (c) red
+  M-5 stamp-only-crossed-half  move.mjs stamps a spent-path dry arrival cargo  -> (b) red (crossed half)
 
 "red as required" means rc != 0 AND the output carries the arm's own label. The clean tree is
 graded first on BOTH node legs (standalone run-one-node.mjs and in-suite OPENCHQ_NODES_ONLY
@@ -20,6 +21,14 @@ own row line, and the tree is graded dirty 0 before and after.
 PB-1057: M-3's declared arm is (b), and the pin now delivers that label - pb480's parked-tank
 flag check runs ahead of the crossing block, because ctx.fail throws on the first failure and M-3
 also changes the crossing's round count (arm (a) reddened first at base; measured, #20176).
+
+PB-1061: M-5 is the stamp-only mutant for arm (b)'s CROSSED half - the half no base mutant
+reaches, because M-3 reddens the parked half first. The (b) label is shared by both halves, so
+M-5's declared arm is the crossed-half sentence VERBATIM: the battery's own `arm in out` check
+then proves which half reddened. The stamp keys on a spent path (syncTransport runs after
+piece.path.shift()), so it lands after every pass-top kind-code read: the crossing's round count
+(arm (a)) and the parked tank's path cannot move. Measured: the M-5 row's output carries the
+crossed sentence and not the parked one, and no rounds sentence.
 
 Usage:  python3 web/test/mutants/pb480_lake_pace_mutants.py [--worktree <path>] [--log <path>]
 """
@@ -64,6 +73,25 @@ MUTANTS = [
         TRANSPORT_ONE,
         '"transport": [],',  # MUTANT M-4
         "pb480: (c)",
+    ),
+    (
+        "M-5-stamp-only-crossed-half", MOVE,
+        "  const had = piece.transport === true;\n  piece.transport = cargo;\n"
+        "  return had !== cargo;",
+        "  const had = piece.transport === true;\n"
+        "  // MUTANT M-5 (stamp-only): a land piece whose path is SPENT - this was its last\n"
+        "  // step - and that arrives on dry, non-lake ground carries the transport stamp. The\n"
+        "  // stamp lands after every pass-top kind-code read, so the crossing's round count\n"
+        "  // cannot move, and the parked tank arrives ON the lake, so neither its path nor its\n"
+        "  // flag can move. In pb480 the only piece that arrives dry after a lake walk is the\n"
+        "  // crossing tank: the red is arm (b)'s crossed half.\n"
+        "  const arrivedDry = !inWater && Number(terrainAt(x, y)) !== 3 &&\n"
+        "    piece.domain !== \"sea\" && piece.path.length === 0;\n"
+        "  piece.transport = cargo || arrivedDry;\n"
+        "  return had !== piece.transport;",  # MUTANT M-5
+        # The (b) label is shared with M-3's parked half, so M-5's arm is the crossed-half
+        # sentence verbatim - the battery's `arm in out` check proves WHICH half reddened.
+        "pb480: (b) a tank that crossed the lake is carrying the transport flag",
     ),
 ]
 
