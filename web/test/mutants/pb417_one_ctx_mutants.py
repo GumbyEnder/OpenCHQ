@@ -13,16 +13,27 @@ Arms, each graded from a real invocation of the runner, not from reading its sou
                     register/socket are functions, and that ctx.skip throws a skip-shaped error.
   (b) throw-is-FAIL web/test/nodes/_pb417_throws.mjs   -> ONE_CTX_FAIL rc 1, no ONE_CTX_OK. It
                     throws before it touches the ctx: that must never read ok, and never skip.
-  (c) pin-alone     web/test/nodes/pb283_sub_hide.mjs  -> ONE_CTX_OK rc 0. The node that reads
-                    ctx.config now runs through the one-node runner on its own.
+  (c) pin-alone     web/test/nodes/pb593_sub_visibility.mjs -> ONE_CTX_OK rc 0. A real pin that
+                    reads its radii from ctx.config (PB-1008) runs through the one-node runner on
+                    its own, and a config drop reddens it with its own assertion. PB-417's original
+                    arm (c) was pb283_sub_hide, which read ctx.config.sightCells; PB-762 moved
+                    pb283's radius to rules.sightRadius2, so pb283 stopped reading ctx.config and
+                    could no longer grade the config-drop consequence. pb593 is the surviving
+                    config-driven radius pin, so arm (c) is re-pointed there (PB-1069).
 
 Mutants, one edit each, restored byte-for-byte:
 
   M-1 drop-config   `delete ctx.config;` after the factory call -> (a) red AND (c) red. This is the
                     honest consequence of the card's AC (d): the config field is exactly what (c)'s
-                    node reads, so a config drop cannot red (a) alone while (c) is pb283_sub_hide.
+                    node reads, so a config drop cannot red (a) alone.
   M-2 drop-skip     `delete ctx.skip;` after the factory call  -> (a) red only; (c) and (b) never
                     use ctx.skip. This is the single-field drop that reds (a) alone.
+
+PB-1069 reshape (base 54a74d0): the CTX_LINE anchor was re-keyed from the pre-PB-908 inline
+path.join shape to the current webDataDir shape (run-one-node.mjs:80), clearing the rc=64
+stale-shape refusal; arm (c) was re-pointed from pb283_sub_hide to pb593_sub_visibility because
+PB-762 moved pb283's radius off ctx.config. The mutation bodies (the delete statements) and the
+declared red sets are unchanged.
 
 Usage:  python3 web/test/mutants/pb417_one_ctx_mutants.py [--worktree <path>] [--log <path>]
 The tree must be clean before and after. No server is started by any row.
@@ -43,13 +54,13 @@ def parse(argv):
 
 WT, LOGPATH = parse(sys.argv[1:])
 RUNNER = WT / "web" / "test" / "run-one-node.mjs"
-CTX_LINE = 'const ctx = makeContext("", 0, { dataDir: path.join(tmpdir(), "openchq-one-node-" + process.pid) });'
+CTX_LINE = 'const ctx = makeContext("", 0, { dataDir: webDataDir });'
 
 # arm -> (node file, expected)
 ARMS = {
     "a": ("_pb417_ctx_shape.mjs", "ok"),
     "b": ("_pb417_throws.mjs", "fail"),
-    "c": ("pb283_sub_hide.mjs", "ok"),
+    "c": ("pb593_sub_visibility.mjs", "ok"),
 }
 
 MUTANTS = [
