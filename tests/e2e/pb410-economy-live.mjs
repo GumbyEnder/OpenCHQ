@@ -60,6 +60,7 @@ const rows = [];
 let failed = 0;
 let unprobed = 0;
 let START_BUILD = null;
+let sameBuild = false;
 function save() {
   writeFileSync(path.join(OUT, "pb410-economy.json"), JSON.stringify({ base: BASE, checks: rows }, null, 2));
 }
@@ -368,11 +369,14 @@ async function main() {
     }, null, 2));
     console.log("PB410_E2E CHECKS " + (rows.length - failed - unprobed) + " pass / " + failed + " fail / " + unprobed + " unprobed");
     console.log("  evidence " + OUT);
+    // PB-1075/AC2: the end echo reads the build off the server this leg graded, so it runs
+    // BEFORE the finally tears the server down. After the kill the read answers nothing and the
+    // leg reddens E_BUILD_UNREADABLE over rows that all passed - the PB-1068 census: 3/3.
+    sameBuild = await echoEnd("PB410_E2E", BASE, START_BUILD);
   } finally {
     await browser.close().catch(() => {});
     if (child) child.kill("SIGTERM");
   }
-  const sameBuild = await echoEnd("PB410_E2E", BASE, START_BUILD);
   process.exit(legMarker("PB410_E2E", rows, sameBuild));
 }
 

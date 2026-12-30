@@ -18,13 +18,15 @@
 // Arms, per era (1942 and 1986), 1280x800:
 //   a1 the era's war is open, blue holds the seat, round 0, not over;
 //   a2 1942 opens AT WAR (no peace gate) / 1986 opens in the COLD WAR (peace.active, coldWar);
-//   a3 1986 only: the counter says the mandatory peace has elapsed, Begin Hostilities is offered
-//      (canResume came from the server), the click resumes the war and peace.active goes false;
+//   a3 1986 only: the ARMED window refuses Begin (a second server on the shipped config, Manual
+//      pp.31-32), then the counter says the mandatory peace has elapsed, Begin Hostilities is
+//      offered (canResume came from the server), the click resumes the war and peace.active goes
+//      false;
 //   c0 the control: a real order frame for a blue land unit is ACCEPTED before the end, so the
 //      frame the (c) arms send after it is a legal order and not a lucky refusal;
 //   b1 room().over;
 //   b2 room() carries winner=red and a result naming the resignation (reason/by);
-//   b3 the end screen's own line names the resignation in plain words;
+//   b3 the end screen's note names the resignation and the banner carries it;
 //   b4 the resigning seat's Log carries that sentence exactly once;
 //   c1 a real board click after the end is not accepted as an order (no ordered frame, no move);
 //   c2 the same order frame through the page's own send path is refused with the server's
@@ -38,6 +40,14 @@
 //
 // Count: 1942 = 14 arms, 1986 = 15 (a3 is the extra), plus the leg's own "host" row = 30 checks.
 // EXPECTED below is the whole run's count, and the verdict refuses a short or a long run.
+//
+// PB-1075: the self-spawned server runs a WINDOWLESS peace fixture - the shipped config with the
+// 1986/2023 mandatoryUnits keys removed, and an absent key means no window at all (config
+// peace._comment; peace.mjs mandatoryUnitsForEra) - so a2/a3 grade the resume path
+// deterministically instead of reddening on the measured 2:00.0 window (the PB-1068 census: 3/3
+// with 1986-a2/a3 among the reds). The armed half of the rule is kept in a3: it grades the
+// refusal against a second server on the SHIPPED config. b3 is keyed to the resignation note and
+// the banner carrying it; whether the banner also lists the capitals is proved neither way here.
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
@@ -47,7 +57,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPlaywright } from "./playwright.mjs";
 import { registerLegAccount } from "./testaccount.mjs";
-import { echoStart, echoEnd, legMarker } from "./build-echo.mjs";
+import { echoStart, echoEnd, legMarker, readVersion } from "./build-echo.mjs";
 import { pinAtStartup } from "./pin.mjs";
 
 await pinAtStartup(import.meta.url);
@@ -159,13 +169,13 @@ async function waitFor(fn, timeout = 15000, step = 120) {
   return false;
 }
 
-async function signIn(page, name) {
-  await page.goto(BASE, { waitUntil: "domcontentloaded" });
+async function signIn(page, name, base = BASE) {
+  await page.goto(base, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => !document.body.classList.contains("booting"), null, { timeout: 25000 });
   // PB-425: the one registration path (PB-424). On a loopback base this is the page's own form; on a
   // live base it presents OPENCHQ_TEST_TOKEN or throws before the page is touched, so this leg can
   // never put a ranked account on a real board.
-  await registerLegAccount(page, { username: name, password: "pw-414-" + name, base: BASE });
+  await registerLegAccount(page, { username: name, password: "pw-414-" + name, base });
   await page.waitForSelector("#play:not(.hidden)", { timeout: 25000 });
 }
 
@@ -212,6 +222,102 @@ async function closeDialog(page) {
   });
   await page.keyboard.press("Escape").catch(() => {});
   await sleep(150);
+}
+
+// PB-1075/AC3: the self-spawned server runs a WINDOWLESS peace fixture. The shipped config arms
+// the 1986 cold war with the measured 7646-unit window (2:00.0 wall, PB-507); the PB-1068 census
+// reddened 1986-a2/a3 3/3 against it (the window had not elapsed when the leg read the panel).
+// An absent mandatoryUnits key means "no window at all" (config peace._comment; peace.mjs
+// mandatoryUnitsForEra), so the fixture is the shipped config with the 1986/2023 keys removed -
+// the exact shape the census throwaway proved. The ARMED half of the rule is not lost: 1986-a3
+// grades the refusal against a second server on the shipped config (armedRefusalProbe below).
+function windowlessConfigFixture() {
+  const shipped = JSON.parse(readFileSync(path.join(root, "config", "game.json"), "utf8"));
+  const peace = shipped.peace || (shipped.peace = {});
+  const units = peace.mandatoryUnits || (peace.mandatoryUnits = {});
+  delete units["1986"];
+  delete units["2023"];
+  peace._fixture = "PB-1075: 1986/2023 mandatoryUnits removed - windowless cold war for the a2/a3 resume path; the armed refusal is graded by 1986-a3 against a shipped-config server";
+  const dir = mkdtempSync(path.join(tmpdir(), "openchq-pb414-fixture-"));
+  const file = path.join(dir, "game.json");
+  writeFileSync(file, JSON.stringify(shipped, null, 2));
+  return file;
+}
+
+// PB-1075/AC3: the armed half of the cold-war rule, on a second server that runs the SHIPPED
+// config. The main server's fixture is windowless, so the refusal this probe keeps - Manual
+// pp.31-32: Begin Hostilities waits for the mandatory counter - can only be witnessed where a
+// window is armed. The probe opens a 1986 room on the shipped-config server, reads the War panel
+// while the window still counts, and requires the press to be refused: the button disabled with
+// the counter's own title, and the click leaving the peace active and the resumption shut. Never
+// throws into the arm: a probe that cannot run is the arm's red, with the reason named.
+async function armedRefusalProbe(browser) {
+  const port = await freePort();
+  const dataDir = mkdtempSync(path.join(tmpdir(), "openchq-pb414-armed-"));
+  const probeEnv = {
+    ...process.env,
+    OPENCHQ_WEB_HOST: "127.0.0.1",
+    OPENCHQ_WEB_PORT: String(port),
+    OPENCHQ_WEB_DATA: dataDir,
+  };
+  // The shipped config, whatever the caller's environment said: this server must arm the 1986
+  // window for the refusal to be witnessed.
+  delete probeEnv.OPENCHQ_CONFIG;
+  const child = spawn(process.execPath, ["web/server/main.mjs"], {
+    cwd: root,
+    env: probeEnv,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const base = "http://127.0.0.1:" + port;
+  try {
+    let up = false;
+    const started = Date.now();
+    while (Date.now() - started < 25000) {
+      try { const res = await fetch(base + "/api/version"); if (res.ok) { up = true; break; } } catch { /* booting */ }
+      await sleep(120);
+    }
+    if (!up) return { ok: false, detail: { error: "the armed server never answered /api/version" } };
+    let version = null;
+    try { version = await readVersion(base); } catch { /* provenance only */ }
+    const context = await browser.newContext({ viewport: VIEWPORT });
+    try {
+      const page = await context.newPage();
+      await signIn(page, "P414A" + Date.now().toString(36).slice(-5), base);
+      const opened = await openMatch(page, "1986");
+      const atOpen = await page.evaluate(() => {
+        const room = window.__chq.room();
+        return room && room.peace
+          ? { active: room.peace.active === true, coldWar: room.peace.coldWar === true, canResume: room.peace.canResume === true, remaining: room.peace.remaining ?? null }
+          : null;
+      });
+      // The precondition: the shipped config arms a 1986 window and the probe reads it while it
+      // still counts. If a future config stops arming, the arm must NOT pass on an empty room.
+      if (!opened || !atOpen || atOpen.active !== true || atOpen.coldWar !== true || atOpen.canResume !== false) {
+        return { ok: false, detail: { error: "the shipped config armed no 1986 window to refuse", opened, atOpen, version } };
+      }
+      const panel = await openWarPanel(page);
+      // The page's guard, read off the server's canResume (app.js): disabled while the counter
+      // runs, titled with the counter's own sentence.
+      const armedRefusal = Boolean(panel.begin) && panel.begin.disabled === true
+        && /has not elapsed/.test(String(panel.begin.title || ""));
+      const clicked = await clickBeginHostilities(page);
+      await sleep(2000);
+      const afterClick = await page.evaluate(() => {
+        const room = window.__chq.room();
+        return room && room.peace
+          ? { active: room.peace.active === true, canResume: room.peace.canResume === true }
+          : null;
+      });
+      const stillShut = Boolean(afterClick) && afterClick.active === true && afterClick.canResume === false;
+      return { ok: armedRefusal && clicked && stillShut, detail: { atOpen, begin: panel.begin, clicked, afterClick, stillShut, version } };
+    } finally {
+      await context.close().catch(() => {});
+    }
+  } catch (err) {
+    return { ok: false, detail: { error: String((err && err.message) || err) } };
+  } finally {
+    child.kill("SIGTERM");
+  }
 }
 
 async function clickCell(page, cell) {
@@ -311,6 +417,9 @@ async function eraRun(browser, era) {
     mark("1986-a2", "1986 opens in the cold war, the counter's own state",
       Boolean(fresh.peace) && fresh.peace.active === true && fresh.peace.coldWar === true && fresh.peace.canResume === true,
       { peace: fresh.peace });
+    // PB-1075/AC3: the armed refusal FIRST (a second server on the shipped config - the fixture
+    // server's window is windowless), then the resume half the fixture makes deterministic.
+    const armed = await armedRefusalProbe(browser);
     const panel = await openWarPanel(page);
     const counted = /the mandatory peace has elapsed/.test(panel.text);
     const offered = Boolean(panel.begin) && panel.begin.disabled === false;
@@ -320,9 +429,9 @@ async function eraRun(browser, era) {
       return room && room.peace && room.peace.active === false;
     }, 12000);
     const afterResume = await snapshot(page);
-    mark("1986-a3", "the War panel's counter offers the war's resumption and the click resumes it",
-      counted && offered && clicked && resumed && afterResume.peace && afterResume.peace.active === false,
-      { counted, offered, begin: panel.begin, clicked, resumed, peace: afterResume.peace });
+    mark("1986-a3", "the armed window refuses Begin (Manual pp.31-32), and the elapsed counter's Begin resumes the war",
+      armed.ok && counted && offered && clicked && resumed && afterResume.peace && afterResume.peace.active === false,
+      { armed: armed.detail, counted, offered, begin: panel.begin, clicked, resumed, peace: afterResume.peace });
     await closeDialog(page);
   }
 
@@ -347,8 +456,13 @@ async function eraRun(browser, era) {
     after.winner === "red" && Boolean(after.result) && after.result.reason === "resignation"
       && after.result.by === "blue" && after.result.winner === "red",
     { winner: after.winner, result: after.result });
-  mark(era + "-b3", "the end screen's line names the resignation in plain words",
-    /You resigned\. Red wins\./.test(String(after.line)), { line: after.line, note: after.note });
+  // PB-1075/AC4: keyed to the resignation FACT - the note is the server's sentence and the banner
+  // carries it. Whether the banner also lists the capitals is proved neither way here (the census
+  // left it open pending a DOSBox experiment); the old regex demanded "You resigned." and never
+  // matched the shipped banner, reddening both eras 3/3 in the PB-1068 census.
+  mark(era + "-b3", "the end screen's note names the resignation and the banner carries it",
+    after.note === "Blue resigned. Red wins." && String(after.line).includes("Blue resigned. Red wins."),
+    { line: after.line, note: after.note });
   mark(era + "-b4", "the resigning seat's Log carries the resignation sentence exactly once",
     after.logTexts.filter((text) => /^Blue resigned\. Red wins\.$/.test(text)).length === 1,
     { log: after.logTexts.slice(-4) });
@@ -475,6 +589,10 @@ async function main() {
         OPENCHQ_WEB_HOST: "127.0.0.1",
         OPENCHQ_WEB_PORT: String(port),
         OPENCHQ_WEB_DATA: dataDir,
+        // PB-1075/AC3: the windowless peace fixture - a2/a3 grade the resume path deterministically
+        // instead of reddening on the shipped config's measured 2:00.0 window. The armed refusal
+        // is graded by 1986-a3 against a second server on the shipped config.
+        OPENCHQ_CONFIG: windowlessConfigFixture(),
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -491,8 +609,13 @@ async function main() {
 
   START_BUILD = await echoStart("PB414_RESIGN", BASE);
   const browser = await chromium.launch({ args: ["--no-sandbox"] });
+  let sameBuild = false;
   try {
     for (const era of ERAS) await eraRun(browser, era);
+    // PB-1075/AC2: the end echo reads the build off the server this leg graded, so it runs
+    // BEFORE the finally tears the server down. After the kill the read answers nothing and the
+    // leg reddens E_BUILD_UNREADABLE over rows that all passed - the PB-1068 census: 3/3.
+    sameBuild = await echoEnd("PB414_RESIGN", BASE, START_BUILD);
   } finally {
     await browser.close();
     if (child) child.kill("SIGTERM");
@@ -508,7 +631,6 @@ async function main() {
   writeFileSync(path.join(OUT, "pb414-resign-live.json"), JSON.stringify({ ...verdict, rows }, null, 2));
   console.log("PB414_RESIGN EXPECTED " + EXPECTED + " ran=" + rows.length);
   console.log("evidence " + OUT);
-  const sameBuild = await echoEnd("PB414_RESIGN", BASE, START_BUILD);
   const countOk = rows.length === EXPECTED;
   process.exit(legMarker("PB414_RESIGN", rows, sameBuild && countOk,
     countOk ? "" : "E_SHORT_RUN expected=" + EXPECTED + " ran=" + rows.length));

@@ -21,6 +21,17 @@ import path from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { makeContext } from "./run.mjs";
+import { LOCAL_TEST_TOKEN } from "./localtoken.mjs";
+
+// PB-1075/AC1: the PB-486 trio - the same three run.mjs's runNodeTests sets before the suite's
+// node imports (run.mjs:390-392) - is set here too, before the node import. Without it a
+// standalone run of an air-seed-sensitive node (pb380's seeded bot run) draws the UNFORCED
+// per-match seed and reddens on a coin toss the suite never sees - the PB-1068 census: 3/3
+// ONE_CTX_FAIL, in-suite green. A node that must grade the UNFORCED draw (pb468, pb486, pb788)
+// clears and restores the pins for its own arms, in here and in-suite alike.
+process.env.OPENCHQ_WEB_HOST = "127.0.0.1";
+process.env.OPENCHQ_TEST_TOKEN = LOCAL_TEST_TOKEN;
+process.env.OPENCHQ_AIR_SEED = "10359";
 
 const root = path.resolve(process.argv[2] || process.cwd());
 const file = process.argv[3];

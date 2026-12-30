@@ -20,6 +20,19 @@
 import { readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { LOCAL_TEST_TOKEN } from "../localtoken.mjs";
+
+// PB-1075/AC1: the PB-486 trio - the same three run.mjs's runNodeTests sets on the test process
+// before the node imports (run.mjs:390-392) - is set here too, before the node import. Without
+// it a standalone run of an air-seed-sensitive pin (pb380's seeded bot run) draws the UNFORCED
+// per-match seed and reddens on a coin toss the suite never sees - the PB-1068 census: 6/6
+// standalone red, in-suite green. The wire path already gets the trio inside
+// runWireNodeStandalone (PB-486); setting it here first is the same values, so nothing moves.
+// A pin that must grade the UNFORCED draw (pb468, pb486, pb788) clears and restores the pins
+// for its own arms, in here and in-suite alike.
+process.env.OPENCHQ_WEB_HOST = "127.0.0.1";
+process.env.OPENCHQ_TEST_TOKEN = LOCAL_TEST_TOKEN;
+process.env.OPENCHQ_AIR_SEED = "10359";
 
 const file = process.argv[2];
 const src = readFileSync(new URL("./" + file, import.meta.url), "utf8");
