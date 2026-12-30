@@ -30,6 +30,11 @@ piece.path.shift()), so it lands after every pass-top kind-code read: the crossi
 (arm (a)) and the parked tank's path cannot move. Measured: the M-5 row's output carries the
 crossed sentence and not the parked one, and no rounds sentence.
 
+PB-1065: M-5's crossed-half arm string is pinned to the leg by a sweep-only anchor
+(ANCHOR_CASES): rewording either the battery constant CROSSED_HALF_ARM or the leg's
+fail() string at pb480_lake_pace.mjs:111 takes the anchor sweep STALE>0. No mutant
+semantics change; main() never executes ANCHOR_CASES.
+
 Usage:  python3 web/test/mutants/pb480_lake_pace_mutants.py [--worktree <path>] [--log <path>]
 """
 import hashlib
@@ -48,6 +53,12 @@ CONFIG = "config/game.json"
 MOVE = "web/server/move.mjs"
 
 TRANSPORT_ONE = '"transport": [\n        "ocean"\n      ],'
+
+# PB-1065: arm (b)'s crossed-half sentence VERBATIM, in ONE place. M-5's declared arm
+# and the sweep anchor below read this constant, so the battery's `arm in out` check
+# and the anchor can never drift from each other - and rewording either the constant
+# or the leg's fail() at pb480_lake_pace.mjs:111 takes the anchor STALE.
+CROSSED_HALF_ARM = "pb480: (b) a tank that crossed the lake is carrying the transport flag"
 
 MUTANTS = [
     (
@@ -91,8 +102,21 @@ MUTANTS = [
         "  return had !== piece.transport;",  # MUTANT M-5
         # The (b) label is shared with M-3's parked half, so M-5's arm is the crossed-half
         # sentence verbatim - the battery's `arm in out` check proves WHICH half reddened.
-        "pb480: (b) a tank that crossed the lake is carrying the transport flag",
+        # PB-1065: the verbatim sentence now lives in CROSSED_HALF_ARM above - one
+        # literal, two readers (this tuple and the sweep anchor).
+        CROSSED_HALF_ARM,
     ),
+]
+
+# PB-1065 AC2: one sweep anchor binding M-5's expected-arm string to the pin line. The
+# anchor sweep (pb883_anchor_sweep_pb887.py) imports this module and reads every
+# MUT*/CASES*/ROWS*/FLIPS* list; this entry's rel is the LEG file (the real repo path,
+# not the NODE base name) and its old is CROSSED_HALF_ARM, so the anchor is STALE
+# exactly when the sentence no longer sits in pb480_lake_pace.mjs - which is what
+# happens when either side is reworded: this constant moves, or the leg's fail() at
+# :111 moves. main() never executes ANCHOR_CASES; it is sweep-only, tests-only.
+ANCHOR_CASES = [
+    ("M-5-crossed-half-pinned-at-leg", "web/test/nodes/pb480_lake_pace.mjs", CROSSED_HALF_ARM),
 ]
 
 
