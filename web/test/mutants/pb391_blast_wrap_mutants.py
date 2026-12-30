@@ -3,12 +3,19 @@
 
 PB-391 made inSquare wrap-aware on the port's cylinder (board.mjs: "Cell grid. X wraps, Y does
 not."). The defect it removes is one expression, so this battery restores exactly that expression
-and runs the three seam pins:
+and runs the seam pins that read it:
 
   M-1  blast.mjs   |wrapDx(ax,cx)| -> |cx-ax|   (the plain, pre-PB-391 delta)
        the pin in pb231_radius_kill.mjs must red on its seam arm (the geometry itself)
-       the site arm in pb376_nuke_effects.mjs must red on its seam arm (city 3 cells across)
        the burst in pb377_killer_sat.mjs must red on its seam arm (killer aimed at x=2)
+
+PB-1067 dropped the third row, M-1-nuke-site-arm (pb376_nuke_effects.mjs), and the arm itself was
+the defect: PB-537 moved the nuke's kill zone off inSquare onto the decoded disc (nukestrike.mjs
+asks blastHits for shape "disc" and reads inDisc for sites), while this mutation flattens the wrap
+inside inSquare only. pb376 reads no inSquare surface, so the pre-PB-391 delta cannot red it - the
+row could only ever grade FAIL(green). Its arm key was minted against the pre-PB-537 square nuke.
+The mutation body stays byte-identical; pb376's own seam block still grades the disc's wrap
+geometry on the clean tree, where it belongs.
 
 Each pin is run on the clean tree first (must be green) and again under the mutation, so a red that
 was already there cannot be credited to the mutant. "red as required" means rc != 0 AND the first
@@ -17,7 +24,7 @@ reported failure carries the seam arm; the mid-map arms in the same node run bef
 Usage:  python3 pb391_blast_wrap_mutants.py [--worktree <path>] [--log <path>]
 The tree must be clean before and after; every mutant is restored byte-for-byte, and every pin runs
 against a throwaway OPENCHQ_WEB_DATA so the real account database is never opened. OPENCHQ_DATA (the
-extracted board) is inherited: pb376 skips its board arms without it.
+extracted board) is inherited.
 """
 import os
 import pathlib
@@ -38,7 +45,6 @@ NEW = "  return Math.abs(cx - ax) <= radius && Math.abs(cy - ay) <= radius;  // 
 # (name, node file, the arm text the red must carry)
 MUTANTS = [
     ("M-1-radius-geometry", "pb231_radius_kill.mjs", "seam"),
-    ("M-1-nuke-site-arm", "pb376_nuke_effects.mjs", "seam"),
     ("M-1-killer-burst", "pb377_killer_sat.mjs", "seam"),
 ]
 

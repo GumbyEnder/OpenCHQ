@@ -78,10 +78,13 @@ def dirty_set():
 def failure_messages(out):
     """The node's own failure sentence(s), as the single-node runner raises them.
 
-    run-one-node.mjs throws, so a red run prints `Error: <node>: <message>`; the arm's sentence is
-    the <message> half. Matching there (not anywhere in the output) is what stops a stack trace or a
-    log line from crediting an arm the node never reached."""
-    pattern = re.compile(r"^Error: " + re.escape(NODE.rsplit(".mjs", 1)[0]) + r": (.*)$")
+    run-one-node.mjs catches the throw and prints its verdict line `ONE_CTX_FAIL <node>: <why>`
+    (the PB-417 contract; before it, a red run printed the raw re-throw `Error: <node>: <message>`);
+    the arm's sentence is the <why> half. Matching there (not anywhere in the output) is what stops
+    a stack trace or a log line from crediting an arm the node never reached. PB-1067 re-keyed this
+    extract: the old `Error:` pattern matched nothing under the verdict-line runner, so both rows
+    graded "0 failure line(s)" while the node was red on the right arm."""
+    pattern = re.compile(r"^ONE_CTX_FAIL " + re.escape(NODE) + r": (.*)$")
     found = []
     for line in out.splitlines():
         hit = pattern.match(line)

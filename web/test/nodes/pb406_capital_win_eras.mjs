@@ -32,8 +32,19 @@ export const name = "pb406_capital_win_eras";
 // The shipped opening: openMatch then seedOwners, the two calls lobby's `opened()` makes. The
 // second one matters for 2023 - its capital set is drawn from owned sites, so before seeding it is
 // two neutral capitals that block both sides.
+//
+// PB-1067: the 2023 draw is pinned. openMatch mints a random per-match seed when none is given
+// (PB-486), so the rolled pair - and with it which site the pb406 battery's M-2 mutant drops -
+// was a coin flip per run: measured over 40 random runs, site 14 was drawn (always as the red
+// capital, it is red-owned in 2023) 5 times; on the other 35 the M-2 mutant was a no-op and the
+// row graded FAIL(green). options.seed is the documented pin for a test (match.mjs names the
+// lobby and every test as its callers); seed 101 draws 24:blue 14:red, so M-2's site-14 anchor
+// is the rolled red capital on every run and the battery grades deterministically. The 1986 list
+// is file-sourced and does not read the draw.
+const ROLL_SEED = 101;
+
 function fresh(era) {
-  const match = openMatch(era, matchSites(era));
+  const match = openMatch(era, matchSites(era), { seed: ROLL_SEED });
   seedOwners(match);
   match.clock = "running";
   match.pieces = [];

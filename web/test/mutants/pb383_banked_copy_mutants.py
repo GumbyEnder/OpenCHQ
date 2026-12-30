@@ -13,6 +13,12 @@ mutant here would red the wrong arm and prove nothing new.
 
 Usage:  python3 pb383_banked_copy_mutants.py [--worktree <path>] [--log <path>]
 The tree must be clean before and after; every mutant is restored byte-for-byte.
+
+PB-1067 re-key: the arm is read off the runner's ONE_CTX_FAIL verdict line, the contract
+run-one-node.mjs has shipped since PB-417 (`ONE_CTX_FAIL <file>: <why>`, where the pin's message
+carries its own arm tag first). The old key matched the pre-PB-417 raw re-throw (`Error: (arm)`),
+which that runner no longer prints, so every mutant row graded "saw no arm tag" while the pin was
+red on the right arm. The mutation bodies are unchanged.
 """
 import os
 import pathlib
@@ -73,7 +79,7 @@ def main():
             rc, out = run_node()
         finally:
             path.write_bytes(original)
-        hit = re.search(r"Error: \(([a-z0-9-]+)\)", out)
+        hit = re.search(r"^ONE_CTX_FAIL \S+\.mjs: \(([a-z0-9-]+)\)", out, re.MULTILINE)
         ok = bool(hit) and hit.group(1) == arm
         verdict = "PASS(red %s)" % arm if (rc != 0 and ok) else "FAIL(%s)" % (
             "green" if rc == 0 else "red without the %s arm (saw %s)" % (arm, hit.group(1) if hit else "no arm tag"))

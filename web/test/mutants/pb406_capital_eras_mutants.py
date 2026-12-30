@@ -16,6 +16,11 @@ holds every capital" while that city is still red - which is exactly arm (a)'s s
                          "2023 opens holding 1 of 2 and reads blue - all but one is not a victory"
                          (1986 still passes under M-2, so the red is the 2023 arm's own)
 
+PB-1067: M-2's site-14 anchor is deterministic because the node pins the 2023 roll (ROLL_SEED in
+pb406_capital_win_eras.mjs): openMatch's per-match random seed (PB-486) used to make the rolled red
+capital - and therefore this row's verdict - a coin flip per run. The mutation bodies below are
+byte-identical to the ones that coin-flipped.
+
 "red as required" means rc != 0 AND the output carries the arm's own sentence. The clean tree is
 graded first, so a red that was already there cannot be credited to a mutant. The tree must be clean
 before and after; each mutant is restored byte-for-byte.
