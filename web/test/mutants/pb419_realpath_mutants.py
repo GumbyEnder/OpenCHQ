@@ -15,7 +15,8 @@ temp cwd and requires the summary and WEB_OK.
 Tests-only ticket: no product row is touched by the clean tree or by the mutant.
 
 Usage:  python3 web/test/mutants/pb419_realpath_mutants.py [--worktree <path>] [--log <path>]
-        [--expect-passed <n>]
+The expected-passed count is the PB419_EXPECT_PASSED env fallback (PB-1066: PB-415's harness owns
+argv, so --expect-passed is not a CLI flag); when set, the probe is run with --expect-passed=<n>.
 The tree must be clean before and after; the mutant is restored byte-for-byte. OPENCHQ_DATA is
 inherited when set (the probe and the suite read it), so pass the reference tree to keep 297.
 """
@@ -27,6 +28,12 @@ import sys
 from _harness import battery
 
 WT, LOG = battery("pb419_realpath_mutants", env_prefix="PB419")
+# PB-1066: PB-415's parser replacement dropped this battery's EXPECT assignment (the pre-PB-415
+# parser read it from PB419_EXPECT_PASSED / --expect-passed), leaving run_probe() reading a name
+# defined nowhere - every call died NameError at the `if EXPECT:` line and the battery never
+# graded. EXPECT holds the expected passed count the probe pins with --expect-passed; the env
+# fallback keeps its old name per the harness rule. Empty (the default) = the probe runs unpinned.
+EXPECT = os.environ.get("PB419_EXPECT_PASSED", "")
 ROOT_DIR = WT
 if not (ROOT_DIR / "web").is_dir():
     print("not a worktree: " + str(ROOT_DIR))
