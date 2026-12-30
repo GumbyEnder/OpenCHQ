@@ -37,6 +37,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { boardPayload } from "../../server/board.mjs";
 import { openMatch } from "../../server/match.mjs";
@@ -607,7 +608,16 @@ function fenceArm(repoRoot) {
 }
 
 export async function run(ctx) {
-  const repoRoot = ctx && ctx.repoRoot ? ctx.repoRoot : process.cwd();
+  // PB-1066: the suite never sets ctx.repoRoot, so this fallback is what the fence arm reads -
+  // and process.cwd() is the repo root only when the suite was invoked from the repo root. The
+  // pb419 symlink probe invokes run.mjs from a temp cwd, which reddened the fence arm with an
+  // ENOENT scandir on a directory that exists in the tree under test. Locate the tree through
+  // this module's own URL instead (the pb799/pb792 house pattern): the fence grades the tree the
+  // code lives in, under any invocation cwd. Standalone drivers (run-one-node.mjs, invoked with
+  // cwd = the tree root) resolve the same root as before, byte for byte.
+  const repoRoot = ctx && ctx.repoRoot
+    ? ctx.repoRoot
+    : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
   const equiv = equivalenceArm();
   const inter = interleavedArm();
   const counts = captureByMovementArm();
