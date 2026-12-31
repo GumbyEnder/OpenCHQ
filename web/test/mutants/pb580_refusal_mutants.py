@@ -24,6 +24,12 @@ cold runs, which no acceptance budget can rely on.
 M-3 force-abort (AC3(b)). The EXE'S OWN DRAW shape (`aborted`) is returned for every mission, so the
 three-attempt budget on BOTH doors must visibly re-arm and fly again and the run must end red because
 no mission ever resolved - not quietly green because one draw happened to pass.
+PB-1080 (authorized follow-up to the frozen PB-1072 mutation body): the mutant covers BOTH exits of
+resolveAirMission. Patch 1 is the frozen body, byte-identical (failing-band tail -> final return).
+Patch 2 extends the same forced shape over the dogfight branch's early return (air.mjs:780), which
+the single-patch body could not reach: a dogfight-flown mission (no-engagement / interceptor-lost,
+both keep flown=true) landed genuinely and graded the handcheck row PASS - the leak pinned in the
+PB-1079 card. expect/must/legs/rc of the M-3 row are UNCHANGED.
 
 M-4 (the readyRound leg fix, PM 13286): the air-panel arm DROPS the max() and expects `round + 5`
 only, the pre-fix shape. This is a mutant of the LEG, not of the product: the server is correct and
@@ -125,6 +131,38 @@ ABORT_MUTANT = (
     "}\n"
 )
 
+# PB-1080: the dogfight branch's OWN early return (air.mjs:755-781, `return result;` at :780). The
+# frozen ABORT_MUTANT sits after the failing band and before the final return, so a mission that drew
+# the dogfight branch never reached it - a dogfight-flown outcome (no-engagement :767 /
+# interceptor-lost :769, both keep flown=true) fell through to the charge path and LANDED genuinely,
+# grading the handcheck row PASS (the leak pinned in the PB-1079 card). This patch forces the same
+# exe's-own-draw aborted shape at the dogfight exit too, so every exit of resolveAirMission returns
+# the aborted shape. The anchor is the branch's last else arm + its return: unique in air.mjs
+# (dogfight-attacker-lost appears once). Side effects (scramble, readiness) are product behavior and
+# stay untouched - only the returned result is forced, exactly like patch 1.
+DOGFIGHT_ANCHOR = (
+    "    } else {\n"
+    '      result.branch = "dogfight-attacker-lost";\n'
+    "      result.flown = false;\n"
+    '      result.killed = "attacker";\n'
+    "    }\n"
+    "    return result;\n"
+    "  }\n"
+)
+DOGFIGHT_ABORT_MUTANT = (
+    "    } else {\n"
+    '      result.branch = "dogfight-attacker-lost";\n'
+    "      result.flown = false;\n"
+    '      result.killed = "attacker";\n'
+    "    }\n"
+    "    result.flown = false;  // MUTANT PB580-FORCE-ABORT-DOGFLIGHT (PB-1080)\n"
+    "    result.aborted = true;\n"
+    '    result.branch = "aborted";\n'
+    "    result.killed = null;\n"
+    "    return result;\n"
+    "  }\n"
+)
+
 # M-4 (the readyRound leg fix, PM 13286): revert the LEG's expectation to `round + 5`, the pre-fix
 # shape, and aim the cold pick at a target that is on its OWN production timer - the only state in
 # which the server's max(round, timer) and the reverted expectation disagree. Product untouched.
@@ -190,9 +228,14 @@ MUTANTS = [
         # three-attempt budget on BOTH doors has to re-arm and fly again, and the run must end red
         # (nothing resolved) - never green on one lucky draw. `must` requires each retry row twice:
         # attempts 2 and 3 were really flown, not just described.
+        # PB-1080: patch 1 is the frozen PB-1072 body, byte-identical; patch 2 extends the same
+        # forced shape over the dogfight branch's early return (air.mjs:780) so no mission can
+        # resolve through that exit. Row expectations unchanged.
         "name": "M-3-force-abort",
-        "anchor": ABORT_ANCHOR,
-        "replacement": ABORT_MUTANT,
+        "patches": [
+            {"path": str(AIR), "anchor": ABORT_ANCHOR, "replacement": ABORT_MUTANT},
+            {"path": str(AIR), "anchor": DOGFIGHT_ANCHOR, "replacement": DOGFIGHT_ABORT_MUTANT},
+        ],
         "expect": {
             "pb157a": ("the server records the air-panel run", "FAIL", "UNPROBED the air-panel run"),
             "handcheck": ("a red city accepted the bombing run", "FAIL", "UNPROBED a red city accepted"),
