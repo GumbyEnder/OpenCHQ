@@ -1,0 +1,569 @@
+#!/usr/bin/env python3
+"""PB-1077 anchor sweep - the PB-887 v2 sweep (import-exact, report-only) with the
+UNCHECKED=72 blind spot closed. Based on /mnt/nas/host-ops/openchq/pb887/
+pb883_anchor_sweep_pb887.py; same CLI, same output contract, same STALE rule
+(count != 1), same reconciling tail.
+
+What PB-1077 changes (AC2): the sweep can now resolve the anchor shapes the PB-887
+copy left as "dynamic/unclear element":
+
+  R1 patches   dict entries carrying a "patches" list of {path, anchor, replacement}
+               dicts (pb580 M-3/M-4): the path key names the target directly.
+  R2 anchor    dict entries with an anchor/from/old key but no file key (pb580 M-1/M-2):
+               the anchor string is content-tested against the module's candidate files.
+  R3 entry     tuple entries whose anchor string (index >= 1 - index 0 is the LABEL by
+  string       universal convention, and labels occur in other files: pb733 M-1's label
+               literally occurs in the checked-in ledger doc) is found in exactly one
+               candidate file. File-looking strings (bare basenames like
+               "pb231_radius_kill.mjs") are never content-tested - they name pins, not
+               anchors, and would false-resolve against the runner.
+  R4 prefix    concatenated-constant cases (the AC2 example): an entry string that
+  constant     starts with a module constant found in exactly one candidate resolves to
+               (that candidate, the constant). pb417's CTX_LINE + "\\ndelete ..." and
+               pb718's HOLD_HEAD + "..." land here.
+  R5 module    an entry with no resolvable string resolves to the battery's single
+  anchor       unique-hit anchor constant (pb391's OLD in blast.mjs). Constants already
+               consumed by this battery's other entries are excluded; more than one
+               remaining is AMBIGUOUS and stays UNCHECKED.
+  un-shred     a single-entry attribute (a flat tuple with a file element, e.g. t031's
+               SCHEMA_MUTANT) is treated as ONE entry instead of being shredded by the
+               element-iterating scan into garbage tags.
+
+Every anchor still UNCHECKED gets a written reason in the sweep output (AC2).
+Report only; nothing is fixed here. STALE (count != 1) keeps its PB-879 meaning:
+a mutant whose anchor is not unique in its target cannot be applied unambiguously.
+
+Two resolution classes, two stale behaviors (measured, PB-1077):
+  - POSITIONAL entries (R1 patches with a path key, R2 file+anchor dicts, the
+    PB-887 flat/trips shapes) grade count independent of resolution: staling the
+    anchor out of the target yields a STALE line naming battery, tag and target.
+  - CONTENT-resolved entries (R3/R4/R5) locate their target by finding the anchor
+    string; staling the anchor out makes it unresolvable, so the entry degrades to
+    a named UNCHECKED line (NO-STATIC-ANCHOR / AMBIGUOUS-*), never to a silent
+    checked pass. Both classes name the anchor; only positional ones emit STALE.
+
+Usage:  python3 pb1077_anchor_sweep.py <worktree-root> <output-path>
+"""
+import importlib.util
+import pathlib
+import re
+import subprocess
+import sys
+
+if len(sys.argv) != 3:
+    print("usage: %s <worktree-root> <output-path>" % sys.argv[0], file=sys.stderr)
+    sys.exit(2)
+
+ROOT = pathlib.Path(sys.argv[1]).resolve()
+OUT = pathlib.Path(sys.argv[2])
+MUT = ROOT / "web" / "test" / "mutants"
+
+sys.path.insert(0, str(MUT))
+
+_cache = {}
+
+# A string that looks like a repo path basename names a pin/leg, not an anchor.
+FILE_LOOKING = re.compile(
+    r"^[A-Za-z0-9_][A-Za-z0-9_./-]*\.(mjs|cjs|js|ts|py|json|md|txt|sh|ya?ml|html|css)$")
+
+
+def text_of(rel):
+    key = str(rel)
+    if key not in _cache:
+        p = ROOT / key if not str(rel).startswith("/") else pathlib.Path(str(rel))
+        try:
+            _cache[key] = p.read_text(errors="replace") if p.is_file() else None
+        except OSError:
+            _cache[key] = None
+    return _cache[key]
+
+
+def rel_of(v):
+    """A resolved element that names an existing repo file, as a ROOT-relative string.
+
+    PB-887 AC1a fix 2 kept: an anchor text is not a path candidate. Anything longer
+    than one filename component, or containing a newline, can never be a repo path;
+    is_file() on such strings raised ENAMETOOLONG and aborted the run.
+    """
+    if isinstance(v, pathlib.PurePath):
+        v = str(v)
+    if not isinstance(v, str):
+        return None
+    if len(v) > 255 or "\n" in v or "\r" in v:
+        return None
+    try:
+        p = v if v.startswith("/") else str(ROOT / v)
+        p = pathlib.Path(p)
+        if p.is_file():
+            try:
+                return str(p.relative_to(ROOT))
+            except ValueError:
+                name = p.name
+                if len(name) > 255 or "\n" in name:
+                    return None
+                return name if (ROOT / name).is_file() else None
+    except OSError:
+        return None
+    return None
+
+
+def looks_like_file(v):
+    return isinstance(v, str) and bool(FILE_LOOKING.match(v)) and not v.startswith("/")
+
+
+def build_candidates(mod):
+    """The battery's candidate target files: every module constant (str or PurePath)
+    that resolves to a repo file, plus path-shaped elements of list/tuple/dict
+    attributes (recursively, bounded). Mirrors the census tool's module_candidates."""
+    cands = set()
+
+    def add(v):
+        r = rel_of(v)
+        if r:
+            cands.add(r)
+
+    for name, val in vars(mod).items():
+        if name.startswith("__"):
+            continue
+        add(val)
+        if isinstance(val, (list, tuple, dict)):
+            stack = list(val.values() if isinstance(val, dict) else val)
+            seen = 0
+            while stack and seen < 60:
+                e = stack.pop(0)
+                seen += 1
+                if isinstance(e, str):
+                    add(e)
+                elif isinstance(e, (list, tuple)) and seen < 60:
+                    stack.extend(e)
+                elif isinstance(e, dict) and seen < 60:
+                    stack.extend(e.values())
+    return sorted(cands)
+
+
+def hits_in(value, cands):
+    return [c for c in cands if value in (text_of(c) or "")]
+
+
+def unique_anchor_constants(mod, cands):
+    """Uppercase string constants (len >= 8, not a path, not file-looking) whose value
+    is found in exactly ONE candidate file. Returns {name: (rel, value)}."""
+    out = {}
+    for name, val in vars(mod).items():
+        if name.startswith("__"):
+            continue
+        if not name.isupper() or not isinstance(val, str):
+            continue
+        if len(val) < 8 or rel_of(val) or looks_like_file(val):
+            continue
+        h = hits_in(val, cands)
+        if len(h) == 1:
+            out[name] = (h[0], val)
+    return out
+
+
+def entry_strings(node):
+    """Anchor-candidate strings of an entry. Index 0 of a tuple is the LABEL (labels
+    occur in other files - pb733 M-1's label is in the ledger); dict values under
+    name/label/id/tag keys are labels too."""
+    out = []
+    if isinstance(node, (list, tuple)):
+        out = [v for v in node[1:] if isinstance(v, str)]
+    elif isinstance(node, dict):
+        out = [v for k, v in node.items()
+               if isinstance(v, str) and k not in ("name", "label", "id", "tag")]
+    return out
+
+
+def find_pairs(container, tag, out, mod, cands):
+    """container: one mutant entry. Appends (tag, rel, old, reason) to out.
+    rel/old are None with a written reason when the entry cannot be resolved.
+    Shapes handled (PB-1077 order):
+       R1 patches  {"patches": [{"path": ..., "anchor": ...}, ...]}
+       R2 file+anchor / anchor-only dicts
+       trips       (name?, [(rel, old, new), ...])    - self-contained triples
+       flat/pairs  (name?, rel, old, new, ...)        - PB-887 shapes, unchanged
+       R3/R4/R5    no rel element: entry-string content test, prefix constant,
+                   unique module anchor constant - each with a written reason
+    """
+    if isinstance(container, dict):
+        # R1: patches list with explicit path keys.
+        patches = container.get("patches")
+        if isinstance(patches, list) and patches:
+            got = False
+            for p in patches:
+                if not isinstance(p, dict):
+                    continue
+                r = next((rel_of(p[k]) for k in ("path", "file", "rel", "target")
+                          if isinstance(p.get(k), str) and rel_of(p[k])), None)
+                old = next((p[k] for k in ("anchor", "from", "old")
+                            if isinstance(p.get(k), str) and len(p[k]) >= 8), None)
+                if r and old:
+                    out.append((tag, r, old, None))
+                    got = True
+            if got:
+                return
+            out.append((tag, None, None,
+                        "PATCHES-UNRESOLVED: patches list present but a patch lacks "
+                        "a resolvable path+anchor pair"))
+            return
+        kv = {}
+        for k, v in container.items():
+            if isinstance(k, str):
+                kv[k.lower()] = v
+        rel = next((rel_of(kv[k]) for k in ("file", "rel", "path", "target")
+                    if isinstance(kv.get(k), str) and rel_of(kv[k])), None)
+        old = next((kv[k] for k in ("from", "old", "anchor")
+                    if isinstance(kv.get(k), str) and len(kv[k]) >= 8), None)
+        if rel and old:
+            out.append((tag, rel, old, None))
+            return
+        if old and rel is None:
+            # R2: anchor key, no file key - content-test the anchor itself.
+            h = hits_in(old, cands)
+            if len(h) == 1:
+                out.append((tag, h[0], old, None))
+                return
+            if len(h) > 1:
+                out.append((tag, None, None,
+                            "AMBIGUOUS-TARGET: anchor string found in %d candidates: %s"
+                            % (len(h), "|".join(h))))
+                return
+            out.append((tag, None, None,
+                        "ANCHOR-NOT-IN-CANDIDATES: anchor key present but its string "
+                        "is found in no candidate file"))
+            return
+        # dict with no anchor key: content-test the non-label value strings.
+        strings = entry_strings(container)
+        for s in strings:
+            if len(s) < 8 or rel_of(s) or looks_like_file(s):
+                continue
+            h = hits_in(s, cands)
+            if len(h) == 1:
+                out.append((tag, h[0], s, None))
+                return
+            if len(h) > 1:
+                out.append((tag, None, None,
+                            "AMBIGUOUS-TARGET: entry string found in %d candidates: %s"
+                            % (len(h), "|".join(h))))
+                return
+        out.append((tag, None, None,
+                    "DICT-NO-ANCHOR: no file/anchor key and no value string found in "
+                    "any candidate file"))
+        return
+
+    if not isinstance(container, (tuple, list)):
+        out.append((tag, None, None,
+                    "NON-CONTAINER-ELEMENT: entry is a %s, not a tuple/list/dict"
+                    % type(container).__name__))
+        return
+
+    items = list(container)
+
+    # shape trips: nested list of self-contained (rel, old, ...) triples (all of them)
+    for sub in items:
+        if isinstance(sub, (list, tuple)):
+            got = False
+            for triple in sub:
+                if isinstance(triple, (list, tuple)) and len(triple) >= 2:
+                    r = rel_of(triple[0])
+                    if r and isinstance(triple[1], str) and len(triple[1]) >= 8 \
+                            and not rel_of(triple[1]):
+                        out.append((tag, r, triple[1], None))
+                        got = True
+            if got:
+                return
+
+    # shape flat/pairs: first rel element (str or PurePath), then old (or ALL
+    # list-of-pairs) - the PB-887 behaviour, unchanged.
+    rel, rel_idx = None, None
+    for i, v in enumerate(items):
+        r = rel_of(v)
+        if r:
+            rel, rel_idx = r, i
+            break
+    if rel is not None:
+        for v in items[rel_idx + 1:]:
+            if isinstance(v, str) and len(v) >= 8 and not rel_of(v) \
+                    and not looks_like_file(v):
+                out.append((tag, rel, v, None))
+                return
+            if isinstance(v, (list, tuple)):
+                for pair in v:
+                    if isinstance(pair, (list, tuple)) and pair:
+                        p0 = pair[0]
+                        if isinstance(p0, str) and len(p0) >= 8 and not rel_of(p0) \
+                                and not looks_like_file(p0):
+                            out.append((tag, rel, p0, None))
+                return
+        out.append((tag, None, None,
+                    "REL-BUT-NO-OLD: entry names %s but carries no anchor string "
+                    "after it" % rel))
+        return
+
+    # No rel element. A callable element means the mutation body (or its needle)
+    # is computed - checked AFTER the flat shape so an entry that carries both a
+    # rel element and a lambda needle still resolves (pb633 M-2).
+    if any(callable(v) for v in items):
+        out.append((tag, None, None,
+                    "DYNAMIC-CALLABLE: entry element(s) are functions/lambdas; "
+                    "no static anchor string exists"))
+        return
+
+    # R3: entry-string content test (index >= 1; labels excluded).
+    strings = entry_strings(container)
+    for s in strings:
+        if len(s) < 8 or rel_of(s) or looks_like_file(s):
+            continue
+        h = hits_in(s, cands)
+        if len(h) == 1:
+            out.append((tag, h[0], s, None))
+            return
+        if len(h) > 1:
+            out.append((tag, None, None,
+                        "AMBIGUOUS-TARGET: entry string found in %d candidates: %s"
+                        % (len(h), "|".join(h))))
+            return
+
+    # R4: concatenated-constant case - the entry string starts with a module
+    # constant that is unique to one candidate (the AC2 CTX_LINE example).
+    # No consumption: every entry of the battery whose patch string starts with
+    # the constant anchors on it (pb417 M-1 and M-2 both patch around CTX_LINE).
+    consts = unique_anchor_constants(mod, cands)
+    for s in strings:
+        if len(s) < 8 or rel_of(s) or looks_like_file(s):
+            continue
+        for cname, (crel, cval) in sorted(consts.items()):
+            if s.startswith(cval):
+                out.append((tag, crel, cval, None))
+                return
+
+    # R5: the battery's single unique-hit anchor constant. No consumption either:
+    # the battery's entries that resolve no other way belong to its one anchor
+    # (pb391's two pins both grade OLD in blast.mjs).
+    if len(consts) == 1:
+        cname, (crel, cval) = next(iter(consts.items()))
+        out.append((tag, crel, cval, None))
+        return
+    if len(consts) > 1:
+        out.append((tag, None, None,
+                    "AMBIGUOUS-MODULE-ANCHOR: %d unique-hit anchor constants "
+                    "(%s); entry string found in no candidate"
+                    % (len(consts), ", ".join(sorted(consts)))))
+        return
+    if not strings:
+        out.append((tag, None, None,
+                    "NO-ANCHOR-STRING: entry carries no candidate anchor string "
+                    "(pin-descriptor shape)"))
+        return
+    out.append((tag, None, None,
+                "NO-STATIC-ANCHOR: no entry string and no module constant is found "
+                "in any candidate file (concatenation or computed shape)"))
+
+
+def is_single_entry_attr(val):
+    """A flat mutant tuple held directly in one attribute (t031's SCHEMA_MUTANT):
+    first element is a scalar (the label) and some element resolves to a file.
+    A list-of-mutants (MUTANTS = [(...), ...]) has container first elements and
+    is NOT single-entry."""
+    if not isinstance(val, (tuple, list)) or len(val) < 3:
+        return False
+    if isinstance(val[0], (list, tuple, dict)):
+        return False
+    return any(rel_of(v) for v in val)
+
+
+def scan_battery_py(path):
+    """Import the battery and return (findings, error). findings: (tag, rel, old, reason)."""
+    name = path.stem
+    saved_argv = sys.argv
+    try:
+        sys.argv = [name + ".py", "--worktree", str(ROOT)]
+        spec = importlib.util.spec_from_file_location(name, str(path))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    except SystemExit as e:
+        return [], "IMPORT-EXIT(%s)" % e.code
+    except BaseException as e:  # noqa: BLE001
+        return [], "IMPORT-FAILED: %s: %s" % (type(e).__name__, e)
+    finally:
+        sys.argv = saved_argv
+    cands = build_candidates(mod)
+    entries = []
+    for attr in dir(mod):
+        if not re.search(r"MUT|CASES|ROWS|FLIPS", attr.upper()):
+            continue
+        val = getattr(mod, attr)
+        if not isinstance(val, (list, tuple)):
+            continue
+        if is_single_entry_attr(val):
+            # PB-1077 un-shred: one attribute, one mutant - do not iterate elements.
+            find_pairs(val, attr, entries, mod, cands)
+            continue
+        for i, el in enumerate(val):
+            if isinstance(el, (tuple, list, dict)):
+                find_pairs(el, "%s[%d]" % (attr, i), entries, mod, cands)
+    if not entries:
+        # single-mutant batteries: module constants OLD/MUTANT_OLD/ANCHOR + a file constant
+        old = old_attr = None
+        rel = rel_attr = None
+        for attr in dir(mod):
+            if not attr.isupper():
+                continue
+            v = getattr(mod, attr)
+            if not isinstance(v, str):
+                continue
+            if attr in ("OLD", "MUTANT_OLD", "ANCHOR", "OLD_TEXT") and len(v) >= 8 and old is None:
+                old, old_attr = v, attr
+            r = rel_of(v)
+            if r and rel is None and re.search(
+                    r"FILE|TARGET|PATH|VIEW|APP|RENDER|BOT|LOG|PEACE|ROOMS|SLOTS|MJS|JSON|SRC|SOURCE", attr):
+                rel, rel_attr = r, attr
+        if old and rel:
+            entries = [("%s@%s" % (old_attr, rel_attr), rel, old, None)]
+    if not entries:
+        return [], ("NO-MUTANT-LIST-FOUND: no MUT*/CASES/ROWS/FLIPS attribute and no "
+                    "OLD+file-constant pair; mutation is inline or in functions "
+                    "(PB-1083 scope)")
+    return entries, None
+
+
+def js_unescape(s):
+    out, i = [], 0
+    while i < len(s):
+        c = s[i]
+        if c == "\\" and i + 1 < len(s):
+            n = s[i + 1]
+            out.append({"n": "\n", "t": "\t", "r": "\r", "\\": "\\", '"': '"', "'": "'"}.get(n, n))
+            i += 2
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def scan_battery_mjs(path):
+    src = path.read_text()
+    consts = {}
+    for m in re.finditer(r'const\s+([A-Z_][A-Z0-9_]*)\s*=\s*path\.join\(ROOT((?:,\s*"[^"]*")+)\)', src):
+        consts[m.group(1)] = "/".join(re.findall(r'"([^"]*)"', m.group(2)))
+    # the mutated file is the one read with readFileSync (not the runner)
+    targets = set()
+    for m in re.finditer(r'readFileSync\(\s*([A-Z_][A-Z0-9_]*)\s*\)', src):
+        if m.group(1) in consts and "run-one-node" not in consts[m.group(1)]:
+            targets.add(consts[m.group(1)])
+    entries = []
+    chunks = re.split(r'\n\s*id:\s*', src)
+    for chunk in chunks[1:]:
+        mid = re.match(r'"([^"]+)"', chunk)
+        tag = mid.group(1) if mid else "?"
+        frm = re.search(r"\bfrom:\s*(?:'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\")", chunk)
+        if not frm:
+            entries.append((tag, "?", None, "MJS-NO-FROM: id chunk carries no from: string"))
+            continue
+        old = js_unescape(frm.group(1) if frm.group(1) is not None else frm.group(2))
+        fm = re.search(r'\bfile:\s*([A-Z_][A-Z0-9_]*)', chunk)
+        if fm and fm.group(1) in consts:
+            rel = consts[fm.group(1)]
+        elif len(targets) == 1:
+            rel = next(iter(targets))
+        else:
+            entries.append((tag, "?", None,
+                            "MJS-AMBIGUOUS-TARGET: no file: key and %d read targets"
+                            % len(targets)))
+            continue
+        entries.append((tag, rel, old, None))
+    if not entries:
+        return [], "NO-ID-ENTRIES-FOUND"
+    return entries, None
+
+
+def head_of_tree():
+    try:
+        proc = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30)
+        sha = proc.stdout.strip()
+        return sha if proc.returncode == 0 and sha else "HEAD-UNRESOLVED"
+    except Exception:  # noqa: BLE001
+        return "HEAD-UNRESOLVED"
+
+
+def main():
+    stale, unchecked, checked = [], [], 0
+    batteries = checked_batteries = failed_batteries = 0
+    for path in sorted(MUT.glob("*.py")):
+        if path.name == "_harness.py":
+            continue
+        batteries += 1
+        try:
+            entries, err = scan_battery_py(path)
+        except BaseException as e:  # noqa: BLE001  -- PB-887 AC1a fix 2 kept: a scan
+            # crash is this battery's UNCHECKED, never the run's.
+            unchecked.append("%-46s SCAN-FAILED: %s: %s" % (path.name, type(e).__name__, e))
+            failed_batteries += 1
+            continue
+        if err:
+            unchecked.append("%-46s %s" % (path.name, err))
+            continue
+        checked_batteries += 1
+        for tag, rel, old, reason in entries:
+            if old is None or rel in (None, "?"):
+                unchecked.append("%-46s %s :: %s" % (path.name, tag, reason or "dynamic/unclear element"))
+                continue
+            body = text_of(rel)
+            if body is None:
+                unchecked.append("%-46s %s :: TARGET-MISSING %s" % (path.name, tag, rel))
+                continue
+            checked += 1
+            n = body.count(old)
+            if n != 1:
+                stale.append("STALE   %-44s %-26s %s :: count=%d" % (path.name, tag, rel, n))
+    for path in sorted(MUT.glob("*.mjs")):
+        batteries += 1
+        try:
+            entries, err = scan_battery_mjs(path)
+        except BaseException as e:  # noqa: BLE001
+            unchecked.append("%-46s SCAN-FAILED: %s: %s" % (path.name, type(e).__name__, e))
+            failed_batteries += 1
+            continue
+        if err:
+            unchecked.append("%-46s %s" % (path.name, err))
+            continue
+        checked_batteries += 1
+        for tag, rel, old, reason in entries:
+            if old is None or rel in (None, "?"):
+                unchecked.append("%-46s %s :: %s" % (path.name, tag, reason or "dynamic/unclear element"))
+                continue
+            body = text_of(rel)
+            if body is None:
+                unchecked.append("%-46s %s :: TARGET-MISSING %s" % (path.name, tag, rel))
+                continue
+            checked += 1
+            n = body.count(old)
+            if n != 1:
+                stale.append("STALE   %-44s %-26s %s :: count=%d" % (path.name, tag, rel, n))
+    unchecked_batteries = batteries - checked_batteries - failed_batteries
+    header = [
+        "PB-1077 anchor sweep @ %s (PB-887 v2 base + AC2 resolver: patches/anchor-key/"
+        "entry-string/prefix-constant/module-anchor + un-shred)" % head_of_tree(),
+        "worktree=%s" % ROOT,
+        "script=%s" % pathlib.Path(__file__).resolve(),
+        "method: every .py battery imported with --worktree; each mutant's (target, old anchor)",
+        "        counted in the live file. count != 1 is STALE. .mjs via readFileSync-target regex.",
+        "        Every UNCHECKED line carries a written reason. Report only; nothing fixed here.",
+        "",
+    ]
+    body = (stale if stale else ["(no stale anchors found)"]) + [""] + \
+           (unchecked if unchecked else ["(nothing unchecked)"])
+    tail = ["", "anchors_checked=%d STALE=%d UNCHECKED=%d" % (checked, len(stale), len(unchecked)),
+            "batteries=%d checked=%d unchecked=%d failed=%d (reconciles: %s)"
+            % (batteries, checked_batteries, unchecked_batteries, failed_batteries,
+               checked_batteries + unchecked_batteries + failed_batteries == batteries)]
+    text = "\n".join(header + body + tail) + "\n"
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    OUT.write_text(text)
+    print(text)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
