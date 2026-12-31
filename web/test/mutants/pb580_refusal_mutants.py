@@ -85,6 +85,19 @@ WT, LOG = battery("pb580_refusal_mutants", env_prefix="PB580")
 
 LEG_TIMEOUT = int(os.environ.get("PB580_LEG_TIMEOUT", "540"))
 
+# PB-1081: pin the air stream for the throwaway-account legs. The legs register THROWAWAY
+# ACCOUNTS, so pinnedSeed (lobby.mjs, needs OPENCHQ_DEBUG=1 + a marked test account) never
+# applies and every run draws fresh RNG - the source of the pb157a-clean kit-door and M-4
+# flakes (PB-1079 card, r3: "no kit aircraft came back ready in 10 rounds" / "no Bomb row
+# for blue:aircraft:2"). OPENCHQ_AIR_SEED (air.mjs airRng()) forces the stream's first state
+# on a loopback host that holds the test token - exactly the two servers this battery spawns
+# (the driver's handcheck server and pb157a's own server). Test-side only: no product byte,
+# no account marking, no debug flag; the MUTANTS table, CLEAN_MUST rows, grading needles and
+# leg commands stay byte-identical to the frozen PB-1072 body. PB580_AIR_SEED overrides;
+# the chosen seed is recorded on the PB-1081 card - a seed that does not grade every row as
+# required is re-chosen, never papered over.
+AIR_SEED_PIN = os.environ.get("PB580_AIR_SEED", "1081")
+
 
 AIR = pathlib.Path("web/server/air.mjs")
 BOMB_ANCHOR = "    bombTarget = site;\n"
@@ -340,6 +353,9 @@ def run_leg(leg, outdir, wt):
     os.makedirs(outdir, exist_ok=True)
     env = dict(os.environ)
     env.setdefault("OPENCHQ_DATA", "/mnt/nas/projects/Command HQ/modern/extracted")
+    # PB-1081: the pin rides the leg process env; pb157a's own server inherits it via
+    # {...process.env} and the driver's handcheck server copies this env - one knob, both legs.
+    env.setdefault("OPENCHQ_AIR_SEED", AIR_SEED_PIN)
     cmd = list(leg["cmd"]) + ["--out=" + outdir]
     server = None
     data = None
