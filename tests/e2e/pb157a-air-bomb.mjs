@@ -550,7 +550,26 @@ try {
   if (!picked.ranked.length) {
     throw new Error("no empty enemy city/base to bomb (pieces " + ((picked.dump && picked.dump.pieceCount) || 0) + ")");
   }
-  let target = picked.cold ? picked.cold.target : null;
+  // PB-1082: deterministic target selection. The 1986 board is a fixed fixture (web/data/eras.json,
+  // ownerSource "file"), so the bomb target is a fixed site ID picked from the legal ranked list,
+  // not a live rank: the chosen site stops depending on round timing (which sites are busy, where
+  // the enemy air stands, how far the M-4 loop advanced) and on which aircraft survived - the
+  // loop times THE SAME site, and the retry re-aim below flies that same site instead of
+  // re-ranking live. Warsaw (id 12) first: the only empty red city that stood inside the first
+  // aircraft's 15-cell reach at round 0 (measured, frodo gate 12e7620 M-4 log: options
+  // ["Warsaw hot"]), and the site the M-4 wait loop measurably puts on its production timer
+  // (round 12 @ seed 1081, confirm-1.log: "readyRound 41 want 17 (round 12, site was 36)").
+  // Kharkov (id 16) second: the documented fallback the replacement's near-target berth can
+  // also reach. FALLBACK, written down: when no preferred site is legal at this point (busy,
+  // captured, out of reach - it must appear in picked.ranked), the leg falls back to the PB-580
+  // rule unchanged, cold first then nearest with one replacement bought, and the row below says
+  // which path fired.
+  const PB1082_PREFERRED_TARGET_IDS = Object.freeze([12, 16]);
+  const preferredRow = PB1082_PREFERRED_TARGET_IDS
+    .map((id) => picked.ranked.find((row) => Number(row.target.id) === id))
+    .find(Boolean) || null;
+  let target = preferredRow ? preferredRow.target
+    : (picked.cold ? picked.cold.target : null);
   let replacement = null;
   if (!target) {
     const least = picked.ranked[0];
@@ -561,7 +580,10 @@ try {
     replacement = spare.plane;
     target = least.target;
   }
-  mark("an empty enemy city is on the board", true, target.name + " at " + target.x + "," + target.y + " (kind " + target.kind + ")");
+  mark("an empty enemy city is on the board", true, target.name + " at " + target.x + "," + target.y
+    + " (kind " + target.kind + ")" + (preferredRow
+      ? " · PB-1082 preferred id " + preferredRow.target.id + " (legal on the board)"
+      : " · PB-580 fallback rank: no preferred site legal here"));
   const chosen = picked.ranked.find((row) => row.target === target);
   if (chosen && !chosen.hot) {
     mark("the bombing target stands outside every enemy air circle (dist^2 >= 101)", true,
@@ -755,14 +777,23 @@ try {
       return ((r.seat && r.seat.air) || []).some((p) => String(p.id) === String(id));
     }, String(replacement.id), { timeout: 8000, polling: 100 }).catch(() => {});
     const reaim = await pickTargets(replacement.id);
+    // PB-1082: the retry flies the SAME site the first run aimed at when the replacement can
+    // reach it legally. The M-4 wait loop put that site on its own production timer, and a
+    // re-ranked live retry aims at a site no loop ever timed - pre-PB-1082 the re-aim flew Kiev
+    // while the loop's guarantee belonged to Warsaw (confirm-1.log:189), so the needle's red
+    // rode on the draw. The fallback is the PB-580 rule unchanged: cold first, then nearest.
+    const preferredReaim = PB1082_PREFERRED_TARGET_IDS
+      .map((id) => reaim.ranked.find((row) => Number(row.target.id) === id))
+      .find(Boolean) || null;
     const reachable = reaim.ranked.filter((row) => !row.hot);
-    const alt = reachable[0] || reaim.ranked[0] || null;
+    const alt = preferredReaim || reachable[0] || reaim.ranked[0] || null;
     // PB-1079: the claim is REACH - the retry aims inside the replacement's own circle - and
     // pickTargets already ranks only reachable sites. The `!alt.hot` demand was a pre-PB-792
     // assumption that a cold site exists; PB-792's opening aircraft cover every empty site in
     // 1986, so the demand failed on the board itself and reddened the clean run (and the M-2
-    // row's rc) whenever the first attacker was lost. Selection still prefers cold
-    // (reachable[0] first); the figure is reported on the row, not required.
+    // row's rc) whenever the first attacker was lost. PB-1082: the fixed site goes first (the
+    // loop timed it); cold (reachable[0]) is the documented fallback; the figure is reported on
+    // the row, not required.
     mark("the replacement retry aims inside the replacement's own air circle",
       Boolean(alt),
       "replacement " + replacement.id + " at " + (replacement.x + "," + replacement.y)
