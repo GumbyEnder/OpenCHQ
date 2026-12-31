@@ -90,6 +90,16 @@ export async function run(ctx = {}) {
         fail("pb779: (a) a sample line lost its own tick/round reading: " +
           JSON.stringify(sampleLines));
       }
+      // PB-1070: the grading half has its OWN observable, distinct from the naming clause below. The
+      // kept sample is the BETTER of the two, and the better sample (10.2x tick) clears the 10x floor,
+      // so this run prints no absolute WARN. A grade pinned to sample 1 keeps the worse 6.9x read and
+      // prints a WARN - that is M-1's red, and it is not the leg-line clause M-2 also emits (frodo
+      // #20278: key a row on the distinct clause, never on a message another mutant also emits).
+      const keptWarns = lines.filter((line) => /^load_test: WARN absolute /.test(line));
+      if (keptWarns.length) {
+        fail("pb779: (a) the grade kept a short sample: the kept sample did not clear the 10x floor: " +
+          JSON.stringify(keptWarns));
+      }
       const leg = lines.find((line) => /^load_test: headroom floor /.test(line)) || "";
       if (!/kept sample 2\/2 tick 10\.2x \/ round 10\.6x/.test(leg)) {
         fail("pb779: (a) the leg line does not name the kept sample: " + JSON.stringify(leg));

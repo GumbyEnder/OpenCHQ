@@ -6,7 +6,9 @@ the leg line names the sample it kept, at the shipped 10x floor (DEFAULT_HEADROO
 to move - 15849 section 2).
 
 Mutants:
-  M-1-single-sample-graded   the grade pinned to sample 1 (the kept-sample choice removed) -> (a) red
+  M-1-single-sample-graded   the grade pinned to sample 1 (the kept-sample choice removed)
+                             -> red on its own clause "(a) the grade kept a short sample": the kept
+                             sample no longer clears the 10x floor, so the run prints a WARN (PB-1070)
   M-2-kept-sample-unnamed    the leg line no longer names the kept sample                  -> (a) red
 
 "red as required" means rc != 0 AND the output carries the arm's own sentence. The clean tree is
@@ -30,12 +32,16 @@ LOAD = "web/test/nodes/load_test.mjs"
 
 MUTANTS = [
     # The kept sample. Grading sample 1 only is the read the card exists to stop paying for: on the
-    # 6.9x-then-10.2x fixture it reds a tree that is inside its floor.
+    # 6.9x-then-10.2x fixture the grade keeps the worse 6.9x read, and since PB-823 the floor is a
+    # WARN, so that run prints an absolute WARN line - the kept sample no longer clears the floor.
+    # That is the grading half's OWN observable, distinct from the leg-line naming clause M-2 also
+    # emits (frodo #20278). The former arm "(a) the two-sample fixture left red" died with PB-823: a
+    # short read no longer throws, it warns, so the row re-keys to the WARN observable.
     (
         "M-1-single-sample-graded", LOAD,
         "  const keptAt = taken.reduce((bestAt, sample, at) => (sample.score > taken[bestAt].score ? at : bestAt), 0);",
         "  const keptAt = 0; // MUTANT M-1: the grade pinned to sample 1",
-        "(a) the two-sample fixture left red",
+        "(a) the grade kept a short sample",
     ),
     # The naming half. A leg line that says "best kept" without saying WHICH sample cannot tell a
     # reader whether the kept read was the first or the re-take, which is why the second exists.
