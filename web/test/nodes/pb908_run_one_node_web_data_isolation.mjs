@@ -23,11 +23,14 @@
 //   (p908-caller-dir-respected)  a caller-set OPENCHQ_WEB_DATA is honored: the rows land in IT,
 //                                and the runner neither clobbers nor tears down a dir it owns not
 //
-// Mutation: web/test/mutants/pb908_run_one_node_web_data_isolation_mutants.py drops the export
-// (M-1 -> the second-run arm), neuters the teardown (M-2 -> the torn-down arm) and makes the
-// export unconditional (M-3 -> the caller-dir arm). The battery deletes pb903-vehicle rooms from
-// the real store before each row so M-1's red always lands on the consecutive-run arm; this node
-// itself only READS the real store, never writes it.
+// Mutation: web/test/mutants/pb908_run_one_node_web_data_isolation_mutants.py drops the
+// export's pid-scope (M-1 -> the second-run arm: both runs share one fixed dir and run 2 dies
+// on the leftover from run 1), neuters the teardown (M-2 -> the torn-down arm) and makes the
+// export unconditional (M-3 -> the caller-dir arm). PB-1071 re-cut: dropping the export itself
+// measured GREEN at 77a1fe8, because PB-1013 gave this node its own throwaway OPENCHQ_WEB_DATA
+// door before the lobby import - the export's contract is graded through its pid-scope now.
+// The battery still deletes pb903-vehicle rooms from the real store before each row (hygiene
+// and the AC3 delta baseline); this node itself only READS the real store, never writes it.
 //
 // What breaks if this node is removed: run-one-node keeps writing dev-store rows on every
 // door-level pin, the second consecutive run of any persisting node fails on its own leftovers,

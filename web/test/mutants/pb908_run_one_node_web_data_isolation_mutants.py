@@ -2,9 +2,9 @@
 """PB-908 mutant battery - run-one-node.mjs's pid-scoped OPENCHQ_WEB_DATA isolation.
 
 The claim is narrow: every arm PB-908 pins has a defect in web/test/run-one-node.mjs's store
-isolation that lets a door-level node write the real dev store (~/.local/share/openchq) or leak
-its throwaway dir, and the pin notices. A mutant that stays green means the arm it targets does
-not exist.
+isolation that lets a door-level node die on its own leftover, write the real dev store
+(~/.local/share/openchq), or leak its throwaway dir, and the pin notices. A mutant that stays
+green means the arm it targets does not exist.
 
 Verify-first (the card's AC1/AC3): the defect is measured, not assumed - on wt-pb908 at 86b8f61
 before the fix, run 1 of pb903_endgame_resign_door_guards.mjs via run-one-node exited 0 and moved
@@ -13,9 +13,9 @@ over."). The battery grades web/test/run-one-node.mjs through the pin
 web/test/nodes/pb908_run_one_node_web_data_isolation.mjs, run via _only.mjs so the graded node is
 never the edited file.
 
-  M-1  (p908-second-run-ok)        the OPENCHQ_WEB_DATA export drops out - run 2 of the
-                                   persisting node dies on the leftover run 1 wrote to the
-                                   real dev store
+  M-1  (p908-second-run-ok)        the export drops its pid-scope - both runs share one
+                                   fixed dir, so run 2 of the persisting node dies on the
+                                   leftover from run 1
   M-2  (p908-throwaway-torn-down)  the teardown is neutered - the pid-scoped dir outlives the run
   M-3  (p908-caller-dir-respected) the export goes unconditional - a caller-set OPENCHQ_WEB_DATA
                                    is clobbered and its rows never land in the caller's dir
@@ -25,17 +25,23 @@ only its RC (the PB-880 condition-3 discipline): a mutant red for the wrong reas
 count. Each row records the md5 of the edited file before the edit and after the restore and
 requires the restore to be byte-identical, and the tree must be clean at the end (AC3/AC4).
 
-Store state: M-1's run legitimately writes pb903-vehicle rooms to the real dev store - that
-write IS the pinned defect, and it is why every row first deletes the pb903-vehicle rows, and
-why the battery ends with one more cleanup pass: each row starts from the same store state,
-M-1's red always lands on the consecutive-run arm instead of an earlier leftover, and the run
-leaves no residue behind. PB-913: the reset is rooms-AND-children. matches.id and
-match_rounds.match_id are the room id (web/server/history.mjs startFilm/appendFrame), so a
-rooms-only reset orphans the film rows the vehicle's rooms carry (frodo #18353/#18356:
-matches 92->95, match_rounds 5555->5557 after one battery run). The reset therefore deletes
-match_rounds and matches keyed by the p903 room ids BEFORE deleting the rooms. Only pb903-
-vehicle rows are ever deleted; the battery never touches other rows - pre-existing orphan rows
-belonging to other vehicles are left exactly as they are.
+Store state (PB-1071 re-cut): no row writes to the real dev store any more. PB-1013 (69e00d7)
+gave the pb903 pin its own throwaway OPENCHQ_WEB_DATA door before the lobby import, so the
+runner's export stopped being the only isolation - measured at base 77a1fe8: with the export
+removed the pin stayed GREEN (rc=0, PB908_OK), the real store's rooms held at 3 (all pb788air
+vehicles, zero p903 rows) across the pin and a direct double-run, and both runs printed
+ONE_CTX_OK. The export's contract is now graded through its pid-scope: M-1 drops it, both runs
+share one fixed dir, and run 2 dies on the leftover from run 1 there - the consecutive-run arm,
+the export clause's own door (M-2 keys on torn-down, M-3 on caller-dir; the three keys stay
+disjoint). M-1's leaked fixed dir matches the openchq-one-node-* glob and is swept with the
+other throwaways after the row. The per-row pb903-vehicle reset and the final cleanup pass stay
+as hygiene and as the AC3 delta proof's baseline. PB-913: the reset is rooms-AND-children.
+matches.id and match_rounds.match_id are the room id (web/server/history.mjs startFilm/
+appendFrame), so a rooms-only reset orphans the film rows the vehicle's rooms carry (frodo
+#18353/#18356: matches 92->95, match_rounds 5555->5557 after one battery run). The reset
+therefore deletes match_rounds and matches keyed by the p903 room ids BEFORE deleting the
+rooms. Only pb903-vehicle rows are ever deleted; the battery never touches other rows -
+pre-existing orphan rows belonging to other vehicles are left exactly as they are.
 
 Usage:  python3 pb908_run_one_node_web_data_isolation_mutants.py [--worktree <path>] [--log <path>]
 """
@@ -63,8 +69,8 @@ EXPORT = "if (ownsWebData) process.env.OPENCHQ_WEB_DATA = webDataDir;"
 TEARDOWN = "  if (ownsWebData) rmSync(webDataDir, { recursive: true, force: true });"
 
 MUTANTS = [
-    ("M-1-export-removed", RES, EXPORT,
-     "// MUTANT M-1: the OPENCHQ_WEB_DATA export dropped - db.mjs falls back to the real dev store",
+    ("M-1-pid-scope-dropped", RES, EXPORT,
+     'if (ownsWebData) process.env.OPENCHQ_WEB_DATA = path.join(tmpdir(), "openchq-one-node-fixed"); // MUTANT M-1: pid-scope dropped - both runs share one fixed dir and run 2 dies on the leftover from run 1',
      "(p908-second-run-ok)",
      "(p908-second-run-ok) run 2 of pb903_endgame_resign_door_guards.mjs via run-one-node must exit 0 with ONE_CTX_OK - a persisting node must not die on its own leftover, got rc="),
     ("M-2-teardown-neutered", RES, TEARDOWN,
