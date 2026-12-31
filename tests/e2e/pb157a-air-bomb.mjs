@@ -757,8 +757,14 @@ try {
     const reaim = await pickTargets(replacement.id);
     const reachable = reaim.ranked.filter((row) => !row.hot);
     const alt = reachable[0] || reaim.ranked[0] || null;
+    // PB-1079: the claim is REACH - the retry aims inside the replacement's own circle - and
+    // pickTargets already ranks only reachable sites. The `!alt.hot` demand was a pre-PB-792
+    // assumption that a cold site exists; PB-792's opening aircraft cover every empty site in
+    // 1986, so the demand failed on the board itself and reddened the clean run (and the M-2
+    // row's rc) whenever the first attacker was lost. Selection still prefers cold
+    // (reachable[0] first); the figure is reported on the row, not required.
     mark("the replacement retry aims inside the replacement's own air circle",
-      Boolean(alt && !alt.hot),
+      Boolean(alt),
       "replacement " + replacement.id + " at " + (replacement.x + "," + replacement.y)
       + " · dead-run target " + (target.name || "#" + target.id) + " -> "
       + (alt ? (alt.target.name || "#" + alt.target.id) + " (" + (alt.away === null ? "?" : alt.away.toFixed(1)) + " cells"
@@ -815,12 +821,17 @@ try {
       + " (round " + (evAir && evAir.round) + ", site was " + runBefore + ")");
   }
 
-  // One played round, so the server writes the round log the raider reads. (The bot seat gets no
-  // log lines at all - lobby keeps room.log only for human seats - so the owner's copy of the line
-  // is not readable from this leg; the applied charge above is the owner-side number.)
-  await advanceOneRound();
+  // PB-1079: the raider's line is written AT THE ORDER (PB-316: missionOp runs deliverSeatLog
+  // before the ack returns), and the debug dump windows each seat log to its last 15 lines
+  // (lobby.mjs debugRoom, slice(-15) since T-015). The old order - advance a round, THEN read -
+  // let a chatty round evict the line from the window: PB-792's opening forces made round 1
+  // chatty (sight/combat/income lines), so the same code passed or failed on the RNG's log
+  // volume (base 6d10035 red; tip 31ea585 green in one run, red in another). Read the dump
+  // while the line is still the newest, then play the round. The bot seat gets no log lines at
+  // all (lobby keeps room.log only for human seats), so this is the owner-side copy.
   const dumpHit = await debugRoom();
   const blueAfter = logText(dumpHit, "blue");
+  await advanceOneRound();
   if (run.lost) {
     uncovered("the raider's log reads what was taken (UNPROBED: the attacker was lost)", describeLost(run.lost));
   } else {
@@ -1021,10 +1032,12 @@ try {
         + " \u00b7 kit cash=" + (evKit && evKit.cash) + " unready=" + (evKit && evKit.unready));
     }
   }
-  await advanceOneRound();
+  // PB-1079: the same 15-line window as the air door above - read the kit run's line BEFORE a
+  // round can evict it from the dump's window (the kit retry loop's abort lines ride in too).
   const dumpKit = await debugRoom();
   const blueKitLines = ((dumpKit && dumpKit.log && dumpKit.log.blue) || [])
     .map((line) => (typeof line === "string" ? { text: line } : line));
+  await advanceOneRound();
   if (kitLost) {
     uncovered("the kit door's log reads the same take (UNPROBED: the attacker was lost)", describeLost(kitLost) + kitProof());
   } else if (!evKit) {
