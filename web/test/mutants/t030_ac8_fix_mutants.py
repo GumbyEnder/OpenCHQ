@@ -14,16 +14,39 @@ PB-394/T-019 paint-pipeline literals, the PB-224 satellite note chain, PB-324
 clearSelectionSuffix). M6 unchanged (its anchor is alive). The mutations themselves are
 unchanged; only the literals moved.
 
-usage: ac8-mutants.py [--url http://127.0.0.1:8097] [--tree /path/to/worktree]
+PB-1072 (invocation fix, PM #20731): the PB-1062 census invoked this battery with the house
+contract (`--worktree PATH --log PATH`) and died rc=64 "bad invocation: unrecognized
+arguments" - this file parsed its own argparse (--url/--tree/--shots) and its --tree default
+pointed at a dead path, so no row was ever graded. The battery now speaks the ONE invocation
+contract every battery speaks (_harness.battery):
+
+    python3 web/test/mutants/t030_ac8_fix_mutants.py [--worktree PATH] [--log PATH]
+        [--url BASE] [--shots DIR] [--tree PATH (legacy alias for --worktree)]
+
+With no --url the battery starts its own server from the worktree (free port, throwaway
+OPENCHQ_WEB_DATA, test token) and stops it at the end - the server reads web/public from disk
+per request, so the in-place mutations are served without a restart. With --url the legacy
+behaviour stands: the given server is used as-is. An e2e or node-pin timeout is GRADED as a
+failed row, not raised through the record, and the summary carries the battery's own wall time.
+
+usage: see the contract above (the old form was: ac8-mutants.py [--url ...] [--tree ...])
 """
-import argparse
+import os
 import pathlib
 import re
+import socket
 import subprocess
 import sys
+import tempfile
+import time
+import urllib.request
 
-from _harness import head_line, install_fail_line
+from _harness import _usage, battery, head_line, install_fail_line
 
+E2E_TIMEOUT = int(os.environ.get("T030_AC8_E2E_TIMEOUT", "600"))
+NODE_TIMEOUT = int(os.environ.get("T030_AC8_NODE_TIMEOUT", "300"))
+
+# name, file, [(old, new), ...], pin prefixes
 # name, file, [(old, new), ...], pin prefixes
 MUTANTS = [
     # PB-926 batch 7 removed M1/M7/M8 (the reserved-radius cluster) dead-by-design: the mechanism
@@ -102,20 +125,6 @@ MUTANTS = [
     # e2e leg and pb146_ring.mjs.
 ]
 
-
-def run(url, tree, shots):
-    p = subprocess.run(["node", "tests/e2e/t030-ac8-fix.mjs", f"--url={url}", f"--out={shots}"],
-                       cwd=tree, capture_output=True, text=True, timeout=600)
-    out = p.stdout + p.stderr
-    rows = {}
-    for line in out.splitlines():
-        m = re.match(r"^(PASS|FAIL) (.+?) ::", line)
-        if m:
-            rows[m.group(2).strip()] = m.group(1)
-    tail = [l for l in out.splitlines() if l.startswith("t030 ac8 fix summary")]
-    return rows, (tail[-1] if tail else out[-300:])
-
-
 NODE_PIN = """
 import("./web/test/nodes/selection_hit.mjs").then((m) => {
   const errs = [];
@@ -126,78 +135,194 @@ import("./web/test/nodes/selection_hit.mjs").then((m) => {
 """
 
 
+
+def free_port():
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def split_legacy(argv):
+    """Pull this battery's own flags (--url/--shots/--tree, = and space forms) out of argv;
+    everything else goes to the house contract parser."""
+    url = shots = tree = None
+    rest = []
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        hit = None
+        for key in ("url", "shots", "tree"):
+            flag = "--" + key
+            if a == flag and i + 1 < len(argv) and not argv[i + 1].startswith("--"):
+                hit = (key, argv[i + 1], 2)
+                break
+            if a.startswith(flag + "=") and len(a) > len(flag) + 1:
+                hit = (key, a[len(flag) + 1:], 1)
+                break
+        if hit:
+            key, value, step = hit
+            if key == "url":
+                url = value
+            elif key == "shots":
+                shots = value
+            else:
+                tree = value
+            i += step
+        else:
+            rest.append(a)
+            i += 1
+    return url, shots, tree, rest
+
+
+def run(url, tree, shots):
+    """One e2e pass. Returns (rows, summary, timed_out); a timeout is graded, not raised."""
+    try:
+        p = subprocess.run(["node", "tests/e2e/t030-ac8-fix.mjs", f"--url={url}", f"--out={shots}"],
+                           cwd=tree, capture_output=True, text=True, timeout=E2E_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return {}, "T030_AC8_E2E_TIMEOUT after %d s" % E2E_TIMEOUT, True
+    out = p.stdout + p.stderr
+    rows = {}
+    for line in out.splitlines():
+        m = re.match(r"^(PASS|FAIL) (.+?) ::", line)
+        if m:
+            rows[m.group(2).strip()] = m.group(1)
+    tail = [l for l in out.splitlines() if l.startswith("t030 ac8 fix summary")]
+    return rows, (tail[-1] if tail else out[-300:]), False
+
+
 def run_node(tree):
     """The whole-pixel rounding invariant, straight through clickIntent at fixed fractional scales.
     Its verdict does not depend on the camera's sub-pixel phase, which is why it owns M8."""
-    p = subprocess.run(["node", "-e", NODE_PIN], cwd=tree, capture_output=True, text=True, timeout=300)
+    try:
+        p = subprocess.run(["node", "-e", NODE_PIN], cwd=tree, capture_output=True, text=True, timeout=NODE_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return 124, "T030_AC8_NODE_TIMEOUT after %d s" % NODE_TIMEOUT
     out = (p.stdout + p.stderr).strip()
     return p.returncode, out
 
 
-def main():
-    class Parser(argparse.ArgumentParser):
-        def error(self, message):
-            sys.stderr.write("FAIL t030_ac8_fix_mutants :: bad invocation: %s\n" % message)
-            self.print_usage(sys.stderr)
-            sys.exit(64)
-
-    ap = Parser()
-    ap.add_argument("--url", default="http://127.0.0.1:8097")
-    ap.add_argument("--tree", default="/home/gumbyender/agents/game/worktrees/t030")
-    ap.add_argument("--shots", default="/mnt/nas/projects/OpenCHQ/local/t030-fix-mutants")
-    a = ap.parse_args()
-    tree = pathlib.Path(a.tree).resolve()
-    install_fail_line("t030_ac8_fix_mutants")
-    print(head_line(tree), flush=True)
-    bad = 0
-
-    control, summary = run(a.url, tree, a.shots + "/control")
-    fails = [k for k, v in control.items() if v == "FAIL"]
-    rc, node_out = run_node(tree)
-    print(f"CONTROL {summary} fails={fails} | node pin rc={rc} {node_out.splitlines()[0] if node_out else ''}")
-    if fails or rc != 0:
-        print("ABORT: control is not GREEN on the fix tree")
-        return 2
-
-    for entry in MUTANTS:
-        name, rel, edits, pins = entry[:4]
-        needs_node = len(entry) > 4 and entry[4]
-        path = tree / rel
-        original = path.read_text()
-        src = original
-        ok = True
-        for old, new in edits:
-            if src.count(old) != 1:
-                print(f"{name}: ABORT anchor count={src.count(old)} :: {old[:60]!r}")
-                ok = False
-                break
-            src = src.replace(old, new)
-        if not ok:
-            bad += 1
-            continue
-        path.write_text(src)
+def start_server(tree):
+    """PB-1072: the battery's own server when --url is not given. The server reads web/public
+    from disk per request, so in-place mutations are served without a restart. Returns
+    (server, data_dir, url, up)."""
+    port = free_port()
+    data = tempfile.mkdtemp(prefix="t030-ac8-mut-", dir=os.environ.get("TMPDIR", "/tmp"))
+    env = dict(os.environ)
+    env.setdefault("OPENCHQ_DATA", "/mnt/nas/projects/Command HQ/modern/extracted")
+    env.update({
+        "OPENCHQ_WEB_HOST": "127.0.0.1",
+        "OPENCHQ_WEB_PORT": str(port),
+        "OPENCHQ_WEB_DATA": data,
+        "OPENCHQ_TEST_TOKEN": "***",
+    })
+    log = open(os.path.join(data, "server.log"), "w", encoding="utf-8")
+    server = subprocess.Popen(["node", "web/server/main.mjs"], cwd=str(tree), env=env,
+                              stdout=log, stderr=subprocess.STDOUT)
+    url = "http://127.0.0.1:%d" % port
+    end = time.time() + 60
+    up = False
+    while time.time() < end:
         try:
-            rows, summary = run(a.url, tree, a.shots + "/" + name.split()[0])
-            node_rc, node_msg = run_node(tree) if needs_node else (None, "")
-        finally:
-            path.write_text(original)
-        reds = [k for k, v in rows.items() if v == "FAIL"]
-        missed = [p for p in pins if not any(k.startswith(p) and v == "FAIL" for k, v in rows.items())]
-        node_bad = needs_node and node_rc == 0
-        verdict = "RED-AS-EXPECTED" if not missed and not node_bad else "SURVIVED"
-        print(f"{name}: {verdict} | {summary}")
-        print(f"   red: {reds}")
-        if needs_node:
-            print(f"   node pin rc={node_rc}: {node_msg.splitlines()[0] if node_msg else ''}")
-            if node_bad:
-                print("   MISSED: the node rounding pin stayed green under the mutant")
+            urllib.request.urlopen(url + "/api/version", timeout=2)
+            up = True
+            break
+        except Exception:  # noqa: BLE001
+            time.sleep(0.25)
+    if not up:
+        server.terminate()
+        log.close()
+    return server, data, url, up, log
+
+
+def main():
+    started = time.time()
+    url, shots, tree_arg, rest = split_legacy(sys.argv[1:])
+    WT, LOG = battery("t030_ac8_fix_mutants", argv=rest, env_prefix="T030_AC8")
+    if tree_arg:
+        # legacy alias: must name the same tree the contract resolved
+        if pathlib.Path(tree_arg).resolve() != WT:
+            sys.stderr.write("FAIL t030_ac8_fix_mutants :: bad invocation: --tree %s != worktree %s\n"
+                             % (tree_arg, WT))
+            _usage("t030_ac8_fix_mutants")
+            sys.exit(64)
+    shots = shots or "/mnt/nas/projects/OpenCHQ/local/t030-fix-mutants"
+    tree = WT
+
+    server = data = None
+    own_server = url is None
+    if own_server:
+        server, data, url, up, log = start_server(tree)
+        if not up:
+            print("ABORT: the battery's own server never answered on %s" % url)
+            return 2
+    try:
+        control, summary, timed_out = run(url, tree, os.path.join(shots, "control"))
+        if timed_out:
+            print("ABORT: the control e2e timed out (%s); nothing below would mean anything" % summary)
+            return 2
+        fails = [k for k, v in control.items() if v == "FAIL"]
+        rc, node_out = run_node(tree)
+        print(f"CONTROL {summary} fails={fails} | node pin rc={rc} {node_out.splitlines()[0] if node_out else ''}")
+        if fails or rc != 0:
+            print("ABORT: control is not GREEN on the fix tree")
+            return 2
+
+        bad = 0
+        for entry in MUTANTS:
+            name, rel, edits, pins = entry[:4]
+            needs_node = len(entry) > 4 and entry[4]
+            path = tree / rel
+            original = path.read_text()
+            src = original
+            ok = True
+            for old, new in edits:
+                if src.count(old) != 1:
+                    print(f"{name}: ABORT anchor count={src.count(old)} :: {old[:60]!r}")
+                    ok = False
+                    break
+                src = src.replace(old, new)
+            if not ok:
                 bad += 1
-        if missed:
-            print(f"   MISSED: {missed}")
-            bad += 1
-        print(f"   file restored identical: {path.read_text() == original}")
-    print("MUTANTS_OK" if bad == 0 else f"MUTANTS_FAIL {bad}")
-    return 0 if bad == 0 else 1
+                continue
+            path.write_text(src)
+            try:
+                rows, summary, timed_out = run(url, tree, os.path.join(shots, name.split()[0]))
+                node_rc, node_msg = run_node(tree) if needs_node else (None, "")
+            finally:
+                path.write_text(original)
+            if timed_out:
+                print(f"{name}: FAIL(e2e timed out: {summary})")
+                bad += 1
+                continue
+            reds = [k for k, v in rows.items() if v == "FAIL"]
+            missed = [p for p in pins if not any(k.startswith(p) and v == "FAIL" for k, v in rows.items())]
+            node_bad = needs_node and node_rc == 0
+            verdict = "RED-AS-EXPECTED" if not missed and not node_bad else "SURVIVED"
+            print(f"{name}: {verdict} | {summary}")
+            print(f"   red: {reds}")
+            if needs_node:
+                print(f"   node pin rc={node_rc}: {node_msg.splitlines()[0] if node_msg else ''}")
+                if node_bad:
+                    print("   MISSED: the node rounding pin stayed green under the mutant")
+                    bad += 1
+            if missed:
+                print(f"   MISSED: {missed}")
+                bad += 1
+            print(f"   file restored identical: {path.read_text() == original}")
+        print("T030_AC8_WALL seconds=%.1f" % (time.time() - started))
+        print("MUTANTS_OK" if bad == 0 else f"MUTANTS_FAIL {bad}")
+        return 0 if bad == 0 else 1
+    finally:
+        if own_server and server is not None:
+            server.terminate()
+            try:
+                server.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                server.kill()
+            log.close()
+        if data:
+            subprocess.run(["rm", "-rf", data])
 
 
 if __name__ == "__main__":
