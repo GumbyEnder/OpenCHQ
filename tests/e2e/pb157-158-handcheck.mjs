@@ -496,12 +496,16 @@ try {
   };
   const emptySite = (site, defended) => Boolean(site)
     && !defended.has(Number(site.x) + "," + Number(site.y));
-  const nearestBerth = (cells, targets, mine) => {
+  // PB-1079: siteSet marks the mask's SITE cells - the two-cells-clear spacing rule was written
+  // for ring cells (click resolution, PB-178b); a blue city/base cell berth follows pb157a's
+  // taken-only pattern and is not spacing-excluded.
+  const nearestBerth = (cells, targets, mine, siteSet = null) => {
     let best = null;
     for (const site of targets) {
       for (const cell of cells) {
         if (!cell.ready) continue;
-        if (mine.some((p) => spacing(p, cell) < 2)) continue;
+        const onSite = siteSet && siteSet.has(cell.x + "," + cell.y);
+        if (!onSite && mine.some((p) => spacing(p, cell) < 2)) continue;
         const gap = spacing(cell, site);
         if (!best || gap < best.gap) best = { site, cell, gap };
       }
@@ -525,6 +529,21 @@ try {
     const mine = (live.pieces || []).filter((p) => p.side === "blue");
     const siteCells = new Set((live.sites || []).map((s) => s.x + "," + s.y));
     const legal = cells.filter((c) => !siteCells.has(c.x + "," + c.y));
+    // PB-1079: the city raider's berth follows the pattern pb157a-air-bomb.mjs buyAircraft proves
+    // on this board - a READY, EMPTY BLUE city/base cell (PB-573 ready flag, taken filter) beside
+    // the ring cells. The ring-cell-only search PB-178b wrote stops at blue's territory edge: the
+    // front-line red cities (the only ones a ring cell reaches) are the defended ones PB-792
+    // dealt, and the empty cities are interior - 21+ cells from every ring cell, outside the
+    // product's 15-cell restricted radius. Measured at the 661763a battery: "That target is 27.7
+    // cells from the aircraft; a bombing run must be inside the restricted air radius (15 cells)"
+    // x3, landed:false - and the M-2 row's attacker never even flew. The field aircraft keeps the
+    // ring-cell search: its arm stays measured-not-graded (PB-194), and a site-cell berth there
+    // would activate oil rows this era has never run.
+    const taken = new Set((live.pieces || []).map((p) => p.x + "," + p.y));
+    const blueSiteCells = new Set((live.sites || []).filter((s) => s.owner === "blue")
+      .map((s) => s.x + "," + s.y));
+    const cityBerths = cells.filter((c) => c.ready === true && !taken.has(c.x + "," + c.y)
+      && (!siteCells.has(c.x + "," + c.y) || blueSiteCells.has(c.x + "," + c.y)));
     // PB-1079: the target lists drop defended sites (the server refuses those by name), read
     // from red's own page. The counts ride in the detail so a board change is visible on the row.
     const defended = await redDefendedCells();
@@ -535,25 +554,35 @@ try {
         "empty " + emptyCitySites.length + " of " + citySites.length + " red cities/bases"
         + " · empty fields " + emptyFieldSites.length + " of " + fieldSites.length);
     }
-    // PB-580: the city aircraft is berthed for a COLD city when one exists (AC1); `coldNow` is the
-    // list this berth was chosen from, and the city arm re-checks the circle by state afterwards.
+    // PB-1079: reach first. The brief's restrictedReach (1986: 15, PB-540) is the product's own
+    // radius and a target outside every candidate berth's circle is refused before the wire. The
+    // cold preference (PB-580 AC1) yields to reach: on this board the cold+empty cities are
+    // interior (unreachable from a front-line berth) and the reachable empty cities are the hot
+    // ones - pb157a-air-bomb.mjs flies the same shape (Warsaw hot; the replacement path carries
+    // the intercept roll). coldNow feeds the reach filter below.
+    const briefAir = ((await roomOf(blue)).seat || {}).air || [];
+    const reachCells = Number(briefAir.find((b) => b && b.restrictedReach)?.restrictedReach) || 15;
+    const reach2 = reachCells * reachCells;
     const coldNow = n === 0 ? (await coldCities()).filter((s) => emptySite(s, defended)) : [];
-    const targets = n === 0 ? (coldNow.length ? coldNow : emptyCitySites)
-      : (emptyFieldSites.length ? emptyFieldSites : emptyCitySites);
-    const pick = nearestBerth(legal, targets, mine);
+    let targets;
+    if (n === 0) {
+      const withinReach = (s) => cityBerths.some((c) => squaredAway(c, s, 320) <= reach2);
+      const coldReach = coldNow.filter(withinReach);
+      const emptyReach = emptyCitySites.filter(withinReach);
+      targets = coldReach.length ? coldReach : (emptyReach.length ? emptyReach : emptyCitySites);
+    } else {
+      targets = emptyFieldSites.length ? emptyFieldSites : emptyCitySites;
+    }
+    const pick = nearestBerth(n === 0 ? cityBerths : legal, targets, mine, siteCells);
     if (!pick) throw new Error(n === 0
       ? "the board offered no empty red city or base to berth the city aircraft for"
       : "the board offered no empty red target to berth aircraft " + (n + 1) + " for");
     const kind = n === 0 ? "city or base" : "oil field";
-    // PB-1079: the product's restricted radius is era config and ships on every plane's brief
-    // (1986: 15, PB-540); the leg's old 6 was the PB-178b-era literal. Grade the server's own
-    // measure - wrap-aware Euclidean distance (squaredAway) against the brief's figure. The
-    // opening pool's briefs exist from round 0, so the radius is readable before any purchase;
-    // the literal is only a fallback (the same rule the replacement path carries).
-    const briefAir = ((await roomOf(blue)).seat || {}).air || [];
-    const reachCells = Number(briefAir.find((b) => b && b.restrictedReach)?.restrictedReach) || 15;
+    // PB-1079: grade the pick by the server's own measure - wrap-aware Euclidean distance
+    // (squaredAway) against the brief's figure. The opening pool's briefs exist from round 0, so
+    // the radius is readable before any purchase; the literal is only a fallback.
     const d2 = squaredAway(pick.cell, pick.site, 320);
-    if (d2 <= reachCells * reachCells) {
+    if (d2 <= reach2) {
       mark(true, "a ready cell inside the restricted air radius (" + reachCells + " cells) of a red " + kind,
         JSON.stringify({ target: pick.site.name || "#" + pick.site.id, berth: pick.cell.x + "," + pick.cell.y,
           gap: pick.gap, dist: Number(Math.sqrt(d2).toFixed(1)), reach: reachCells }));
@@ -790,7 +819,18 @@ try {
     const mine = (live.pieces || []).filter((p) => p.side === "blue");
     const siteCells = new Set((live.sites || []).map((s) => s.x + "," + s.y));
     const legal = cells.filter((c) => !siteCells.has(c.x + "," + c.y));
-    const pick = nearestBerth(legal, wantTargets, mine);
+    // PB-1079: the replacement flies the lost raider's CITY run, so it takes the same berth
+    // pattern as the city aircraft above (ready, empty blue city/base cells beside the ring
+    // cells) and is ranked against the EMPTY red cities only - a defended city is a refusal, not
+    // a berth (the M-2 census: "Cam Ranh is defended (Infantry 20)").
+    const taken = new Set((live.pieces || []).map((p) => p.x + "," + p.y));
+    const blueSiteCells = new Set((live.sites || []).filter((s) => s.owner === "blue")
+      .map((s) => s.x + "," + s.y));
+    const berthCells = cells.filter((c) => c.ready === true && !taken.has(c.x + "," + c.y)
+      && (!siteCells.has(c.x + "," + c.y) || blueSiteCells.has(c.x + "," + c.y)));
+    const defended = await redDefendedCells();
+    const emptyTargets = (wantTargets || []).filter((s) => emptySite(s, defended));
+    const pick = nearestBerth(berthCells, emptyTargets.length ? emptyTargets : wantTargets, mine, siteCells);
     if (!pick) return { error: "no legal berth for the replacement" };
     await clickCell(blue, pick.cell);
     const got = await waitFor(async () => {
