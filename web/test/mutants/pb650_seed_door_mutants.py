@@ -13,6 +13,14 @@ takes the mechanism away in the three shapes that matter, one per gate:
   M-3-seed-dropped     the gate is right but the seed never reaches startBot
                        -> "the room's own seed is the pinned seed"
 
+PB-1084 re-anchor: PB-788 added fixtureNoAir(), which copies pinnedSeed's two gate lines
+verbatim and grew the bot call a fixtureNoAir argument, so the bare gate lines matched
+twice (STALE) and the bare bot call matched zero times (NOT FOUND x0). Each anchor below
+now carries one line of function-unique context and aims at the pinnedSeed gate, not at
+the fixtureNoAir copy: M-1 anchors on pinnedSeed's preceding requested-undefined line,
+M-2 anchors on its following `const value` line, M-3 anchors on the call site that
+consumes pinnedSeed's result. Product bytes untouched; this file is the whole diff.
+
 Usage:  python3 web/test/mutants/pb650_seed_door_mutants.py [--worktree <path>] [--log <path>]
 """
 import pathlib
@@ -26,19 +34,38 @@ WT, LOG = battery("pb650_seed_door_mutants", env_prefix="PB650")
 
 LOBBY = WT / "web/server/lobby.mjs"
 
-FLAG_CHECK = '    if (String(process.env.OPENCHQ_DEBUG || "") !== "1") return undefined;\n'
-NO_FLAG = "    // MUTANT M-1: the host flag is not consulted\n"
+# PB-1084: each anchor carries one line of pinnedSeed-unique context. The bare gate lines
+# are copied verbatim by fixtureNoAir (PB-788), so only the lines surrounding pinnedSeed's
+# own gates disambiguate the two doors. Verified count==1 in web/server/lobby.mjs at 566f078.
+FLAG_CHECK = (
+    '    if (requested === undefined || requested === null || String(requested) === "") '
+    'return undefined;\n'
+    '    if (String(process.env.OPENCHQ_DEBUG || "") !== "1") return undefined;\n'
+)
+NO_FLAG = (
+    '    if (requested === undefined || requested === null || String(requested) === "") '
+    'return undefined;\n'
+    "    // MUTANT M-1: the host flag is not consulted\n"
+)
 
-ACCOUNT_CHECK = "    if (testOf.get(username) !== true) return undefined;"
-ANY_ACCOUNT = "    // MUTANT M-2: any caller may pin a seed"
+ACCOUNT_CHECK = (
+    "    if (testOf.get(username) !== true) return undefined;\n"
+    "    const value = Number(requested);"
+)
+ANY_ACCOUNT = (
+    "    // MUTANT M-2: any caller may pin a seed\n"
+    "    const value = Number(requested);"
+)
 
 BOT_CALL = (
     '    if (op === "bot") return startBot(username, message.era, message.side, message.handicap, '
-    "message.level, message.layout, pinnedSeed(username, message.seed));"
+    "message.level, message.layout, pinnedSeed(username, message.seed), "
+    "fixtureNoAir(username, message.noAir));"
 )
 BOT_CALL_NO_SEED = (
     '    if (op === "bot") return startBot(username, message.era, message.side, message.handicap, '
-    "message.level, message.layout);"
+    "message.level, message.layout, undefined, "
+    "fixtureNoAir(username, message.noAir));"
 )
 
 MUTANTS = [
