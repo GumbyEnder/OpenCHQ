@@ -571,14 +571,25 @@ try {
   let target = preferredRow ? preferredRow.target
     : (picked.cold ? picked.cold.target : null);
   let replacement = null;
-  if (!target) {
-    const least = picked.ranked[0];
+  // PB-1082: the PB-580 replacement purchase is RESTORED. On the 1986 board no empty red city
+  // stands outside every enemy air circle (picked.cold is null - measured options ["Warsaw hot"],
+  // frodo 12e7620 and the clean runs), so the old flow always bought one replacement and stood it
+  // at the edge berth near the hot target. That berth is what puts the target on its production
+  // timer: the blue replacement threatens the city, the red bot buys a defender at it during the
+  // M-4 wait loop (bot.mjs threatenedSites -> poolReadiness, economy.mjs:380), and the timer the
+  // M-4 mutant's reverted round+5 expectation disagrees with is written. Skip the purchase and the
+  // target never goes on-timer, the loop runs its bounded 25 rounds, and the mutant launders to a
+  // clean pass (measured: battery-def-1 M-4 rc=0, "site was none (never produced)"). So buy the
+  // replacement whenever no cold target exists - the PB-580 rule, independent of the PB-1082
+  // preferred pick - and stand it at the chosen target.
+  if (!picked.cold) {
+    const berth = target || picked.ranked[0].target;
     mark("no empty enemy site stands outside every enemy air circle, so the leg buys one replacement",
-      Boolean(least), JSON.stringify(picked.ranked.map((row) => (row.target.name || "#" + row.target.id) + (row.hot ? " hot" : " cold"))));
-    const spare = await buyAircraft(least.target);
+      true, JSON.stringify(picked.ranked.map((row) => (row.target.name || "#" + row.target.id) + (row.hot ? " hot" : " cold"))));
+    const spare = await buyAircraft(berth);
     if (spare.error) throw new Error("replacement aircraft: " + spare.error);
     replacement = spare.plane;
-    target = least.target;
+    if (!target) target = berth;
   }
   mark("an empty enemy city is on the board", true, target.name + " at " + target.x + "," + target.y
     + " (kind " + target.kind + ")" + (preferredRow
