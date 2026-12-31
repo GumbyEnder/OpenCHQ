@@ -34,7 +34,6 @@ byte-identical, or a tree that is dirty at the end are all FAIL. A crash is repo
 as FAIL with the exception's type, message and origin - a battery that cannot answer
 says so; it does not quietly pass.
 """
-import argparse
 import hashlib
 import os
 import re
@@ -44,7 +43,10 @@ import sys
 import time
 from pathlib import Path
 
-RES = Path(__file__).resolve().parents[2]
+from _harness import battery
+
+WT, LOG = battery("pb933_opponent_tab_redaction_trio_mutants", env_prefix="PB933_MUTANTS")
+RES = WT
 BATTERY = "pb933_opponent_tab_redaction_trio_mutants"
 PREFIX = "PB933_MUTANTS"
 NODE_FILE = "pb933_opponent_tab_redaction_trio.mjs"
@@ -120,25 +122,20 @@ def dirty_set(root):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=BATTERY)
-    ap.add_argument("--worktree", default=os.environ.get(PREFIX + "_WT"))
-    ap.add_argument("--log", default=os.environ.get(PREFIX + "_LOG"))
-    ap.add_argument("wt_positional", nargs="?", default=None)
-    args = ap.parse_args()
-    wt = Path(args.worktree or args.wt_positional or RES).resolve()
+    wt = WT
 
     if not os.environ.get("OPENCHQ_DATA"):
         say("FAIL %s :: bad invocation: OPENCHQ_DATA is not set (the board extract path)"
-            % BATTERY, args.log)
+            % BATTERY, LOG)
         return 64
     node = wt / "web" / "test" / "nodes" / NODE_FILE
     if not node.is_file():
-        say("FAIL %s :: bad invocation: %s does not exist" % (BATTERY, node), args.log)
+        say("FAIL %s :: bad invocation: %s does not exist" % (BATTERY, node), LOG)
         return 64
 
     say("%s worktree=%s HEAD=%s" % (BATTERY, wt,
         subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(wt),
-                       capture_output=True, text=True).stdout.strip()), args.log)
+                       capture_output=True, text=True).stdout.strip()), LOG)
 
     # The products each mutant touches, and their md5 before anything is planted.
     products = sorted({rel for _, rel, _, _, _ in MUTANTS})
@@ -146,7 +143,7 @@ def main():
     for rel in products:
         p = wt / rel
         if not p.is_file():
-            say("FAIL %s :: bad invocation: %s does not exist" % (BATTERY, p), args.log)
+            say("FAIL %s :: bad invocation: %s does not exist" % (BATTERY, p), LOG)
             return 64
         before[rel] = md5_file(p)
 
@@ -155,15 +152,15 @@ def main():
     dirty0 = dirty_set(wt)
     if dirty0:
         say("FAIL %s :: the tree is not clean before the battery starts: %s"
-            % (BATTERY, ", ".join(sorted(dirty0)[:5])), args.log)
+            % (BATTERY, ", ".join(sorted(dirty0)[:5])), LOG)
         return 1
     rc, out = run_node(wt)
     if rc != 0 or "ONE_CTX_OK" not in out:
         say("FAIL %s :: the clean tree is already red on the pin (rc=%d): %s"
             % (BATTERY, rc, out.strip().splitlines()[-1] if out.strip() else "<no output>"),
-            args.log)
+            LOG)
         return 1
-    say("control  clean tree, pin green (ONE_CTX_OK)", args.log)
+    say("control  clean tree, pin green (ONE_CTX_OK)", LOG)
 
     rows = []
     all_ok = True
@@ -173,7 +170,7 @@ def main():
         text = raw.decode()
         if text.count(old) != 1:
             say("FAIL %s :: %s: anchor found %d times, expected exactly 1"
-                % (BATTERY, name, text.count(old)), args.log)
+                % (BATTERY, name, text.count(old)), LOG)
             return 1
         target.write_bytes(text.replace(old, new, 1).encode())
         try:
@@ -197,29 +194,29 @@ def main():
         if not restored:
             all_ok = False
         rows.append((name, verdict, secs, restored))
-        say("%-46s %-42s %5.1fs restored=%s" % (name, verdict, secs, restored), args.log)
+        say("%-46s %-42s %5.1fs restored=%s" % (name, verdict, secs, restored), LOG)
 
     # Every product must come back byte-identical, and the tree must end clean.
     for rel in products:
         if md5_file(wt / rel) != before[rel]:
-            say("FAIL %s :: %s did not come back byte-identical" % (BATTERY, rel), args.log)
+            say("FAIL %s :: %s did not come back byte-identical" % (BATTERY, rel), LOG)
             all_ok = False
     dirty1 = dirty_set(wt)
     if dirty1:
         say("FAIL %s :: the tree is dirty after the battery: %s"
-            % (BATTERY, ", ".join(sorted(dirty1)[:5])), args.log)
+            % (BATTERY, ", ".join(sorted(dirty1)[:5])), LOG)
         all_ok = False
     for rel in products:
         after = md5_file(wt / rel)
         say("md5 %s: before=%s after=%s identical=%s"
-            % (rel, before[rel], after, after == before[rel]), args.log)
-    say("md5 identical: " + ("yes" if all_ok else "no"), args.log)
+            % (rel, before[rel], after, after == before[rel]), LOG)
+    say("md5 identical: " + ("yes" if all_ok else "no"), LOG)
 
     if all_ok:
         say("%s OK - %d/%d rows as required" % (PREFIX, len(rows) + 1, len(rows) + 1),
-            args.log)
+            LOG)
         return 0
-    say("%s FAIL - see rows above" % PREFIX, args.log)
+    say("%s FAIL - see rows above" % PREFIX, LOG)
     return 1
 
 

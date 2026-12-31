@@ -12,17 +12,14 @@ after each mutant, md5 of the mutated product files byte-identical before/after 
 transcribes them). Anchor pairs are (name, path, old, new, ...) flat tuples so the anchor
 sweep (pb883_anchor_sweep_pb887.py) resolves them like any other battery.
 """
-import argparse
 import os
 import subprocess
 import sys
 from pathlib import Path
 
-parser = argparse.ArgumentParser()
-parser.add_argument("--worktree", required=True)
-parser.add_argument("--log", default=None)
-args = parser.parse_args()
-WT = Path(args.worktree).resolve()
+from _harness import battery
+
+WT, LOG = battery("pb915_save_resume_meters_mutants", env_prefix="PB915")
 
 ROOMS = WT / "web/server/rooms.mjs"
 RESOURCES = WT / "web/server/resources.mjs"

@@ -18,13 +18,14 @@ must not move.
 
 Usage:  python3 web/test/mutants/pb666_fog_pair_mutants.py [--worktree PATH] [--log PATH]
 """
-import argparse
 import os
 import subprocess
 import sys
 from pathlib import Path
 
-ROOT_DIR = Path(__file__).resolve().parents[3]
+from _harness import battery
+
+ROOT_DIR, LOG = battery("pb666_fog_pair_mutants", env_prefix="PB666")
 NODE_FILE = "pb666_fog_pair.mjs"
 RUNNER = "web/test/run-one-node.mjs"
 VIEW = "web/server/view.mjs"
@@ -65,16 +66,6 @@ def dirty_set():
 
 
 def main():
-    global ROOT_DIR
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--worktree", default=str(ROOT_DIR))
-    ap.add_argument("--log", default="")
-    args = ap.parse_args()
-    ROOT_DIR = Path(args.worktree).resolve()
-    if not (ROOT_DIR / "web").is_dir():
-        print("not a worktree: " + str(ROOT_DIR))
-        sys.exit(64)
-
     baseline = dirty_set()
     rows = []
     rc, out = run_node()
@@ -107,9 +98,9 @@ def main():
         print("%-26s %s" % (name, verdict))
     if moved:
         print("DIRTY SET MOVED - a mutant was not restored")
-    if args.log:
-        Path(args.log).parent.mkdir(parents=True, exist_ok=True)
-        with open(args.log, "w", encoding="utf-8") as handle:
+    if LOG:
+        Path(LOG).parent.mkdir(parents=True, exist_ok=True)
+        with open(LOG, "w", encoding="utf-8") as handle:
             for name, verdict, rc, out in rows:
                 handle.write("%s %s rc=%s\n%s\n" % (name, verdict, rc, out))
     ok = len(rows) == len(MUTANTS) + 1 and all("PASS" in r[1] for r in rows) and not moved
