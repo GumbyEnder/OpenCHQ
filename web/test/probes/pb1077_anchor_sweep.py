@@ -42,6 +42,32 @@ Two resolution classes, two stale behaviors (measured, PB-1077):
     a named UNCHECKED line (NO-STATIC-ANCHOR / AMBIGUOUS-*), never to a silent
     checked pass. Both classes name the anchor; only positional ones emit STALE.
 
+What PB-1083 adds (AC1 census at base f3f46a8: eight batteries ended here as
+NO-MUTANT-LIST-FOUND; they split three ways - six hold their anchor at module
+scope under a name/shape the scanner did not know, one has a function-local
+anchor plus a structural JSON mutation, one mutates by byte append):
+
+  R6 line      module string constants (uppercase, len >= 8, not a path, not
+  constant     file-looking) that are source-line shaped (value ends with a
+               newline, or starts with indentation) and are found in exactly
+               ONE candidate file resolve to it. At base: pb552 DENSITY_OLD,
+               pb566 ANCHOR, pb584 four *_LINE, pb589 three *_LINE, pb607
+               four *_LINE - 13 anchors, every one measured count=1. Constants
+               found in no candidate (replacement strings like DENSITY_NEW/
+               PLANT) or in more than one (ambiguous) resolve to nothing.
+  R5-ext       R5 semantics at battery scope: a battery whose line constants
+               resolved nothing and whose unique-hit anchor constants number
+               exactly ONE belongs to that constant (pb550's GOOD ->
+               config/game.json; its mutant bodies RETIRED/SPLIT are computed,
+               the anchor string itself is static).
+
+pb582 (M-1 is a structural JSON write with no anchor string; M-2's anchor is
+function-local at pb582:78-82, invisible to a module-attribute scan) and pb744
+(one-newline byte append to the glob-discovered ledger; no anchor string
+exists) remain unchecked BY SHAPE. Their NO-MUTANT-LIST-FOUND line now carries
+the measured rule outcome (constants tried / resolved / ambiguous) instead of a
+generic sentence, so no skip is silent. Report only; nothing is fixed here.
+
 Usage:  python3 pb1077_anchor_sweep.py <worktree-root> <output-path>
 """
 import importlib.util
@@ -421,10 +447,45 @@ def scan_battery_py(path):
                 rel, rel_attr = r, attr
         if old and rel:
             entries = [("%s@%s" % (old_attr, rel_attr), rel, old, None)]
+
+    # PB-1083 R6: module-level source-line constants (see header). Runs only for
+    # batteries the scan above resolved nothing for, so no checked battery's
+    # behavior changes.
+    r6_tried = r6_got = r6_ambig = 0
     if not entries:
-        return [], ("NO-MUTANT-LIST-FOUND: no MUT*/CASES/ROWS/FLIPS attribute and no "
-                    "OLD+file-constant pair; mutation is inline or in functions "
-                    "(PB-1083 scope)")
+        for attr in dir(mod):
+            if not attr.isupper():
+                continue
+            v = getattr(mod, attr)
+            if not isinstance(v, str) or len(v) < 8:
+                continue
+            if rel_of(v) or looks_like_file(v):
+                continue
+            if not (v.endswith("\n") or re.match(r"^ +\S", v)):
+                continue
+            r6_tried += 1
+            h = hits_in(v, cands)
+            if len(h) == 1:
+                entries.append((attr, h[0], v, None))
+                r6_got += 1
+            elif len(h) > 1:
+                r6_ambig += 1
+
+    # PB-1083 R5-ext: single unique-hit anchor constant at battery scope.
+    r5ext_n = 0
+    if not entries:
+        consts = unique_anchor_constants(mod, cands)
+        r5ext_n = len(consts)
+        if r5ext_n == 1:
+            cname, (crel, cval) = next(iter(consts.items()))
+            entries.append((cname, crel, cval, None))
+
+    if not entries:
+        return [], ("NO-MUTANT-LIST-FOUND: no MUT*/CASES/ROWS/FLIPS attribute; no "
+                    "OLD+file-constant pair; PB-1083 R6 %d line-shaped constant(s) "
+                    "tried (%d resolved, %d ambiguous); R5-ext %d unique-hit anchor "
+                    "constant(s) - no statically discoverable module-scope anchor"
+                    % (r6_tried, r6_got, r6_ambig, r5ext_n))
     return entries, None
 
 
@@ -545,7 +606,8 @@ def main():
     unchecked_batteries = batteries - checked_batteries - failed_batteries
     header = [
         "PB-1077 anchor sweep @ %s (PB-887 v2 base + AC2 resolver: patches/anchor-key/"
-        "entry-string/prefix-constant/module-anchor + un-shred)" % head_of_tree(),
+        "entry-string/prefix-constant/module-anchor + un-shred; PB-1083 adds R6 "
+        "line-constant + R5-ext single-anchor fallback)" % head_of_tree(),
         "worktree=%s" % ROOT,
         "script=%s" % pathlib.Path(__file__).resolve(),
         "method: every .py battery imported with --worktree; each mutant's (target, old anchor)",
