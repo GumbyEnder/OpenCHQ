@@ -68,7 +68,20 @@ exists) remain unchecked BY SHAPE. Their NO-MUTANT-LIST-FOUND line now carries
 the measured rule outcome (constants tried / resolved / ambiguous) instead of a
 generic sentence, so no skip is silent. Report only; nothing is fixed here.
 
-Usage:  python3 pb1077_anchor_sweep.py <worktree-root> <output-path>
+What PB-1088 adds (AC2 option (a), dirty-tree refusal): the sweep refuses to run
+on a dirty tree (git status --porcelain non-empty) with rc=3 and the dirty lines
+printed, because the sweep counts anchors in the LIVE files: a mutated tree is
+not the graded state, and the batteries whose dirty-tree guards fire (pb157_bomb
+_mutants exits 2, pb1020_node_fail_harness_mutants exits 1 via fail()) drop out
+of the battery count as IMPORT-EXIT - this file's scan_battery_py SystemExit
+handler - instead of being graded: the silent 294 -> 292. A tree whose git status
+cannot be answered is refused too: cleanliness the sweep cannot verify, it cannot
+certify. --allow-dirty is the explicit opt-in for mutant probes that sweep a tree
+they are mutating on purpose; the report header then says the tree was dirty and
+IMPORT-EXIT batteries stay visible in UNCHECKED with their exit codes. The
+clean-tree output contract is unchanged, line for line.
+
+Usage:  python3 pb1077_anchor_sweep.py [--allow-dirty] <worktree-root> <output-path>
 """
 import importlib.util
 import pathlib
@@ -76,12 +89,17 @@ import re
 import subprocess
 import sys
 
-if len(sys.argv) != 3:
-    print("usage: %s <worktree-root> <output-path>" % sys.argv[0], file=sys.stderr)
+# PB-1088: --allow-dirty is the explicit opt-in for mutant probes; anything else
+# is positional, so a typo'd flag cannot silently bypass the refusal.
+ALLOW_DIRTY = "--allow-dirty" in sys.argv[1:]
+_positional = [a for a in sys.argv[1:] if a != "--allow-dirty"]
+if len(_positional) != 2:
+    print("usage: %s [--allow-dirty] <worktree-root> <output-path>" % sys.argv[0],
+          file=sys.stderr)
     sys.exit(2)
 
-ROOT = pathlib.Path(sys.argv[1]).resolve()
-OUT = pathlib.Path(sys.argv[2])
+ROOT = pathlib.Path(_positional[0]).resolve()
+OUT = pathlib.Path(_positional[1])
 MUT = ROOT / "web" / "test" / "mutants"
 
 sys.path.insert(0, str(MUT))
@@ -549,7 +567,60 @@ def head_of_tree():
         return "HEAD-UNRESOLVED"
 
 
+def dirty_lines(root):
+    """The tree's git status --porcelain lines, or None when git cannot answer.
+
+    PB-1088: the sweep counts anchors in the LIVE files, so tree cleanliness is a
+    precondition, not a detail - a dirty tree grades a state no gate ever sees and
+    drops the dirty-tree-guard batteries (pb157_bomb rc=2, pb1020 rc=1) out of the
+    battery count as IMPORT-EXIT.
+    """
+    try:
+        proc = subprocess.run(["git", "-C", str(root), "status", "--porcelain"],
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, timeout=30)
+    except Exception:  # noqa: BLE001
+        return None
+    if proc.returncode != 0:
+        return None
+    return [ln for ln in proc.stdout.splitlines() if ln.strip()]
+
+
+def refuse_dirty(dirty):
+    """PB-1088 AC2(a): fail closed on a dirty or unverifiable tree. rc=3."""
+    if dirty is None:
+        lines = ["PB-1088 SWEEP-REFUSED-DIRTY: git status cannot be answered in %s (not a "
+                 "git worktree, or git failed) - tree cleanliness cannot be verified, and "
+                 "the sweep refuses what it cannot verify. Refusing per PB-1088 AC2 "
+                 "option (a). Re-run in a git worktree, or pass --allow-dirty to sweep "
+                 "knowingly (mutant probes)." % ROOT]
+    else:
+        lines = ["PB-1088 SWEEP-REFUSED-DIRTY: %d dirty line(s) in %s. The sweep counts "
+                 "anchors in the LIVE files, so a mutated tree is not the graded state: "
+                 "the other batteries would grade a tree no gate ever sees, and the "
+                 "batteries whose dirty-tree guards fire (pb157_bomb_mutants rc=2, "
+                 "pb1020_node_fail_harness_mutants rc=1) would drop out of the battery "
+                 "count as IMPORT-EXIT instead of being graded - the silent 294 -> 292."
+                 % (len(dirty), ROOT),
+                 "Refusing per PB-1088 AC2 option (a). Re-run on a clean tree, or pass "
+                 "--allow-dirty to sweep a dirty tree knowingly (mutant probes)."]
+        lines.extend("   " + ln for ln in dirty[:20])
+        if len(dirty) > 20:
+            lines.append("   ... %d more dirty line(s)" % (len(dirty) - 20))
+    text = "\n".join(lines) + "\n"
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    OUT.write_text(text)
+    print(text, end="", file=sys.stderr)
+    sys.exit(3)
+
+
 def main():
+    # PB-1088: the refusal runs before any battery is imported - a refused sweep
+    # imports nothing and mutates nothing. --allow-dirty opts out of the
+    # cleanliness precondition entirely, dirty or unverifiable.
+    dirty = dirty_lines(ROOT)
+    if not ALLOW_DIRTY and (dirty is None or dirty):
+        refuse_dirty(dirty)
     stale, unchecked, checked = [], [], 0
     batteries = checked_batteries = failed_batteries = 0
     for path in sorted(MUT.glob("*.py")):
@@ -615,6 +686,15 @@ def main():
         "        Every UNCHECKED line carries a written reason. Report only; nothing fixed here.",
         "",
     ]
+    if dirty:
+        # PB-1088 opt-in path only: a clean tree never grows this line, so the
+        # clean-tree output contract stays line-identical.
+        header.insert(2, "TREE-DIRTY (%d line(s), --allow-dirty opt-in): anchors counted in "
+                         "a mutated tree are not the graded state; IMPORT-EXIT batteries "
+                         "stay listed in UNCHECKED with their exit codes." % len(dirty))
+    elif dirty is None:
+        header.insert(2, "TREE-STATE-UNVERIFIABLE (--allow-dirty opt-in): git status cannot "
+                         "be answered in this tree; anchors are counted as found.")
     body = (stale if stale else ["(no stale anchors found)"]) + [""] + \
            (unchecked if unchecked else ["(nothing unchecked)"])
     tail = ["", "anchors_checked=%d STALE=%d UNCHECKED=%d" % (checked, len(stale), len(unchecked)),
