@@ -16,6 +16,9 @@ M-1 proves the config removal is load-bearing on its own.
 Every mutation is restored byte-for-byte in a finally. The node runs with the OPENCHQ_DATA
 already in the environment; no server and no account database are touched.
 
+PB-1086 reshaped both mutations into static module-scope anchors (the MUTANTS list below);
+each mutation's EFFECT is unchanged.
+
 Usage: python3 web/test/mutants/pb582_steel_mutants.py [--worktree PATH] [--log PATH]
 """
 import json
@@ -31,6 +34,47 @@ NODE = "pb582_steel_removed.mjs"
 RUNNER = "web/test/run-one-node.mjs"
 CONFIG = "config/game.json"
 ECONOMY = "web/server/economy.mjs"
+
+# PB-1086 AC2 reshape: this battery had no MUT* attribute, so the sweep reported
+# NO-MUTANT-LIST-FOUND (its base census line). M-2's anchor was function-local
+# (invisible to a module-attribute scan) and M-1 was a structural JSON write
+# with no anchor string. Both are now static text anchors in a module-scope
+# MUTANTS list; the mutation MEANING is unchanged: M-1 puts the retired kind
+# back in the config - the insertion lands after the resources key's opening
+# brace, so the parsed config carries the same steel row the JSON write added
+# (key order is not load-bearing) - and M-2 re-adds the buy gate on the retired
+# in-memory field. Both anchors were measured count==1 before the reshape; both
+# replacements are verified absent before mutation at run time.
+
+_STEEL = {
+    "reserve": 40,
+    "burn": 1,
+    "blocksMovement": False,
+    "eras": ["1942", "1986"],
+}
+_STEEL_BODY = json.dumps(_STEEL, indent=2, ensure_ascii=False)
+M1_OLD = '"resources": {\n'
+M1_NEW = M1_OLD + "\n".join(
+    (('    "steel": ' + ln) if i == 0 else ("    " + ln))
+    for i, ln in enumerate(_STEEL_BODY.split("\n"))
+) + ",\n"
+
+M2_OLD = (
+    "  const seat = seatOf(match, side);\n"
+    "  if (!seat) return { error: `Unknown side: ${side}.` };\n"
+    '  if (match.over) return { error: "The match is over." };\n'
+)
+M2_NEW = M2_OLD + (
+    "  if (seat.resources && seat.resources.steel"
+    " && Number(seat.resources.steel.held) <= 0)"
+    ' return { error: "Not enough steel." };\n'
+)
+
+# (name, target, anchor, replacement, the RED the arm must name)
+MUTANTS = [
+    ("M-1-config-row", CONFIG, M1_OLD, M1_NEW, "config carries a kind besides oil"),
+    ("M-2-buy-gate", ECONOMY, M2_OLD, M2_NEW, "an in-memory empty field refused a cash-covered buy"),
+]
 
 
 def run_node():
@@ -55,47 +99,21 @@ def main():
         print(out[-4000:])
         raise SystemExit(1)
 
-    # M-1: a config row for the retired kind.
-    config_path = WT / CONFIG
-    original = config_path.read_text()
-    try:
-        data = json.loads(original)
-        data["resources"]["steel"] = {
-            "reserve": 40,
-            "burn": 1,
-            "blocksMovement": False,
-            "eras": ["1942", "1986"],
-        }
-        config_path.write_text(json.dumps(data, indent=2) + "\n")
-        rc, out = run_node()
-        rows.append(("M-1-config-row", "config carries a kind besides oil", rc, out))
-    finally:
-        config_path.write_text(original)
-
-    # M-2: a buy gate on the retired field.
-    economy_path = WT / ECONOMY
-    original = economy_path.read_text()
-    anchor = (
-        "  const seat = seatOf(match, side);\n"
-        "  if (!seat) return { error: `Unknown side: ${side}.` };\n"
-        '  if (match.over) return { error: "The match is over." };\n'
-    )
-    assert original.count(anchor) == 1, "the buy anchor moved; batter refuses to guess"
-    try:
-        economy_path.write_text(
-            original.replace(
-                anchor,
-                anchor + (
-                    "  if (seat.resources && seat.resources.steel"
-                    " && Number(seat.resources.steel.held) <= 0)"
-                    ' return { error: "Not enough steel." };\n'
-                ),
-            )
-        )
-        rc, out = run_node()
-        rows.append(("M-2-buy-gate", "an in-memory empty field refused a cash-covered buy", rc, out))
-    finally:
-        economy_path.write_text(original)
+    # PB-1086 AC2: both mutants are anchored text replacements now (see MUTANTS
+    # above). Each anchor must occur exactly once and each replacement must be
+    # absent before mutation - the battery refuses to guess either way.
+    for name, rel, old, new, phrase in MUTANTS:
+        path = WT / rel
+        original = path.read_bytes()
+        text = original.decode("utf-8")
+        assert text.count(old) == 1, "the %s anchor moved; the battery refuses to guess" % name
+        assert not new or new not in text, "the %s replacement already exists; refusing to guess" % name
+        try:
+            path.write_text(text.replace(old, new, 1), encoding="utf-8")
+            rc, out = run_node()
+        finally:
+            path.write_bytes(original)
+        rows.append((name, phrase, rc, out))
 
     lines = []
     failed = 0

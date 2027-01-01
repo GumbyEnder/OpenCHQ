@@ -35,26 +35,73 @@ NODE_FILE = "measured_combat.mjs"
 RUNNER = "web/test/run-one-node.mjs"
 CONFIG = "config/game.json"
 EXPECT = "config.combat.deviations no longer records the UNVERIFIED head-on outcome"
+# PB-1086 AC2 reshape: both mutations below were JSON-surgery lambdas, which the
+# anchor sweep reports as DYNAMIC-CALLABLE (its base census lines for this
+# battery's MUTANTS[0] and MUTANTS[1]). They are re-expressed as static text
+# anchors over config/game.json. The mutation MEANING is unchanged: M-1 deletes
+# the combat deviations key, M-2 empties its value[] and leaves source intact -
+# the same two config states the surgery produced, now applied by anchored
+# replacement. The anchors are computed from the live file at import and are not
+# quoted here on purpose: the deviations block's own text carries the marker
+# word, and a literal quote would mint a new ledger hit under web/test/. At run
+# time each anchor is verified to occur exactly once (the battery refuses to
+# guess, as before) and each replacement is verified absent before mutation.
+# M-1 is a deletion: its replacement is the empty string, so its post-state is
+# the anchor's absence - which cannot pre-exist while the anchor's count is 1.
+# The anchor spans the comma that terminates the previous key because the
+# deviations key was combat's last key, so deleting comma+block leaves valid
+# JSON; the parse-equivalence with the old surgery was measured before the
+# reshape (deviations gone / value empty, rest of the file byte-identical).
 
 
-def drop_key(doc):
-    combat = doc.get("combat") or {}
-    if "deviations" not in combat:
-        raise SystemExit("the clean tree has no combat.deviations to delete")
-    del combat["deviations"]
+def _value_span(text, key, open_char, from_index=0):
+    """The exact source span of `key`'s value: from the key's opening quote to
+    the value's closing bracket, string-aware (json raw_decode, so brackets and
+    braces inside the quoted text cannot end the span early)."""
+    start = text.find(key, from_index)
+    if start < 0:
+        return None
+    open_idx = text.index(open_char, start)
+    _value, end = json.JSONDecoder().raw_decode(text, open_idx)
+    return start, end
 
 
-def empty_value(doc):
-    dev = (doc.get("combat") or {}).get("deviations")
-    if not isinstance(dev, dict) or not isinstance(dev.get("value"), list):
-        raise SystemExit("the clean tree's combat.deviations has no value[] to empty")
-    dev["value"] = []
+_CFG_TEXT = (ROOT_DIR / CONFIG).read_text(encoding="utf-8")
 
+_DEV_SPAN = _value_span(_CFG_TEXT, '"deviations": {', "{")
+_VALUE_SPAN = _value_span(_CFG_TEXT, '"value": [', "[",
+                          _DEV_SPAN[0] if _DEV_SPAN else 0)
+
+M1_OLD = M2_OLD = None
+M1_NEW = M2_NEW = None
+if _DEV_SPAN is not None:
+    # the comma that terminates the previous key's line
+    _comma = _DEV_SPAN[0] - 1
+    while _comma >= 0 and _CFG_TEXT[_comma] in " \t\n":
+        _comma -= 1
+    if _comma >= 0 and _CFG_TEXT[_comma] == ",":
+        M1_OLD = _CFG_TEXT[_comma:_DEV_SPAN[1]]
+        M1_NEW = ""
+if _VALUE_SPAN is not None:
+    M2_OLD = _CFG_TEXT[_VALUE_SPAN[0]:_VALUE_SPAN[1]]
+    M2_NEW = '"value": []'
 
 MUTANTS = [
-    ("M-1-key-gone", drop_key),
-    ("M-2-value-empty", empty_value),
+    ("M-1-key-gone", CONFIG, M1_OLD, M1_NEW),
+    ("M-2-value-empty", CONFIG, M2_OLD, M2_NEW),
 ]
+
+
+def apply_mutation(path, old, new):
+    if old is None or new is None:
+        raise SystemExit("the anchor could not be computed on this tree - refusing to guess")
+    text = path.read_text(encoding="utf-8")
+    n = text.count(old)
+    if n != 1:
+        raise SystemExit("the anchor was found %d times - refusing to guess" % n)
+    if new and text.count(new) != 0:
+        raise SystemExit("the replacement already exists in the target - refusing to guess")
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
 
 
 def run_node():
@@ -86,12 +133,10 @@ def main():
         return 1
 
     target = ROOT_DIR / CONFIG
-    for name, mutate in MUTANTS:
+    for name, _rel, old, new in MUTANTS:
         original = target.read_bytes()
         before = hashlib.md5(original).hexdigest()
-        doc = json.loads(original.decode("utf-8"))
-        mutate(doc)
-        target.write_bytes((json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+        apply_mutation(target, old, new)
         try:
             rc, out = run_node()
         finally:

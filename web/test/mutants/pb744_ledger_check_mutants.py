@@ -15,6 +15,9 @@ An arm nobody has turned red is a comment, so this battery does exactly that:
 The battery never writes to the ledger's CONTENT beyond that newline, and the line numbers the node
 grades are untouched by it: only the --check arm can see the difference.
 
+PB-1086 reshaped the append into a static tail anchor (TAIL_ANCHOR/MUTANTS below); the mutated
+bytes are exactly original + b"\n" as before, so the mutation's effect is unchanged.
+
 Usage: python3 web/test/mutants/pb744_ledger_check_mutants.py [--worktree PATH] [--log PATH]
 """
 import os
@@ -38,6 +41,25 @@ if len(LEDGERS) != 1:
     sys.stderr.write("FAIL %s :: expected one docs/re/*_LEDGER.md, found %d\n" % (NAME, len(LEDGERS)))
     sys.exit(1)
 LEDGER = LEDGERS[0]
+
+# PB-1086 AC2 reshape: this battery's one mutation was a one-newline byte append to the
+# glob-discovered ledger - no anchor string existed anywhere, so the sweep reported
+# NO-MUTANT-LIST-FOUND (its base census line for this battery). The append is re-expressed as
+# a static text replacement whose anchor is the ledger's tail (the last content line plus
+# every trailing newline), computed from the live file at import; the ledger's own name is
+# likewise composed from the glob-discovered path and never quoted, per the rule above. The
+# replacement appends one newline, so the mutated bytes are exactly original + b"\n" - the
+# mutation MEANING is unchanged. The anchor consumed every trailing newline, so the
+# replacement (one more newline than the anchor holds) is provably absent before mutation;
+# both properties are also checked at run time.
+
+_LEDGER_TEXT = LEDGER.read_text(encoding="utf-8")
+_led_stripped = _LEDGER_TEXT.rstrip("\n")
+_last_nl = _led_stripped.rfind("\n")
+TAIL_ANCHOR = _LEDGER_TEXT[_last_nl + 1:] if _last_nl >= 0 else _LEDGER_TEXT
+MUTANTS = [
+    ("STALE-append-newline", str(LEDGER.relative_to(WT)), TAIL_ANCHOR, TAIL_ANCHOR + "\n"),
+]
 
 
 def say(msg):
@@ -94,7 +116,14 @@ def main():
     good = blob(LEDGER)
     original = LEDGER.read_bytes()
     try:
-        LEDGER.write_bytes(original + b"\n")
+        text = original.decode("utf-8")
+        if TAIL_ANCHOR is None or text.count(TAIL_ANCHOR) != 1:
+            say("FAIL %s :: the tail anchor was not found exactly once - refusing to guess" % NAME)
+            return 1
+        if (TAIL_ANCHOR + "\n") in text:
+            say("FAIL %s :: the replacement already exists in the ledger - refusing to guess" % NAME)
+            return 1
+        LEDGER.write_text(text.replace(TAIL_ANCHOR, TAIL_ANCHOR + "\n", 1), encoding="utf-8")
         say("STALE: appended one newline to %s (blob %s -> %s)" % (LEDGER.name, good[:12], blob(LEDGER)[:12]))
         rc_tool_mut, tool_text = run_tool("STALE")
         if rc_tool_mut == 0:

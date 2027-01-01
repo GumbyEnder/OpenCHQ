@@ -53,27 +53,27 @@ GREEN = "pb733_ledger_rows ok"
 
 # (label, anchor, replacement, marker the RED must name, must this one be red?)
 MUTANTS = [
-    ("M-1-strip-r11-ruling",
+    ("M-1-strip-r11-ruling", GENERATOR,
      '"PB-609 / PB-733", "DISASSEMBLY", "VERIFIED",',
      '"PB-609 / PB-733", "DISASSEMBLY", "UNVERIFIED",',
      "R-11 must read", True),
-    ("M-2-phantom-function",
+    ("M-2-phantom-function", GENERATOR,
      "FUN_1ac5_0dbe repeats the identical pair (:8735-8743)",
      "FUN_7fff_dead :8735-8743 repeats the identical pair",
      "does not define", True),
-    ("M-3-span-outside-function",
+    ("M-3-span-outside-function", GENERATOR,
      "FUN_15f4_0d7e :4997-5015",
      "FUN_15f4_0d7e :4997-5099",
      "outside that function's body", True),
-    ("M-4-drop-out-of-bank",
+    ("M-4-drop-out-of-bank", GENERATOR,
      '("docs/re/START_MONEY.md", r"0x148e",',
      '("docs/re/START_MONEY.md", r"0x148e-NEVER",',
      "no longer counts the 1 out-of-bank hit", True),
-    ("M-5-strip-experiment",
+    ("M-5-strip-experiment", GENERATOR,
      "side Blue, speed 1, ",
      "side Blue, ",
      "does not name the speed", True),
-    ("G-1-reword-prose",
+    ("G-1-reword-prose", GENERATOR,
      "FUN_1ac5_0dbe repeats the identical pair (:8735-8743)",
      "FUN_1ac5_0dbe repeats the same pair of tests (:8735-8743)",
      GREEN, False),
@@ -123,7 +123,15 @@ def main():
         print("the clean tree is already red - the mutants prove nothing")
         return 1
 
-    for label, anchor, replacement, marker, want_red in MUTANTS:
+    for label, target, anchor, replacement, marker, want_red in MUTANTS:
+        # PB-1086 AC2: the entry's second element names the mutated file, so the sweep
+        # resolves each anchor positionally instead of content-testing it across both the
+        # generator and the generated ledger (the base census's four AMBIGUOUS-TARGET
+        # lines). The battery still mutates the generator only; the declaration is
+        # checked, not decorative.
+        if target != GENERATOR:
+            print("FAIL %s :: the battery mutates the generator only, got %s" % (label, target))
+            return 1
         shutil.copy2(gen_path, snapshot)
         text = gen_path.read_text()
         if text.count(anchor) != 1:
