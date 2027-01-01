@@ -108,7 +108,9 @@ def serve(copy, commit):
     while time.time() < deadline:
         if proc.poll() is not None:
             out = proc.stdout.read() if proc.stdout else ""
-            raise RuntimeError("the copy's server exited rc=%s: %s" % (proc.returncode, out[-800:]))
+            shutil.rmtree(data, ignore_errors=True)
+            raise RuntimeError("the copy's server exited rc=%s: HEAD[%s] TAIL[%s]"
+                               % (proc.returncode, out[:1200], out[-600:]))
         try:
             with urllib.request.urlopen("http://127.0.0.1:%d/api/version" % port, timeout=2) as resp:
                 version = json.loads(resp.read().decode("utf-8"))
@@ -118,6 +120,7 @@ def serve(copy, commit):
             pass
         time.sleep(0.5)
     proc.kill()
+    shutil.rmtree(data, ignore_errors=True)
     raise RuntimeError("the copy's server never answered /api/version")
 
 
