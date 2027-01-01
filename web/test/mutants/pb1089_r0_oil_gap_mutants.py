@@ -57,7 +57,7 @@ import tempfile
 import time
 import urllib.request
 
-from _harness import battery
+from _harness import battery, run_under_host_lock
 
 WT, LOG = battery("pb1089_r0_oil_gap_mutants", env_prefix="PB1089")
 if not (WT / ".git").exists():
@@ -276,7 +276,7 @@ def row_m1():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def main():
+def run_battery():
     baseline_dirty = dirty_set()
     res_before = md5_bytes((WT / RESOURCES).read_bytes())
     rows = []
@@ -315,6 +315,11 @@ def main():
         return 1
     return 1 if wrong else 0
 
+
+def main():
+    """PB-1091: refuse a concurrent run instead of grading a load-contaminated wall window."""
+    return run_under_host_lock("PB1089", run_battery, why=(
+        "this battery's leg samples on wall timestamps inside a scan budget (tests/e2e/pb1089-r0-oil-gap.mjs:61,:213-222), the same collector/stall family as pb1085-oil-readout.mjs:287-318; host load trips it."))
 
 if __name__ == "__main__":
     sys.exit(main())

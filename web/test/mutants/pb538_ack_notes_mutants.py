@@ -26,7 +26,7 @@ import subprocess
 import sys
 import tempfile
 
-from _harness import battery
+from _harness import battery, run_under_host_lock
 
 WT, LOG = battery("pb538_ack_notes_mutants", env_prefix="PB538")
 
@@ -58,7 +58,7 @@ def run_leg(tag):
     return proc.returncode, proc.stdout
 
 
-def main():
+def run_battery():
     rows = []
     logs = []
 
@@ -99,6 +99,11 @@ def main():
           "/" + str(len(rows)) + " rows as required")
     return 0 if not bad else 1
 
+
+def main():
+    """PB-1091: refuse a concurrent run instead of grading a load-contaminated wall window."""
+    return run_under_host_lock("PB538", run_battery, why=(
+        "this battery's leg grades note stillness across fixed three-second windows (tests/e2e/pb538-acknotes.mjs:324-326,:374-376); a concurrent run stretches or delays what lands inside them."))
 
 if __name__ == "__main__":
     sys.exit(main())

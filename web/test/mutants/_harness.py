@@ -20,10 +20,12 @@ The contract every battery now speaks:
 Environment fallbacks keep their old names: `<PREFIX>_WT` and `<PREFIX>_LOG`, where PREFIX is the
 battery's own token (PB418 for pb418_attempt_record_mutants.py) or the prefix the file used before.
 """
+import fcntl
 import os
 import pathlib
 import subprocess
 import sys
+import time
 import traceback
 
 
@@ -163,3 +165,97 @@ def refuse_self_mutation(name, graded, rows):
         "run - a row that edits its own node moves the grader, and its red would not name a product "
         "change: %s\n" % (name, SELF_MUTATION, len(bad), detail))
     sys.exit(SELF_MUTATION_EXIT)
+
+
+# ---------------------------------------------------------------------------
+# PB-1091: one shared host lock for every battery whose grade is a wall-clock number or a
+# fixed-sleep observation window.
+#
+# PB-1087 proved the failure mode: a concurrent run stretched the handcheck leg's measured
+# transport time and reddened a row that grades it (a false 8/9, frodo #21033). PB-1091
+# generalises the refusal from pb580 alone to every wall-clock battery, so a second runner
+# can never produce a load-contaminated verdict in the first place.
+#
+# The shape is PB-1087's exactly: one lock path, env override (OPENCHQ_HOST_LOCK), a holder
+# note, refusal rc=75, release in finally. flock releases when the holder process exits or
+# dies, so there is no stale-lock path to get wrong; the pid/start note is best-effort - it
+# names the holder in the refusal, nothing more.
+#
+# WHY THIS IS NOT gate-suite.sh's MARKER (PB-1091 AC2 answer, full text on the card): the
+# suite marker serialises the WHOLE node suite and QUEUES a second suite (OPENCHQ_GATE_WAIT,
+# 3h/dead-pid steal). This lock serialises ONE wall-clock battery and REFUSES FAST: a battery
+# that waited would stretch the wall-clock budget the next run grades, reintroducing PB-1087
+# inside the lock. Merging them would change gate-suite.sh's queue semantics, which PB-1091
+# must not do silently. Residual, stated: a battery running WHILE a suite grades is covered
+# by neither lock; that case's defense is the suite's load-floor arm + the house serial rule.
+# ---------------------------------------------------------------------------
+
+HOST_LOCK_PATH = os.environ.get("OPENCHQ_HOST_LOCK", "/tmp/openchq-wallclock-battery.lock")
+HOST_LOCK_RC = 75
+
+
+def acquire_host_lock(name):
+    """Take the shared host lock. Returns (fd, None) on success; (None, holder_note) on refusal.
+
+    flock(LOCK_EX|LOCK_NB) on HOST_LOCK_PATH: the kernel releases it when the holder exits or
+    dies, so a crashed run never blocks the next one. The pid/start note written into the file
+    is best-effort - it exists so the refusal can name the holder, not for any liveness decision.
+    """
+    fd = os.open(HOST_LOCK_PATH, os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        note = ""
+        try:
+            with open(HOST_LOCK_PATH, "r", encoding="utf-8") as handle:
+                note = handle.read().strip()
+        except OSError:
+            pass
+        os.close(fd)
+        return None, note
+    os.ftruncate(fd, 0)
+    os.lseek(fd, 0, os.SEEK_SET)
+    os.write(fd, ("%s-battery pid=%d started=%s lock=%s\n"
+                  % (name, os.getpid(), time.strftime("%Y-%m-%dT%H:%M:%S%z"), HOST_LOCK_PATH)).encode("utf-8"))
+    os.fsync(fd)
+    return fd, None
+
+
+def release_host_lock(fd):
+    """Drop the lock; the fd close releases it even if the unlock call fails."""
+    if fd is None:
+        return
+    try:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def run_under_host_lock(name, run, why=None):
+    """Run a wall-clock battery under the shared host lock; refuse fast when it is held.
+
+    `name` is the battery's refusal token (PB580, PB394, ...); `run` is the battery body;
+    `why` names the wall-clock dependency this battery carries (one or more lines). On refusal
+    the message names the holder and returns HOST_LOCK_RC without touching the tree, so a
+    concurrent gate run can never grade a load-contaminated row and quote it as a product
+    verdict. Release happens in finally: the lock is held for exactly one run.
+    """
+    lock_fd, holder_note = acquire_host_lock(name)
+    if lock_fd is None:
+        print("%s BATTERY REFUSED: another wall-clock battery holds the host lock %s"
+              % (name, HOST_LOCK_PATH), flush=True)
+        if holder_note:
+            print("  holder note: %s" % holder_note, flush=True)
+        if why:
+            for line in str(why).splitlines():
+                print("  " + line.strip(), flush=True)
+        print("  serial execution is load-bearing (PB-1087, PB-1091); the lock releases",
+              flush=True)
+        print("  automatically if the holder dies; re-run once it finishes.", flush=True)
+        return HOST_LOCK_RC
+    try:
+        return run()
+    finally:
+        release_host_lock(lock_fd)

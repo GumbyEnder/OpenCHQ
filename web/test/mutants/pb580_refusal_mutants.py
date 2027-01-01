@@ -80,10 +80,13 @@ path to get wrong. The MUTANTS table, CLEAN_MUST rows, grading needles and leg c
 byte-identical; house precedent is gate-suite.sh's host-wide single-suite marker (frodo,
 2026-12-16).
 
+PB-1091: the lock mechanism itself moved into _harness.py (run_under_host_lock),
+so every wall-clock battery shares one lock path and one refusal contract; this battery
+keeps the refusal it proved under load (PB-1087).
+
 Usage: python3 web/test/mutants/pb580_refusal_mutants.py [--worktree PATH] [--log PATH]
 OPENCHQ_DATA (the extracted board + string table) is inherited.
 """
-import fcntl
 import hashlib
 import os
 import pathlib
@@ -95,7 +98,7 @@ import time
 import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from _harness import battery
+from _harness import battery, run_under_host_lock
 
 WT, LOG = battery("pb580_refusal_mutants", env_prefix="PB580")
 
@@ -113,11 +116,6 @@ LEG_TIMEOUT = int(os.environ.get("PB580_LEG_TIMEOUT", "540"))
 # the chosen seed is recorded on the PB-1081 card - a seed that does not grade every row as
 # required is re-chosen, never papered over.
 AIR_SEED_PIN = os.environ.get("PB580_AIR_SEED", "1081")
-
-# PB-1087: the host-wide lockfile. Overridable for testing only; the shipped default is one lock
-# for the whole host.
-LOCK_PATH = os.environ.get("PB580_LOCK", "/tmp/openchq-pb580-battery.lock")
-
 
 AIR = pathlib.Path("web/server/air.mjs")
 BOMB_ANCHOR = "    bombTarget = site;\n"
@@ -310,45 +308,6 @@ CLEAN_MUST = {
 }
 
 
-def acquire_host_lock():
-    """Take the host-wide pb580 lock. Returns (fd, None) on success; (None, note) on refusal.
-
-    flock(LOCK_EX|LOCK_NB) on LOCK_PATH: the kernel releases it when the holder exits or dies,
-    so a crashed run never blocks the next one. The pid/start note written into the file is
-    best-effort - it exists so the refusal can name the holder, not for any liveness decision.
-    """
-    fd = os.open(LOCK_PATH, os.O_CREAT | os.O_RDWR, 0o644)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        note = ""
-        try:
-            with open(LOCK_PATH, "r", encoding="utf-8") as handle:
-                note = handle.read().strip()
-        except OSError:
-            pass
-        os.close(fd)
-        return None, note
-    os.ftruncate(fd, 0)
-    os.lseek(fd, 0, os.SEEK_SET)
-    os.write(fd, ("pb580-battery pid=%d started=%s lock=%s\n"
-                  % (os.getpid(), time.strftime("%Y-%m-%dT%H:%M:%S%z"), LOCK_PATH)).encode("utf-8"))
-    os.fsync(fd)
-    return fd, None
-
-
-def release_host_lock(fd):
-    """Drop the lock; the fd close releases it even if the unlock call fails."""
-    if fd is None:
-        return
-    try:
-        fcntl.flock(fd, fcntl.LOCK_UN)
-    except OSError:
-        pass
-    finally:
-        os.close(fd)
-
-
 def free_port():
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -526,28 +485,18 @@ def run_slot(slot_rows, outroot, logs, wt):
 
 
 def main():
-    """PB-1087: exclusive host access, or a fast refusal.
+    """PB-1091: exclusive host access via the shared wall-clock battery lock, or a fast refusal.
 
-    The refusal is the fix's evidence leg: it names the holder and exits 75 without touching
-    the tree, so a concurrent gate run can never grade a load-contaminated row and quote it as
-    a product verdict. The lock releases when this process exits or dies (flock semantics).
+    PB-1087 introduced this lock for pb580 alone; PB-1091 moved the mechanism into _harness.py
+    (run_under_host_lock) so every wall-clock battery shares one lock path. The refusal is the
+    fix's evidence leg: it names the holder and exits 75 without touching the tree, so a
+    concurrent gate run can never grade a load-contaminated row and quote it as a product
+    verdict. The lock releases when this process exits or dies (flock semantics).
     """
-    lock_fd, holder_note = acquire_host_lock()
-    if lock_fd is None:
-        print("PB580 BATTERY REFUSED: another pb580 battery holds the host lock %s" % LOCK_PATH,
-              flush=True)
-        if holder_note:
-            print("  holder note: %s" % holder_note, flush=True)
-        print("  this battery grades a wall-clock intel-bar transport budget "
-              "(tests/e2e/pb157-158-handcheck.mjs:343-344) that a concurrent run stretches; "
-              "serial execution is load-bearing (PB-1087, frodo #21033).", flush=True)
-        print("  the lock releases automatically if the holder dies; re-run once it finishes.",
-              flush=True)
-        return 75
-    try:
-        return run_battery()
-    finally:
-        release_host_lock(lock_fd)
+    return run_under_host_lock("PB580", run_battery, why=(
+        "this battery grades a wall-clock intel-bar transport budget "
+        "(tests/e2e/pb157-158-handcheck.mjs:343-344) that a concurrent run stretches "
+        "(PB-1087, frodo #21033)."))
 
 
 def run_battery():

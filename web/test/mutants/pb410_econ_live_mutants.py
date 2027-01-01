@@ -38,7 +38,7 @@ import subprocess
 import sys
 import tempfile
 
-from _harness import battery
+from _harness import battery, run_under_host_lock
 
 WT, LOG = battery("pb410_econ_live_mutants", env_prefix="PB410")
 if not (WT / ".git").exists():
@@ -106,7 +106,7 @@ def failed_arms(out):
     return arms
 
 
-def main():
+def run_battery():
     baseline = dirty_set()
     rows = []
 
@@ -174,6 +174,11 @@ def main():
         return 1
     return 1 if wrong else 0
 
+
+def main():
+    """PB-1091: refuse a concurrent run instead of grading a load-contaminated wall window."""
+    return run_under_host_lock("PB410", run_battery, why=(
+        "this battery's leg reads paydays until the rounds are paid or a 150 s wall budget runs out (tests/e2e/pb410-economy-live.mjs:223-229); host load truncates the budget."))
 
 if __name__ == "__main__":
     sys.exit(main())

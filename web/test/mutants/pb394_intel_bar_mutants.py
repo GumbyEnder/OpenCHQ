@@ -34,7 +34,7 @@ import subprocess
 import sys
 import tempfile
 
-from _harness import battery
+from _harness import battery, run_under_host_lock
 
 WT, LOG = battery("pb394_intel_bar_mutants", env_prefix="PB394")
 
@@ -135,7 +135,7 @@ def run_leg():
     return proc.returncode, proc.stdout
 
 
-def main():
+def run_battery():
     rows = []
     rc, out = run_pin()
     rows.append((NODE + "-clean", "PASS" if rc == 0 else "FAIL(GREEN REQUIRED)", rc, out))
@@ -213,6 +213,11 @@ def main():
     print("\n%d mutants, %d red as required, %d wrong" % (len(mutated), len(mutated) - len(wrong), len(wrong)))
     return 1 if wrong else 0
 
+
+def main():
+    """PB-1091: refuse a concurrent run instead of grading a load-contaminated wall window."""
+    return run_under_host_lock("PB394", run_battery, why=(
+        "this battery's leg grades hook samples inside a fixed 19 s wall window (tests/e2e/pb394-intel-bar.mjs:300-301) and reads the armed-pass and sweep rows from it (:355,:358-359); a concurrent run truncates the window."))
 
 if __name__ == "__main__":
     sys.exit(main())

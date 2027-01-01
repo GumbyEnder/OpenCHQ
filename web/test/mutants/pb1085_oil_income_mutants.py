@@ -42,7 +42,7 @@ import tempfile
 import time
 import urllib.request
 
-from _harness import battery
+from _harness import battery, run_under_host_lock
 
 WT, LOG = battery("pb1085_oil_income_mutants", env_prefix="PB1085")
 if not (WT / ".git").exists():
@@ -255,7 +255,7 @@ def row_m1():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def main():
+def run_battery():
     baseline_dirty = dirty_set()
     res_before = md5_bytes((WT / RESOURCES).read_bytes())
     rows = []
@@ -294,6 +294,11 @@ def main():
         return 1
     return 1 if wrong else 0
 
+
+def main():
+    """PB-1091: refuse a concurrent run instead of grading a load-contaminated wall window."""
+    return run_under_host_lock("PB1085", run_battery, why=(
+        "this battery's leg collects on a 120 s wall window with a 6 s stall-bump detector (tests/e2e/pb1085-oil-readout.mjs:287-295,:317-318); host load trips the stall or exhausts the budget."))
 
 if __name__ == "__main__":
     sys.exit(main())
