@@ -54,7 +54,15 @@ ANCHOR = "held + Number(flow.in || 0) - bombed"
 # A line comment here would swallow the closing `);` of the Math.max(...) line - block comment.
 MUTATED = "held + Number(0) - bombed  /* MUTANT M-1: PB-1085 zeroed the income credit */"
 MARKER = "MUTANT M-1"
-COPY_DIRS = ("web/server", "web/public", "config")
+COPY_DIRS = ("web/server", "web/public", "config", "web/data")
+# web/data rides with the copy because the server resolves it against the PROJECT root, not the
+# extract: era.mjs reads web/data/eras.json (the era table - the 1986 FILE opening owners included),
+# and world/countries/dispositions/oilRegions/territory/font/footprints/build.json all resolve
+# project-root-relative too. Without it eraTable("1986") is null, seedOwners falls back to country
+# seeding, and the copy serves a DIFFERENT DEAL (measured: in 600 / out 854, OIL SHORT from round
+# 0, instead of the file opening's in 2200 / out 1812) - the control row of run 2 caught exactly
+# that (battery-run2.stdout). The extract itself (tmap.bin, sites.json, resources_oil.json, the
+# unpacked EXE) still comes from OPENCHQ_DATA, which serve() inherits.
 LEG_TIMEOUT = 900
 
 MUTANTS = [
