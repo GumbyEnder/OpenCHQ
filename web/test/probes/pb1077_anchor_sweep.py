@@ -81,6 +81,18 @@ they are mutating on purpose; the report header then says the tree was dirty and
 IMPORT-EXIT batteries stay visible in UNCHECKED with their exit codes. The
 clean-tree output contract is unchanged, line for line.
 
+What PB-1090 adds (the ratchet): the census is graded, not just reported. A swept
+tree whose census carries STALE>0 or UNCHECKED>0 exits 4 and grows a RATCHET-FAIL
+block naming every violation by battery file + MUTANTS index, so an UNCHECKED or
+STALE anchor cannot creep back into a committed tree unnoticed. The graded set is
+the printed UNCHECKED/STALE lines minus the battery-level IMPORT-EXIT dirty-tree
+guards on the explicit --allow-dirty path (PB-1088 documents those two dropouts
+as guard behavior, not anchor creep, and keeps them visible in UNCHECKED); a
+clean tree grows no IMPORT-EXIT lines, so it excludes nothing and the flag cannot
+bypass the ratchet. The green-path output stays byte-identical to the pre-PB-1090
+sweep: no RATCHET-FAIL block, rc 0, census tail last.
+Exit codes: 0 green census | 2 usage | 3 dirty-tree refusal (PB-1088) | 4 ratchet fail.
+
 Usage:  python3 pb1077_anchor_sweep.py [--allow-dirty] <worktree-root> <output-path>
 """
 import importlib.util
@@ -97,6 +109,10 @@ if len(_positional) != 2:
     print("usage: %s [--allow-dirty] <worktree-root> <output-path>" % sys.argv[0],
           file=sys.stderr)
     sys.exit(2)
+
+# PB-1090: ratchet exit code. 0 green census | 2 usage | 3 dirty-tree refusal
+# (PB-1088) | 4 ratchet fail: the graded census carries STALE>0 or UNCHECKED>0.
+RATCHET_RC = 4
 
 ROOT = pathlib.Path(_positional[0]).resolve()
 OUT = pathlib.Path(_positional[1])
@@ -675,6 +691,35 @@ def main():
             if n != 1:
                 stale.append("STALE   %-44s %-26s %s :: count=%d" % (path.name, tag, rel, n))
     unchecked_batteries = batteries - checked_batteries - failed_batteries
+    # PB-1090: the ratchet. The census is graded, not just reported: a swept tree
+    # whose census carries STALE>0 or UNCHECKED>0 exits RATCHET_RC and grows a
+    # RATCHET-FAIL block naming every violation by battery file + MUTANTS index,
+    # so UNCHECKED/STALE cannot creep back into a committed tree unnoticed. The
+    # graded set is the printed UNCHECKED/STALE lines minus the battery-level
+    # IMPORT-EXIT dirty-tree guards on the explicit --allow-dirty path (PB-1088
+    # documents those two dropouts as guard behavior, not anchor creep, and keeps
+    # them visible in UNCHECKED). A clean tree grows no IMPORT-EXIT lines, so it
+    # excludes nothing and the flag cannot bypass the ratchet.
+    ratchet_unchecked = [ln for ln in unchecked
+                         if not (ALLOW_DIRTY and re.search(r"IMPORT-EXIT\(\d+\)\s*$", ln))]
+    excluded_guards = len(unchecked) - len(ratchet_unchecked)
+    ratchet_fail = bool(stale) or bool(ratchet_unchecked)
+    ratchet = []
+    if ratchet_fail:
+        ratchet = [
+            "",
+            "PB-1090 RATCHET-FAIL: STALE=%d UNCHECKED=%d - the sweep exits %d while either"
+            % (len(stale), len(ratchet_unchecked), RATCHET_RC),
+            "count is non-zero: UNCHECKED/STALE may not creep back into a graded tree.",
+            "Violations, by battery file + MUTANTS index:",
+        ]
+        ratchet += ["  " + ln for ln in stale]
+        ratchet += ["  " + ln for ln in ratchet_unchecked]
+        if excluded_guards:
+            ratchet.append("  (%d battery-level IMPORT-EXIT dirty-tree guard line(s) excluded"
+                           % excluded_guards)
+            ratchet.append("   from the count on the --allow-dirty opt-in path per PB-1088;")
+            ratchet.append("   still visible above in UNCHECKED, not anchor creep.)")
     header = [
         "PB-1077 anchor sweep @ %s (PB-887 v2 base + AC2 resolver: patches/anchor-key/"
         "entry-string/prefix-constant/module-anchor + un-shred; PB-1083 adds R6 "
@@ -701,10 +746,14 @@ def main():
             "batteries=%d checked=%d unchecked=%d failed=%d (reconciles: %s)"
             % (batteries, checked_batteries, unchecked_batteries, failed_batteries,
                checked_batteries + unchecked_batteries + failed_batteries == batteries)]
-    text = "\n".join(header + body + tail) + "\n"
+    text = "\n".join(header + body + ratchet + tail) + "\n"
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(text)
     print(text)
+    # PB-1090: a green census exits 0 (byte-identical to the pre-PB-1090 sweep);
+    # a ratchet fail exits 4. The census tail above stays the last lines either
+    # way, so tail-parsing consumers see the same shape on both paths.
+    return RATCHET_RC if ratchet_fail else 0
 
 
 if __name__ == "__main__":
