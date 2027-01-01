@@ -51,7 +51,8 @@ if not (WT / ".git").exists():
 LEG = "tests/e2e/pb1085-oil-readout.mjs"
 RESOURCES = "web/server/resources.mjs"
 ANCHOR = "held + Number(flow.in || 0) - bombed"
-MUTATED = "held + Number(0) - bombed  // MUTANT M-1: PB-1085 zeroed the income credit"
+# A line comment here would swallow the closing `);` of the Math.max(...) line - block comment.
+MUTATED = "held + Number(0) - bombed  /* MUTANT M-1: PB-1085 zeroed the income credit */"
 MARKER = "MUTANT M-1"
 COPY_DIRS = ("web/server", "web/public", "config")
 LEG_TIMEOUT = 900
@@ -149,6 +150,15 @@ def failed_marks(verdict):
     return [str(c.get("label")) for c in verdict.get("checks", []) if not c.get("ok")]
 
 
+def stash_leg_output(out_dir, name):
+    """Keep the leg's evidence (verdict.json + screenshots) next to LOG, then drop the tmp dir."""
+    dest = pathlib.Path(LOG).parent / (name + "-leg-out") if LOG else None
+    if dest is not None:
+        shutil.rmtree(dest, ignore_errors=True)
+        shutil.copytree(out_dir, dest)
+    shutil.rmtree(out_dir, ignore_errors=True)
+
+
 def stop(proc, data):
     proc.kill()
     try:
@@ -166,6 +176,7 @@ def row_control():
         try:
             out = tempfile.mkdtemp(prefix="pb1085-ctl-leg-")
             rc, out_text, verdict = run_leg("http://127.0.0.1:%d" % port, out)
+            stash_leg_output(out, "control")
             fails = failed_marks(verdict)
             served = (verdict or {}).get("served") or {}
             pinned = str(served.get("commit") or version.get("commit") or "").startswith("pb1085")
@@ -197,6 +208,7 @@ def row_m1():
         try:
             out = tempfile.mkdtemp(prefix="pb1085-m1-leg-")
             rc, out_text, verdict = run_leg("http://127.0.0.1:%d" % port, out)
+            stash_leg_output(out, "m1")
             fails = failed_marks(verdict)
             served = (verdict or {}).get("served") or {}
             pinned = str(served.get("commit") or version.get("commit") or "").startswith("pb1085")
