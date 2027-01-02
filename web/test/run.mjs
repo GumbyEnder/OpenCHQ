@@ -11,6 +11,30 @@ import { priceOf } from "../server/rules.mjs";
 import { LOCAL_TEST_TOKEN } from "./localtoken.mjs";
 import { floorLine, floorRefusal, webOkAllowed } from "./loadfloor.mjs";
 
+// The keep-alive close race, and why the harness fetch retries once. The suite server closes an
+// idle keep-alive connection after Node's default 5s keepAliveTimeout; a pooled connection reused
+// inside that close window answers UND_ERR_SOCKET "other side closed" - the request never reached
+// the handler, so the retry is side-effect free and the dead connection is already out of the pool
+// by the time fetch rejects. pb118's static fetches carry no retry of their own, so one race in
+// that window reddens the node for a reason that has nothing to do with what the node grades
+// (measured: the pin that shifts the schedule into the window reddens it every run; the same tree
+// without that pin, and the base, are green). ECONNREFUSED is deliberately NOT retried: a refused
+// connect can be a state a node asserts (the restart leg kills and rebinds), not a race.
+const RAW_FETCH = globalThis.fetch;
+globalThis.fetch = async function keepAliveRaceRetryFetch(input, init) {
+  try {
+    return await RAW_FETCH(input, init);
+  } catch (err) {
+    const cause = err && err.cause;
+    const dropped = cause && (cause.code === "UND_ERR_SOCKET" || cause.code === "ECONNRESET");
+    if (!dropped) throw err;
+    const url = typeof input === "string" ? input : (input && input.url) || String(input);
+    console.error("fetch retry: " + url + " after " + cause.code + " - keep-alive close race absorbed");
+    await new Promise((resolve) => setTimeout(resolve, 75));
+    return await RAW_FETCH(input, init);
+  }
+};
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 // PB-417: lazy, because run-one-node.mjs imports this module for makeContext and must not leave a
 // throwaway suite dir behind just to hand one node a config.
